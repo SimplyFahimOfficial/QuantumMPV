@@ -273,6 +273,13 @@ androidComponents {
   }
 }
 
+tasks.withType<Test>().configureEach {
+  // Robolectric downloads SDK jars outside Gradle's repositories. Use the Google-hosted
+  // Maven Central mirror to avoid the rate limit on Robolectric's default repo1 endpoint.
+  val repositoryUrl = "robolectric.dependency.repo.url"
+  systemProperty(repositoryUrl, providers.systemProperty(repositoryUrl).getOrElse("https://maven-central.storage-download.googleapis.com/maven2"))
+}
+
 kotlin {
   compilerOptions {
     freeCompilerArgs.addAll(
