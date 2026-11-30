@@ -154,6 +154,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          problem-matcher: true
           cache: gradle
       - name: Set up Android SDK
         if: steps.activity.outputs.should_build == 'true'

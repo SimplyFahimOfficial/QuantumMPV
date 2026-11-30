@@ -46,6 +46,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          problem-matcher: true
           cache: gradle
 
       - name: Set up Android SDK

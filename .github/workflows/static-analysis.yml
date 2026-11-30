@@ -37,6 +37,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          problem-matcher: true
           cache: gradle
 
       - name: Make Gradle wrapper executable
