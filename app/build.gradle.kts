@@ -258,13 +258,12 @@ androidComponents {
         output.enabled.set(false)
       }
 
-      val fallbackVersionCode =
+      val channelVersionCode =
         when {
+          bundleWithoutAbiSplits -> output.versionCode.orNull ?: stableBundleVersionCode
           variant.buildType == "preview" -> previewVersionCode
-          bundleWithoutAbiSplits -> stableBundleVersionCode
-          else -> stableVersionCode
+          else -> output.versionCode.orNull ?: stableVersionCode
         }
-      val channelVersionCode = output.versionCode.orNull ?: fallbackVersionCode
       if (bundleWithoutAbiSplits) {
         output.versionCode.set(channelVersionCode)
       } else {

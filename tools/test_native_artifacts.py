@@ -54,6 +54,13 @@ next_stable_min = ((release_code + 1) * band_size + band_size - 1) * 10
 assert max(apk_codes) < aab_code < preview_min < next_stable_min
 assert 'val stableBundleVersionCode = stableVersionCode * 10 + 9' in app_gradle
 assert 'versionCode = if (bundleWithoutAbiSplits) stableBundleVersionCode else stableVersionCode' in app_gradle
+assert re.search(
+    r'val channelVersionCode\s*=\s*when\s*\{\s*'
+    r'bundleWithoutAbiSplits -> output\.versionCode\.orNull \?: stableBundleVersionCode\s*'
+    r'variant\.buildType == "preview" -> previewVersionCode\s*'
+    r'else -> output\.versionCode\.orNull \?: stableVersionCode\s*\}',
+    app_gradle,
+), 'preview APKs must use previewVersionCode even when AGP supplies a stable default'
 release_workflow = (root / '.github/workflows/release.yml').read_text()
 assert 'verify_native_artifacts.py --aab "$play_bundle"' in release_workflow
 assert 'verify_native_artifacts.py --aab "$aab"' in release_workflow
