@@ -12,9 +12,11 @@ pluginManagement {
     exclusiveContent {
       forRepositories(pluginPortal)
       filter {
-        // The Foojay marker and implementation are published only on the Plugin Portal.
+        // Foojay and the KtLint Gradle plugin are published only on the Plugin Portal.
         includeGroup("org.gradle.toolchains.foojay-resolver-convention")
         includeGroup("org.gradle.toolchains")
+        includeGroup("org.jlleitschuh.gradle.ktlint")
+        includeGroup("org.jlleitschuh.gradle")
       }
     }
   }
