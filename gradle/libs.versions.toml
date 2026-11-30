@@ -36,7 +36,6 @@ androidxPreference = "1.2.1"
 androidxConstraintLayout = "2.2.2"
 media3 = "1.11.0"
 soraEditor = "0.24.7"
-androidxMaterial3 = "1.6.0-alpha01"
 androidxAppcompat = "1.8.0"
 composeConstraintLayout = "1.1.2"
 androidxMedia = "1.8.0"
@@ -82,7 +81,7 @@ kyant-backdrop = { module = "io.github.kyant0:backdrop-android", version.ref = "
 kyant-shapes = { module = "io.github.kyant0:shapes-android", version.ref = "kyant-shapes" }
 androidx-ui-tooling = { group = "androidx.compose.ui", name = "ui-tooling" }
 androidx-ui-tooling-preview = { group = "androidx.compose.ui", name = "ui-tooling-preview" }
-androidx-material3-android = { group = "androidx.compose.material3", name = "material3", version.ref = "androidxMaterial3" }
+androidx-material3-android = { group = "androidx.compose.material3", name = "material3" }
 androidx-compose-material = { group = "androidx.compose.material", name = "material" }
 androidx-appcompat = { group = "androidx.appcompat", name = "appcompat", version.ref = "androidxAppcompat" }
 composables-material-symbols-rounded-filled-android = { module = "com.composables:icons-material-symbols-rounded-filled-android", version.ref = "materialSymbols" }
