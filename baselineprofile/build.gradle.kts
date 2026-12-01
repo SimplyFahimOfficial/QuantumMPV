@@ -41,6 +41,12 @@ baselineProfile {
 }
 
 dependencies {
+  constraints {
+    add("implementation", "com.squareup.wire:wire-runtime:6.4.5") {
+      because("AndroidX Benchmark 1.5.0 pulls in Wire 6.4.0, which is affected by GHSA-9rm7-3qhh-h2mc.")
+    }
+  }
+
   implementation(libs.androidx.test.ext.junit)
   implementation(libs.androidx.uiautomator)
   implementation(libs.androidx.benchmark.macro.junit4)
