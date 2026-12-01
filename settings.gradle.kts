@@ -7,8 +7,20 @@ pluginManagement {
         includeGroupByRegex("androidx.*")
       }
     }
+    // Resolve plugin classpaths through the Maven Central mirror to avoid CI rate limits.
+    maven("https://maven-central.storage-download.googleapis.com/maven2")
     mavenCentral()
-    gradlePluginPortal()
+    val pluginPortal = gradlePluginPortal()
+    exclusiveContent {
+      forRepositories(pluginPortal)
+      filter {
+        // Foojay and the KtLint Gradle plugin are published only on the Plugin Portal.
+        includeGroup("org.gradle.toolchains.foojay-resolver-convention")
+        includeGroup("org.gradle.toolchains")
+        includeGroup("org.jlleitschuh.gradle.ktlint")
+        includeGroup("org.jlleitschuh.gradle")
+      }
+    }
   }
 }
 plugins {
