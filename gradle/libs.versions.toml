@@ -1,11 +1,11 @@
 [versions]
-agp = "9.5.1"
+agp = "9.5.3"
 commonsNet = "3.13.0"
 smbj = "0.15.0"
 jsch = "2.28.8"
 kotlin = "2.4.21"
-ksp = "2.3.13"
-composeBom = "2026.09.00"
+ksp = "2.3.14"
+composeBom = "2026.11.01"
 activityCompose = "1.13.0"
 # Backdrop + shapes: the experimental Liquid Glass renderer (Apache-2.0, github.com/Kyant0/AndroidLiquidGlass).
 kyant = "2.0.1"
@@ -36,7 +36,6 @@ androidxPreference = "1.2.1"
 androidxConstraintLayout = "2.2.2"
 media3 = "1.11.0"
 soraEditor = "0.24.7"
-androidxMaterial3 = "1.5.0-rc01"
 androidxAppcompat = "1.8.0"
 composeConstraintLayout = "1.1.2"
 androidxMedia = "1.8.0"
@@ -51,7 +50,7 @@ markdownRenderer = "0.46.0"
 kotlinTest = "2.4.21"
 junit = "4.13.2"
 mockk = "1.14.11"
-robolectric = "4.17"
+robolectric = "4.18.1"
 mediainfo = "v1.0.0-fix"
 crashx = "7.0.1"
 kmpVibrate = "1.1.0"
@@ -82,7 +81,7 @@ kyant-backdrop = { module = "io.github.kyant0:backdrop-android", version.ref = "
 kyant-shapes = { module = "io.github.kyant0:shapes-android", version.ref = "kyant-shapes" }
 androidx-ui-tooling = { group = "androidx.compose.ui", name = "ui-tooling" }
 androidx-ui-tooling-preview = { group = "androidx.compose.ui", name = "ui-tooling-preview" }
-androidx-material3-android = { group = "androidx.compose.material3", name = "material3", version.ref = "androidxMaterial3" }
+androidx-material3-android = { group = "androidx.compose.material3", name = "material3" }
 androidx-compose-material = { group = "androidx.compose.material", name = "material" }
 androidx-appcompat = { group = "androidx.appcompat", name = "appcompat", version.ref = "androidxAppcompat" }
 composables-material-symbols-rounded-filled-android = { module = "com.composables:icons-material-symbols-rounded-filled-android", version.ref = "materialSymbols" }
