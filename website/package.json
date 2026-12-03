@@ -5,9 +5,9 @@
     "node": "22.x"
   },
   "dependencies": {
-    "@lucide/astro": "1.76.0",
+    "@lucide/astro": "1.81.0",
     "blume": "2.2.7",
-    "simple-icons": "16.38.0"
+    "simple-icons": "16.38.1"
   },
   "overrides": {
     "argparse": "2.0.1",
