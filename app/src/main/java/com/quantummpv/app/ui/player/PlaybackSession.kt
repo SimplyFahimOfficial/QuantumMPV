@@ -22,6 +22,7 @@ import com.quantummpv.app.data.network.proxy.NetworkStreamingProxy
 import com.quantummpv.app.data.network.proxy.XtreamStreamingProxy
 import com.quantummpv.app.domain.network.NetworkPlaybackUri
 import com.quantummpv.app.domain.network.XtreamPlaybackUri
+import com.quantummpv.app.preferences.AdvancedPreferences
 import com.quantummpv.app.preferences.AudioPreferences
 import com.quantummpv.app.preferences.DecoderPreferences
 import com.quantummpv.app.preferences.MpvConfigOverridePolicy
@@ -33,6 +34,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import org.koin.core.context.GlobalContext
@@ -152,6 +154,18 @@ object PlaybackSession : MPVLib.EventObserver {
   )
 
   private val nativeLock = ReentrantLock(true)
+  private val nativeEvents = java.util.concurrent.Executors.newSingleThreadExecutor { work ->
+    Thread(work, "QuantumMPV-playback-events").apply { isDaemon = true }
+  }
+  private val eventQueue = PlaybackEventQueue { work -> nativeEvents.execute { nativeLock.withLock { work.run() } } }
+
+  private fun dispatchNativeEvent(block: () -> Unit) {
+    if (BuildConfig.MPV_SUPPORTS_FONGMI_EXTENSIONS) {
+      eventQueue.submit { runCatching(block).onFailure { Log.e(TAG, "Playback event failed", it) } }
+    } else {
+      block()
+    }
+  }
   private val observers = CopyOnWriteArraySet<MPVLib.EventObserver>()
   private val _state = MutableStateFlow(PlaybackSessionState())
   private val _queue = MutableStateFlow(PlaybackQueueState())
@@ -189,11 +203,14 @@ object PlaybackSession : MPVLib.EventObserver {
   private var activeCoreConfigurationKey: String? = null
   private var activeUserScriptsKey: String? = null
   private var attachedSurfaceOwner: Any? = null
+  private var attachedSurface: Surface? = null
+  private var attachedVideoOutput: String? = null
   private var attachedOsdOwner: Any? = null
   private var appliedDolbyVisionOutput: String? = null
   private var appliedDolbyVisionProfile7: String? = null
   private val decoderPreferences by lazy { GlobalContext.get().get<DecoderPreferences>() }
   private val audioPreferences by lazy { GlobalContext.get().get<AudioPreferences>() }
+  private val advancedPreferences by lazy { GlobalContext.get().get<AdvancedPreferences>() }
   private var activeNetworkStream: NetworkStreamRegistration? = null
   private val auxiliaryNetworkStreams = linkedMapOf<String, NetworkStreamRegistration>()
   private var suspendedVideoTrack: SuspendedVideoTrack? = null
@@ -377,6 +394,8 @@ object PlaybackSession : MPVLib.EventObserver {
     height: Int? = null,
     owner: Any,
     ownerIsActive: () -> Boolean = { true },
+    /** Only the player's own SurfaceView can show MediaCodec's direct output. */
+    hostsDirectOutput: Boolean = false,
   ): Boolean =
     withCore(default = false) {
       if (!ownerIsActive() || !surface.isValid) return@withCore false
@@ -384,18 +403,31 @@ object PlaybackSession : MPVLib.EventObserver {
       // Surface ownership is a renderer concern only. Full player, mini player, PiP and Activity
       // recreation all hand the same live media session between Android Surfaces. Never change
       // `vid` during that handoff or mpv can discard cached packets and refetch normal HTTP data.
-      if (_state.value.surfaceAttached && attachedSurfaceOwner !== owner) {
-        detachRendererSurfaceLocked()
+      val videoOutput = MediaCodecEmbed.outputFor(desiredVideoOutput, hostsDirectOutput)
+      val sameSurface = attachedSurface === surface && attachedVideoOutput == videoOutput
+      val replaced =
+        !sameSurface && SurfaceSwitch.canReplace(
+          buildSupported = BuildConfig.MPV_SUPPORTS_FONGMI_EXTENSIONS,
+          attached = _state.value.surfaceAttached,
+          previousOutput = attachedVideoOutput,
+          nextOutput = videoOutput,
+        ) && SurfaceSwitch.replace(surface)
+      if (!sameSurface && !replaced) {
+        if (_state.value.surfaceAttached) detachRendererSurfaceLocked()
+        MPVLib.attachSurface(surface)
       }
-      MPVLib.attachSurface(surface)
       width?.takeIf { it > 0 }?.let { resolvedWidth ->
         height?.takeIf { it > 0 }?.let { resolvedHeight ->
           MPVLib.setPropertyString("android-surface-size", "${resolvedWidth}x$resolvedHeight")
         }
       }
-      MPVLib.setOptionString("force-window", "yes")
-      MPVLib.setPropertyString("vo", desiredVideoOutput)
+      if (!sameSurface && !replaced) {
+        MPVLib.setOptionString("force-window", "yes")
+        MPVLib.setPropertyString("vo", videoOutput)
+      }
       attachedSurfaceOwner = owner
+      attachedSurface = surface
+      attachedVideoOutput = videoOutput
       updateState { it.copy(surfaceAttached = true) }
       restoreSuspendedVideoTrackLocked()
       if (deferredVideoSelectionGeneration == _state.value.generation) {
@@ -497,12 +529,12 @@ object PlaybackSession : MPVLib.EventObserver {
     appliedDolbyVisionProfile7 = profile7
   }
 
-  fun unbindSurface(owner: Any): Boolean =
+  fun unbindSurface(owner: Any, teardown: Boolean = false): Boolean =
     withCore(default = false) {
       if (attachedSurfaceOwner !== owner || !_state.value.surfaceAttached) return@withCore false
       // A Surface transition is a renderer event, not a media event. Deselecting `vid` here
       // makes mpv drop cached packets and can leave a loading video permanently at vid=no.
-      detachRendererSurfaceLocked()
+      detachRendererSurfaceLocked(teardown)
       true
     }
 
@@ -510,11 +542,17 @@ object PlaybackSession : MPVLib.EventObserver {
    * Detaches only Android's renderer resources. Surface transitions are not media lifecycle events:
    * they must not change video-track selection or disturb the live demuxer/cache.
    */
-  private fun detachRendererSurfaceLocked() {
-    runCatching { MPVLib.setPropertyString("vo", "null") }
-    runCatching { MPVLib.setOptionString("force-window", "no") }
+  private fun detachRendererSurfaceLocked(teardown: Boolean = false) {
+    // At terminal exit FongMi can drop just the swapchain with wid=0; vo=null would destroy
+    // the entire GPU device on Android's Surface callback. Stop retires it on the worker instead.
+    if (!teardown || !BuildConfig.MPV_SUPPORTS_FONGMI_EXTENSIONS) {
+      runCatching { MPVLib.setPropertyString("vo", "null") }
+      runCatching { MPVLib.setOptionString("force-window", "no") }
+    }
     runCatching { MPVLib.detachSurface() }
     attachedSurfaceOwner = null
+    attachedSurface = null
+    attachedVideoOutput = null
     updateState { it.copy(surfaceAttached = false) }
   }
 
@@ -538,6 +576,31 @@ object PlaybackSession : MPVLib.EventObserver {
       }
       restoreSuspendedVideoTrackLocked()
     }
+  }
+
+  private val teardownScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+  @Volatile private var pendingAsyncStop: kotlinx.coroutines.Job? = null
+
+  /**
+   * Terminal Activity exit must not wait for MediaCodec/demuxer teardown. A later load joins this
+   * request before proceeding, and a changed generation cannot be stopped by the old Activity.
+   */
+  @Synchronized
+  fun stopAsync(clearQueue: Boolean = true) {
+    val expectedGeneration = _state.value.generation
+    val expectedCore = eventQueue.revision
+    val expectedQueue = _queue.value
+    if (!initialized) return
+    val job = teardownScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+      nativeLock.withLock {
+        if (initialized && eventQueue.revision == expectedCore && _state.value.generation == expectedGeneration) {
+          // replaceQueue may have accepted a launch before this worker reached the lock.
+          stop(clearQueue = clearQueue && _queue.value === expectedQueue)
+        }
+      }
+    }
+    pendingAsyncStop = job
+    job.start()
   }
 
   /** Stop playback while keeping the app-scoped core ready for a later screen attachment. */
@@ -610,6 +673,9 @@ object PlaybackSession : MPVLib.EventObserver {
    * lifetime can be transferred with equivalent guarantees.
    */
   suspend fun awaitStopCompletion(timeoutMillis: Long = 3_000L): Boolean {
+    pendingAsyncStop?.let { pending ->
+      if (withTimeoutOrNull(timeoutMillis) { pending.join(); true } != true) return false
+    }
     if (_state.value.phase != PlaybackPhase.STOPPING) return true
     if (trySupersedeStopForReplacement()) return true
 
@@ -714,6 +780,7 @@ object PlaybackSession : MPVLib.EventObserver {
   }
 
   private fun destroyLocked() {
+    eventQueue.invalidate()
     AudiobookPlayback.capture()
     loadedPlaybackItem = null
     speedBeforeAudiobook = null
@@ -738,6 +805,8 @@ object PlaybackSession : MPVLib.EventObserver {
     runCatching { MPVLib.detachSurface() }
     if (attachedOsdOwner != null) runCatching { DolbyVisionDirect.detachOsdSurface() }
     attachedSurfaceOwner = null
+    attachedSurface = null
+    attachedVideoOutput = null
     attachedOsdOwner = null
     appliedDolbyVisionOutput = null
     runCatching { MPVLib.removeObserver(this) }
@@ -753,6 +822,7 @@ object PlaybackSession : MPVLib.EventObserver {
     _videoPanY.value = 0f
     initialized = false
     nativeCoreReady = false
+    eventQueue.invalidate()
     activeCoreConfigurationKey = null
     activeUserScriptsKey = null
     clearTimelinePropertiesLocked()
@@ -1403,6 +1473,30 @@ object PlaybackSession : MPVLib.EventObserver {
     }
   }
 
+  /**
+   * Selects a statistics page (see [StatisticsPages]) and saves it. Safe to repeat: the overlay is
+   * only toggled when this core's record says it is in the other state.
+   */
+  fun setStatisticsPage(page: Int) {
+    advancedPreferences.enabledStatisticsPage.set(page)
+    withReadyCore(Unit) {
+      runCatching {
+        StatisticsPages
+          .commands(
+            overlayPage = MPVLib.getPropertyString(StatisticsPages.OVERLAY_PAGE_PROPERTY)?.toIntOrNull() ?: 0,
+            consoleOpen = MPVLib.getPropertyBoolean(StatisticsPages.CONSOLE_OPEN_PROPERTY) == true,
+            page = page,
+          ).forEach { command -> MPVLib.command(*command) }
+        MPVLib.setPropertyString(StatisticsPages.OVERLAY_PAGE_PROPERTY, StatisticsPages.overlayPage(page).toString())
+      }.onFailure { error -> Log.w(TAG, "Unable to select statistics page $page", error) }
+    }
+  }
+
+  /** Puts a saved stats page back up on a core that does not show it yet. */
+  fun restoreStatisticsPage() {
+    advancedPreferences.enabledStatisticsPage.get().takeIf { it in StatisticsPages.overlayPages }?.let(::setStatisticsPage)
+  }
+
   private fun spatialAudioAppliesLocked(): Boolean =
     nativeCoreReady &&
       SpatialAudio.applies(
@@ -1480,7 +1574,9 @@ object PlaybackSession : MPVLib.EventObserver {
     registration?.let(::releaseNetworkStream)
   }
 
-  override fun eventProperty(property: String) {
+  override fun eventProperty(property: String) = dispatchNativeEvent { handleProperty(property) }
+
+  private fun handleProperty(property: String) {
     propBoolean.emit(property, null)
     propString.emit(property, null)
     propDouble.emit(property, null)
@@ -1491,7 +1587,9 @@ object PlaybackSession : MPVLib.EventObserver {
     observerSnapshot().forEach { observer -> runCatching { observer.eventProperty(property) } }
   }
 
-  override fun eventProperty(
+  override fun eventProperty(property: String, value: Long) = dispatchNativeEvent { handleProperty(property, value) }
+
+  private fun handleProperty(
     property: String,
     value: Long,
   ) {
@@ -1506,7 +1604,9 @@ object PlaybackSession : MPVLib.EventObserver {
     observerSnapshot().forEach { observer -> runCatching { observer.eventProperty(property, value) } }
   }
 
-  override fun eventProperty(
+  override fun eventProperty(property: String, value: Boolean) = dispatchNativeEvent { handleProperty(property, value) }
+
+  private fun handleProperty(
     property: String,
     value: Boolean,
   ) {
@@ -1521,7 +1621,9 @@ object PlaybackSession : MPVLib.EventObserver {
     observerSnapshot().forEach { observer -> runCatching { observer.eventProperty(property, effectiveValue) } }
   }
 
-  override fun eventProperty(
+  override fun eventProperty(property: String, value: String) = dispatchNativeEvent { handleProperty(property, value) }
+
+  private fun handleProperty(
     property: String,
     value: String,
   ) {
@@ -1529,7 +1631,9 @@ object PlaybackSession : MPVLib.EventObserver {
     observerSnapshot().forEach { observer -> runCatching { observer.eventProperty(property, value) } }
   }
 
-  override fun eventProperty(
+  override fun eventProperty(property: String, value: Double) = dispatchNativeEvent { handleProperty(property, value) }
+
+  private fun handleProperty(
     property: String,
     value: Double,
   ) {
@@ -1543,7 +1647,9 @@ object PlaybackSession : MPVLib.EventObserver {
     observerSnapshot().forEach { observer -> runCatching { observer.eventProperty(property, value) } }
   }
 
-  override fun eventProperty(
+  override fun eventProperty(property: String, value: MPVNode) = dispatchNativeEvent { handleProperty(property, value) }
+
+  private fun handleProperty(
     property: String,
     value: MPVNode,
   ) {
@@ -1551,7 +1657,9 @@ object PlaybackSession : MPVLib.EventObserver {
     observerSnapshot().forEach { observer -> runCatching { observer.eventProperty(property, value) } }
   }
 
-  override fun event(
+  override fun event(eventId: Int, data: MPVNode) = dispatchNativeEvent { handleEvent(eventId, data) }
+
+  private fun handleEvent(
     eventId: Int,
     data: MPVNode,
   ) {

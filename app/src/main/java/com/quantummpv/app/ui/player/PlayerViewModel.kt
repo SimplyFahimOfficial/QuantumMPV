@@ -6645,8 +6645,19 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     setHdrScreenMode(nextMode)
   }
 
+  /** True, with the reason shown, when [feature] cannot reach a picture MediaCodec draws directly. */
+  private fun blockedByDirectOutput(
+    @androidx.annotation.StringRes feature: Int,
+  ): Boolean {
+    if (!MediaCodecEmbed.isActive()) return false
+    playerUpdate.value =
+      PlayerUpdates.ShowText(appContext.getString(R.string.player_mediacodec_embed_unsupported, appContext.getString(feature)))
+    return true
+  }
+
   fun setHdrScreenMode(mode: HdrScreenMode) {
     if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.HDR_OUTPUT)) return
+    if (mode != HdrScreenMode.OFF && blockedByDirectOutput(R.string.ui_hdr_output)) return
     val resolvedMode =
       if (!supportsHdrMode(mode)) {
         HdrScreenMode.defaultEnabledMode
@@ -6730,6 +6741,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
 
   fun selectAnime4KMode(mode: Anime4KManager.Mode) {
     if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.ANIME4K)) return
+    if (mode != Anime4KManager.Mode.OFF && blockedByDirectOutput(R.string.pref_anime4k_title)) return
     decoderPreferences.anime4kMode.set(mode.name)
     viewModelScope.launch(Dispatchers.Default) {
       runCatching {
@@ -6820,6 +6832,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
 
   fun toggleAmbientMode() {
     if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.AMBIENT)) return
+    if (!_isAmbientEnabled.value && blockedByDirectOutput(R.string.btn_label_ambient)) return
     _isAmbientEnabled.value = !_isAmbientEnabled.value
     playerPreferences.isAmbientEnabled.set(_isAmbientEnabled.value)
     if (_isAmbientEnabled.value) {

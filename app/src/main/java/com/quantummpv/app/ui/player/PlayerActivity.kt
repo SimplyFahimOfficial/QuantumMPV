@@ -684,6 +684,7 @@ class PlayerActivity :
     setupPlayerGlass()
     setupPlayerControls()
     setupVideoTransformObserver()
+    setupDirectOutputVideoRect()
     setupMotionInterpolationObserver()
     setupAudioPlayerViewObserver()
     setupMediaSession()
@@ -1078,13 +1079,13 @@ class PlayerActivity :
 
   /** Evaluates the glass policy now and again whenever one of its inputs changes. */
   private fun setupPlayerGlass() {
-    osdOverlay.setEnabled(DolbyVisionDirect.isEnabled(decoderPreferences))
+    osdOverlay.setEnabled(DolbyVisionDirect.usesDirectOutput(decoderPreferences))
     glassRenderer.update()
     lifecycleScope.launch {
       // Direct Dolby Vision and glass both want the video Surface, and the policy lets only one have it, so the
       // overlay is decided first and the renderer re-evaluated after.
-      decoderPreferences.dolbyVisionDirect.changes().distinctUntilChanged().collect {
-        osdOverlay.setEnabled(DolbyVisionDirect.isEnabled(decoderPreferences))
+      combine(decoderPreferences.dolbyVisionDirect.changes(), decoderPreferences.mediaCodecEmbed.changes()) { _, _ -> }.collect {
+        osdOverlay.setEnabled(DolbyVisionDirect.usesDirectOutput(decoderPreferences))
         glassRenderer.update()
       }
     }
@@ -1200,12 +1201,14 @@ class PlayerActivity :
     binding.ambientBackground.visibility = if (active) View.VISIBLE else View.GONE
     if (active) {
       updateVideoAmbientPlayerBounds()
-    } else {
+    } else if (directOutputPlacement == null) {
       restoreFullSizePlayerBounds()
     }
   }
 
   private fun updateVideoAmbientPlayerBounds() {
+    // Direct output places the video view itself; the two must not fight over its size.
+    if (directOutputPlacement != null) return
     if (!isVideoAmbientPresentationActive || binding.player.visibility != View.VISIBLE) return
     val containerWidth = binding.root.width
     val containerHeight = binding.root.height
@@ -1244,6 +1247,109 @@ class PlayerActivity :
     return if (fitted > 1 && (container - fitted) % 2 != 0) fitted - 1 else fitted
   }
 
+  /**
+   * MediaCodec stretches every frame over its whole Surface, so on direct output the video only has
+   * mpv's aspect and crop once the video view covers `android-video-rect` (mpvRx 0bdd6f33). The
+   * property is unavailable on every GPU output, which gives the view its full size back.
+   */
+  private fun applyDirectOutputVideoRect(value: String?) {
+    val placement = MpvVideoRect.parse(value)?.placementIn(binding.root.width, binding.root.height)
+    if (placement == directOutputPlacement) return
+    directOutputPlacement = placement
+    player.directOutputViewport = placement?.let { binding.root.width to binding.root.height }
+    if (placement == null) {
+      restoreFullSizePlayerBounds()
+      if (isVideoAmbientPresentationActive) updateVideoAmbientPlayerBounds()
+      return
+    }
+    val params = binding.player.layoutParams as ConstraintLayout.LayoutParams
+    params.width = placement.width
+    params.height = placement.height
+    // Absolute left/top anchors retain asymmetric crop/pan and offscreen coordinates in RTL too.
+    params.startToStart = ConstraintLayout.LayoutParams.UNSET
+    params.endToEnd = ConstraintLayout.LayoutParams.UNSET
+    params.bottomToBottom = ConstraintLayout.LayoutParams.UNSET
+    params.leftToLeft = ConstraintLayout.LayoutParams.PARENT_ID
+    params.topToTop = ConstraintLayout.LayoutParams.PARENT_ID
+    params.leftMargin = placement.left
+    params.topMargin = placement.top
+    binding.player.layoutParams = params
+  }
+
+  private var directOutputPlacement: MpvVideoRect.Placement? = null
+
+  /**
+   * mpv cannot take screenshots while MediaCodec draws straight to the Surface (MediaCodec embed, a
+   * Dolby Vision track on direct output), so this copies the frame MediaCodec last queued, at
+   * [width] x [height] (mpvRx 823afc1d). With [includeSubtitles] the overlay over the picture is
+   * drawn on top. Null when the Surface could not be copied.
+   */
+  internal suspend fun captureDirectOutputFrame(
+    width: Int,
+    height: Int,
+    includeSubtitles: Boolean,
+  ): Bitmap? {
+    if (width <= 0 || height <= 0 || !binding.player.holder.surface.isValid) return null
+    val frame = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    if (!copyPixels(binding.player, frame)) {
+      frame.recycle()
+      return null
+    }
+    val overlay = osdOverlay.liveView.takeIf { includeSubtitles } ?: return frame
+    val layer = Bitmap.createBitmap(overlay.width, overlay.height, Bitmap.Config.ARGB_8888)
+    try {
+      if (!copyPixels(overlay, layer)) {
+        frame.recycle()
+        return null
+      }
+      // The overlay covers the whole player; only the part over the video view belongs to the picture.
+      run {
+        val picture = android.graphics.Rect(binding.player.left, binding.player.top, binding.player.right, binding.player.bottom)
+        android.graphics.Canvas(frame).drawBitmap(
+          layer,
+          picture,
+          android.graphics.Rect(0, 0, width, height),
+          android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG),
+        )
+      }
+    } finally {
+      layer.recycle()
+    }
+    return frame
+  }
+
+  private suspend fun copyPixels(
+    source: android.view.SurfaceView,
+    target: Bitmap,
+  ): Boolean =
+    kotlin.coroutines.suspendCoroutine { continuation ->
+      try {
+        android.view.PixelCopy.request(
+          source,
+          target,
+          { result -> continuation.resumeWith(Result.success(result == android.view.PixelCopy.SUCCESS)) },
+          android.os.Handler(android.os.Looper.getMainLooper()),
+        )
+      } catch (_: IllegalArgumentException) {
+        continuation.resumeWith(Result.success(false))
+      }
+    }
+
+  private fun setupDirectOutputVideoRect() {
+    binding.root.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+      if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop) {
+        // A resized viewport must reach mpv before it can recalculate the rectangle.
+        if (directOutputPlacement != null) player.directOutputViewport = (right - left) to (bottom - top)
+        applyDirectOutputVideoRect(PlaybackSession.propString[MediaCodecEmbed.VIDEO_RECT_PROPERTY].value)
+      }
+    }
+    lifecycleScope.launch {
+      repeatOnLifecycle(Lifecycle.State.STARTED) {
+        PlaybackSession.propString[MediaCodecEmbed.VIDEO_RECT_PROPERTY].collect(::applyDirectOutputVideoRect)
+      }
+    }
+  }
+
   private fun restoreFullSizePlayerBounds() {
     val params = binding.player.layoutParams as ConstraintLayout.LayoutParams
     if (params.width == ViewGroup.LayoutParams.MATCH_PARENT &&
@@ -1253,6 +1359,13 @@ class PlayerActivity :
     }
     params.width = ViewGroup.LayoutParams.MATCH_PARENT
     params.height = ViewGroup.LayoutParams.MATCH_PARENT
+    params.startToStart = ConstraintLayout.LayoutParams.PARENT_ID
+    params.endToEnd = ConstraintLayout.LayoutParams.PARENT_ID
+    params.topToTop = ConstraintLayout.LayoutParams.PARENT_ID
+    params.bottomToBottom = ConstraintLayout.LayoutParams.PARENT_ID
+    params.leftToLeft = ConstraintLayout.LayoutParams.UNSET
+    params.leftMargin = 0
+    params.topMargin = 0
     binding.player.layoutParams = params
   }
 
@@ -1311,7 +1424,7 @@ class PlayerActivity :
 
             // The overlay Surface is a sibling of the zoomed video view, so its subtitles already keep their
             // window-relative size and position; compensating would shrink and shift them.
-            val subtitlesOnOverlay = DolbyVisionDirect.isEnabled(decoderPreferences)
+            val subtitlesOnOverlay = DolbyVisionDirect.usesDirectOutput(decoderPreferences)
             if (scaleByWindow && !subtitlesOnOverlay && (scale != 1f || panX != 0f || panY != 0f)) {
               val compensatedSubScale = (baseSubScale / scale).coerceIn(0.05f, 10f)
               val compensatedSecondarySubScale = (baseSecondarySubScale / scale).coerceIn(0.05f, 10f)
@@ -1683,7 +1796,7 @@ class PlayerActivity :
     runCatching { PlaybackSession.removeObserver(playerObserver) }
       .onFailure { e -> Log.e(TAG, "Error removing MPV observer", e) }
 
-    runCatching { player.releaseSurface() }
+    runCatching { player.releaseSurface(teardown = ownsPlaybackSession && !keepBackgroundPlaybackAlive) }
       .onFailure { e -> Log.e(TAG, "Error releasing MPV surface", e) }
 
     if (!ownsPlaybackSession) {
@@ -1696,7 +1809,7 @@ class PlayerActivity :
       MediaPlaybackService.prepareForMpvShutdown()
       if (!pipDismissalCommitted) {
         endBackgroundPlayback()
-        PlaybackSession.stop(clearQueue = true)
+        PlaybackSession.stopAsync(clearQueue = true)
       }
     } else {
       PlaybackSession.markBackground()

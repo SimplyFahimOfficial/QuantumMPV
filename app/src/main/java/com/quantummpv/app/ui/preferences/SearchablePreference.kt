@@ -14,6 +14,7 @@ import com.quantummpv.app.BuildConfig
 import com.quantummpv.app.R
 import com.quantummpv.app.presentation.Screen
 import com.quantummpv.app.ui.player.DolbyVisionDirect
+import com.quantummpv.app.ui.player.MediaCodecEmbed
 import java.text.Normalizer
 import kotlin.math.abs
 import kotlin.math.min
@@ -816,6 +817,17 @@ object SearchablePreferences {
           SearchablePreference(
             titleRes = R.string.pref_decoder_vulkan_import_title,
             keywords = listOf("vulkan", "import", "direct", "compute", "fragment"),
+            category = "Decoder",
+            screen = DecoderPreferencesScreen,
+          ),
+        )
+      }
+      if (MediaCodecEmbed.isBuildSupported) {
+        add(
+          SearchablePreference(
+            titleRes = R.string.pref_decoder_mediacodec_embed_title,
+            summaryRes = R.string.pref_decoder_mediacodec_embed_summary,
+            keywords = listOf("mediacodec", "embed", "direct", "decoder", "power", "battery", "passthrough"),
             category = "Decoder",
             screen = DecoderPreferencesScreen,
           ),

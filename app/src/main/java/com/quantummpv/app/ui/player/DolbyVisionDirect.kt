@@ -14,6 +14,8 @@ import android.media.MediaFormat
 import android.view.Surface
 import com.quantummpv.app.BuildConfig
 import com.quantummpv.app.preferences.DecoderPreferences
+import com.quantummpv.app.preferences.MpvConfigControlledFeatures
+import com.quantummpv.app.preferences.MpvConfigOverridePolicy
 import `is`.xyz.mpv.MPVLib
 import java.lang.reflect.Method
 
@@ -50,6 +52,14 @@ internal object DolbyVisionDirect {
     get() = isBuildSupported && hasDolbyVisionDecoder
 
   fun isEnabled(preferences: DecoderPreferences): Boolean = isSupported && preferences.dolbyVisionDirect.get()
+
+  /**
+   * Whether the player mounts the overlay Surface and leaves the video SurfaceView to MediaCodec: for
+   * direct Dolby Vision tracks, and for every video with MediaCodec embed.
+   */
+  fun usesDirectOutput(preferences: DecoderPreferences): Boolean =
+    isEnabled(preferences) ||
+      MediaCodecEmbed.isRequested(preferences, MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.HARDWARE_DECODER))
 
   fun attachOsdSurface(surface: Surface) {
     attachMethod?.invoke(MPVLib, surface)

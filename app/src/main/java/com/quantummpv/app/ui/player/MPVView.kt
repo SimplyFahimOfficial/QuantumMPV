@@ -123,12 +123,12 @@ class MPVView(
     return result
   }
 
-  fun releaseSurface() {
+  fun releaseSurface(teardown: Boolean = false) {
     holder.removeCallback(this)
     if (isSurfaceReady || PlaybackSession.state.value.surfaceAttached) {
       isSurfaceReady = false
-      PlaybackSession.unbindSurface(this)
-      PlaybackSession.unbindSurface(externalOwner)
+      PlaybackSession.unbindSurface(this, teardown)
+      PlaybackSession.unbindSurface(externalOwner, teardown)
     }
   }
 
@@ -265,12 +265,15 @@ class MPVView(
     PlaybackSession.setOptionString("profile", profile)
     val backend = selectRenderBackend()
     val useVulkan = backend.gpuApi == "vulkan"
-    val hwdecMode = preferredHwdecMode(useVulkan)
+    val mediaCodecEmbed = backend.vo == MediaCodecEmbed.VO
+    // Only decoding without a copy can feed MediaCodec's own output.
+    val hwdecMode = if (mediaCodecEmbed) Decoder.HWPlus.value else preferredHwdecMode(useVulkan)
     PlaybackSession.setVideoOutput(backend.vo)
     PlaybackSession.setOptionString("gpu-api", backend.gpuApi)
     PlaybackSession.setOptionString("gpu-context", backend.gpuContext)
 
-    val hdrScreenOutputEnabled = decoderPreferences.hdrScreenOutput.get()
+    // HDR modes, shaders and filters are steps of mpv's renderer, which direct output skips.
+    val hdrScreenOutputEnabled = decoderPreferences.hdrScreenOutput.get() && !mediaCodecEmbed
     val hdrScreenMode =
       if (!hdrScreenOutputEnabled) {
         HdrScreenMode.OFF
@@ -310,7 +313,7 @@ class MPVView(
       PlaybackSession.setOptionString("demuxer-dovi-profile7", decoderPreferences.doviProfile7.get().mpvValueFor(directOutput = false))
     }
 
-    if (decoderPreferences.useYUV420P.get()) {
+    if (decoderPreferences.useYUV420P.get() && !mediaCodecEmbed) {
       PlaybackSession.setOptionString("vf", "format=yuv420p")
     }
     val logLevel = if (advancedPreferences.verboseLogging.get()) "v" else "warn"
@@ -385,7 +388,7 @@ class MPVView(
     }
 
     // Anime4K shader initialization (MUST be in initOptions, not after file load!)
-    if (!MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.ANIME4K)) {
+    if (!mediaCodecEmbed && !MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.ANIME4K)) {
       applyAnime4KShaders(backend.vo, backend.gpuApi)
     }
     // HDR Toys shaders (loaded after Anime4K so they append in the correct order)
@@ -424,18 +427,14 @@ class MPVView(
 
     applyOsdSafeAreaMargins()
 
-    when (decoderPreferences.debanding.get()) {
+    when (decoderPreferences.debanding.get().takeUnless { selectRenderBackend().vo == MediaCodecEmbed.VO }) {
+      null -> {}
       Debanding.None -> {}
       Debanding.CPU -> PlaybackSession.command("vf", "add", "@deband:gradfun=radius=12")
       Debanding.GPU -> PlaybackSession.setOptionString("deband", "yes")
     }
 
-    advancedPreferences.enabledStatisticsPage.get().let {
-      if (it in 1..5) {
-        PlaybackSession.command("script-binding", "stats/display-stats-toggle")
-        PlaybackSession.command("script-binding", "stats/display-page-$it")
-      }
-    }
+    PlaybackSession.restoreStatisticsPage()
   }
 
   fun applyOsdSafeAreaMargins(insets: WindowInsetsCompat? = null) {
@@ -492,12 +491,27 @@ class MPVView(
     width: Int,
     height: Int,
   ) {
-    PlaybackSession.resizeSurface(width, height, owner = this)
+    val (reportedWidth, reportedHeight) = directOutputViewport ?: (width to height)
+    PlaybackSession.resizeSurface(reportedWidth, reportedHeight, owner = this)
     applyFrameRate()
   }
 
+  /**
+   * The player's size while direct output moves and resizes this view: mpv's viewport must stay the
+   * whole player (`android-video-rect` is relative to it), not the Surface that shows the picture.
+   */
+  internal var directOutputViewport: Pair<Int, Int>? = null
+    set(value) {
+      if (field == value) return
+      field = value
+      val (reportedWidth, reportedHeight) = value ?: (width to height)
+      if (isSurfaceReady && !externalSurface) PlaybackSession.resizeSurface(reportedWidth, reportedHeight, owner = this)
+    }
+
   override fun surfaceCreated(holder: android.view.SurfaceHolder) {
-    isSurfaceReady = PlaybackSession.bindSurface(holder.surface, width, height, this)
+    val (reportedWidth, reportedHeight) = directOutputViewport ?: (width to height)
+    isSurfaceReady =
+      PlaybackSession.bindSurface(holder.surface, reportedWidth, reportedHeight, this, hostsDirectOutput = true)
     applyFrameRate()
     post {
       if (isSurfaceReady && holder.surface.isValid) {
@@ -844,6 +858,14 @@ class MPVView(
     )
 
   private fun selectRenderBackend(ignoreForcedOpenGlFallback: Boolean = false): RenderBackendSelection {
+    if (MediaCodecEmbed.isRequested(decoderPreferences, MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.HARDWARE_DECODER))) {
+      return RenderBackendSelection(
+        vo = MediaCodecEmbed.VO,
+        gpuApi = "opengl",
+        gpuContext = "android",
+        reason = "MediaCodec embed: the decoder draws straight to the Surface",
+      )
+    }
     val anime4kEnabled =
       decoderPreferences.enableAnime4K.get() &&
         (decoderPreferences.anime4kMode.get() != "OFF")

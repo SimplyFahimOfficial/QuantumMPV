@@ -26,6 +26,12 @@ class DecoderPreferences(
 
   /** FongMi build only: let MediaCodec render Dolby Vision directly, with subtitles on an overlay. Off by default. */
   val dolbyVisionDirect = preferenceStore.getBoolean("dolby_vision_direct", false)
+
+  /**
+   * FongMi build only: MediaCodec draws frames straight to the screen (vo=mediacodec_embed).
+   * Experimental and off by default: shaders, HDR modes, filters and live glass do not apply to it.
+   */
+  val mediaCodecEmbed = preferenceStore.getBoolean("mediacodec_embed", false)
   val vulkanFrameImport = preferenceStore.getEnum("vulkan_frame_import", VulkanFrameImport.Auto)
   val doviProfile7 = preferenceStore.getEnum("dovi_profile7", DolbyVisionProfile7.Automatic)
 

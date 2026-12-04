@@ -19,6 +19,7 @@ import com.quantummpv.app.BuildConfig
 import com.quantummpv.app.R
 import com.quantummpv.app.presentation.components.PlayerSheet
 import com.quantummpv.app.ui.player.Decoder
+import com.quantummpv.app.ui.player.MediaCodecEmbed
 import com.quantummpv.app.ui.player.MotionUiState
 import com.quantummpv.app.ui.player.PlaybackSession
 import com.quantummpv.app.ui.player.RendererBackendPolicy
@@ -40,13 +41,17 @@ fun DecodersSheet(
       buildSupportsMediaCodecVulkan = BuildConfig.MPV_SUPPORTS_MEDIACODEC_VULKAN,
     )
 
+  // MediaCodec's own output only takes frames decoded without a copy.
+  val videoOutput by PlaybackSession.propString["current-vo"].collectAsState()
+  val directOutput = videoOutput == MediaCodecEmbed.VO
+
   PlayerSheet(onDismissRequest) {
     LazyColumn {
       items(Decoder.entries.minusElement(Decoder.Auto), key = { it.name }) { decoder ->
         AudioTrackRow(
           title = stringResource(R.string.player_sheets_decoder_formatted, decoder.title, decoder.value),
           isSelected = selectedDecoder == decoder,
-          enabled = decoder != Decoder.HWPlus || directMediaCodecAllowed,
+          enabled = if (directOutput) decoder == Decoder.HWPlus else decoder != Decoder.HWPlus || directMediaCodecAllowed,
           onClick = { onSelect(decoder) },
         )
       }

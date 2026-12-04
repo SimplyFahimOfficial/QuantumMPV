@@ -19,7 +19,9 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import com.quantummpv.app.preferences.PlayerPreferences
+import com.quantummpv.app.ui.player.MediaCodecEmbed
 import com.quantummpv.app.ui.player.PlaybackSession
+import com.quantummpv.app.ui.player.PlayerActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -90,9 +92,14 @@ object ScreenshotSaver {
             positionSeconds = PlaybackSession.getPropertyDouble("time-pos") ?: 0.0,
           )
         val tempFile =
-          captureNative(context, settings, includeSubtitles)
-            ?: captureWithAndroidFallback(context, settings, includeSubtitles)
-            ?: error("mpv does not support ${settings.format.title} format on this device")
+          if (MediaCodecEmbed.isActive()) {
+            captureDirectOutput(context, settings, includeSubtitles)
+              ?: error("The picture could not be copied from the hardware decoder's output")
+          } else {
+            captureNative(context, settings, includeSubtitles)
+              ?: captureWithAndroidFallback(context, settings, includeSubtitles)
+              ?: error("mpv does not support ${settings.format.title} format on this device")
+          }
 
         saveToPictures(context, tempFile, displayName, settings.format).also {
           tempFile.delete()
@@ -119,6 +126,52 @@ object ScreenshotSaver {
     PlaybackSession.command("screenshot-to-file", tempFile.absolutePath, if (includeSubtitles) "subtitles" else "video")
     return awaitScreenshotFile(tempFile)
   }
+
+  /**
+   * MediaCodec's own output (MediaCodec embed, Dolby Vision direct) has no mpv screenshot support,
+   * so the frame is copied from the video Surface at the video's native size (mpvRx 823afc1d).
+   */
+  private suspend fun captureDirectOutput(
+    context: Context,
+    settings: ScreenshotSettings,
+    includeSubtitles: Boolean,
+  ): File? {
+    val activity = context.findPlayerActivity() ?: return null
+    val (width, height) = directOutputFrameSize(
+      width = PlaybackSession.getPropertyInt("video-params/dw") ?: PlaybackSession.getPropertyInt("width"),
+      height = PlaybackSession.getPropertyInt("video-params/dh") ?: PlaybackSession.getPropertyInt("height"),
+      rotate = PlaybackSession.getPropertyInt("video-params/rotate"),
+    ) ?: return null
+    val bitmap =
+      withContext(Dispatchers.Main) { activity.captureDirectOutputFrame(width, height, includeSubtitles) } ?: return null
+    val output = File(context.cacheDir, "mpvrx_snapshot_direct.${settings.format.extension}")
+    output.delete()
+    try {
+      output.outputStream().use { stream ->
+        if (!bitmap.compress(settings.compressFormat(), settings.compressQuality(), stream)) return null
+      }
+    } finally {
+      bitmap.recycle()
+    }
+    return output.takeIf { it.exists() && it.length() > 0L }
+  }
+
+  /** The displayed size of the video: its display dimensions, swapped for a quarter-turn rotation. */
+  internal fun directOutputFrameSize(
+    width: Int?,
+    height: Int?,
+    rotate: Int?,
+  ): Pair<Int, Int>? {
+    if (width == null || height == null || width <= 0 || height <= 0) return null
+    return if ((rotate ?: 0) % 180 != 0) height to width else width to height
+  }
+
+  private tailrec fun Context.findPlayerActivity(): PlayerActivity? =
+    when (this) {
+      is PlayerActivity -> this
+      is android.content.ContextWrapper -> baseContext.findPlayerActivity()
+      else -> null
+    }
 
   /**
    * mpv encodes the screenshot on its own playloop, so the command returning says nothing about the

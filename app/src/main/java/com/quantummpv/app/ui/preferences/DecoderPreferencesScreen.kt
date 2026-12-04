@@ -65,6 +65,7 @@ import com.quantummpv.app.ui.icons.Icons
 import com.quantummpv.app.ui.player.Debanding
 import com.quantummpv.app.ui.player.DolbyVisionDirect
 import com.quantummpv.app.ui.player.MPVProfile
+import com.quantummpv.app.ui.player.MediaCodecEmbed
 import com.quantummpv.app.ui.player.MotionAvailability
 import com.quantummpv.app.ui.player.MotionInterpolation
 import com.quantummpv.app.ui.preferences.components.SwitchPreference
@@ -357,6 +358,36 @@ object DecoderPreferencesScreen : Screen {
                   )
                 },
               )
+
+              if (MediaCodecEmbed.isBuildSupported) {
+                PreferenceDivider()
+
+                val mediaCodecEmbed by preferences.mediaCodecEmbed.collectAsState()
+                val hardwareDecoding by preferences.tryHWDecoding.collectAsState()
+                SwitchPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_decoder_mediacodec_embed_title),
+                  value = mediaCodecEmbed,
+                  // Off is always reachable.
+                  enabled = mediaCodecEmbed || (hardwareDecoding && !decoderConfigOwned),
+                  onValueChange = { preferences.mediaCodecEmbed.set(it) },
+                  title = { Text(stringResource(R.string.pref_decoder_mediacodec_embed_title)) },
+                  summary = {
+                    Column {
+                      Text(
+                        stringResource(R.string.pref_decoder_mediacodec_embed_summary),
+                        color = MaterialTheme.colorScheme.outline,
+                      )
+                      if (!hardwareDecoding) {
+                        Text(
+                          stringResource(R.string.pref_decoder_mediacodec_embed_needs_hw),
+                          color = MaterialTheme.colorScheme.error,
+                          style = MaterialTheme.typography.bodySmall,
+                        )
+                      }
+                    }
+                  },
+                )
+              }
 
               if (DolbyVisionDirect.isSupported) {
                 PreferenceDivider()
