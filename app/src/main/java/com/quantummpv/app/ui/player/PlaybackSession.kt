@@ -1125,7 +1125,8 @@ object PlaybackSession : MPVLib.EventObserver {
       val pause = command.takeIf { it.size == 3 && it[0] == "set" && it[1] == "pause" }?.let { it[2] == "yes" }
       if (pause != null) {
         desiredPaused = pause
-        if (playbackTransitionStartHold) {
+        // mpv stays paused while loading and during the start hold; whoever ends that applies this.
+        if (_state.value.phase == PlaybackPhase.LOADING || playbackTransitionStartHold) {
           updateState { it.copy(paused = pause) }
           propBoolean.emit("pause", pause)
           return@withCore null
@@ -1611,6 +1612,8 @@ object PlaybackSession : MPVLib.EventObserver {
                       "event=${runCatching { data.toJson() }.getOrDefault("unavailable")}",
                   )
                 }
+                // The file is gone, so nothing is left to start.
+                playbackTransitionStartHold = false
                 updateState {
                   it.copy(
                     phase = if (isFailure) PlaybackPhase.ERROR else PlaybackPhase.IDLE,
@@ -1824,7 +1827,7 @@ object PlaybackSession : MPVLib.EventObserver {
             return@withLock
           }
           clearPlaybackTransitionAudioGuardLocked(restoreMute = true)
-          if (_state.value.phase != PlaybackPhase.STOPPING) {
+          if (_state.value.phase == PlaybackPhase.READY || _state.value.phase == PlaybackPhase.BACKGROUND) {
             runCatching { MPVLib.setPropertyBoolean("pause", desiredPaused) }
           }
         }

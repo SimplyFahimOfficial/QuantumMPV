@@ -154,7 +154,7 @@ with TemporaryDirectory() as temporary:
 import struct
 
 
-def fake_elf(payload: bytes, debug: bool, bits: int = 64, dynamic_link: int = 2) -> bytes:
+def fake_elf(payload: bytes, debug: bool, bits: int = 64, dynamic_link: int = 2, dynstr_offset: int = 0) -> bytes:
     """One PT_LOAD segment plus .dynamic, .dynstr, optionally .debug_info, and .shstrtab headers."""
     wide = bits == 64
     header_size, program_size = (0x40, 0x38) if wide else (0x34, 0x20)
@@ -169,7 +169,7 @@ def fake_elf(payload: bytes, debug: bool, bits: int = 64, dynamic_link: int = 2)
     sections = [
         bytes(0x40 if wide else 0x28),
         section(6, 3, header_size + program_size, 1, link=dynamic_link),  # .dynamic, allocated
-        section(3, 2, header_size + program_size, len(payload)),  # .dynstr, allocated
+        section(3, 2, dynstr_offset or header_size + program_size, len(payload)),  # .dynstr, allocated
     ]
     if debug:
         sections.append(section(1, 0, loaded_size, 0))
@@ -198,7 +198,9 @@ for bits in (64, 32):
     assert not verifier.same_native_code(fake_elf(b'native c0de', debug=False, bits=bits), unstripped), 'changed code was accepted'
     # The linker reads DT_NEEDED names through the dynamic section header's link, outside any segment.
     relinked = fake_elf(b'native code', debug=False, bits=bits, dynamic_link=3)
-    assert not verifier.same_native_code(relinked, unstripped), 'a repointed dynamic string table was accepted'
+    assert not verifier.same_native_code(relinked, unstripped), 'a relinked dynamic section was accepted'
+    moved = fake_elf(b'native code', debug=False, bits=bits, dynstr_offset=0x4000)
+    assert not verifier.same_native_code(moved, unstripped), 'a repointed dynamic string table was accepted'
     assert not verifier.same_native_code(stripped[:0x60], unstripped), 'a truncated library was accepted'
     assert verifier.has_debug_info(unstripped) and not verifier.has_debug_info(stripped)
 assert not verifier.same_native_code(b'not an elf', b'another blob')
