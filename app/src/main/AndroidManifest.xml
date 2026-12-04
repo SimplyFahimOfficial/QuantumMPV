@@ -469,6 +469,11 @@
                 <data android:host="*" />
                 <data android:pathPattern=".*\\.torrent" />
                 <data android:pathPattern=".*\\..*\\.torrent" />
+                <data android:pathPattern=".*\\..*\\..*\\.torrent" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.torrent" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\.torrent" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\.torrent" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\.torrent" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
@@ -479,11 +484,22 @@
             </intent-filter>
         </activity>
 
+        <!-- singleTop, not singleTask: a launch must never finish a player opened above it. -->
         <activity
             android:name=".ui.cast.CastRemoteControllerActivity"
             android:exported="false"
-            android:launchMode="singleTask"
+            android:launchMode="singleTop"
             android:theme="@style/Theme.QuantumMPV" />
+        <!-- What the Cast notification and media controls open. The Cast SDK clears its notification
+             target's task, so this one must not share the player's task; it forwards to
+             CastRemoteControllerActivity. -->
+        <activity
+            android:name=".ui.cast.CastNotificationActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
         <activity
             android:name=".ui.cast.CastExpandedControlsActivity"
             android:exported="false"
