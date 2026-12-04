@@ -162,3 +162,12 @@ These come from the native side and could not be exercised here (no device or em
   QuantumMPV's own checksum-verified Go Noto fallback and `sub-fonts-dir` are unchanged.
 - AudioTrack is paused without flushing and passthrough is fixed (1.1.8.5); decomposed Hangul in subtitles is
   composed (1.1.8.9); libmysofa and LittleCMS2 are linked (1.1.1, 1.1.3).
+- FFmpeg n9.1 rejects the `ICY 200 OK` status line of SHOUTcast v1 servers. Those stations play through the
+  app's loopback relay (`IcyCompatibilityProxy`, see the synchronization inventory); nothing native changed.
+
+Options checked in the `arm64-v8a` `libmpv.so` of all three AARs before the app started using them:
+`sub-back-radius` (rounded subtitle background boxes) and `sub-scale-with-window` are present in standard,
+no-Vulkan and FongMi. `motion-interpolation`, `android-vulkan-aimagereader-backend` and `demuxer-dovi-profile7`
+exist only in the FongMi library, and the app sets them only behind `BuildConfig.MPV_SUPPORTS_FONGMI_EXTENSIONS`.
+`vo=mediacodec_embed` exists in all three, but the app offers it only on FongMi, whose OSD overlay Surface
+carries the subtitles.
