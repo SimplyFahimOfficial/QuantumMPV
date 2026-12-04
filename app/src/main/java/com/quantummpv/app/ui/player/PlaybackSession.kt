@@ -338,7 +338,9 @@ object PlaybackSession : MPVLib.EventObserver {
     cache: PlaybackProperty<T>,
     property: String,
   ): T? =
-    if (nativeCoreReady && property !in unreportedWrites && Looper.myLooper() === Looper.getMainLooper()) {
+    // initialized is set only after the new core re-observed every property, so no value from a
+    // previous core can be returned while postInitOptions runs.
+    if (initialized && nativeCoreReady && property !in unreportedWrites && Looper.myLooper() === Looper.getMainLooper()) {
       cache.cachedValue(property)
     } else {
       null
