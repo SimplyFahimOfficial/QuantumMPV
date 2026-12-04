@@ -10,9 +10,11 @@
 package com.quantummpv.app.ui.player
 
 import android.content.Context
+import android.hardware.display.DisplayManager
 import android.os.Environment
 import android.util.AttributeSet
 import android.util.Log
+import android.view.Display
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.Surface
@@ -269,24 +271,19 @@ class MPVView(
     PlaybackSession.setOptionString("gpu-context", backend.gpuContext)
 
     val hdrScreenOutputEnabled = decoderPreferences.hdrScreenOutput.get()
-    val isLinearAvailable = useVulkan && backend.vo == "gpu-next"
     val hdrScreenMode =
       if (!hdrScreenOutputEnabled) {
         HdrScreenMode.OFF
       } else {
-        val mode = decoderPreferences.hdrScreenMode.get()
-        if (mode == HdrScreenMode.LINEAR && !isLinearAvailable) {
-          HdrScreenMode.defaultEnabledMode
-        } else {
-          mode
-        }
+        decoderPreferences.hdrScreenMode.get().resolveForRenderer(backend.vo, backend.gpuApi)
       }
-    val hdrPipelineReady = hdrScreenMode != HdrScreenMode.LINEAR || isLinearAvailable
+    val hdrPipelineReady = hdrScreenMode.isSupportedBy(backend.vo, backend.gpuApi)
     if (!MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.HDR_OUTPUT)) {
       applyHdrScreenOutputOptions(
         mode = hdrScreenMode,
         pipelineReady = hdrPipelineReady,
         boostSdrToHdr = decoderPreferences.boostSdrToHdr.get(),
+        displayPeakNits = hdrToysDisplayPeakNits(context),
       )
     }
 
@@ -381,6 +378,11 @@ class MPVView(
     // This prevents timing jitter when the display refresh rate doesn't perfectly
     // match the video frame rate (e.g., 24fps content on 60Hz display).
     PlaybackSession.setOptionString("video-sync", "audio")
+    // FongMi's GPU motion core needs gpu-next on Vulkan and display sync; every other start keeps
+    // the defaults above. Changes after startup come from MotionInterpolationController.
+    MotionInterpolation.startupOptions(context, decoderPreferences, backend.vo, backend.gpuApi).forEach { (name, value) ->
+      PlaybackSession.setOptionString(name, value)
+    }
 
     // Anime4K shader initialization (MUST be in initOptions, not after file load!)
     if (!MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.ANIME4K)) {
@@ -509,14 +511,17 @@ class MPVView(
     PlaybackSession.unbindSurface(this)
   }
 
-  private fun applyFrameRate() {
+  /** Asks the display for the video's frame rate, or the motion target while interpolation runs. */
+  internal fun applyFrameRate() {
     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-      val fps = PlaybackSession.getPropertyDouble("container-fps") ?: 0.0
+      val content = PlaybackSession.getPropertyDouble("container-fps")?.takeIf { it > 0.0 }
+      val motionTarget = motionInterpolationTargetFps()
+      val fps = if (motionTarget > 0) MotionInterpolation.surfaceFrameRate(motionTarget, content) else content?.toFloat()
       val liveSurface = if (externalSurface) externalSurfaceValid else holder?.surface
-      if (fps > 0.0 && liveSurface?.isValid == true) {
+      if (fps != null && liveSurface?.isValid == true) {
         try {
           liveSurface.setFrameRate(
-            fps.toFloat(),
+            fps,
             android.view.Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
           )
         } catch (e: Exception) {
@@ -524,6 +529,36 @@ class MPVView(
         }
       }
     }
+  }
+
+  private fun motionInterpolationTargetFps(): Int =
+    if (MotionInterpolation.isBuildSupported) PlaybackSession.getPropertyInt(MotionInterpolation.OPTION) ?: 0 else 0
+
+  /** mpv cannot query Android's refresh rate; keep display sync in step with mode switches. */
+  private val displayListener =
+    object : DisplayManager.DisplayListener {
+      override fun onDisplayAdded(displayId: Int) = Unit
+
+      override fun onDisplayRemoved(displayId: Int) = Unit
+
+      override fun onDisplayChanged(displayId: Int) {
+        if (displayId != Display.DEFAULT_DISPLAY || isExiting || motionInterpolationTargetFps() <= 0) return
+        MotionInterpolation.displayFpsOverride(context)?.let { PlaybackSession.setOptionString("display-fps-override", it) }
+      }
+    }
+
+  override fun onAttachedToWindow() {
+    super.onAttachedToWindow()
+    if (MotionInterpolation.isBuildSupported) {
+      context.getSystemService(DisplayManager::class.java)?.registerDisplayListener(displayListener, handler)
+    }
+  }
+
+  override fun onDetachedFromWindow() {
+    if (MotionInterpolation.isBuildSupported) {
+      context.getSystemService(DisplayManager::class.java)?.unregisterDisplayListener(displayListener)
+    }
+    super.onDetachedFromWindow()
   }
 
   private val observedProps =
@@ -538,6 +573,7 @@ class MPVView(
       "video-params/w" to MPVLib.MpvFormat.MPV_FORMAT_INT64,
       "video-params/h" to MPVLib.MpvFormat.MPV_FORMAT_INT64,
       "container-fps" to MPVLib.MpvFormat.MPV_FORMAT_DOUBLE,
+      SpatialAudio.CHANNEL_COUNT_PROPERTY to MPVLib.MpvFormat.MPV_FORMAT_INT64,
       "eof-reached" to MPVLib.MpvFormat.MPV_FORMAT_FLAG,
       // Track rows are exposed through PlaybackSession.propNode["track-list"]. Without an
       // explicit node observation, subtitle/audio lists stay at their previous file's snapshot

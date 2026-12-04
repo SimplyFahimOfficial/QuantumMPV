@@ -22,6 +22,7 @@ import com.quantummpv.app.data.network.proxy.NetworkStreamingProxy
 import com.quantummpv.app.data.network.proxy.XtreamStreamingProxy
 import com.quantummpv.app.domain.network.NetworkPlaybackUri
 import com.quantummpv.app.domain.network.XtreamPlaybackUri
+import com.quantummpv.app.preferences.AudioPreferences
 import com.quantummpv.app.preferences.DecoderPreferences
 import com.quantummpv.app.preferences.MpvConfigOverridePolicy
 import com.quantummpv.app.utils.media.HttpUtils
@@ -192,6 +193,7 @@ object PlaybackSession : MPVLib.EventObserver {
   private var appliedDolbyVisionOutput: String? = null
   private var appliedDolbyVisionProfile7: String? = null
   private val decoderPreferences by lazy { GlobalContext.get().get<DecoderPreferences>() }
+  private val audioPreferences by lazy { GlobalContext.get().get<AudioPreferences>() }
   private var activeNetworkStream: NetworkStreamRegistration? = null
   private val auxiliaryNetworkStreams = linkedMapOf<String, NetworkStreamRegistration>()
   private var suspendedVideoTrack: SuspendedVideoTrack? = null
@@ -1392,7 +1394,32 @@ object PlaybackSession : MPVLib.EventObserver {
         resetActiveAmbientScaleLocked()
         activeAmbientShaderPaths.clear()
       }
-      MPVLib.setPropertyString(property, value)
+      // The player rewrites the whole audio filter chain; the session's widening filter rides along.
+      val effectiveValue = if (property == "af") SpatialAudio.withFilter(value, spatialAudioAppliesLocked()) else value
+      MPVLib.setPropertyString(property, effectiveValue)
+    }
+  }
+
+  private fun spatialAudioAppliesLocked(): Boolean =
+    nativeCoreReady &&
+      SpatialAudio.applies(
+        enabled = audioPreferences.spatialAudio.get(),
+        channels = audioPreferences.audioChannels.get(),
+        sourceChannelCount = MPVLib.getPropertyInt(SpatialAudio.CHANNEL_COUNT_PROPERTY),
+        audioChannelsOption = MPVLib.getPropertyString("audio-channels"),
+        audioFormats = listOf("audio-params/format", "audio-out-params/format").map(MPVLib::getPropertyString),
+      )
+
+  /** Adds or removes the stereo widening filter after the setting, the track or the file changed. */
+  fun refreshSpatialAudio() {
+    if (MpvConfigOverridePolicy.isOwnedByMpvConf("af")) return
+    withReadyCore(Unit) {
+      runCatching {
+        val present = SpatialAudio.isIn(MPVLib.getPropertyString("af"))
+        val wanted = spatialAudioAppliesLocked()
+        if (wanted && !present) MPVLib.command("af", "add", SpatialAudio.FILTER)
+        if (!wanted && present) MPVLib.command("af", "remove", "@${SpatialAudio.LABEL}")
+      }.onFailure { error -> Log.w(TAG, "Unable to update spatial audio", error) }
     }
   }
 
@@ -1472,6 +1499,7 @@ object PlaybackSession : MPVLib.EventObserver {
     }
     propLong.emit(property, value)
     propInt.emit(property, value.toInt())
+    if (property == SpatialAudio.CHANNEL_COUNT_PROPERTY) refreshSpatialAudio()
     observerSnapshot().forEach { observer -> runCatching { observer.eventProperty(property, value) } }
   }
 
@@ -1540,6 +1568,8 @@ object PlaybackSession : MPVLib.EventObserver {
               // Once the new file has started, do not let this marker affect a later genuine stop.
               supersededStopGeneration = 0L
             }
+            // The next file may not be stereo; its channel count puts the widening filter back.
+            refreshSpatialAudio()
             true
           }
           MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED -> {

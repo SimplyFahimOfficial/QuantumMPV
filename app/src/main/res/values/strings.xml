@@ -359,6 +359,8 @@
   <string name="pref_audio_pitch_correction_summary">Prevents the audio from becoming high-pitched at faster speeds and low-pitched at slower speeds</string>
   <string name="pref_audio_volume_normalization_title">Volume normalization</string>
   <string name="pref_audio_volume_normalization_summary">Automatically adjust audio volume to maintain consistent loudness levels</string>
+  <string name="pref_audio_spatial_title">Spatial audio</string>
+  <string name="pref_audio_spatial_summary">Widen stereo sound for headphones and small speakers. Applies to two-channel audio only; surround and passthrough are left untouched.</string>
   <string name="pref_audio_drc_title">Dynamic range compression (DRC)</string>
   <string name="pref_audio_drc_summary">Compress audio dynamic range to boost quiet dialogue and tame loud sounds</string>
   <string name="pref_audio_effects">Audio processing</string>
@@ -1267,6 +1269,9 @@
   <string name="hdr_mode_bt2020_description">BT.2020 / BT.1886 conversion using hdr-toys gamut mapping</string>
   <string name="hdr_mode_linear">Linear HDR</string>
   <string name="hdr_mode_linear_short">Linear</string>
+  <string name="hdr_mode_linear_passthrough">Linear Passthrough (hdr-toys)</string>
+  <string name="hdr_mode_linear_passthrough_short">Passthrough</string>
+  <string name="hdr_mode_linear_passthrough_description">Sends PQ HDR to an HDR display, tone mapped to the display\'s peak by hdr-toys Astra. Needs GPU Next with Vulkan and an HDR screen.</string>
   <string name="hdr_mode_linear_description">Linear light HDR pipeline with hdr-toys Astra and Bottosson shaders</string>
   <string name="hdr_mode_output_diagnostic">HDR - %1$s Mode Output</string>
   <string name="pref_section_support">Support</string>
@@ -2931,6 +2936,19 @@
   <string name="watch_stats_empty">Play some media to start building your statistics.</string>
   <string name="watch_stats_reset_confirm">Reset all playback statistics? Your history, watched status and playlists will be kept.</string>
   <!-- Adapted from mpvRx a064c699 / 7711a516. Existing output defaults are unchanged. -->
+  <string name="motion_title">Motion interpolation</string>
+  <string name="motion_summary">Smoother motion by generating in-between frames on the GPU. Uses more battery and heats the device; it pauses itself before the device throttles.</string>
+  <string name="motion_target_title">Motion target frame rate</string>
+  <string name="motion_target_auto">Automatic (display refresh rate)</string>
+  <string name="motion_fps_value">%1$d fps</string>
+  <string name="motion_status_unsupported_build">Available in the FongMi build only</string>
+  <string name="motion_status_unsupported_device">This device does not support the Vulkan renderer</string>
+  <string name="motion_status_needs_renderer">Needs GPU Next and Vulkan, both in this screen</string>
+  <string name="motion_status_config_owned">Set by your mpv.conf</string>
+  <string name="motion_status_renderer_restart">Reopen the video to apply</string>
+  <string name="motion_status_needs_display_sync">mpv.conf video-sync must be a display-* mode</string>
+  <string name="motion_status_unsupported_gpu">Motion interpolation is not supported on this GPU</string>
+  <string name="motion_status_too_hot">Motion interpolation paused: the device is too warm</string>
   <string name="pref_decoder_dovi_p7_title">Dolby Vision Profile 7</string>
   <string name="pref_decoder_dovi_p7_auto">Automatic</string>
   <string name="pref_decoder_dovi_p7_preserve">Keep enhancement layer</string>

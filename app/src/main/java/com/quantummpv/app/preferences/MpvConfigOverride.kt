@@ -101,6 +101,7 @@ enum class MpvConfigOverride(
     optionNames =
       setOf(
         "alang",
+        "audio-file-auto",
         "audio-display",
         "ao",
         "audio-spdif",
@@ -171,6 +172,9 @@ enum class MpvConfigOverride(
         "hr-seek-framedrop",
         "video-sync",
         "framedrop",
+        // FongMi's motion core; display sync for it needs the refresh rate.
+        "motion-interpolation",
+        "display-fps-override",
       ),
   ),
   NETWORK_BUFFERING(

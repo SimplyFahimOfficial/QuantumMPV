@@ -679,6 +679,7 @@ class PlayerActivity :
     setupPlayerGlass()
     setupPlayerControls()
     setupVideoTransformObserver()
+    setupMotionInterpolationObserver()
     setupAudioPlayerViewObserver()
     setupMediaSession()
     observePlaybackSessionQueue()
@@ -1261,6 +1262,18 @@ class PlayerActivity :
         ?.contains("secondary-sub-margin-x")
         ?.also { secondarySubMarginXSupported = it }
       ?: false
+
+  /** Motion interpolation changes the rate the display should run at, so renegotiate it. */
+  private fun setupMotionInterpolationObserver() {
+    if (!MotionInterpolation.isBuildSupported) return
+    lifecycleScope.launch {
+      repeatOnLifecycle(Lifecycle.State.STARTED) {
+        viewModel.motionInterpolation.state.collect {
+          if (mpvInitialized && !player.isExiting && !isFinishing) player.applyFrameRate()
+        }
+      }
+    }
+  }
 
   private fun setupVideoTransformObserver() {
     lifecycleScope.launch {
@@ -4293,6 +4306,8 @@ class PlayerActivity :
    */
   private fun handleFileLoaded(loadGeneration: Long) {
     if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return
+    // Whether the GPU supports the motion core is only known once a video output exists.
+    viewModel.motionInterpolation.refresh()
     val positionRestoreOverride = PlaybackSession.positionRestoreOverride(loadGeneration)
     val initialPositionApplied = PlaybackSession.wasInitialPositionApplied(loadGeneration)
     if (!initialPositionApplied) {

@@ -29,6 +29,10 @@ class DecoderPreferences(
   val vulkanFrameImport = preferenceStore.getEnum("vulkan_frame_import", VulkanFrameImport.Auto)
   val doviProfile7 = preferenceStore.getEnum("dovi_profile7", DolbyVisionProfile7.Automatic)
 
+  /** FongMi build only: GPU motion interpolation. Off by default; target 0 follows the display. */
+  val motionInterpolation = preferenceStore.getBoolean("motion_interpolation_enabled", false)
+  val motionInterpolationTargetFps = preferenceStore.getInt("motion_interpolation_target_fps", 0)
+
   val hdrScreenMode = preferenceStore.getEnum("hdr_screen_mode", HdrScreenMode.OFF)
   val lastHdrMode = preferenceStore.getEnum("hdr_last_selected_mode", HdrScreenMode.BT_2020)
 

@@ -515,6 +515,13 @@ class MediaPlaybackService :
     }
 
     serviceScope.launch {
+      // The session owns the widening filter, so the switch also works with no player on screen.
+      combine(audioPreferences.spatialAudio.changes(), audioPreferences.audioChannels.changes()) { _, _ -> }
+        .drop(1)
+        .collect { withContext(Dispatchers.IO) { PlaybackSession.refreshSpatialAudio() } }
+    }
+
+    serviceScope.launch {
       // A queue that advances with no player on screen has no Activity restore: without this the
       // next file ignores the audio track the user picked for it. Once per load generation.
       var restoredGeneration = 0L

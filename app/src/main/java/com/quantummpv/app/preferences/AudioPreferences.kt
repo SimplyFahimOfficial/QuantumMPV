@@ -39,6 +39,9 @@ class AudioPreferences(
   val audioBackgroundPlayback = preferenceStore.getBoolean("audio_player_background_playback", false)
   val volumeNormalization = preferenceStore.getBoolean("audio_volume_normalization", false)
   val drcEnabled = preferenceStore.getBoolean("audio_drc_enabled", false)
+
+  /** Stereo widening for two-channel sources. Off by default. */
+  val spatialAudio = preferenceStore.getBoolean("audio_spatial_audio", false)
   val autoEqProfile = preferenceStore.getString("audio_autoeq_profile", "")
   val autoEqEnabled = preferenceStore.getBoolean("audio_autoeq_enabled", true)
   val eqTargetInEar = preferenceStore.getBoolean("audio_eq_target_in_ear", false)

@@ -65,6 +65,8 @@ import com.quantummpv.app.ui.icons.Icons
 import com.quantummpv.app.ui.player.Debanding
 import com.quantummpv.app.ui.player.DolbyVisionDirect
 import com.quantummpv.app.ui.player.MPVProfile
+import com.quantummpv.app.ui.player.MotionAvailability
+import com.quantummpv.app.ui.player.MotionInterpolation
 import com.quantummpv.app.ui.preferences.components.SwitchPreference
 import com.quantummpv.app.ui.utils.LocalBackStack
 import com.quantummpv.app.ui.utils.LocalShowSettingsBackArrow
@@ -306,6 +308,7 @@ object DecoderPreferencesScreen : Screen {
                   )
                   PreferenceDivider()
                 }
+                MotionInterpolationPreferences(preferences, configOwnedOptions)
                 val profile7 by preferences.doviProfile7.collectAsState()
                 ListPreference(
                   modifier = Modifier.settingsSearchTarget(R.string.pref_decoder_dovi_p7_title),
@@ -556,3 +559,63 @@ object DecoderPreferencesScreen : Screen {
     }
   }
 }
+
+/**
+ * GPU motion interpolation (FongMi build). An open player applies every change immediately;
+ * switching on waits until GPU Next + Vulkan is selected on a Vulkan device.
+ */
+@Composable
+private fun MotionInterpolationPreferences(
+  preferences: DecoderPreferences,
+  configOwnedOptions: Set<String>,
+) {
+  val context = LocalContext.current
+  val enabled by preferences.motionInterpolation.collectAsState()
+  val gpuNext by preferences.gpuNext.collectAsState()
+  val useVulkan by preferences.useVulkan.collectAsState()
+  val storedTarget by preferences.motionInterpolationTargetFps.collectAsState()
+  val target = MotionInterpolation.targetChoice(storedTarget)
+  val configOwned = MotionInterpolation.OPTION in configOwnedOptions
+  val barrier =
+    if (configOwned) {
+      MotionAvailability.CONFIG_OWNED
+    } else {
+      remember(gpuNext, useVulkan) { MotionInterpolation.barrier(context, preferences) }
+    }
+  val canEnable = !configOwned && !barrier.blocksEnabling
+
+  SwitchPreference(
+    modifier = Modifier.settingsSearchTarget(R.string.motion_title),
+    value = enabled && canEnable,
+    onValueChange = preferences.motionInterpolation::set,
+    // Off is always reachable; on waits for the requirement named below.
+    enabled = !configOwned && (enabled || canEnable),
+    title = { Text(stringResource(R.string.motion_title)) },
+    summary = {
+      Column {
+        Text(stringResource(R.string.motion_summary), color = MaterialTheme.colorScheme.outline)
+        barrier.messageRes?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
+      }
+    },
+  )
+  PreferenceDivider()
+  ListPreference(
+    modifier = Modifier.settingsSearchTarget(R.string.motion_target_title),
+    value = target,
+    onValueChange = preferences.motionInterpolationTargetFps::set,
+    values = MotionInterpolation.TARGET_CHOICES,
+    enabled = canEnable,
+    valueToText = { AnnotatedString(motionTargetLabel(it)) },
+    title = { Text(stringResource(R.string.motion_target_title)) },
+    summary = { Text(motionTargetLabel(target), color = MaterialTheme.colorScheme.outline) },
+  )
+  PreferenceDivider()
+}
+
+@Composable
+private fun motionTargetLabel(fps: Int): String =
+  if (fps == MotionInterpolation.AUTO_TARGET) {
+    stringResource(R.string.motion_target_auto)
+  } else {
+    stringResource(R.string.motion_fps_value, fps)
+  }

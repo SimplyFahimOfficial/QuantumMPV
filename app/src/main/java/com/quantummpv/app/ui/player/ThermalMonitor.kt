@@ -125,4 +125,14 @@ object ThermalMonitor {
    * modes) and is one of the largest contributors to thermal load.
    */
   fun shouldThrottleAnime4K(headroom: Float): Boolean = headroom < 0.20f
+
+  /**
+   * Whether GPU motion interpolation must be (or stay) off. It synthesizes frames on the GPU for
+   * every refresh, the heaviest optional workload in the player, so it stops about 4.5 °C below
+   * severe throttling and only comes back 9 °C below it; the gap keeps it from flapping.
+   */
+  fun shouldPauseMotionInterpolation(
+    paused: Boolean,
+    headroom: Float,
+  ): Boolean = headroom < if (paused) 0.30f else 0.15f
 }

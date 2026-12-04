@@ -1758,12 +1758,6 @@ val isBrightnessSliderShown = MutableStateFlow(false)
   private val _hdrScreenMode = MutableStateFlow(initialHdrScreenMode())
   val hdrScreenMode: StateFlow<HdrScreenMode> = _hdrScreenMode.asStateFlow()
 
-  private val isGpuNextEnabledFlow = MutableStateFlow(decoderPreferences.gpuNext.get())
-  private val isVulkanEnabledFlow = MutableStateFlow(decoderPreferences.useVulkan.get())
-  val isLinearHdrAvailable: StateFlow<Boolean> =
-    combine(isGpuNextEnabledFlow, isVulkanEnabledFlow) { gpuNext, vulkan -> gpuNext && vulkan }
-      .stateIn(viewModelScope, SharingStarted.Eagerly, isGpuNextEnabledFlow.value && isVulkanEnabledFlow.value)
-
   private val _isHdrScreenOutputPipelineReady = MutableStateFlow(isHdrScreenOutputAvailable())
   val isHdrScreenOutputPipelineReady: StateFlow<Boolean> = _isHdrScreenOutputPipelineReady.asStateFlow()
 
@@ -1900,16 +1894,10 @@ val isBrightnessSliderShown = MutableStateFlow(false)
 
   init {
     viewModelScope.launch {
-      decoderPreferences.gpuNext.changes().collect { enabled ->
-        isGpuNextEnabledFlow.value = enabled
-        reconcileHdrModeWithRenderer()
-      }
+      decoderPreferences.gpuNext.changes().collect { reconcileHdrModeWithRenderer() }
     }
     viewModelScope.launch {
-      decoderPreferences.useVulkan.changes().collect { enabled ->
-        isVulkanEnabledFlow.value = enabled
-        reconcileHdrModeWithRenderer()
-      }
+      decoderPreferences.useVulkan.changes().collect { reconcileHdrModeWithRenderer() }
     }
     syncplayManager.playbackStateProvider = { currentSyncplayPlaybackState() }
     syncplayManager.fileInfoProvider = { currentSyncplayFileInfo() }
@@ -2137,6 +2125,10 @@ val isBrightnessSliderShown = MutableStateFlow(false)
       }
     }
 
+    viewModelScope.launch(playbackStateDispatcher) {
+      audioPreferences.spatialAudio.changes().drop(1).collect { PlaybackSession.refreshSpatialAudio() }
+    }
+
     // Monitor duration and AB loop changes to automatically enable precise seeking
     viewModelScope.launch(playbackStateDispatcher) {
       combine(_duration, abLoopState) { duration, abLoop ->
@@ -2183,10 +2175,20 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     setupCustomButtons()
   }
 
+  /** FongMi's GPU motion interpolation; inert on the other builds. */
+  val motionInterpolation =
+    MotionInterpolationController(
+      context = appContext,
+      preferences = decoderPreferences,
+      scope = viewModelScope,
+      showText = { text -> playerUpdate.value = PlayerUpdates.ShowText(text) },
+    )
+
   fun onMpvCoreInitialized() {
     isMpvCoreReadyFlow.value = true
     scheduleAmbientUpdate(0)
     startMpvStateCollectors()
+    motionInterpolation.refresh()
     isMpvReadyForCustomButtons = true
     reloadCustomButtonsScript("mpv_core_initialized")
     startAndroidSystemInfoBridge()
@@ -6632,7 +6634,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
       if (_hdrScreenMode.value == HdrScreenMode.OFF) {
         val lastMode = decoderPreferences.lastHdrMode.get()
         val targetMode = if (lastMode == HdrScreenMode.OFF) HdrScreenMode.defaultEnabledMode else lastMode
-        if (targetMode == HdrScreenMode.LINEAR && !isLinearHdrAvailable.value) {
+        if (!supportsHdrMode(targetMode)) {
           HdrScreenMode.defaultEnabledMode
         } else {
           targetMode
@@ -6646,7 +6648,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
   fun setHdrScreenMode(mode: HdrScreenMode) {
     if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.HDR_OUTPUT)) return
     val resolvedMode =
-      if (mode == HdrScreenMode.LINEAR && !isLinearHdrAvailable.value) {
+      if (!supportsHdrMode(mode)) {
         HdrScreenMode.defaultEnabledMode
       } else {
         mode
@@ -6668,8 +6670,14 @@ val isBrightnessSliderShown = MutableStateFlow(false)
       )
   }
 
-  private fun isHdrScreenOutputAvailable(mode: HdrScreenMode = _hdrScreenMode.value): Boolean =
-    mode != HdrScreenMode.LINEAR || isLinearHdrAvailable.value
+  private fun isHdrScreenOutputAvailable(mode: HdrScreenMode = _hdrScreenMode.value): Boolean = supportsHdrMode(mode)
+
+  /** Whether the renderer selected in the Decoder settings can run [mode]. */
+  fun supportsHdrMode(mode: HdrScreenMode): Boolean {
+    val gpuNext = decoderPreferences.gpuNext.get()
+    val vulkan = gpuNext && decoderPreferences.useVulkan.get()
+    return mode.isSupportedBy(if (gpuNext) "gpu-next" else "gpu", if (vulkan) "vulkan" else "opengl")
+  }
 
   private fun initialHdrScreenMode(): HdrScreenMode {
     if (!decoderPreferences.hdrScreenOutput.get()) {
@@ -6679,13 +6687,11 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     if (savedMode == HdrScreenMode.OFF) {
       return HdrScreenMode.OFF
     }
-    return if (savedMode == HdrScreenMode.LINEAR &&
-      !(decoderPreferences.gpuNext.get() && decoderPreferences.useVulkan.get())
-    ) HdrScreenMode.defaultEnabledMode else savedMode
+    return if (supportsHdrMode(savedMode)) savedMode else HdrScreenMode.defaultEnabledMode
   }
 
   private fun reconcileHdrModeWithRenderer() {
-    if (_hdrScreenMode.value == HdrScreenMode.LINEAR && !isLinearHdrAvailable.value) {
+    if (!supportsHdrMode(_hdrScreenMode.value)) {
       setHdrScreenMode(HdrScreenMode.defaultEnabledMode)
     } else {
       refreshHdrScreenOutputPipelineState()
@@ -6708,8 +6714,9 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     val pipelineReady = refreshHdrScreenOutputPipelineState()
     runCatching {
       val boostSdr = decoderPreferences.boostSdrToHdr.get()
-      applyHdrScreenOutputOptions(mode, pipelineReady, boostSdr)
-      applyHdrScreenOutputProperties(mode, pipelineReady, boostSdr)
+      val peakNits = hdrToysDisplayPeakNits(appContext)
+      applyHdrScreenOutputOptions(mode, pipelineReady, boostSdr, peakNits)
+      applyHdrScreenOutputProperties(mode, pipelineReady, boostSdr, peakNits)
       applyHdrToysMode(mode, pipelineReady)
     }.onFailure { e ->
       Log.e(TAG, "Error applying HDR screen output: mode=$mode, pipelineReady=$pipelineReady", e)

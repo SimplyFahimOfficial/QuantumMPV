@@ -797,6 +797,15 @@ object SearchablePreferences {
       if (BuildConfig.MPV_SUPPORTS_FONGMI_EXTENSIONS) {
         add(
           SearchablePreference(
+            titleRes = R.string.motion_title,
+            summaryRes = R.string.motion_summary,
+            keywords = listOf("motion", "interpolation", "smooth", "frame", "fps", "60", "generation"),
+            category = "Decoder",
+            screen = DecoderPreferencesScreen,
+          ),
+        )
+        add(
+          SearchablePreference(
             titleRes = R.string.pref_decoder_dovi_p7_title,
             keywords = listOf("dolby", "vision", "profile", "7", "hdr10", "enhancement"),
             category = "Decoder",
@@ -1579,6 +1588,7 @@ object SearchablePreferences {
         screen = AudioPreferencesScreen,
         anchorItemIndex = 5,
         SearchEntrySpec(R.string.pref_audio_drc_title, listOf("audio", "dynamic range", "compression", "drc", "loudness")),
+        SearchEntrySpec(R.string.pref_audio_spatial_title, listOf("audio", "spatial", "stereo", "widen", "surround", "headphones")),
         SearchEntrySpec(R.string.pref_lyrics_auto_translate, listOf("lyrics", "translation", "automatic", "language")),
         SearchEntrySpec(R.string.pref_lyrics_target_language, listOf("lyrics", "translation", "target", "language")),
         SearchEntrySpec(R.string.pref_lyrics_display_mode, listOf("lyrics", "translation", "display", "style")),
