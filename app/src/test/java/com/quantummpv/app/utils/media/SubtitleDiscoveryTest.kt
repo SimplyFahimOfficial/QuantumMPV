@@ -73,6 +73,18 @@ class SubtitleDiscoveryTest {
   }
 
   @Test
+  fun `numbered tracks beside the video still load unless they belong to a sequel there`() {
+    val root = temp.newFolder("Film")
+    touch(root, "Movie.mkv")
+    touch(root, "Movie.1.srt")
+    touch(root, "Movie 2.eng.srt")
+    assertEquals(listOf("Movie 2.eng.srt", "Movie.1.srt"), findLocal(root, "Movie.mkv").sorted())
+
+    touch(root, "Movie 2.mkv")
+    assertEquals(listOf("Movie.1.srt"), findLocal(root, "Movie.mkv"))
+  }
+
+  @Test
   fun `ignores unrelated names, other episodes and ambiguous folders`() {
     val root = temp.newFolder("Show")
     touch(root, "Show.S01E02.mkv")

@@ -1636,7 +1636,7 @@ fun AudioPlayerControls(
         duration = currentDurSec.coerceAtLeast(1f),
         remaining = { remaining.value ?: 0f },
         onValueChange = { value -> viewModel.seekPreviewTo(value) },
-        onValueChangeFinished = { targetPosition -> viewModel.seekTo(targetPosition.toInt(), fast = false) },
+        onValueChangeFinished = { targetPosition -> viewModel.seekTo(targetPosition.toInt(), fast = false, scrubReleased = true) },
         timersInverted = Pair(false, invertDuration),
         durationTimerOnCLick = { playerPreferences.invertDuration.set(!invertDuration) },
         positionTimerOnClick = {},

@@ -10,7 +10,7 @@ package com.quantummpv.app.ui.player
  * No timers or native calls live here, so restart/failsafe/user-intent interleavings can be tested.
  */
 internal class PlaybackStartGate {
-  var desiredPaused = true
+  @Volatile var desiredPaused = true
 
   @Volatile var held = false
     private set

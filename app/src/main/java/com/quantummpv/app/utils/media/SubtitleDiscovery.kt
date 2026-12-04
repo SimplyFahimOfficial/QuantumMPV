@@ -208,7 +208,7 @@ internal object SubtitleDiscovery {
         if (hasConflictingEpisode(base, videoEpisode)) continue
         // VobSub's .idx opens its .sub companion itself; adding both creates duplicate tracks.
         if (extension(entry.name) == "sub" && base.lowercase(Locale.ROOT) in indexes) continue
-        if (matchesMedia(base, videoBase)) {
+        if (matchesMedia(base, videoBase) || (directory.depth == 0 && isNumberedTrack(base, videoBase, videos))) {
           matched.add(entry)
         } else if (allowGeneric && extension(entry.name) in genericExtensions && isLanguageLabel(base)) {
           generic.add(entry)
@@ -304,6 +304,24 @@ internal object SubtitleDiscovery {
     val candidateTitle = normalize(candidate.substringBeforeEpisode())
     val videoTitle = normalize(videoBase.substringBeforeEpisode())
     return candidateTitle.isEmpty() || candidateTitle == videoTitle
+  }
+
+  /**
+   * Movie.1.srt beside Movie.mkv: autoload matched it before, so it still does, unless Movie.1 (a
+   * sequel or part) is itself a video in the same folder.
+   */
+  private fun isNumberedTrack(
+    candidate: String,
+    videoBase: String,
+    videos: List<Entry>,
+  ): Boolean {
+    val name = normalize(candidate)
+    val video = normalize(videoBase)
+    if (name.removePrefix("$video ").let { it == name || it.firstOrNull()?.isDigit() != true }) return false
+    return videos.none { other ->
+      val otherBase = normalize(other.name.substringBeforeLast('.'))
+      otherBase != video && otherBase.startsWith("$video ") && (name == otherBase || name.startsWith("$otherBase "))
+    }
   }
 
   private fun isLanguageLabel(name: String): Boolean {

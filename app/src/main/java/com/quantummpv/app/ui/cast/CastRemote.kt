@@ -57,6 +57,16 @@ object CastRemote {
   /** Connection only; observing this does not keep the receiver position polling. */
   val isConnected: StateFlow<Boolean> = connected.asStateFlow()
 
+  private val connecting = MutableStateFlow(false)
+
+  /** Like [isConnected], for a session that is still starting or resuming. */
+  val isConnecting: StateFlow<Boolean> = connecting.asStateFlow()
+
+  private fun setConnecting(value: Boolean) {
+    connecting.value = value
+    _state.update { it.copy(isConnecting = value) }
+  }
+
   private var attached = false
   private var castContext: CastContext? = null
   private var castSession: CastSession? = null
@@ -72,7 +82,7 @@ object CastRemote {
 
   private val castStateListener =
     CastStateListener { castState ->
-      if (castSession == null) _state.update { it.copy(isConnecting = castState == CastState.CONNECTING) }
+      if (castSession == null) setConnecting(castState == CastState.CONNECTING)
     }
 
   private val sessionListener =
@@ -136,7 +146,7 @@ object CastRemote {
   fun attach(context: Context) {
     if (attached) return
     attached = true
-    _state.update { it.copy(isConnecting = true) }
+    setConnecting(true)
     val appContext = context.applicationContext
     try {
       CastContext
@@ -149,7 +159,7 @@ object CastRemote {
           if (session?.isConnected == true) {
             adopt(session)
           } else {
-            _state.update { it.copy(isConnecting = cast.castState == CastState.CONNECTING) }
+            setConnecting(cast.castState == CastState.CONNECTING)
           }
         }.addOnFailureListener { error ->
           Log.w(TAG, "Google Cast is unavailable", error)
@@ -210,11 +220,11 @@ object CastRemote {
 
   private fun detach() {
     attached = false
-    _state.update { it.copy(isConnecting = false) }
+    setConnecting(false)
   }
 
   private fun markConnecting() {
-    if (castSession == null) _state.update { it.copy(isConnecting = true) }
+    if (castSession == null) setConnecting(true)
   }
 
   private fun adopt(session: CastSession) {
@@ -226,6 +236,7 @@ object CastRemote {
       remoteMediaClient = client?.also { it.registerCallback(statusCallback) }
     }
     connected.value = true
+    connecting.value = false
     _state.update {
       it.copy(isConnected = true, isConnecting = false, deviceName = session.castDevice?.friendlyName ?: it.deviceName)
     }
@@ -241,6 +252,7 @@ object CastRemote {
     castSession = null
     volumeJob?.cancel()
     connected.value = false
+    connecting.value = false
     _state.value = CastSessionState()
   }
 

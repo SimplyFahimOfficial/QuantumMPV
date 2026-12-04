@@ -43,11 +43,7 @@ object SubtitleOps : KoinComponent {
     selectFirst: Boolean = true,
   ) = withContext(Dispatchers.IO) {
     try {
-      if (!isGenerationCurrent(expectedGeneration) ||
-        MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.SUBTITLE_DISCOVERY)
-      ) {
-        return@withContext
-      }
+      if (!isGenerationCurrent(expectedGeneration)) return@withContext
 
       // PlayerActivity is singleTask and its original launch Intent can outlive several queue
       // selections. For a network queue, PlaybackSession is the authoritative source for the item
@@ -85,6 +81,10 @@ object SubtitleOps : KoinComponent {
         )
         return@withContext
       }
+
+      // mpv only sees a proxy URL for SMB/WebDAV/FTP, so its own sub-auto cannot replace the scan
+      // above; mpv.conf ownership of subtitle discovery applies to local files only.
+      if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.SUBTITLE_DISCOVERY)) return@withContext
 
       // Check if this is a network stream (http, https, ftp, ftps, smb, webdav, etc.)
       val isNetworkStream = effectiveVideoFilePath.matches(Regex("^[a-zA-Z][a-zA-Z0-9+.-]*://.*"))
@@ -259,11 +259,12 @@ object SubtitleOps : KoinComponent {
       }
 
     if (subtitles.isNotEmpty()) {
+      // Read here on IO: up to 512 native reads must not queue on the main thread behind the load.
+      val loadedPaths =
+        (0 until (PlaybackSession.getPropertyInt("track-list/count") ?: 0).coerceAtMost(512))
+          .mapNotNullTo(hashSetOf()) { PlaybackSession.getPropertyString("track-list/$it/external-filename") }
       withContext(Dispatchers.Main) {
         if (!isGenerationCurrent(expectedGeneration)) return@withContext
-        val loadedPaths =
-          (0 until (PlaybackSession.getPropertyInt("track-list/count") ?: 0).coerceAtMost(512))
-            .mapNotNullTo(hashSetOf()) { PlaybackSession.getPropertyString("track-list/$it/external-filename") }
         subtitles.forEachIndexed { index, subtitle ->
           currentCoroutineContext().ensureActive()
           if (!isGenerationCurrent(expectedGeneration)) return@forEachIndexed

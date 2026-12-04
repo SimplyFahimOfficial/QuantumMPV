@@ -4776,9 +4776,11 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     }
   }
 
+  /** [scrubReleased]: a seekbar or swipe scrub let go here; only then does reaching the end finish the file. */
   fun seekTo(
     position: Int,
     fast: Boolean = false,
+    scrubReleased: Boolean = false,
   ) {
     cancelFrameSeek()
     cancelSeekPreview()
@@ -4808,7 +4810,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
       val seekMode =
         if (!fast && playerPreferences.usePreciseSeeking.get()) "absolute+exact" else "absolute+keyframes"
       // Released at the end: a keyframe seek would land a GOP early and keep playing (mpvRx 1fccb345).
-      val toEnd = maxDuration > 0 && loopA == null && loopB == null && position >= maxDuration
+      val toEnd = scrubReleased && maxDuration > 0 && loopA == null && loopB == null && position >= maxDuration
       val sent =
         if (toEnd) {
           PlaybackSession.commandForGeneration(generation, "seek", "100", "absolute-percent+exact")

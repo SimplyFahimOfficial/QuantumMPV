@@ -1580,7 +1580,7 @@ fun GestureHandler(
 
             // Apply the final seek when gesture ends
             if (hasStartedSeeking) {
-              pendingSeekPosition?.let { viewModel.seekTo(it.toInt()) }
+              pendingSeekPosition?.let { viewModel.seekTo(it.toInt(), scrubReleased = true) }
               if (gestureType == "subtitle_dialog_seek") {
                 coroutineScope.launch {
                   delay(300)
