@@ -154,30 +154,54 @@ with TemporaryDirectory() as temporary:
 import struct
 
 
-def fake_elf(payload: bytes, debug: bool) -> bytes:
+def fake_elf(payload: bytes, debug: bool, bits: int = 64, dynamic_link: int = 2) -> bytes:
+    """One PT_LOAD segment plus .dynamic, .dynstr, optionally .debug_info, and .shstrtab headers."""
+    wide = bits == 64
+    header_size, program_size = (0x40, 0x38) if wide else (0x34, 0x20)
     names = b'\0.shstrtab\0' + (b'.debug_info\0' if debug else b'')
-    loaded_size = 0x40 + 0x38 + len(payload)
-    section_count = 3 if debug else 2
-    header = struct.pack(
-        '<4s5B7xHHIQQQIHHHHHH', b'\x7fELF', 2, 1, 1, 0, 0, 3, 0xB7, 1, 0, 0x40,
-        loaded_size + len(names), 0, 0x40, 0x38, 1, 0x40, section_count, section_count - 1,
-    )
-    program_header = struct.pack('<IIQQQQQQ', 1, 5, 0, 0, 0, loaded_size, loaded_size, 0x1000)
-    sections = bytes(0x40)
+    loaded_size = header_size + program_size + len(payload)
+
+    def section(kind: int, flags: int, offset: int, size: int, link: int = 0) -> bytes:
+        if wide:
+            return struct.pack('<IIQQQQIIQQ', 1, kind, flags, offset, offset, size, link, 0, 1, 0)
+        return struct.pack('<IIIIIIIIII', 1, kind, flags, offset, offset, size, link, 0, 1, 0)
+
+    sections = [
+        bytes(0x40 if wide else 0x28),
+        section(6, 3, header_size + program_size, 1, link=dynamic_link),  # .dynamic, allocated
+        section(3, 2, header_size + program_size, len(payload)),  # .dynstr, allocated
+    ]
     if debug:
-        sections += struct.pack('<IIQQQQIIQQ', 11, 1, 0, 0, loaded_size, 0, 0, 0, 1, 0)
-    sections += struct.pack('<IIQQQQIIQQ', 1, 3, 0, 0, loaded_size, len(names), 0, 0, 1, 0)
-    return header + program_header + payload + names + sections
+        sections.append(section(1, 0, loaded_size, 0))
+    sections.append(section(3, 0, loaded_size, len(names)))
+    table_offset = loaded_size + len(names)
+    if wide:
+        header = struct.pack(
+            '<4s5B7xHHIQQQIHHHHHH', b'\x7fELF', 2, 1, 1, 0, 0, 3, 0xB7, 1, 0, 0x40,
+            table_offset, 0, 0x40, 0x38, 1, 0x40, len(sections), len(sections) - 1,
+        )
+        program_header = struct.pack('<IIQQQQQQ', 1, 5, 0, 0, 0, loaded_size, loaded_size, 0x1000)
+    else:
+        header = struct.pack(
+            '<4s5B7xHHIIIIIHHHHHH', b'\x7fELF', 1, 1, 1, 0, 0, 3, 0x28, 1, 0, 0x34,
+            table_offset, 0, 0x34, 0x20, 1, 0x28, len(sections), len(sections) - 1,
+        )
+        program_header = struct.pack('<IIIIIIII', 1, 0, 0, 0, loaded_size, loaded_size, 5, 0x1000)
+    return header + program_header + payload + names + b''.join(sections)
 
 
-unstripped = fake_elf(b'native code', debug=True)
-stripped = fake_elf(b'native code', debug=False)
-assert unstripped != stripped
-assert verifier.same_native_code(stripped, unstripped), 'a stripped library must match its pinned original'
-assert not verifier.same_native_code(fake_elf(b'native c0de', debug=False), unstripped), 'changed code was accepted'
-assert not verifier.same_native_code(stripped[:0x60], unstripped), 'a truncated library was accepted'
+for bits in (64, 32):
+    unstripped = fake_elf(b'native code', debug=True, bits=bits)
+    stripped = fake_elf(b'native code', debug=False, bits=bits)
+    assert unstripped != stripped
+    assert verifier.same_native_code(stripped, unstripped), 'a stripped library must match its pinned original'
+    assert not verifier.same_native_code(fake_elf(b'native c0de', debug=False, bits=bits), unstripped), 'changed code was accepted'
+    # The linker reads DT_NEEDED names through the dynamic section header's link, outside any segment.
+    relinked = fake_elf(b'native code', debug=False, bits=bits, dynamic_link=3)
+    assert not verifier.same_native_code(relinked, unstripped), 'a repointed dynamic string table was accepted'
+    assert not verifier.same_native_code(stripped[:0x60], unstripped), 'a truncated library was accepted'
+    assert verifier.has_debug_info(unstripped) and not verifier.has_debug_info(stripped)
 assert not verifier.same_native_code(b'not an elf', b'another blob')
-assert verifier.has_debug_info(unstripped) and not verifier.has_debug_info(stripped)
 
 with TemporaryDirectory() as temporary:
     fixture_dir = Path(temporary)

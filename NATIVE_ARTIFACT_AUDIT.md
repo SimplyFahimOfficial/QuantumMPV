@@ -126,10 +126,13 @@ sections: 527 MB unpacked for the standard AAR against 164 MB for 1.0.10. The An
 while packaging (`llvm-strip --strip-unneeded` from the pinned NDK 27.3.13750724), so a packaged library is no
 longer byte-identical to the pinned one and the old comparison would reject every build.
 
-`verify_native_artifacts.py` now accepts a packaged library when it is byte-identical **or** when its loaded
-image is: the ELF header, the program headers and the bytes of every `PT_LOAD` segment, with the three
-section-table fields of the header (`e_shoff`, `e_shnum`, `e_shstrndx`) zeroed because stripping rewrites them.
-That is everything the dynamic linker maps, so changed code or data still fails. Two more changes:
+`verify_native_artifacts.py` now accepts a packaged library when it is byte-identical **or** when everything
+Android's linker uses from it is: the ELF header, the program headers and the bytes of every `PT_LOAD` segment,
+with the three section-table fields of the header (`e_shoff`, `e_shnum`, `e_shstrndx`) zeroed because stripping
+rewrites them, plus every allocated or `SHT_DYNAMIC` section header with its index (all fields except the name
+offset). The section headers matter because bionic reads the `DT_NEEDED` library names through the dynamic
+section header's link, not through a segment: without them a library could be given a second string table that
+names a different dependency and still pass. Changed code, data or dependencies fail. Two more changes:
 
 - Every library an AAR ships is compared, not a fixed list of five. FongMi 1.1.8.9 ships one `libffmpeg.so`
   instead of `libavcodec.so`, `libavformat.so` and the rest, which the fixed list could not express.
@@ -140,8 +143,12 @@ That is everything the dynamic linker maps, so changed code or data still fails.
 Checked on the real artifacts with the pinned NDK's `llvm-strip`: all 96 libraries of the three AARs keep an
 identical loaded image after stripping, and the stripped standard libraries are about 5% larger than 1.0.10
 (44.2 MB against 42.0 MB for `arm64-v8a`). A synthetic APK built from the stripped libraries passes; one flipped
-byte in `libavcodec.so` or `libffmpeg.so`, the 1.0.10 libraries, and unstripped libraries are each rejected.
-`tools/test_native_artifacts.py` repeats those cases with generated ELF files.
+byte in `libavcodec.so` or `libffmpeg.so`, the 1.0.10 libraries, unstripped libraries, and a `libplayer.so` whose
+dynamic string table was repointed to an appended copy naming another library are each rejected.
+`tools/test_native_artifacts.py` repeats those cases with generated 64-bit and 32-bit ELF files.
+
+Unchanged limits: `libc++_shared.so` is not compared, and the verifier does not reject libraries that are in the
+package but not in the AAR (the app adds its own, such as `libytdl.so`, `libqjs.so` and `libpython.so`).
 
 ### Behaviour that changes with the native update
 

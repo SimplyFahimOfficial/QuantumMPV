@@ -722,7 +722,7 @@ class PlayerViewModel : ViewModel(),
 
   fun selectVideoQuality(track: TrackNode) {
     track.editionIndex?.let { editionIndex ->
-      PlaybackSession.selectEdition(PlaybackSession.state.value.generation, editionIndex)
+      PlaybackSession.selectEdition(editionIndex)
       return
     }
     if (currentItemRequiresYtdlp() && !MpvConfigOverridePolicy.isOwnedByMpvConf("ytdl-format")) {

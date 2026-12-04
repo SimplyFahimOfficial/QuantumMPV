@@ -23,6 +23,8 @@ FFMPEG_NATIVE = {"libavcodec.so", "libffmpeg.so"}
 # Other dependencies ship libc++_shared.so too and Gradle packages the first one it finds.
 UNPINNED_NATIVE = {"libc++_shared.so"}
 PT_LOAD = 1
+SHT_DYNAMIC = 6
+SHF_ALLOC = 0x2
 
 
 def sha256(path: Path) -> str:
@@ -42,13 +44,32 @@ def _elf_layout(data: bytes) -> tuple[bool, int, list[tuple[int, int]]] | None:
     return False, 0x34, [(0x20, 4), (0x30, 4)]
 
 
+def _section_headers(data: bytes, is64: bool) -> list[bytes]:
+    """Raw section header entries; empty when the table is absent or does not fit in the file."""
+    if is64:
+        (offset,) = struct.unpack_from("<Q", data, 0x28)
+        size, count = struct.unpack_from("<HH", data, 0x3A)
+    else:
+        (offset,) = struct.unpack_from("<I", data, 0x20)
+        size, count = struct.unpack_from("<HH", data, 0x2E)
+    table = data[offset:offset + size * count]
+    if offset == 0 or size < (0x40 if is64 else 0x28) or len(table) != size * count:
+        return []
+    return [table[index * size:(index + 1) * size] for index in range(count)]
+
+
 def load_image_digest(data: bytes) -> bytes | None:
-    """SHA-256 of what the loader maps: ELF header, program headers and every PT_LOAD segment.
+    """SHA-256 of everything Android's linker uses from a library, or None when data is not an ELF.
 
     mpvlib AARs ship libraries with debug sections and the Android Gradle Plugin strips them while
-    packaging. Stripping only removes sections outside the loaded segments, so the mapped code and
-    data must still be identical. The section-table fields of the ELF header are the only loaded
-    bytes it rewrites, so they are zeroed before hashing. Returns None when data is not an ELF.
+    packaging, so a packaged library is not byte-identical to the pinned one. Stripping leaves these
+    parts alone, and they are what gets hashed:
+
+    - the ELF header, with its three section-table fields zeroed because stripping rewrites them;
+    - the program header table and the bytes of every PT_LOAD segment (the mapped code and data);
+    - the section headers the linker reads: bionic takes the DT_NEEDED string table from the
+      SHT_DYNAMIC header's link, so every allocated or dynamic section header is hashed with its
+      index. Only the name offset is left out, because the name table is rewritten.
     """
     layout = _elf_layout(data)
     if layout is None:
@@ -86,6 +107,10 @@ def load_image_digest(data: bytes) -> bytes | None:
         for field_offset, field_size in ignored:
             header[field_offset:field_offset + field_size] = bytes(field_size)
         digest.update(header)
+        for index, section in enumerate(_section_headers(data, is64)):
+            section_type, flags = struct.unpack_from("<IQ" if is64 else "<II", section, 4)
+            if section_type == SHT_DYNAMIC or flags & SHF_ALLOC:
+                digest.update(struct.pack("<I", index) + section[4:])
         return digest.digest() if loaded else None
     except struct.error:
         return None
@@ -96,20 +121,16 @@ def has_debug_info(data: bytes) -> bool:
     layout = _elf_layout(data)
     if layout is None:
         return False
+    is64 = layout[0]
     try:
-        if layout[0]:
-            (sh_offset,) = struct.unpack_from("<Q", data, 0x28)
-            sh_size, sh_count, names_index = struct.unpack_from("<HHH", data, 0x3A)
-            name_table_offset, name_table_size = struct.unpack_from("<QQ", data, sh_offset + names_index * sh_size + 0x18)
-        else:
-            (sh_offset,) = struct.unpack_from("<I", data, 0x20)
-            sh_size, sh_count, names_index = struct.unpack_from("<HHH", data, 0x2E)
-            name_table_offset, name_table_size = struct.unpack_from("<II", data, sh_offset + names_index * sh_size + 0x10)
+        sections = _section_headers(data, is64)
+        (names_index,) = struct.unpack_from("<H", data, 0x3E if is64 else 0x32)
+        if names_index >= len(sections):
+            return False
+        offset, size = struct.unpack_from("<QQ" if is64 else "<II", sections[names_index], 0x18 if is64 else 0x10)
     except struct.error:
         return False
-    if sh_offset == 0 or sh_count == 0:
-        return False
-    return b"\0.debug_info\0" in data[name_table_offset:name_table_offset + name_table_size]
+    return b"\0.debug_info\0" in data[offset:offset + size]
 
 
 def same_native_code(package_bytes: bytes, aar_bytes: bytes) -> bool:
