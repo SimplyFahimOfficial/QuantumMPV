@@ -116,6 +116,7 @@ object PlaybackSession : MPVLib.EventObserver {
   private const val PLAYBACK_TRANSITION_AUDIO_RESTORE_DELAY_MS = 180L
   private const val PLAYBACK_TRANSITION_START_HOLD_FAILSAFE_MS = 1500L
   private const val DETACHED_DECODER_DELAY_MS = 1500L
+  private const val PAUSED_RESIZE_REDRAW_DELAY_MS = 150L
   private const val AMBIENT_SHADER_PREFIX = "ambient_"
   private const val AMBIENT_SHADER_SUFFIX = ".glsl"
   private const val AMBIENT_SCALE_EPSILON = 0.000001
@@ -519,8 +520,28 @@ object PlaybackSession : MPVLib.EventObserver {
         return@withCore false
       }
       MPVLib.setPropertyString("android-surface-size", "${width}x$height")
+      if (_state.value.paused) schedulePausedRedrawLocked(owner)
       true
     }
+
+  /**
+   * EGL can finish a resize after the paused frame was already redrawn at the old size, leaving it
+   * scaled or cropped (mini player, rotation, PiP). Redraw once the window settles (mpvRx 69dd8b7b).
+   */
+  private fun schedulePausedRedrawLocked(owner: Any) {
+    val token = surfaceAttachmentToken
+    teardownScope.launch {
+      delay(PAUSED_RESIZE_REDRAW_DELAY_MS)
+      nativeLock.withLock {
+        if (initialized && nativeCoreReady && token == surfaceAttachmentToken && attachedSurfaceOwner === owner &&
+          _state.value.surfaceAttached && _state.value.paused
+        ) {
+          // An empty OSD overlay change makes a paused VO redraw its frame without seeking.
+          runCatching { MPVLib.command("osd-overlay", "2147483647", "ass-events", "") }
+        }
+      }
+    }
+  }
 
   /**
    * Attaches the transparent overlay that carries subtitles and OSD (FongMi build). Dolby Vision tracks then go

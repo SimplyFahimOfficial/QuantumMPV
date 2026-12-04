@@ -526,6 +526,8 @@ class PlayerViewModel : ViewModel(),
   private val renderPrepDispatcher = Dispatchers.Default.limitedParallelism(1)
   private var autoCropJob: Job? = null
   private var autoCropReadinessJob: Job? = null
+  private var autoCropRetryJob: Job? = null
+  private var autoCropRetriedGeneration = -1L
   private var autoCropAnalyzedGeneration = -1L
   private var autoCropApplied = false
 
@@ -2818,6 +2820,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     const val AUTO_CROP_MIN_VALID_SAMPLES = 3
     const val AUTO_CROP_THUMBNAIL_SIZE = 640
     const val AUTO_CROP_READY_TIMEOUT_MS = 15_000L
+    const val AUTO_CROP_RETRY_DELAY_MS = 10_000L
     const val AUTO_CROP_CACHE_CAPACITY = 20
     const val AUTO_CROP_FILTER_LABEL = "mpvrx_autocrop_detect"
     const val AUTO_CROP_DETECT_LIMIT = "24/255"
@@ -5269,6 +5272,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
               scheduleAutoCropAnalysis(force)
             } else if (PlaybackSession.isCurrentGeneration(expectedGeneration)) {
               _autoCropState.value = AutoCropState.ERROR
+              scheduleAutoCropRetry(expectedGeneration)
             }
           }
       }
@@ -5334,6 +5338,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
             Log.w(TAG, "Auto-crop could not inspect active video frames for generation=$generation")
             clearAutoCropProperty()
             _autoCropState.value = AutoCropState.ERROR
+            scheduleAutoCropRetry(generation)
             return@withContext
           }
           if (result == AutoCropAnalysisResult.NoBars) {
@@ -5608,7 +5613,27 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     autoCropApplied = false
   }
 
+  /**
+   * A slow stream or a busy decoder can make one analysis fail; try once more after 10 s (mpvRx
+   * 247dec5f). Upstream retries every 10 s; a probe may switch the decoder, so here it is once per file.
+   */
+  private fun scheduleAutoCropRetry(generation: Long) {
+    if (autoCropRetriedGeneration == generation) return
+    autoCropRetriedGeneration = generation
+    autoCropRetryJob?.cancel()
+    autoCropRetryJob =
+      viewModelScope.launch {
+        delay(AUTO_CROP_RETRY_DELAY_MS)
+        autoCropRetryJob = null
+        if (PlaybackSession.isCurrentGeneration(generation) && playerPreferences.autoCropBlackBars.get()) {
+          scheduleAutoCropAnalysis(force = true)
+        }
+      }
+  }
+
   private fun cancelAutoCropAnalysis() {
+    autoCropRetryJob?.cancel()
+    autoCropRetryJob = null
     autoCropJob?.cancel()
     autoCropJob = null
     autoCropReadinessJob?.cancel()

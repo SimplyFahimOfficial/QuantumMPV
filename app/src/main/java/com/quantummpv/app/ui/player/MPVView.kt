@@ -426,6 +426,7 @@ class MPVView(
     )
 
     applyOsdSafeAreaMargins()
+    reconcileHdrModeWithConfiguredRenderer()
 
     when (decoderPreferences.debanding.get().takeUnless { selectRenderBackend().vo == MediaCodecEmbed.VO }) {
       null -> {}
@@ -435,6 +436,25 @@ class MPVView(
     }
 
     PlaybackSession.restoreStatisticsPage()
+  }
+
+  /**
+   * The HDR mode was chosen for the renderer the settings predict. mpv.conf has now been read, and
+   * a vo or gpu-api it sets decides which mode can actually run (mpvRx ad0c1563).
+   */
+  private fun reconcileHdrModeWithConfiguredRenderer() {
+    if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.HDR_OUTPUT) || !decoderPreferences.hdrScreenOutput.get()) return
+    val backend = selectRenderBackend()
+    if (backend.vo == MediaCodecEmbed.VO) return
+    val output = PlaybackSession.getPropertyString("vo")?.takeUnless { it.isBlank() || it == "null" } ?: backend.vo
+    val gpuApi = PlaybackSession.getPropertyString("gpu-api")?.takeUnless { it.isBlank() || it == "auto" } ?: backend.gpuApi
+    val requested = decoderPreferences.hdrScreenMode.get()
+    val predicted = requested.resolveForRenderer(backend.vo, backend.gpuApi)
+    val actual = requested.resolveForRenderer(output, gpuApi)
+    if (actual == predicted) return
+    val ready = actual.isSupportedBy(output, gpuApi)
+    applyHdrScreenOutputProperties(actual, ready, decoderPreferences.boostSdrToHdr.get(), hdrToysDisplayPeakNits(context))
+    applyHdrToysMode(actual, ready)
   }
 
   fun applyOsdSafeAreaMargins(insets: WindowInsetsCompat? = null) {
