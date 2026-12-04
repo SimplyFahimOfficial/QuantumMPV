@@ -472,6 +472,7 @@ class PlayerActivity :
   private var deferredMpvAssetSyncJob: Job? = null
   private var systemBarsAutoHideJob: Job? = null
   private var videoParamRefreshJob: Job? = null
+  private var subtitleAutoloadJob: Job? = null
   private var mediaLoadJob: Job? = null
   private var playbackLoadRetryJob: Job? = null
   private var playbackLoadWatchdogJob: Job? = null
@@ -1290,13 +1291,14 @@ class PlayerActivity :
     includeSubtitles: Boolean,
   ): Bitmap? {
     if (width <= 0 || height <= 0 || !binding.player.holder.surface.isValid) return null
-    val frame = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    // An 8K frame is about 130 MB: a device that cannot hold it gets no screenshot instead of a crash.
+    val frame = allocateFrame(width, height) ?: return null
     if (!copyPixels(binding.player, frame)) {
       frame.recycle()
       return null
     }
-    val overlay = osdOverlay.liveView.takeIf { includeSubtitles } ?: return frame
-    val layer = Bitmap.createBitmap(overlay.width, overlay.height, Bitmap.Config.ARGB_8888)
+    val overlay = osdOverlay.liveView?.takeIf { includeSubtitles && it.width > 0 && it.height > 0 } ?: return frame
+    val layer = allocateFrame(overlay.width, overlay.height) ?: return frame
     try {
       if (!copyPixels(overlay, layer)) {
         frame.recycle()
@@ -1317,6 +1319,16 @@ class PlayerActivity :
     }
     return frame
   }
+
+  private fun allocateFrame(
+    width: Int,
+    height: Int,
+  ): Bitmap? =
+    try {
+      Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    } catch (_: OutOfMemoryError) {
+      null
+    }
 
   private suspend fun copyPixels(
     source: android.view.SurfaceView,
@@ -1783,6 +1795,7 @@ class PlayerActivity :
     player.onSurfaceReady = null
     glassRenderer.release()
     osdOverlay.release()
+    subtitleAutoloadJob?.cancel()
     videoParamRefreshJob?.cancel()
     backgroundServiceSyncJob?.cancel()
     backgroundHandoffJob?.cancel()
@@ -2186,6 +2199,7 @@ class PlayerActivity :
     playbackActivityStarted = true
     if (!mpvInitialized || !ownsPlaybackSession()) return
     MediaPlaybackService.activityForeground = true
+    if (::pipHelper.isInitialized) pipHelper.onStart()
 
     runCatching {
       setupWindowFlags()
@@ -4175,7 +4189,8 @@ class PlayerActivity :
     // A dropped network stream can drain the demuxer and flip eof-reached mid-file. Only a
     // position at (or within a couple of seconds of) the known duration is a real end.
     val durationSecs = viewModel.duration ?: 0
-    val positionSecs = viewModel.pos ?: 0
+    // The view model's position lags the native one by a poll; a scrub released at the end is a real end (mpvRx 1fccb345).
+    val positionSecs = maxOf(viewModel.pos ?: 0, PlaybackSession.propInt["time-pos"].value ?: 0)
     if (durationSecs > 0 && positionSecs < durationSecs - 2) return
     if (fileName.isNotBlank()) saveVideoPlaybackState(fileName, immediate = true)
 
@@ -4487,6 +4502,8 @@ class PlayerActivity :
    */
   private fun handleFileLoaded(loadGeneration: Long) {
     if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return
+    // A nested-folder scan for the previous file must not keep listing network folders (mpvRx 4937ad50).
+    subtitleAutoloadJob?.cancel()
     syncLoadedPlaybackItem(loadGeneration)
     // Whether the GPU supports the motion core is only known once a video output exists.
     viewModel.motionInterpolation.refresh()
@@ -4674,7 +4691,7 @@ class PlayerActivity :
       subtitlesPreferences.autoEnableSubtitles.get() &&
       subtitlesPreferences.autoloadMatchingSubtitles.get()
     ) {
-      lifecycleScope.launch {
+      subtitleAutoloadJob = lifecycleScope.launch {
         if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return@launch
         // For network files played via proxy (SMB/WebDAV/FTP), use the original network file path
         val networkFilePath = loadedIntent.getStringExtra("network_file_path")

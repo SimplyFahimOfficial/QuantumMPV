@@ -2261,6 +2261,13 @@ val isBrightnessSliderShown = MutableStateFlow(false)
             .distinctUntilChanged()
             .collect { _repeatMode.value = it }
         }
+        launch {
+          // Media controllers (notification, Bluetooth, Auto) change shuffle on the session queue (mpvRx 0fd6535a).
+          PlaybackSession.queue
+            .map { it.shuffleEnabled }
+            .distinctUntilChanged()
+            .collect { _shuffleEnabled.value = it }
+        }
       }
   }
 
@@ -2793,7 +2800,13 @@ val isBrightnessSliderShown = MutableStateFlow(false)
 
   // Seek coalescing for smooth performance
   private var pendingSeekOffset: Int = 0
+  private var pendingSeekGeneration = 0L
   private var seekCoalesceJob: Job? = null
+
+  // Every seek leaves through one worker, so a late preview can never land after the release seek,
+  // and a seek aimed at one file is dropped once the next file loads (mpvRx 00ef73c7, 6cf3a2d7).
+  private val seekDispatcher = Dispatchers.IO.limitedParallelism(1)
+  private val seekPreviewEpoch = AtomicLong()
   private val seekPreviewLock = Any()
   private var pendingSeekPreviewPosition: Float? = null
   private var seekPreviewJob: Job? = null
@@ -4729,11 +4742,16 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     synchronized(seekPreviewLock) {
       pendingSeekPreviewPosition = position.coerceAtLeast(0f)
       if (seekPreviewJob?.isActive == true) return
-      seekPreviewJob = viewModelScope.launch(Dispatchers.IO) { runSeekPreviewLoop() }
+      val generation = PlaybackSession.state.value.generation
+      val epoch = seekPreviewEpoch.get()
+      seekPreviewJob = viewModelScope.launch(seekDispatcher) { runSeekPreviewLoop(generation, epoch) }
     }
   }
 
-  private suspend fun runSeekPreviewLoop() {
+  private suspend fun runSeekPreviewLoop(
+    generation: Long,
+    epoch: Long,
+  ) {
     while (kotlinx.coroutines.currentCoroutineContext().isActive) {
       val target =
         synchronized(seekPreviewLock) {
@@ -4743,13 +4761,15 @@ val isBrightnessSliderShown = MutableStateFlow(false)
               return
             }
         }
-      PlaybackSession.command("seek", target.toString(), "absolute+keyframes")
+      // The epoch is checked under the native lock, after any release seek queued behind this one.
+      PlaybackSession.commandForGenerationIf(generation, { epoch == seekPreviewEpoch.get() }, "seek", target.toString(), "absolute+keyframes")
       delay(PREVIEW_SEEK_INTERVAL_MS)
     }
   }
 
   private fun cancelSeekPreview() {
     synchronized(seekPreviewLock) {
+      seekPreviewEpoch.incrementAndGet()
       seekPreviewJob?.cancel()
       seekPreviewJob = null
       pendingSeekPreviewPosition = null
@@ -4762,7 +4782,8 @@ val isBrightnessSliderShown = MutableStateFlow(false)
   ) {
     cancelFrameSeek()
     cancelSeekPreview()
-    viewModelScope.launch(Dispatchers.IO) {
+    val generation = PlaybackSession.state.value.generation
+    viewModelScope.launch(seekDispatcher) {
       val maxDuration =
         (PlaybackSession.getPropertyDouble("duration")?.toInt() ?: duration ?: _preciseDuration.value.toInt())
           .coerceAtLeast(0)
@@ -4786,7 +4807,15 @@ val isBrightnessSliderShown = MutableStateFlow(false)
       // leave sparse-keyframe MP4/MKV files on a black frame. Drag previews always use keyframes.
       val seekMode =
         if (!fast && playerPreferences.usePreciseSeeking.get()) "absolute+exact" else "absolute+keyframes"
-      PlaybackSession.command("seek", clampedPosition.toString(), seekMode)
+      // Released at the end: a keyframe seek would land a GOP early and keep playing (mpvRx 1fccb345).
+      val toEnd = maxDuration > 0 && loopA == null && loopB == null && position >= maxDuration
+      val sent =
+        if (toEnd) {
+          PlaybackSession.commandForGeneration(generation, "seek", "100", "absolute-percent+exact")
+        } else {
+          PlaybackSession.commandForGeneration(generation, "seek", clampedPosition.toString(), seekMode)
+        }
+      if (!sent) return@launch
       syncplayManager.updatePlayerState(
         clampedPosition.toDouble(),
         PlaybackSession.getPropertyBoolean("pause") ?: false,
@@ -4796,10 +4825,14 @@ val isBrightnessSliderShown = MutableStateFlow(false)
   }
 
   private fun coalesceSeek(offset: Int) {
+    val generation = PlaybackSession.state.value.generation
+    // Taps queued for the previous file must not move the one that replaced it.
+    if (generation != pendingSeekGeneration) pendingSeekOffset = 0
+    pendingSeekGeneration = generation
     pendingSeekOffset += offset
     seekCoalesceJob?.cancel()
     seekCoalesceJob =
-      viewModelScope.launch(Dispatchers.IO) {
+      viewModelScope.launch(seekDispatcher) {
         delay(SEEK_COALESCE_DELAY_MS)
         val toApply = pendingSeekOffset
         pendingSeekOffset = 0
@@ -4868,7 +4901,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
             }
           val synchronizedPosition = targetPosition ?: requestedTarget
 
-          PlaybackSession.command("seek", seekValue, seekMode)
+          if (!PlaybackSession.commandForGeneration(generation, "seek", seekValue, seekMode)) return@launch
           syncplayManager.updatePlayerState(
             synchronizedPosition,
             PlaybackSession.getPropertyBoolean("pause") ?: false,
@@ -5199,7 +5232,8 @@ val isBrightnessSliderShown = MutableStateFlow(false)
 
   private fun scheduleAutoCropAnalysis(force: Boolean = false) {
     if (!playerPreferences.autoCropBlackBars.get()) return
-    if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.AUTO_CROP)) {
+    // MediaCodec's direct output skips video-crop, and the frame probe would drop its hardware decoder.
+    if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.AUTO_CROP) || MediaCodecEmbed.isActive()) {
       _autoCropState.value = AutoCropState.UNSUPPORTED
       return
     }
@@ -6595,6 +6629,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
 
   fun toggleMirroring() {
     val newMirrorState = !_transformState.value.isMirrored
+    if (newMirrorState && blockedForSoftwareVideoFilter(R.string.btn_label_mirror)) return
     _transformState.update { it.copy(isMirrored = newMirrorState) }
 
     // Use labeled video filter for mirroring to avoid state desync
@@ -6613,6 +6648,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
 
   fun toggleVerticalFlip() {
     val newState = !_transformState.value.isVerticalFlipped
+    if (newState && blockedForSoftwareVideoFilter(R.string.btn_label_vertical_flip)) return
     _transformState.update { it.copy(isVerticalFlipped = newState) }
 
     // Use labeled video filter for vflip to avoid state desync
@@ -6652,6 +6688,19 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     if (!MediaCodecEmbed.isActive()) return false
     playerUpdate.value =
       PlayerUpdates.ShowText(appContext.getString(R.string.player_mediacodec_embed_unsupported, appContext.getString(feature)))
+    return true
+  }
+
+  /**
+   * True, with the reason shown, when [feature] is a software video filter: HW+ (`mediacodec`, no
+   * copy) and direct output hand mpv frames it cannot filter, so mpv drops the filter silently (mpvRx a748a5c7).
+   */
+  private fun blockedForSoftwareVideoFilter(
+    @androidx.annotation.StringRes feature: Int,
+  ): Boolean {
+    if (blockedByDirectOutput(feature)) return true
+    if (PlaybackSession.getPropertyString("hwdec-current") != Decoder.HWPlus.value) return false
+    playerUpdate.value = PlayerUpdates.ShowText(appContext.getString(R.string.player_hwplus_unsupported, appContext.getString(feature)))
     return true
   }
 

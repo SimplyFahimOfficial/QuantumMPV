@@ -1513,7 +1513,9 @@ fun GestureHandler(
                       // Don't conflict with long press
                       !isDynamicSpeedControlActive &&
                       // Don't conflict with speed control
-                      !anyPanelShown
+                      !anyPanelShown &&
+                      // Without a duration (a live stream) the target would clamp to 0 (mpvRx 00ef73c7).
+                      (duration ?: 0) > 0
                     ) { // Only when no panels are shown
                       if (claimGesture(GestureOwner.HORIZONTAL_SEEK)) {
                         gestureType = "horizontal_seek"
