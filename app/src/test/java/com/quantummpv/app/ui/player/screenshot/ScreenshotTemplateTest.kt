@@ -39,6 +39,11 @@ class ScreenshotTemplateTest {
   }
 
   @Test
+  fun `an ampersand in a local file name is not a stream`() {
+    assertEquals("Tom & Jerry.png", name("Tom & Jerry.mkv", "/sdcard/Tom & Jerry.mkv", mediaTitle = "Other"))
+  }
+
+  @Test
   fun `a local file keeps its file name over the title`() {
     assertEquals("Movie.2020.png", name("Movie.2020.mkv", "/sdcard/Movie.2020.mkv", mediaTitle = "Some Title"))
   }

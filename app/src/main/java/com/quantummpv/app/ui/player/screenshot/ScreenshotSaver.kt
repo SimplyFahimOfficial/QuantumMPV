@@ -336,9 +336,10 @@ object ScreenshotTemplate {
   ): String {
     // A stream's file name is often a query-laden 'videoplayback?expire=...' or 'master.m3u8';
     // its title names the screenshot instead (mpvRx a9125b49).
+    // '?' and '&' only hint at a stream when mpv gave no local path ('Tom & Jerry.mkv' is a file).
     val isNetworkStream =
       path?.let(::isNetworkStreamUri) == true ||
-        filename?.let { it.contains('?') || it.contains('&') || isNetworkStreamUri(it) } == true
+        filename?.let { isNetworkStreamUri(it) || (path == null && (it.contains('?') || it.contains('&'))) } == true
     val cleanProvidedTitle =
       sequenceOf(sessionTitle, mediaTitle).firstNotNullOfOrNull { candidate ->
         candidate?.trim()?.takeIf { it.isNotBlank() && !isNetworkStreamUri(it) }

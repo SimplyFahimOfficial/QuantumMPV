@@ -14,6 +14,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.view.Surface
 import com.quantummpv.app.BuildConfig
@@ -117,6 +118,7 @@ object PlaybackSession : MPVLib.EventObserver {
   private const val PLAYBACK_TRANSITION_START_HOLD_FAILSAFE_MS = 1500L
   private const val DETACHED_DECODER_DELAY_MS = 1500L
   private const val PAUSED_RESIZE_REDRAW_DELAY_MS = 150L
+  private const val WRITE_READBACK_WINDOW_MS = 500L
   private const val AMBIENT_SHADER_PREFIX = "ambient_"
   private const val AMBIENT_SHADER_SUFFIX = ".glsl"
   private const val AMBIENT_SCALE_EPSILON = 0.000001
@@ -332,7 +334,7 @@ object PlaybackSession : MPVLib.EventObserver {
   /**
    * Main-thread reads of an observed property return the value mpv last reported instead of
    * waiting on nativeLock behind a native open, seek or stop (mpvRx a63ed8da). Other threads, and
-   * properties nobody observes, still read mpv. A property the app wrote is read from mpv until mpv reports it.
+   * properties nobody observes, still read mpv. A property the app just wrote is read from mpv for a moment.
    */
   private fun <T> cachedOnMain(
     cache: PlaybackProperty<T>,
@@ -340,14 +342,23 @@ object PlaybackSession : MPVLib.EventObserver {
   ): T? =
     // initialized is set only after the new core re-observed every property, so no value from a
     // previous core can be returned while postInitOptions runs.
-    if (initialized && nativeCoreReady && property !in unreportedWrites && Looper.myLooper() === Looper.getMainLooper()) {
+    if (initialized && nativeCoreReady && Looper.myLooper() === Looper.getMainLooper() && !writtenRecently(property)) {
       cache.cachedValue(property)
     } else {
       null
     }
 
-  // Written by the app since mpv last reported them: read-modify-write callers must see their own write.
-  private val unreportedWrites: MutableSet<String> = ConcurrentHashMap.newKeySet()
+  // When the app last wrote each property. mpv reports only changed values and its report can race the
+  // write, so for a short window after a write main-thread reads go to mpv: read-modify-write callers
+  // (volume boost, speed, subtitle position) see their own write.
+  private val recentWrites = ConcurrentHashMap<String, Long>()
+
+  private fun writtenRecently(property: String): Boolean {
+    val writtenAt = recentWrites[property] ?: return false
+    if (SystemClock.elapsedRealtime() - writtenAt < WRITE_READBACK_WINDOW_MS) return true
+    recentWrites.remove(property, writtenAt)
+    return false
+  }
   val propNode = PlaybackProperty(MPVLib.MpvFormat.MPV_FORMAT_NODE, ::getPropertyNode)
 
   /** Returns true when this call created the core, false when it was already alive. */
@@ -953,6 +964,7 @@ object PlaybackSession : MPVLib.EventObserver {
   }
 
   private fun destroyLocked() {
+    recentWrites.clear()
     eventQueue.invalidate()
     AudiobookPlayback.capture()
     loadedPlaybackItem = null
@@ -1485,7 +1497,7 @@ object PlaybackSession : MPVLib.EventObserver {
     value: Int,
   ) {
     if (MpvConfigOverridePolicy.isOwnedByMpvConf(property)) return
-    unreportedWrites += property
+    recentWrites[property] = SystemClock.elapsedRealtime()
     withCore(Unit) {
       MPVLib.setPropertyInt(property, value)
       if (property == "vid" && value > 0) {
@@ -1518,7 +1530,7 @@ object PlaybackSession : MPVLib.EventObserver {
     value: Double,
   ) {
     if (MpvConfigOverridePolicy.isOwnedByMpvConf(property)) return
-    unreportedWrites += property
+    recentWrites[property] = SystemClock.elapsedRealtime()
     withCore(Unit) {
       when (property) {
         "video-scale-x" -> {
@@ -1543,7 +1555,7 @@ object PlaybackSession : MPVLib.EventObserver {
     value: Float,
   ) {
     if (MpvConfigOverridePolicy.isOwnedByMpvConf(property)) return
-    unreportedWrites += property
+    recentWrites[property] = SystemClock.elapsedRealtime()
     withCore(Unit) { MPVLib.setPropertyFloat(property, value) }
   }
 
@@ -1596,7 +1608,7 @@ object PlaybackSession : MPVLib.EventObserver {
     value: Boolean,
   ) {
     if (MpvConfigOverridePolicy.isOwnedByMpvConf(property)) return
-    unreportedWrites += property
+    recentWrites[property] = SystemClock.elapsedRealtime()
     withCore(Unit) {
       if (property == "pause") {
         AudiobookPlayback.onPauseRequested(value)
@@ -1651,7 +1663,7 @@ object PlaybackSession : MPVLib.EventObserver {
     value: String,
   ) {
     if (MpvConfigOverridePolicy.isOwnedByMpvConf(property)) return
-    unreportedWrites += property
+    recentWrites[property] = SystemClock.elapsedRealtime()
     withCore(Unit) {
       val detachedDecoder = detachedDecoderRestore
       if (property == "hwdec" && detachedDecoder != null) {
@@ -1787,7 +1799,6 @@ object PlaybackSession : MPVLib.EventObserver {
   override fun eventProperty(property: String) = dispatchNativeEvent { handleProperty(property) }
 
   private fun handleProperty(property: String) {
-    unreportedWrites -= property
     propBoolean.emit(property, null)
     propString.emit(property, null)
     propDouble.emit(property, null)
@@ -1804,7 +1815,6 @@ object PlaybackSession : MPVLib.EventObserver {
     property: String,
     value: Long,
   ) {
-    unreportedWrites -= property
     if (shouldSuppressTimelineUpdate(property)) {
       propLong.emit(property, null)
       propInt.emit(property, null)
@@ -1822,7 +1832,6 @@ object PlaybackSession : MPVLib.EventObserver {
     property: String,
     value: Boolean,
   ) {
-    unreportedWrites -= property
     val effectiveValue =
       if (property == "pause" && (_state.value.phase == PlaybackPhase.LOADING || playbackTransitionStartHold)) {
         _state.value.paused
@@ -1840,7 +1849,6 @@ object PlaybackSession : MPVLib.EventObserver {
     property: String,
     value: String,
   ) {
-    unreportedWrites -= property
     propString.emit(property, value)
     notifyObservers { it.eventProperty(property, value) }
   }
@@ -1851,7 +1859,6 @@ object PlaybackSession : MPVLib.EventObserver {
     property: String,
     value: Double,
   ) {
-    unreportedWrites -= property
     if (shouldSuppressTimelineUpdate(property)) {
       propDouble.emit(property, null)
       propFloat.emit(property, null)
@@ -1868,7 +1875,6 @@ object PlaybackSession : MPVLib.EventObserver {
     property: String,
     value: MPVNode,
   ) {
-    unreportedWrites -= property
     propNode.emit(property, value)
     notifyObservers { it.eventProperty(property, value) }
   }
