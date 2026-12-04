@@ -120,6 +120,40 @@ class MatroskaAudioTagReaderTest {
   }
 
   @Test
+  fun capsTheNumberOfSimpleTagsCollected() {
+    val filler = Array(600) { simpleTag("COMMENT", "c$it") }
+    val tags = read(matroska(element(0x1254C367, tag(30, simpleTag("TITLE", "First"), *filler, simpleTag("ARTIST", "Too late")))))
+    assertEquals("First", tags?.title)
+    assertNull(tags?.artist)
+  }
+
+  @Test
+  fun stopsWhenTheElementBudgetRunsOut() {
+    // Empty two-byte EBML Void elements (0xEC 0x80); a crafted file can repeat them to make the scan walk the whole file.
+    fun voids(count: Int) = ByteArray(count * 2) { if (it % 2 == 0) 0xEC.toByte() else 0x80.toByte() }
+
+    fun file(voidCount: Int) =
+      matroska(
+        element(0x1549A966, text(0x7BA9, "T")),
+        element(0x1254C367, voids(voidCount), tag(30, simpleTag("ARTIST", "A"))),
+      )
+    assertEquals("A", read(file(10))?.artist)
+    val exhausted = read(file(70_000))
+    assertEquals("T", exhausted?.title)
+    assertNull(exhausted?.artist)
+  }
+
+  @Test
+  fun hugeDeclaredSizesOverASmallFileTerminate() {
+    // Eight-byte sizes of 2^55 - 1, far past the end of the file (but not the "unknown" value).
+    val hugeSize = byteArrayOf(0x01) + ByteArray(7) { -1 }.also { it[0] = 0x7F }
+    val segment = byteArrayOf(0x18, 0x53, 0x80.toByte(), 0x67) + hugeSize
+    val tagsHeader = byteArrayOf(0x12, 0x54, 0xC3.toByte(), 0x67) + hugeSize
+    val bytes = element(0x1A45DFA3, text(0x4282, "matroska")) + segment + tagsHeader + tag(30, simpleTag("ARTIST", "A"))
+    assertEquals("A", read(bytes)?.artist)
+  }
+
+  @Test
   fun recognisesMatroskaByExtensionOrMimeType() {
     assertTrue(MatroskaAudioTagReader.isMatroska("/music/a.MKA"))
     assertTrue(MatroskaAudioTagReader.isMatroska("content://x/1", "audio/x-matroska"))
