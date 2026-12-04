@@ -88,9 +88,10 @@ fun SubtitleSettingsTypographyCard(
   val borderStyleOptions = setOf("sub-border-style")
   val borderSizeOptions = setOf("sub-border-size", "sub-outline-size")
   val shadowOffsetOptions = setOf("sub-shadow-offset")
+  val backgroundRadiusOptions = setOf("sub-back-radius")
   val typographyOptions =
     boldOptions + italicOptions + justifyOptions + fontOptions + fontSizeOptions +
-      borderStyleOptions + borderSizeOptions + shadowOffsetOptions
+      borderStyleOptions + borderSizeOptions + shadowOffsetOptions + backgroundRadiusOptions
   val fileManager = koinInject<FileManager>()
   var isExpanded by remember { mutableStateOf(true) }
   val fonts by remember { mutableStateOf(mutableListOf<String>("Default")) }
@@ -312,6 +313,23 @@ fun SubtitleSettingsTypographyCard(
         enabled = !ownsAny(shadowOffsetOptions),
         icon = { Icon(Icons.RoundedFilled.Shadow, null) },
       )
+      // The radius only shapes the background box, so it shows with that style alone.
+      if (borderStyle == SubtitlesBorderStyle.BackgroundBox) {
+        val backgroundRadius by PlaybackSession.propInt["sub-back-radius"].collectAsState()
+        val radius = (backgroundRadius ?: preferences.backgroundRadius.get()).coerceIn(0, 40)
+        SliderItem(
+          stringResource(R.string.player_sheets_subtitles_background_radius),
+          value = radius,
+          valueText = radius.toString(),
+          onChange = {
+            preferences.backgroundRadius.set(it)
+            PlaybackSession.setPropertyInt("sub-back-radius", it)
+          },
+          max = 40,
+          enabled = !ownsAny(backgroundRadiusOptions),
+          icon = { Icon(Icons.RoundedFilled.RoundedCorner, null) },
+        )
+      }
     }
   }
 }
@@ -324,6 +342,7 @@ fun resetTypography(preferences: SubtitlesPreferences) {
   val fontSize = preferences.fontSize.deleteAndGet()
   val borderSize = preferences.borderSize.deleteAndGet()
   val shadowOffset = preferences.shadowOffset.deleteAndGet()
+  val backgroundRadius = preferences.backgroundRadius.deleteAndGet()
   val borderStyle = preferences.borderStyle.deleteAndGet().value
 
   PlaybackSession.setPropertyBoolean("sub-bold", bold)
@@ -334,6 +353,7 @@ fun resetTypography(preferences: SubtitlesPreferences) {
   PlaybackSession.setPropertyInt("sub-border-size", borderSize)
   PlaybackSession.setPropertyInt("sub-outline-size", borderSize)
   PlaybackSession.setPropertyInt("sub-shadow-offset", shadowOffset)
+  PlaybackSession.setPropertyInt("sub-back-radius", backgroundRadius)
   PlaybackSession.setPropertyString("sub-border-style", borderStyle)
   PlaybackSession.setPropertyBoolean("sub-ass-justify", false)
 }

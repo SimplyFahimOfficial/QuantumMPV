@@ -732,6 +732,7 @@ class MPVView(
     PlaybackSession.setOptionString("sub-border-size", borderSize)
     PlaybackSession.setOptionString("sub-border-style", borderStyle)
     PlaybackSession.setOptionString("sub-shadow-offset", shadowOffset)
+    PlaybackSession.setOptionString("sub-back-radius", subtitlesPreferences.backgroundRadius.get().toString())
     PlaybackSession.setOptionString("sub-scale", subScale)
     PlaybackSession.setOptionString("sub-pos", subPos.toString())
     PlaybackSession.setOptionString("sub-scale-by-window", scaleByWindow)

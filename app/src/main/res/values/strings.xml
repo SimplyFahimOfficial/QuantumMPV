@@ -326,6 +326,7 @@
   <string name="pref_decoder_mediacodec_embed_summary">The hardware decoder draws straight to the screen, bypassing GPU rendering. Shaders, Anime4K, HDR modes, video filters, ambience and glass controls do not apply. Takes effect when the video is reopened.</string>
   <string name="pref_decoder_mediacodec_embed_needs_hw">Needs hardware decoding</string>
   <string name="player_mediacodec_embed_unsupported">%1$s is not available while the decoder draws straight to the screen</string>
+  <string name="player_sheets_subtitles_background_radius">Box corner radius</string>
   <string name="player_hwplus_unsupported">%1$s is not available with HW+ decoding. Switch to HW or SW decoding to use it.</string>
   <string name="pref_decoder_dolby_vision_direct_title">Dolby Vision direct output</string>
   <string name="pref_decoder_dolby_vision_direct_summary">Send Dolby Vision video straight to the hardware decoder so the display can use its Dolby Vision mode. Subtitles and on-screen text move to a separate layer. Profile 7 files are converted to profile 8.1. Only in the FongMi build; other video is unaffected.</string>
