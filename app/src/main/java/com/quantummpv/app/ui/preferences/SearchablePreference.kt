@@ -793,7 +793,7 @@ object SearchablePreferences {
           screen = DecoderPreferencesScreen,
         ),
       )
-      if (DolbyVisionDirect.isBuildSupported) {
+      if (DolbyVisionDirect.isSupported) {
         add(
           SearchablePreference(
             titleRes = R.string.pref_decoder_dolby_vision_direct_title,

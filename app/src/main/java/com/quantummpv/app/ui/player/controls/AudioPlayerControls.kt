@@ -121,7 +121,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.palette.graphics.Palette
 import com.quantummpv.app.R
 import com.quantummpv.app.database.repository.PlaylistRepository
@@ -491,8 +494,12 @@ private fun AudioSpectrumCaptureEffect(
     }
   }
 
-  DisposableEffect(enabled, hasRecordPermission, features) {
-    val analyzer = if (enabled && hasRecordPermission) AudioSpectrumAnalyzer(features) else null
+  // Nothing draws the spectrum while the player is in the background, so stop capturing (mpvRx 1ab3ef3d).
+  val visible =
+    LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.STARTED)
+
+  DisposableEffect(enabled, hasRecordPermission, features, visible) {
+    val analyzer = if (enabled && hasRecordPermission && visible) AudioSpectrumAnalyzer(features) else null
     val job =
       scope.launch(Dispatchers.Default) {
         while (isActive && analyzer != null) {

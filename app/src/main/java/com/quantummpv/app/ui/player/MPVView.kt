@@ -339,8 +339,8 @@ class MPVView(
     PlaybackSession.setOptionString("vd-lavc-film-grain", "auto")
 
     // Streaming improvements
-    // Use adaptive HLS bitrate selection to avoid forcing the heaviest stream profile.
-    // This reduces thermal load and helps prevent jitter/rebuffering on long sessions.
+    // "no" leaves mpv on the first variant of a master playlist instead of the heaviest one, which
+    // keeps decode load and data use down. The other variants are in the video quality sheet.
     PlaybackSession.setOptionString("hls-bitrate", "no")
     PlaybackSession.setOptionString("http-allow-redirect", "yes")
     PlaybackSession.setOptionString("cookies", "yes")

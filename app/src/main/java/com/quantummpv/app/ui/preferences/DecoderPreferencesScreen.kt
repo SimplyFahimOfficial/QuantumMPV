@@ -324,7 +324,7 @@ object DecoderPreferencesScreen : Screen {
                 },
               )
 
-              if (DolbyVisionDirect.isBuildSupported) {
+              if (DolbyVisionDirect.isSupported) {
                 PreferenceDivider()
 
                 val dolbyVisionDirect by preferences.dolbyVisionDirect.collectAsState()

@@ -664,7 +664,13 @@ class PlayerViewModel : ViewModel(),
       .stateIn(viewModelScope, SharingStarted.Eagerly, persistentListOf())
 
   val videoQualityTracks: StateFlow<List<TrackNode>> =
-    combine(allTracks, PlaybackSession.state) { tracks, session ->
+    combine(
+      allTracks,
+      PlaybackSession.state,
+      PlaybackSession.propNode["edition-list"],
+      PlaybackSession.propInt["current-edition"],
+      PlaybackSession.propString["file-format"],
+    ) { tracks, session, editionList, activeEdition, fileFormat ->
       val item = session.currentItem
       val isNetworkStream =
         sequenceOf(item?.originalUri, item?.playableUri)
@@ -674,7 +680,7 @@ class PlayerViewModel : ViewModel(),
         return@combine persistentListOf()
       }
 
-      tracks
+      val qualityTracks = tracks
         .asSequence()
         .filter { track -> track.isVideo && !track.isAlbumArtwork }
         .sortedByDescending(TrackNode::isSelected)
@@ -695,7 +701,11 @@ class PlayerViewModel : ViewModel(),
             .thenByDescending { track -> track.demuxFps ?: 0.0 }
             .thenByDescending { track -> track.effectiveBitrate ?: 0L },
         ).toList()
-        .toImmutableList()
+      // Matroska editions are not qualities, so only a variant or program stream may offer them.
+      val isVariantStream = fileFormat?.split(',')?.any { it == "hls" || it == "mpegts" } == true
+      if (qualityTracks.size > 1 || !isVariantStream) return@combine qualityTracks.toImmutableList()
+      val editions = runCatching { editionList?.toObject<List<EditionNode>>(json) }.getOrNull().orEmpty()
+      editionQualityTracks(editions, activeEdition).ifEmpty { qualityTracks }.toImmutableList()
     }.stateIn(viewModelScope, SharingStarted.Eagerly, persistentListOf())
 
   val showVideoQualitySelector: StateFlow<Boolean> =
@@ -711,6 +721,10 @@ class PlayerViewModel : ViewModel(),
     }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
   fun selectVideoQuality(track: TrackNode) {
+    track.editionIndex?.let { editionIndex ->
+      PlaybackSession.selectEdition(PlaybackSession.state.value.generation, editionIndex)
+      return
+    }
     if (currentItemRequiresYtdlp() && !MpvConfigOverridePolicy.isOwnedByMpvConf("ytdl-format")) {
       val selectedAudio = pairedYtdlTrack(track, TrackNode::isAudio)
         ?: allTracks.value.firstOrNull { candidate -> candidate.isAudio && candidate.isSelected }
@@ -1954,9 +1968,15 @@ val isBrightnessSliderShown = MutableStateFlow(false)
       while (isActive) {
         if (isMpvCoreReadyFlow.value && paused == false) {
           val newHeadroom = ThermalMonitor.getHeadroom(appContext)
-          if (kotlin.math.abs(newHeadroom - thermalHeadroom) > 0.08f) {
+          // 0.03 is about 1 °C: enough to keep a reading that hovers on a band edge from recompiling
+          // the shader every sample, and smaller than the narrowest band.
+          if (kotlin.math.abs(newHeadroom - thermalHeadroom) > 0.03f) {
+            val budget = _ambientBlurSamples.value
+            val capChanged =
+              ThermalMonitor.clampAmbientSampleBudget(budget, newHeadroom) !=
+                ThermalMonitor.clampAmbientSampleBudget(budget, thermalHeadroom)
             thermalHeadroom = newHeadroom
-            if (_isAmbientEnabled.value) {
+            if (capChanged && _isAmbientEnabled.value) {
               // Invalidate the spec cache so the new budget cap is applied on the
               // next scheduled ambient update.
               lastCompiledSpec = null
