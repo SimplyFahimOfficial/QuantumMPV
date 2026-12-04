@@ -1106,6 +1106,9 @@ object PlaybackSession : MPVLib.EventObserver {
           error = null,
         )
       }
+      // A Surface can come back while the saved position is still restoring. Its ready callback
+      // cannot restore a suspended video track during LOADING; retry now (mpvRx ef3f8f9e).
+      restoreSuspendedVideoTrackLocked()
       publishTimelinePropertiesLocked()
       propBoolean.emit("pause", desiredPaused)
     }

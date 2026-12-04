@@ -458,6 +458,11 @@ class PlayerActivity :
   private var periodicProgressSaveJob: Job? = null
   private var wasPlayingBeforePause = false // Track if video was playing before pause
   private var resumeAfterUnlockJob: Job? = null
+  private var rendererAfterUnlockJob: Job? = null
+
+  // LifecycleRegistry can publish STARTED only after onStart returns, which is too late for the
+  // checks onStart itself makes.
+  private var playbackActivityStarted = false
   private var jellyfinSessionReporter: JellyfinSessionReporter? = null
   private var jellyfinProgressJob: Job? = null
   private val screenUnlockPlaybackController = ScreenUnlockPlaybackController()
@@ -1486,10 +1491,8 @@ class PlayerActivity :
       return true
     }
     if (holdsAudioFocus) return true
-    if (audioFocusRequestActive) {
-      playbackDelayedForAudioFocus = true
-      return false
-    }
+    // Every caller is about to play. Asking again also takes focus back from an app that only
+    // borrowed it, so playing here pauses the other app; a call still makes it wait (mpvRx 56a7deff).
     val req = audioFocusRequest ?: return false
     val result = audioManager.requestAudioFocus(req)
     return when (result) {
@@ -1676,6 +1679,7 @@ class PlayerActivity :
     cancelPlaybackLoadRecovery()
     eofAdvanceJob?.cancel()
     resumeAfterUnlockJob?.cancel()
+    rendererAfterUnlockJob?.cancel()
     runCatching { PlaybackSession.removeObserver(playerObserver) }
       .onFailure { e -> Log.e(TAG, "Error removing MPV observer", e) }
 
@@ -1933,6 +1937,8 @@ class PlayerActivity :
   }
 
   override fun onStop() {
+    playbackActivityStarted = false
+    rendererAfterUnlockJob?.cancel()
     if (viewModelHostAttached) viewModel.setAmbientLifecycleActive(false)
     if (isVideoAmbientPresentationActive) setVideoAmbientPresentationActive(false)
     if (!ownsPlaybackSession()) {
@@ -2064,6 +2070,7 @@ class PlayerActivity :
 
   override fun onStart() {
     super.onStart()
+    playbackActivityStarted = true
     if (!mpvInitialized || !ownsPlaybackSession()) return
     MediaPlaybackService.activityForeground = true
 
@@ -3359,10 +3366,40 @@ class PlayerActivity :
   }
 
   private fun restoreForegroundVideoAndAmbientIfUnlocked(): Boolean {
-    if (!mpvInitialized || !ownsPlaybackSession() || isDeviceScreenOffOrLocked()) return false
+    if (!mpvInitialized || !ownsPlaybackSession() || isFinishing || isDestroyed) return false
+    if (isDeviceScreenOffOrLocked()) {
+      scheduleRendererRecoveryAfterUnlock()
+      return false
+    }
     enableVideoAfterBackground()
     viewModel.setAmbientLifecycleActive(true)
     return true
+  }
+
+  /**
+   * Picture-in-picture returns to STARTED without onResume or window focus, and some devices send
+   * the unlock broadcast before the keyguard reports unlocked, so the video would stay disabled.
+   * While the screen is on and this screen is started, look again for a few seconds (mpvRx ef3f8f9e).
+   */
+  private fun scheduleRendererRecoveryAfterUnlock() {
+    val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
+    if (!playbackActivityStarted || !powerManager.isInteractive || rendererAfterUnlockJob?.isActive == true) return
+    rendererAfterUnlockJob =
+      lifecycleScope.launch {
+        repeat(50) {
+          delay(100)
+          if (!mpvInitialized || !ownsPlaybackSession() || isFinishing || isDestroyed ||
+            !playbackActivityStarted || !powerManager.isInteractive
+          ) {
+            return@launch
+          }
+          if (!isDeviceScreenOffOrLocked()) {
+            restoreForegroundVideoAndAmbientIfUnlocked()
+            resumePlaybackAfterScreenUnlockIfNeeded()
+            return@launch
+          }
+        }
+      }
   }
 
   private fun rememberResumeAfterUnlockBeforeForcedPause() {
@@ -3969,11 +4006,23 @@ class PlayerActivity :
   }
 
   /**
+   * Every start of playback on this screen takes audio focus so other apps pause, including a new
+   * file that starts on its own after an earlier pause released focus. If Android refuses (a call),
+   * playback pauses and resumes when focus comes back. The service owns focus while detached.
+   */
+  private fun ensureAudioFocusWhilePlaying() {
+    if (audioPreferences.ignoreAudioFocus.get() || holdsAudioFocus || audioFocusRequest == null) return
+    if (!MediaPlaybackService.activityForeground || !ownsPlaybackSession() || isFinishing || isDestroyed) return
+    if (!requestAudioFocus()) PlaybackSession.setPropertyBoolean("pause", true)
+  }
+
+  /**
    * Handles pause state changes by managing screen-on flag and MediaSession state.
    *
    * @param isPaused true if playback is paused, false if playing
    */
   private fun handlePauseStateChange(isPaused: Boolean) {
+    if (!isPaused) ensureAudioFocusWhilePlaying()
     updatePeriodicProgressSave(isPlaying = !isPaused)
     if (isPaused) {
       // Only clear keep-screen-on if the preference is NOT enabled
@@ -4300,12 +4349,32 @@ class PlayerActivity :
   }
 
   /**
+   * Adopts the file mpv confirmed as loaded when it is not the one this screen last saw. The queue
+   * collector only runs while the screen is STARTED, so a queue that advances in the background
+   * would otherwise restore, and later save, the new file's state under the previous file's
+   * identifier (mpvRx ef3f8f9e).
+   */
+  private fun syncLoadedPlaybackItem(loadGeneration: Long) {
+    val session = PlaybackSession.state.value
+    val item = session.currentItem ?: return
+    if (session.generation != loadGeneration || item.stableId == mediaIdentifier) return
+    val queue = PlaybackSession.queue.value
+    syncPlaylistFromSession(queue)
+    if (queue.currentItem?.stableId == item.stableId && queue.currentIndex >= 0) playlistIndex = queue.currentIndex
+    fileName = item.title?.takeIf { it.isNotBlank() } ?: getFileNameFromUri(Uri.parse(item.originalUri))
+    legacyMediaIdentifier = PlaybackIdentity.forUri(item.originalUri)
+    mediaIdentifier = item.stableId
+    currentPlayableUri = item.playableUri
+  }
+
+  /**
    * Handles the file loaded event from MPV.
    * Initializes playback state, loads saved playback data, restores custom settings,
    * applies user preferences, and sets up metadata and media session.
    */
   private fun handleFileLoaded(loadGeneration: Long) {
     if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return
+    syncLoadedPlaybackItem(loadGeneration)
     // Whether the GPU supports the motion core is only known once a video output exists.
     viewModel.motionInterpolation.refresh()
     val positionRestoreOverride = PlaybackSession.positionRestoreOverride(loadGeneration)
