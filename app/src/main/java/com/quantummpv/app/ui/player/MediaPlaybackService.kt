@@ -1146,14 +1146,20 @@ class MediaPlaybackService :
     stopSelf()
   }
 
-  private fun stopDetachedPlaybackIfNeeded() {
+  /**
+   * Stops playback nobody shows any more. [expectedGeneration] is the detached file captured before
+   * onDestroy released mpv access; only that file, still without a Surface, is stopped (mpvRx c4caa905).
+   */
+  private fun stopDetachedPlaybackIfNeeded(expectedGeneration: Long? = null) {
     // Never kill the shared PlaybackSession media while an Activity is taking it back over.
     // A fresh launch may already have destroyed and recreated the shared session before this
     // service's asynchronous onDestroy() callback reaches here.
-    if (mpvAccessReleased || activityForeground || handingBackToActivity) return
-    if (PlaybackSession.state.value.surfaceAttached) return
-    torrentStreamingEngine.stopStream()
-    PlaybackSession.stop(clearQueue = false)
+    if ((mpvAccessReleased && expectedGeneration == null) || activityForeground || handingBackToActivity) return
+    PlaybackSession.stopIfDetached(
+      expectedGeneration = expectedGeneration ?: PlaybackSession.state.value.generation,
+      ownerIsActive = { !activityForeground && !handingBackToActivity },
+      beforeStop = { torrentStreamingEngine.stopStream() },
+    )
   }
 
   private fun handleDetachedEndOfFile() {
@@ -1955,6 +1961,13 @@ class MediaPlaybackService :
   }
 
   override fun onDestroy() {
+    // Captured before releasing mpv access, which makes every later stop request a no-op.
+    val detachedGeneration =
+      if (mpvAccessReleased || activityForeground || handingBackToActivity || activeInstance !== this) {
+        null
+      } else {
+        PlaybackSession.state.value.takeUnless { it.surfaceAttached }?.generation
+      }
     try {
       Log.d(TAG, "Service destroyed")
 
@@ -2006,7 +2019,10 @@ class MediaPlaybackService :
     } finally {
       isServiceRunning = false
       if (activeInstance === this) activeInstance = null
-      stopDetachedPlaybackIfNeeded()
+      if (detachedGeneration != null) {
+        runCatching { stopDetachedPlaybackIfNeeded(detachedGeneration) }
+          .onFailure { error -> Log.e(TAG, "Error stopping detached playback after service destruction", error) }
+      }
       handingBackToActivity = false
       super.onDestroy()
     }
