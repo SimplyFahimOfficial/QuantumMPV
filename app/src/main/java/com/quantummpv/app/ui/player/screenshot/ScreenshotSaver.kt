@@ -22,6 +22,7 @@ import com.quantummpv.app.preferences.PlayerPreferences
 import com.quantummpv.app.ui.player.MediaCodecEmbed
 import com.quantummpv.app.ui.player.PlaybackSession
 import com.quantummpv.app.ui.player.PlayerActivity
+import com.quantummpv.app.utils.storage.FileTypeUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -88,6 +89,7 @@ object ScreenshotSaver {
             filename = PlaybackSession.getPropertyString("filename"),
             filenameNoExt = PlaybackSession.getPropertyString("filename/no-ext"),
             mediaTitle = PlaybackSession.getPropertyString("media-title"),
+            sessionTitle = PlaybackSession.state.value.currentItem?.title,
             path = PlaybackSession.getPropertyString("path"),
             positionSeconds = PlaybackSession.getPropertyDouble("time-pos") ?: 0.0,
           )
@@ -313,6 +315,11 @@ object ScreenshotSaver {
 }
 
 object ScreenshotTemplate {
+  private val genericStreamSegments = listOf("stream", "play", "videoplayback", "manifest")
+
+  private fun isNetworkStreamUri(path: String): Boolean =
+    listOf("http://", "https://", "rtmp://", "rtsp://").any { path.startsWith(it, ignoreCase = true) }
+
   private val invalidFileChars = Regex("""[\u0000-\u001F\\/:*?"<>|]""")
   private val whitespace = Regex("""\s+""")
 
@@ -323,18 +330,46 @@ object ScreenshotTemplate {
     filename: String? = null,
     filenameNoExt: String? = null,
     mediaTitle: String? = null,
+    sessionTitle: String? = null,
     path: String? = null,
     positionSeconds: Double = 0.0,
   ): String {
+    // A stream's file name is often a query-laden 'videoplayback?expire=...' or 'master.m3u8';
+    // its title names the screenshot instead (mpvRx a9125b49).
+    val isNetworkStream =
+      path?.let(::isNetworkStreamUri) == true ||
+        filename?.let { it.contains('?') || it.contains('&') || isNetworkStreamUri(it) } == true
+    val cleanProvidedTitle =
+      sequenceOf(sessionTitle, mediaTitle).firstNotNullOfOrNull { candidate ->
+        candidate?.trim()?.takeIf { it.isNotBlank() && !isNetworkStreamUri(it) }
+      }
+    val streamSegment =
+      (
+        filename?.substringBefore('?')?.ifBlank { null }
+          ?: path?.substringBefore('?')?.substringAfterLast('/')?.ifBlank { null }
+      )?.let { runCatching { Uri.decode(it) }.getOrDefault(it) }
+        ?.takeUnless { segment ->
+          genericStreamSegments.any { segment.equals(it, ignoreCase = true) } ||
+            segment.startsWith("master.", ignoreCase = true) ||
+            segment.startsWith("index.", ignoreCase = true)
+        }
     val resolvedFilename =
-      filename?.ifBlank { null }
-        ?: path?.substringAfterLast('/')?.ifBlank { null }
-        ?: mediaTitle?.ifBlank { null }
-        ?: "video"
+      if (isNetworkStream) {
+        cleanProvidedTitle ?: streamSegment ?: "video"
+      } else {
+        filename?.ifBlank { null }
+          ?: path?.substringAfterLast('/')?.ifBlank { null }
+          ?: cleanProvidedTitle
+          ?: "video"
+      }
 
     val resolvedFilenameNoExt =
-      filenameNoExt?.ifBlank { null }
-        ?: resolvedFilename.substringBeforeLast('.')
+      if (isNetworkStream) {
+        FileTypeUtils.stripExtension(resolvedFilename)
+      } else {
+        filenameNoExt?.ifBlank { null }
+          ?: resolvedFilename.substringBeforeLast('.')
+      }
 
     val posSec = positionSeconds.coerceAtLeast(0.0)
     val totalMs = (posSec * 1000.0).toLong()
