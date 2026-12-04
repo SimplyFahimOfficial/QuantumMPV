@@ -16,11 +16,13 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.Surface
+import com.quantummpv.app.BuildConfig
 import com.quantummpv.app.data.network.proxy.HlsStreamingProxy
 import com.quantummpv.app.data.network.proxy.NetworkStreamingProxy
 import com.quantummpv.app.data.network.proxy.XtreamStreamingProxy
 import com.quantummpv.app.domain.network.NetworkPlaybackUri
 import com.quantummpv.app.domain.network.XtreamPlaybackUri
+import com.quantummpv.app.preferences.DecoderPreferences
 import com.quantummpv.app.preferences.MpvConfigOverridePolicy
 import com.quantummpv.app.utils.media.HttpUtils
 import `is`.xyz.mpv.MPVLib
@@ -61,7 +63,11 @@ class PlaybackProperty<T> internal constructor(
 ) {
   private val states = ConcurrentHashMap<String, MutableStateFlow<T?>>()
 
+  // Stable identity keeps Compose collectors alive across recomposition (mpvRx 00ef73c7).
+  private val views = ConcurrentHashMap<String, StateFlow<T?>>()
+
   operator fun get(property: String): StateFlow<T?> {
+    views[property]?.let { return it }
     val candidate = MutableStateFlow<T?>(null)
     val existing = states.putIfAbsent(property, candidate)
     val state = existing ?: candidate
@@ -69,7 +75,7 @@ class PlaybackProperty<T> internal constructor(
       PlaybackSession.observeProperty(property, format)
       state.value = reader(property)
     }
-    return state.asStateFlow()
+    return views.getOrPut(property) { state.asStateFlow() }
   }
 
   internal fun emit(
@@ -184,13 +190,18 @@ object PlaybackSession : MPVLib.EventObserver {
   private var attachedSurfaceOwner: Any? = null
   private var attachedOsdOwner: Any? = null
   private var appliedDolbyVisionOutput: String? = null
+  private var appliedDolbyVisionProfile7: String? = null
+  private val decoderPreferences by lazy { GlobalContext.get().get<DecoderPreferences>() }
   private var activeNetworkStream: NetworkStreamRegistration? = null
   private val auxiliaryNetworkStreams = linkedMapOf<String, NetworkStreamRegistration>()
   private var suspendedVideoTrack: SuspendedVideoTrack? = null
   private var deferredVideoSelectionGeneration: Long? = null
   private var pendingStopClearQueue = false
   private var supersededStopGeneration = 0L
-  private var desiredPaused = true
+  private val startGate = PlaybackStartGate()
+  private var desiredPaused: Boolean
+    get() = startGate.desiredPaused
+    set(value) { startGate.desiredPaused = value }
   private var loadedGeneration = 0L
   private var loadedPlaybackItem: PlaybackItem? = null
   private var loadedAudiobookDurationMs = 0L
@@ -211,7 +222,7 @@ object PlaybackSession : MPVLib.EventObserver {
   // A fresh load stays paused inside mpv from FILE_LOADED until PLAYBACK_RESTART, so the transition
   // mute is lifted while nothing is audible instead of 180 ms into the file (mpvRx 96be9000).
   // Callers keep seeing the pause state they asked for. Read by the mpv event thread without the lock.
-  @Volatile private var playbackTransitionStartHold = false
+  private val playbackTransitionStartHold: Boolean get() = startGate.held
 
   // `edition` is a global mpv option, so a quality picked for one stream must not choose the next file's.
   private var editionSelected = false
@@ -459,16 +470,29 @@ object PlaybackSession : MPVLib.EventObserver {
     attachedOsdOwner = null
   }
 
+  /** FongMi-only runtime options. The next decoder open picks up the changed import/P7 policy. */
+  internal fun applyFongMiPlaybackOptions() {
+    if (!BuildConfig.MPV_SUPPORTS_FONGMI_EXTENSIONS) return
+    withCore(Unit) {
+      if (!MpvConfigOverridePolicy.isOwnedByMpvConf("android-vulkan-aimagereader-backend")) {
+        MPVLib.setPropertyString("android-vulkan-aimagereader-backend", decoderPreferences.vulkanFrameImport.get().mpvValue)
+      }
+      setDolbyVisionOutputLocked(appliedDolbyVisionOutput ?: "configured")
+    }
+  }
+
   private fun setDolbyVisionOutputLocked(output: String) {
-    if (appliedDolbyVisionOutput == output) return
+    val profile7 = decoderPreferences.doviProfile7.get().mpvValueFor(directOutput = output == "direct")
+    if (appliedDolbyVisionOutput == output && appliedDolbyVisionProfile7 == profile7) return
     if (!MpvConfigOverridePolicy.isOwnedByMpvConf("android-dolby-vision-output")) {
       MPVLib.setPropertyString("android-dolby-vision-output", output)
     }
-    // Phones decode Dolby Vision profiles 5 and 8, so profile 7 remuxes are converted to 8.1.
+    // Automatic retains QuantumMPV's conversion to 8.1 for direct output; explicit choices win.
     if (!MpvConfigOverridePolicy.isOwnedByMpvConf("demuxer-dovi-profile7")) {
-      MPVLib.setPropertyString("demuxer-dovi-profile7", if (output == "direct") "p81" else "preserve")
+      MPVLib.setPropertyString("demuxer-dovi-profile7", profile7)
     }
     appliedDolbyVisionOutput = output
+    appliedDolbyVisionProfile7 = profile7
   }
 
   fun unbindSurface(owner: Any): Boolean =
@@ -998,7 +1022,7 @@ object PlaybackSession : MPVLib.EventObserver {
       MPVLib.setPropertyString("force-media-title", "")
       if (editionSelected) {
         editionSelected = false
-        MPVLib.setPropertyString("edition", "auto")
+        if (!MpvConfigOverridePolicy.isOwnedByMpvConf("edition")) MPVLib.setPropertyString("edition", "auto")
       }
 
       if (!_state.value.surfaceAttached) {
@@ -1120,17 +1144,11 @@ object PlaybackSession : MPVLib.EventObserver {
 
   fun commandNode(vararg command: String): MPVNode? =
     withCore(null) {
-      // The player's pause button sends `set pause yes|no`. Record it like any other pause request so
-      // FILE_LOADED and the start hold apply what the user asked for instead of overwriting it.
-      val pause = command.takeIf { it.size == 3 && it[0] == "set" && it[1] == "pause" }?.let { it[2] == "yes" }
-      if (pause != null) {
-        desiredPaused = pause
-        // mpv stays paused while loading and during the start hold; whoever ends that applies this.
-        if (_state.value.phase == PlaybackPhase.LOADING || playbackTransitionStartHold) {
-          updateState { it.copy(paused = pause) }
-          propBoolean.emit("pause", pause)
-          return@withCore null
-        }
+      // Keep command callers on the same pause-intent path as media buttons, including audiobook
+      // callbacks, loading, and the start hold. Unknown mpv expressions still go to mpv unchanged.
+      if (command.size == 3 && command[0] == "set" && command[1] == "pause" && command[2] in setOf("yes", "no")) {
+        setPropertyBoolean("pause", command[2] == "yes")
+        return@withCore null
       }
       MPVLib.commandNode(*command)
     }
@@ -1188,10 +1206,10 @@ object PlaybackSession : MPVLib.EventObserver {
   }
 
   /** Switches the HLS variant or MPEG-TS program of the loaded stream; see [editionQualityTracks]. */
-  internal fun selectEdition(editionIndex: Int) {
+  internal fun selectEdition(expectedGeneration: Long, editionIndex: Int) {
     nativeLock.withLock {
       val current = _state.value
-      if (!initialized || loadedGeneration != current.generation ||
+      if (!initialized || current.generation != expectedGeneration || loadedGeneration != expectedGeneration ||
         current.phase !in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND) ||
         MpvConfigOverridePolicy.isOwnedByMpvConf("edition")
       ) return@withLock
@@ -1279,11 +1297,9 @@ object PlaybackSession : MPVLib.EventObserver {
     withCore(Unit) {
       if (property == "pause") {
         AudiobookPlayback.onPauseRequested(value)
-        desiredPaused = value
-        // Loading may include an asynchronous saved-position restore. Record user/service intent
-        // now, then apply it once the load owner publishes READY or the start hold ends.
-        if (_state.value.phase != PlaybackPhase.LOADING && !playbackTransitionStartHold) {
-          MPVLib.setPropertyBoolean(property, value)
+        // Loading may include an asynchronous saved-position restore. Record intent before writing.
+        startGate.request(value, loading = _state.value.phase == PlaybackPhase.LOADING)?.let { paused ->
+          MPVLib.setPropertyBoolean(property, paused)
         }
         updateState { it.copy(paused = value) }
         propBoolean.emit(property, value)
@@ -1313,8 +1329,9 @@ object PlaybackSession : MPVLib.EventObserver {
       val currentPaused = if (intentOnly) desiredPaused else MPVLib.getPropertyBoolean("pause") ?: desiredPaused
       val nextPaused = !currentPaused
       AudiobookPlayback.onPauseRequested(nextPaused)
-      desiredPaused = nextPaused
-      if (!intentOnly) MPVLib.setPropertyBoolean("pause", nextPaused)
+      startGate.request(nextPaused, loading = _state.value.phase == PlaybackPhase.LOADING)?.let { paused ->
+        MPVLib.setPropertyBoolean("pause", paused)
+      }
       updateState { it.copy(paused = nextPaused) }
       propBoolean.emit("pause", nextPaused)
       nextPaused
@@ -1551,13 +1568,15 @@ object PlaybackSession : MPVLib.EventObserver {
           MPVLib.MpvEvent.MPV_EVENT_PLAYBACK_RESTART -> {
             scheduleSeekAudioGuardRestoreLocked(SEEK_AUDIO_RESTORE_DELAY_MS)
             if (_state.value.phase != PlaybackPhase.STOPPING) {
-              val releaseHold = playbackTransitionStartHold
-              if (releaseHold ||
+              val pauseAfterHold = startGate.release(
+                canStart = _state.value.phase == PlaybackPhase.READY || _state.value.phase == PlaybackPhase.BACKGROUND,
+              )
+              if (pauseAfterHold != null ||
                 (playbackTransitionAudioGuardCanRestore && MPVLib.getPropertyBoolean("pause") == true)
               ) {
                 // mpv is paused here, so no audio is flowing: unmute now, then start.
                 clearPlaybackTransitionAudioGuardLocked(restoreMute = true)
-                if (releaseHold) runCatching { MPVLib.setPropertyBoolean("pause", desiredPaused) }
+                pauseAfterHold?.let { paused -> runCatching { MPVLib.setPropertyBoolean("pause", paused) } }
               } else {
                 schedulePlaybackTransitionAudioGuardRestoreLocked(PLAYBACK_TRANSITION_AUDIO_RESTORE_DELAY_MS)
               }
@@ -1613,7 +1632,7 @@ object PlaybackSession : MPVLib.EventObserver {
                   )
                 }
                 // The file is gone, so nothing is left to start.
-                playbackTransitionStartHold = false
+                startGate.cancel()
                 updateState {
                   it.copy(
                     phase = if (isFailure) PlaybackPhase.ERROR else PlaybackPhase.IDLE,
@@ -1775,7 +1794,7 @@ object PlaybackSession : MPVLib.EventObserver {
     }
     runCatching { MPVLib.setPropertyBoolean("mute", true) }
     playbackTransitionAudioGuardCanRestore = canRestore
-    playbackTransitionStartHold = false
+    startGate.cancel()
     playbackTransitionAudioGuardToken++
   }
 
@@ -1797,7 +1816,7 @@ object PlaybackSession : MPVLib.EventObserver {
     val previousMute = playbackTransitionAudioGuardPreviousMute
     playbackTransitionAudioGuardPreviousMute = null
     playbackTransitionAudioGuardCanRestore = false
-    playbackTransitionStartHold = false
+    startGate.cancel()
     playbackTransitionAudioGuardToken++
     if (restoreMute && initialized && previousMute != null) {
       runCatching { MPVLib.setPropertyBoolean("mute", previousMute) }
@@ -1810,11 +1829,9 @@ object PlaybackSession : MPVLib.EventObserver {
    * and playback starts at once.
    */
   private fun applyStartPauseLocked(paused: Boolean) {
-    val hold =
-      !paused && playbackTransitionAudioGuardCanRestore && playbackTransitionAudioGuardPreviousMute != null
-    playbackTransitionStartHold = hold
-    MPVLib.setPropertyBoolean("pause", paused || hold)
-    if (hold) scheduleTransitionStartHoldFailsafeLocked()
+    val nativePaused = startGate.start(paused, playbackTransitionAudioGuardCanRestore && playbackTransitionAudioGuardPreviousMute != null)
+    MPVLib.setPropertyBoolean("pause", nativePaused)
+    if (startGate.held) scheduleTransitionStartHoldFailsafeLocked()
   }
 
   /** PLAYBACK_RESTART normally ends the start hold within a frame or two; never wait on it forever. */
@@ -1826,10 +1843,11 @@ object PlaybackSession : MPVLib.EventObserver {
           if (!initialized || !playbackTransitionStartHold || token != playbackTransitionAudioGuardToken) {
             return@withLock
           }
+          val pauseAfterHold = startGate.release(
+            canStart = _state.value.phase == PlaybackPhase.READY || _state.value.phase == PlaybackPhase.BACKGROUND,
+          )
           clearPlaybackTransitionAudioGuardLocked(restoreMute = true)
-          if (_state.value.phase == PlaybackPhase.READY || _state.value.phase == PlaybackPhase.BACKGROUND) {
-            runCatching { MPVLib.setPropertyBoolean("pause", desiredPaused) }
-          }
+          pauseAfterHold?.let { paused -> runCatching { MPVLib.setPropertyBoolean("pause", paused) } }
         }
       },
       PLAYBACK_TRANSITION_START_HOLD_FAILSAFE_MS,

@@ -2930,4 +2930,27 @@
   <string name="watch_stats_top_media">Most watched</string>
   <string name="watch_stats_empty">Play some media to start building your statistics.</string>
   <string name="watch_stats_reset_confirm">Reset all playback statistics? Your history, watched status and playlists will be kept.</string>
+  <!-- Adapted from mpvRx a064c699 / 7711a516. Existing output defaults are unchanged. -->
+  <string name="pref_decoder_dovi_p7_title">Dolby Vision Profile 7</string>
+  <string name="pref_decoder_dovi_p7_auto">Automatic</string>
+  <string name="pref_decoder_dovi_p7_preserve">Keep enhancement layer</string>
+  <string name="pref_decoder_dovi_p7_hdr10">HDR10 base layer only</string>
+  <string name="pref_decoder_dovi_p7_p81">Convert to Profile 8.1</string>
+  <string name="pref_decoder_vulkan_import_title">Vulkan frame import</string>
+  <string name="pref_decoder_vulkan_import_auto">Automatic</string>
+  <string name="pref_decoder_vulkan_import_direct">Direct sampling</string>
+  <string name="pref_decoder_vulkan_import_compute">Compute shader</string>
+  <string name="pref_decoder_vulkan_import_fragment">Fragment shader</string>
+  <string name="pref_audio_output_title">Audio output</string>
+  <string name="pref_audio_output_auto">Auto</string>
+  <string name="pref_audio_output_audiotrack">AudioTrack</string>
+  <string name="pref_audio_output_aaudio">AAudio (low latency)</string>
+  <string name="pref_audio_output_opensles">OpenSL ES</string>
+  <string name="pref_audio_output_passthrough">AudioTrack while passthrough is on</string>
+  <string name="pref_audio_passthrough_title">Passthrough</string>
+  <string name="pref_audio_passthrough_summary">Send supported surround audio to a connected receiver. Unsupported formats fall back to decoding.</string>
+  <string name="pref_audio_passthrough_off">Off</string>
+  <string name="pref_audio_passthrough_dolby">Dolby Digital (AC3, E-AC3)</string>
+  <string name="pref_audio_passthrough_dolby_dts">Dolby Digital and DTS</string>
+  <string name="pref_audio_passthrough_all">All, including TrueHD and DTS-HD</string>
 </resources>

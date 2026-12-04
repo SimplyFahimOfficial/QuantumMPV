@@ -54,8 +54,10 @@ import com.quantummpv.app.domain.anime4k.Anime4KManager
 import com.quantummpv.app.preferences.AdvancedPreferences
 import com.quantummpv.app.preferences.AppearancePreferences
 import com.quantummpv.app.preferences.DecoderPreferences
+import com.quantummpv.app.preferences.DolbyVisionProfile7
 import com.quantummpv.app.preferences.MpvConfigControlledFeatures
 import com.quantummpv.app.preferences.MpvConfigOverride
+import com.quantummpv.app.preferences.VulkanFrameImport
 import com.quantummpv.app.preferences.preference.collectAsState
 import com.quantummpv.app.presentation.Screen
 import com.quantummpv.app.ui.icons.Icon
@@ -288,6 +290,35 @@ object DecoderPreferencesScreen : Screen {
               )
 
               PreferenceDivider()
+
+              if (BuildConfig.MPV_SUPPORTS_FONGMI_EXTENSIONS) {
+                if (isVulkanSupported) {
+                  val frameImport by preferences.vulkanFrameImport.collectAsState()
+                  ListPreference(
+                    modifier = Modifier.settingsSearchTarget(R.string.pref_decoder_vulkan_import_title),
+                    value = frameImport,
+                    onValueChange = preferences.vulkanFrameImport::set,
+                    values = VulkanFrameImport.entries,
+                    enabled = useVulkan && "android-vulkan-aimagereader-backend" !in configOwnedOptions,
+                    valueToText = { AnnotatedString(stringResource(it.titleRes)) },
+                    title = { Text(stringResource(R.string.pref_decoder_vulkan_import_title)) },
+                    summary = { Text(stringResource(frameImport.titleRes), color = MaterialTheme.colorScheme.outline) },
+                  )
+                  PreferenceDivider()
+                }
+                val profile7 by preferences.doviProfile7.collectAsState()
+                ListPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_decoder_dovi_p7_title),
+                  value = profile7,
+                  onValueChange = preferences.doviProfile7::set,
+                  values = DolbyVisionProfile7.entries,
+                  enabled = "demuxer-dovi-profile7" !in configOwnedOptions,
+                  valueToText = { AnnotatedString(stringResource(it.titleRes)) },
+                  title = { Text(stringResource(R.string.pref_decoder_dovi_p7_title)) },
+                  summary = { Text(stringResource(profile7.titleRes), color = MaterialTheme.colorScheme.outline) },
+                )
+                PreferenceDivider()
+              }
 
               val debanding by preferences.debanding.collectAsState()
               ListPreference(

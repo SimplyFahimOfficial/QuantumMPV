@@ -2,6 +2,7 @@ package com.quantummpv.app.preferences
 
 import android.content.Context
 import com.quantummpv.app.preferences.preference.AndroidPreferenceStore
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -22,6 +23,12 @@ class AudioPreferencesTest {
     val storage = context.getSharedPreferences("audio-preferences-test", Context.MODE_PRIVATE)
     storage.edit().clear().commit()
     preferences = AudioPreferences(AndroidPreferenceStore(context, storage))
+  }
+
+  @Test
+  fun newOutputPreferencesLeaveExistingPlaybackDefaultsUnchanged() {
+    assertEquals(AudioOutput.Auto, preferences.audioOutput.get())
+    assertEquals(AudioPassthrough.Off, preferences.audioPassthrough.get())
   }
 
   @Test

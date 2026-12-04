@@ -41,6 +41,7 @@ enum class MpvConfigOverride(
         // The FongMi-only Dolby Vision direct switch lives on the decoder screen.
         "android-dolby-vision-output",
         "demuxer-dovi-profile7",
+        "android-vulkan-aimagereader-backend",
       ),
   ),
   HDR_AND_SHADERS(
@@ -101,6 +102,8 @@ enum class MpvConfigOverride(
       setOf(
         "alang",
         "audio-display",
+        "ao",
+        "audio-spdif",
         "audio-delay",
         "audio-normalize-downmix",
         "volume-max",
@@ -175,6 +178,7 @@ enum class MpvConfigOverride(
     optionNames =
       setOf(
         "hls-bitrate",
+        "edition",
         "cache",
         "cache-pause",
         "cache-pause-wait",

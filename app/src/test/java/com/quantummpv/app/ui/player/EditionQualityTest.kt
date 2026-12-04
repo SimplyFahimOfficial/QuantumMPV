@@ -28,6 +28,15 @@ class EditionQualityTest {
   }
 
   @Test
+  fun aQualityRowKeepsTheGenerationThatCreatedIt() {
+    val oldTracks = editionQualityTracks(variants, activeEdition = 0, generation = 41)
+    val newTracks = editionQualityTracks(variants, activeEdition = 0, generation = 42)
+    assertTrue(oldTracks.all { it.editionGeneration == 41L })
+    assertTrue(newTracks.all { it.editionGeneration == 42L })
+    assertEquals(oldTracks.map { it.editionIndex }, newTracks.map { it.editionIndex })
+  }
+
+  @Test
   fun onlyTheActiveEditionIsSelected() {
     val tracks = editionQualityTracks(variants, activeEdition = 2)
 

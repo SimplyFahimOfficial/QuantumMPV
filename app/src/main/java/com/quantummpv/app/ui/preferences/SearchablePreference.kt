@@ -10,6 +10,7 @@
 package com.quantummpv.app.ui.preferences
 
 import androidx.annotation.StringRes
+import com.quantummpv.app.BuildConfig
 import com.quantummpv.app.R
 import com.quantummpv.app.presentation.Screen
 import com.quantummpv.app.ui.player.DolbyVisionDirect
@@ -793,6 +794,24 @@ object SearchablePreferences {
           screen = DecoderPreferencesScreen,
         ),
       )
+      if (BuildConfig.MPV_SUPPORTS_FONGMI_EXTENSIONS) {
+        add(
+          SearchablePreference(
+            titleRes = R.string.pref_decoder_dovi_p7_title,
+            keywords = listOf("dolby", "vision", "profile", "7", "hdr10", "enhancement"),
+            category = "Decoder",
+            screen = DecoderPreferencesScreen,
+          ),
+        )
+        add(
+          SearchablePreference(
+            titleRes = R.string.pref_decoder_vulkan_import_title,
+            keywords = listOf("vulkan", "import", "direct", "compute", "fragment"),
+            category = "Decoder",
+            screen = DecoderPreferencesScreen,
+          ),
+        )
+      }
       if (DolbyVisionDirect.isSupported) {
         add(
           SearchablePreference(
@@ -1058,6 +1077,24 @@ object SearchablePreferences {
         SearchablePreference(
           titleRes = R.string.pref_audio_volume_boost_cap,
           keywords = listOf("volume", "boost", "cap", "maximum", "amplify"),
+          category = "Audio",
+          screen = AudioPreferencesScreen,
+        ),
+      )
+
+      add(
+        SearchablePreference(
+          titleRes = R.string.pref_audio_output_title,
+          keywords = listOf("audio", "output", "audiotrack", "aaudio", "opensl"),
+          category = "Audio",
+          screen = AudioPreferencesScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
+          titleRes = R.string.pref_audio_passthrough_title,
+          summaryRes = R.string.pref_audio_passthrough_summary,
+          keywords = listOf("surround", "passthrough", "hdmi", "dts", "truehd", "ac3"),
           category = "Audio",
           screen = AudioPreferencesScreen,
         ),

@@ -72,6 +72,8 @@ data class TrackNode(
   val metadata: Map<String, String?>? = null,
   /** Set for quality entries built from mpv's edition-list (HLS variants and MPEG-TS programs). */
   val editionIndex: Int? = null,
+  /** Generation when an edition quality row was built; never apply a stale row to a new file. */
+  val editionGeneration: Long? = null,
 ) {
   val isAudio = type == "audio"
   val isVideo = type == "video"
@@ -116,6 +118,7 @@ data class EditionNode(
 internal fun editionQualityTracks(
   editions: List<EditionNode>,
   activeEdition: Int?,
+  generation: Long = 0L,
 ): List<TrackNode> {
   if (editions.size <= 1) return emptyList()
   return editions
@@ -128,6 +131,7 @@ internal fun editionQualityTracks(
         hlsBitrate = editionBitrate(edition.title),
         selected = editionIndex == activeEdition,
         editionIndex = editionIndex,
+        editionGeneration = generation,
       )
     }.sortedByDescending { it.hlsBitrate ?: 0L }
 }

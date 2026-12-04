@@ -22,6 +22,13 @@ class AudioPreferences(
   val pickerPath = preferenceStore.getString("audio_picker_path")
   val audioPitchCorrection = preferenceStore.getBoolean("audio_pitch_correction", true)
   val audioChannels = preferenceStore.getEnum("audio_channels", AudioChannels.AutoSafe)
+  val audioOutput = preferenceStore.getEnum("audio_output", AudioOutput.Auto)
+  val audioPassthrough = preferenceStore.getEnum("audio_passthrough", AudioPassthrough.Off)
+
+  /** Do not override a config-owned passthrough policy just to select an app-owned output. */
+  fun mpvAudioOutput(): String =
+    (if (MpvConfigOverridePolicy.isOwnedByMpvConf("audio-spdif")) AudioPassthrough.Off else audioPassthrough.get())
+      .audioOutput(audioOutput.get())
   val volumeBoostCap = preferenceStore.getInt("audio_volume_boost_cap", 30)
 
   // Mix with other apps instead of taking audio focus (mpvRx fd7e000ff). Off by default.

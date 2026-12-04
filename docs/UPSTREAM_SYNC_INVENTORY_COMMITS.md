@@ -20,9 +20,9 @@ How to read it:
 | Already implemented | 16 |
 | Already implemented (part) | 11 |
 | Imported | 3 |
-| Adapted | 5 |
-| Pending for the next PR | 267 |
-| Intentionally different | 41 |
+| Adapted | 8 |
+| Pending for the next PR | 263 |
+| Intentionally different | 42 |
 | Rejected | 5 |
 
 | Commit | Date | Area | Subject | Status | Note |
@@ -191,7 +191,7 @@ How to read it:
 | `c2373f64` | 2026-11-16 | Library and files | feat(ui): make Continue Watching collapsible and redesign fullscreen Lua editor | Pending for the next PR | Not ported. Classified by the files it touches, not reviewed line by line. |
 | `6f3a8a71` | 2026-11-16 | Playback engine | refactor: remove dead code across app, enforce DRY helpers, and fix Lua editor scope | Pending for the next PR | Not ported. Classified by the files it touches, not reviewed line by line. |
 | `a9125b49` | 2026-11-16 | Playback engine | feat(jellyfin,player): redesign series episodes UI and fix #991, #986, #983, #982 | Pending for the next PR | Not ported. Classified by the files it touches, not reviewed line by line. |
-| `a064c699` | 2026-11-16 | Playback engine | feat: Add FongMi build support for enhanced video playback features | Pending for the next PR | Reviewed. MediaCodec embed, `android-video-rect`, in-place Surface swap and the FongMi options (Vulkan frame import, Dolby Vision Profile 7 choice). Native support is now pinned; the app side needs `MpvSurfaceHost`-style plumbing and a device. |
+| `a064c699` | 2026-11-16 | Playback engine | feat: Add FongMi build support for enhanced video playback features | Adapted | Vulkan frame-import and Profile 7 controls ported with native capability gating, config ownership and preserved Automatic defaults. MediaCodec embed, image subtitle options, script management and Surface plumbing remain pending; native support is pinned. |
 | `0bdd6f33` | 2026-11-16 | Playback engine | feat(player): implement video rectangle handling for MediaCodec output | Pending for the next PR | Reviewed. MediaCodec embed, `android-video-rect`, in-place Surface swap and the FongMi options (Vulkan frame import, Dolby Vision Profile 7 choice). Native support is now pinned; the app side needs `MpvSurfaceHost`-style plumbing and a device. |
 | `8c388a23` | 2026-11-16 | Playback engine | feat: add MediaCodec embed support and related preferences | Pending for the next PR | Reviewed. MediaCodec embed, `android-video-rect`, in-place Surface swap and the FongMi options (Vulkan frame import, Dolby Vision Profile 7 choice). Native support is now pinned; the app side needs `MpvSurfaceHost`-style plumbing and a device. |
 | `993c06b9` | 2026-11-16 | Build and CI | docs: refresh README banner and Material Symbols | Pending for the next PR | Not ported. Classified by the files it touches, not reviewed line by line. |
@@ -209,7 +209,7 @@ How to read it:
 | `f0e74da0` | 2026-11-18 | Android TV and remote | refactor(preferences): replace Screen with ScrollableSettingsScreen for consistency | Pending for the next PR | Not ported. Classified by the files it touches, not reviewed line by line. |
 | `b5f8efc4` | 2026-11-18 | Playback engine | feat(player): refine active controls and artwork fades | Pending for the next PR | Not ported. Classified by the files it touches, not reviewed line by line. |
 | `8cca98f9` | 2026-11-18 | Playback engine | Remove diagnostics and improve biometric unlock | Rejected | Removes the Measure diagnostics that were never taken. The biometric part is pending with Secure Folder. |
-| `7711a516` | 2026-11-18 | Playback engine | feat(audio): add mpv audio output handling and update preferences UI refactor(readme): update screenshot fo... | Pending for the next PR | Reviewed. Audio output selection and surround passthrough settings and sheet. |
+| `7711a516` | 2026-11-18 | Playback engine | feat(audio): add mpv audio output handling and update preferences UI refactor(readme): update screenshot fo... | Adapted | Output driver and surround passthrough settings, fallback lists, AudioTrack bitstream policy, independent config ownership and background-thread runtime writes. Auto/off defaults. Receiver testing remains unverified. |
 | `ea95208b` | 2026-11-18 | Library and files | feat(filesystem): enhance folder deletion logic to support recursive media removal | Pending for the next PR | Not ported. Classified by the files it touches, not reviewed line by line. |
 | `cfbe43de` | 2026-11-18 | Library and files | Refactor update channels: Remove experimental build support and related code | Intentionally different | Upstream release channels and update delivery. QuantumMPV keeps its preview and stable channels, updater and APK verification. |
 | `c6899e66` | 2026-11-18 | Player UI | feat: Implement online motion artwork support with multiple providers | Pending for the next PR | Not ported. Classified by the files it touches, not reviewed line by line. |
@@ -259,10 +259,10 @@ How to read it:
 | `501f1099` | 2026-11-23 | Build and CI | chore(release): v3.1.1 | Pending for the next PR | Not ported. Classified by the files it touches, not reviewed line by line. |
 | `a675cf17` | 2026-11-23 | Library and files | feat: Implement metadata versioning and enhance metadata retrieval logic | Pending for the next PR | Not ported. Classified by the files it touches, not reviewed line by line. |
 | `08462e11` | 2026-11-23 | Player UI | fix(ui): restore player glass panels and stabilize dialog actions | Pending for the next PR | Not ported. Classified by the files it touches, not reviewed line by line. |
-| `e92e9780` | 2026-11-23 | Playback engine | fix(network,player): repair DLNA discovery/connection and reduce pinch zoom lag | Pending for the next PR | Reviewed. Zoom and pan read path differs here (`PlaybackSession.videoZoom` flows); port with the zoom rework. |
+| `e92e9780` | 2026-11-23 | Playback engine | fix(network,player): repair DLNA discovery/connection and reduce pinch zoom lag | Pending for the next PR | QuantumMPV transforms the Android view/glass and compensates subtitles without a per-frame video-aspect read (`PlayerActivity.setupVideoTransformObserver`). Preserve this path. DLNA work remains pending. |
 | `c6ef8638` | 2026-11-23 | Player UI | fix(player): restore full landscape draggable panel height | Pending for the next PR | Not ported. Classified by the files it touches, not reviewed line by line. |
 | `c6c3ce64` | 2026-11-23 | Theme and app UI | fix(ui): remove deferred sheet subcomposition that stalled sheet opening | Pending for the next PR | Not ported. Classified by the files it touches, not reviewed line by line. |
-| `bedd156f` | 2026-11-23 | Playback engine | fix(player): cache video aspect during zoom to remove per-frame native reads | Pending for the next PR | Reviewed. Zoom and pan read path differs here (`PlaybackSession.videoZoom` flows); port with the zoom rework. |
+| `bedd156f` | 2026-11-23 | Playback engine | fix(player): cache video aspect during zoom to remove per-frame native reads | Intentionally different | QuantumMPV's view/glass zoom has no per-frame aspect read to cache; retain its independent subtitle window scaling. |
 | `a63ed8da` | 2026-11-23 | Playback engine | fix(player): keep main thread off nativeLock during network playback | Pending for the next PR | Reviewed. Main-thread reads from the observed-property cache; needs an audit of every read-after-write call site in the player first. |
 | `d3a0be73` | 2026-11-23 | Playback engine | fix(player): make black bar auto crop opt-in and off by default | Intentionally different | Upstream added, changed and then removed automatic black-bar cropping. QuantumMPV keeps its own `AutoCropAnalyzer`. |
 | `24459317` | 2026-11-24 | Playback engine | fix(dlna): support live streams and preserve playback metadata | Pending for the next PR | Reviewed. Live radio (ICY) relay and DLNA live streams; DLNA itself is not ported. |
@@ -279,7 +279,7 @@ How to read it:
 | `08f26760` | 2026-11-24 | Docs and website | docs(website): refresh showcase screenshots | Intentionally different | Upstream documentation, website or release notes. |
 | `9a7591a1` | 2026-11-24 | Player UI | feat(player): enhance PlayerSheet and PlayerSettingsPanel with improved dismissal handling and exit animation | Pending for the next PR | Not ported. Classified by the files it touches, not reviewed line by line. |
 | `da656013` | 2026-11-24 | Settings | feat(preferences): add watched threshold preference and localization support | Pending for the next PR | Not ported. Classified by the files it touches, not reviewed line by line. |
-| `00ef73c7` | 2026-11-24 | Playback engine | fix(player): keep swipe and seekbar scrubbing smooth | Pending for the next PR | Reviewed. Non-blocking scrubbing rework across the view model, gestures and service; needs a device to judge seek feel. |
+| `00ef73c7` | 2026-11-24 | Playback engine | fix(player): keep swipe and seekbar scrubbing smooth | Adapted | Stable property-flow identities imported, eliminating collector restart per recomposition. Non-blocking scrub worker, chip updates, target pinning and notification throttling remain pending; the custom seek guard is retained. |
 | `43b872c0` | 2026-11-24 | Library and files | fix(browser): show the real subtitle format in the subtitle chip | Pending for the next PR | Not ported. Classified by the files it touches, not reviewed line by line. |
 | `d909e459` | 2026-11-24 | Library and files | fix(browser): mark watched items on the home shelves | Pending for the next PR | Not ported. Classified by the files it touches, not reviewed line by line. |
 | `92d004d9` | 2026-11-24 | Player UI | fix(audio): disable previous and next at the ends of the queue | Pending for the next PR | Not ported. Classified by the files it touches, not reviewed line by line. |

@@ -308,6 +308,11 @@ class MPVView(
     PlaybackSession.setOptionString("vd-lavc-dr", "auto")
     PlaybackSession.setOptionString("vd-lavc-queue", "no")
 
+    if (BuildConfig.MPV_SUPPORTS_FONGMI_EXTENSIONS) {
+      PlaybackSession.setOptionString("android-vulkan-aimagereader-backend", decoderPreferences.vulkanFrameImport.get().mpvValue)
+      PlaybackSession.setOptionString("demuxer-dovi-profile7", decoderPreferences.doviProfile7.get().mpvValueFor(directOutput = false))
+    }
+
     if (decoderPreferences.useYUV420P.get()) {
       PlaybackSession.setOptionString("vf", "format=yuv420p")
     }
@@ -569,6 +574,11 @@ class MPVView(
     PlaybackSession.setOptionString("volume-max", (audioPreferences.volumeBoostCap.get() + 100).toString())
     // Prevent automatic volume normalization when downmixing multi-channel audio
     PlaybackSession.setOptionString("audio-normalize-downmix", "no")
+    // Auto/off leaves the existing backend defaults and config untouched.
+    audioPreferences.mpvAudioOutput().takeIf(String::isNotEmpty)?.let { PlaybackSession.setOptionString("ao", it) }
+    audioPreferences.audioPassthrough.get().codecs.takeIf(String::isNotEmpty)?.let {
+      PlaybackSession.setOptionString("audio-spdif", it)
+    }
   }
 
   // Setup

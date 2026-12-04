@@ -705,7 +705,7 @@ class PlayerViewModel : ViewModel(),
       val isVariantStream = fileFormat?.split(',')?.any { it == "hls" || it == "mpegts" } == true
       if (qualityTracks.size > 1 || !isVariantStream) return@combine qualityTracks.toImmutableList()
       val editions = runCatching { editionList?.toObject<List<EditionNode>>(json) }.getOrNull().orEmpty()
-      editionQualityTracks(editions, activeEdition).ifEmpty { qualityTracks }.toImmutableList()
+      editionQualityTracks(editions, activeEdition, session.generation).ifEmpty { qualityTracks }.toImmutableList()
     }.stateIn(viewModelScope, SharingStarted.Eagerly, persistentListOf())
 
   val showVideoQualitySelector: StateFlow<Boolean> =
@@ -722,7 +722,7 @@ class PlayerViewModel : ViewModel(),
 
   fun selectVideoQuality(track: TrackNode) {
     track.editionIndex?.let { editionIndex ->
-      PlaybackSession.selectEdition(editionIndex)
+      track.editionGeneration?.let { generation -> PlaybackSession.selectEdition(generation, editionIndex) }
       return
     }
     if (currentItemRequiresYtdlp() && !MpvConfigOverridePolicy.isOwnedByMpvConf("ytdl-format")) {
@@ -2083,6 +2083,20 @@ val isBrightnessSliderShown = MutableStateFlow(false)
         }
       }
     }
+    // Output reinitialization can block on the device. Never run it on a pointer/UI callback.
+    viewModelScope.launch(playbackStateDispatcher) {
+      combine(audioPreferences.audioOutput.changes(), audioPreferences.audioPassthrough.changes()) { _, _ -> }
+        .drop(1).collect {
+          if (!isMpvCoreReadyFlow.value) return@collect
+          PlaybackSession.setPropertyString("audio-spdif", audioPreferences.audioPassthrough.get().codecs)
+          PlaybackSession.setPropertyString("ao", audioPreferences.mpvAudioOutput())
+        }
+    }
+    viewModelScope.launch(playbackStateDispatcher) {
+      combine(decoderPreferences.vulkanFrameImport.changes(), decoderPreferences.doviProfile7.changes()) { _, _ -> }
+        .drop(1).collect { PlaybackSession.applyFongMiPlaybackOptions() }
+    }
+
     // Observe audio effect changes to update mpv af filters
     viewModelScope.launch(playbackStateDispatcher) {
       combine(
