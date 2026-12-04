@@ -48,6 +48,8 @@ import com.quantummpv.app.preferences.AdvancedPreferences
 import com.quantummpv.app.preferences.AudioPreferences
 import com.quantummpv.app.preferences.BrowserPreferences
 import com.quantummpv.app.preferences.GesturePreferences
+import com.quantummpv.app.preferences.MpvConfigControlledFeatures
+import com.quantummpv.app.preferences.MpvConfigOverridePolicy
 import com.quantummpv.app.preferences.PlayerPreferences
 import com.quantummpv.app.ui.icons.Icons
 import com.quantummpv.app.ui.player.media3.MpvMedia3SessionHost
@@ -510,6 +512,22 @@ class MediaPlaybackService :
 
     serviceScope.launch {
       PlaybackSession.queue.collect(::syncQueueState)
+    }
+
+    serviceScope.launch {
+      // A queue that advances with no player on screen has no Activity restore: without this the
+      // next file ignores the audio track the user picked for it. Once per load generation.
+      var restoredGeneration = 0L
+      PlaybackSession.state.collect { session ->
+        val item = session.currentItem ?: return@collect
+        if (session.phase !in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND) ||
+          session.generation == restoredGeneration || !canHandleDetachedTransport()
+        ) {
+          return@collect
+        }
+        restoredGeneration = session.generation
+        launch(Dispatchers.IO) { restoreDetachedAudioSelection(item.stableId, session.generation) }
+      }
     }
 
     serviceScope.launch {
@@ -1158,6 +1176,18 @@ class MediaPlaybackService :
     mediaSession = MpvMedia3SessionManager(this, media3Host, "service")
     mediaSession.setSessionActivity(buildContentIntent())
     sessionToken = mediaSession.mediaStyleToken
+  }
+
+  private suspend fun restoreDetachedAudioSelection(
+    identifier: String,
+    generation: Long,
+  ) {
+    ExternalAudioDiscovery.autoload(this, generation)
+    val state = runCatching { playbackStateRepository.getVideoDataByTitle(identifier) }.getOrNull() ?: return
+    if (!PlaybackSession.isCurrentGeneration(generation) || !canHandleDetachedTransport()) return
+    ManualAudioRestore.apply(state, generation) { uri ->
+      uri.resolveUri(this)?.let { path -> ExternalAudioDiscovery.addIfAbsent(path, generation) }
+    }
   }
 
   private fun canHandleDetachedTransport(): Boolean =
@@ -1820,6 +1850,15 @@ class MediaPlaybackService :
         ).toInt(),
       // The service does not track external subtitles; null keeps the list the player saved.
       externalSubtitles = null,
+      manualAid =
+        if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.AUDIO_TRACK_SELECTION)) {
+          null
+        } else {
+          ManualAudioSelectionTracker.manualAidToSave(
+            identifier,
+            readMpvTrackId("aid", Int.MIN_VALUE).takeIf { it != Int.MIN_VALUE },
+          )
+        },
     )
   }
 

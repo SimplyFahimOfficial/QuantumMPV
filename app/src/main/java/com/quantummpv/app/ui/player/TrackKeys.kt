@@ -86,6 +86,21 @@ object TrackKeys {
     }
   }
 
+  /** Saved track to restore: by stable key when one was saved, else (older rows) by raw id. */
+  fun restoredId(
+    key: String?,
+    savedId: Int,
+    tracks: List<Descriptor>,
+  ): Int? =
+    if (key != null) {
+      resolve(key, tracks.firstOrNull()?.type ?: return null, tracks)
+    } else {
+      savedId.takeIf { id -> id > 0 && tracks.any { it.id == id } }
+    }
+
+  /** The local file an external track's key names, or null for an internal track. */
+  fun externalPath(key: String?): String? = key?.takeIf { it.startsWith("$EXTERNAL/") }?.removePrefix(EXTERNAL)
+
   private fun isEphemeralLocation(location: String): Boolean =
     location.startsWith("fd://", ignoreCase = true) || location.startsWith("fdclose://", ignoreCase = true)
 

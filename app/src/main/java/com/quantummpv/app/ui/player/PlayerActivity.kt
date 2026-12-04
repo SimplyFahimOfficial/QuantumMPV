@@ -97,6 +97,7 @@ import com.quantummpv.app.preferences.AudioPreferences
 import com.quantummpv.app.preferences.BrowserPreferences
 import com.quantummpv.app.preferences.DecoderPreferences
 import com.quantummpv.app.preferences.GesturePreferences
+import com.quantummpv.app.preferences.MpvConfigControlledFeatures
 import com.quantummpv.app.preferences.MpvConfigOverridePolicy
 import com.quantummpv.app.preferences.PlayerPreferences
 import com.quantummpv.app.preferences.SubtitlesPreferences
@@ -332,6 +333,9 @@ class PlayerActivity :
    * For network streams, this includes a hash of the URI to ensure uniqueness.
    */
   private var mediaIdentifier = ""
+
+  /** The load whose audio track the restore decided, so the automatic correction leaves it alone. */
+  @Volatile private var manualAudioRestoredGeneration = 0L
   private var legacyMediaIdentifier: String? = null
 
   /**
@@ -4370,7 +4374,13 @@ class PlayerActivity :
         if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return@launch
 
         // Apply track selection logic (defaults only apply when no saved state)
-        trackSelector.onFileLoaded(hasState, loadGeneration)
+        trackSelector.onFileLoaded(
+          hasState,
+          loadGeneration,
+          audioDecided =
+            manualAudioRestoredGeneration == loadGeneration ||
+              ManualAudioSelectionTracker.hasMarkForGeneration(loadedMediaIdentifier, loadGeneration),
+        )
 
         // Apply default zoom only if there's no saved state
         if (!hasState) {
@@ -4383,6 +4393,14 @@ class PlayerActivity :
         }
       } finally {
         PlaybackSession.completePositionRestore(loadGeneration)
+      }
+      // After playback starts, so probing companion filenames never delays it.
+      try {
+        ExternalAudioDiscovery.autoload(this@PlayerActivity, loadGeneration)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        Log.e(TAG, "Companion audio discovery failed", e)
       }
     }
 
@@ -4840,6 +4858,8 @@ class PlayerActivity :
       secondarySidKey = TrackKeys.currentKey("sub2", viewModel::subtitleSourceFor),
       aidKey = TrackKeys.currentKey("audio"),
       mediaLocation = verifiedLocalLocation(saveIdentifier),
+      manualAid = manualAidToSave(saveIdentifier),
+      externalAudio = viewModel.externalAudioTracks.joinToString("|"),
     )
   }
 
@@ -4927,7 +4947,11 @@ class PlayerActivity :
           }
         }
       }
-      applyPlaybackState(state, restoreAudioTrack = positionRestoreOverride == null)
+      // A yt-dlp audio pick reloads the item; the track that reload selected is the user's pick.
+      if (ManualAudioSelectionTracker.resolveReloadPending(identifier, getTrackSelectionId("aid"), loadGeneration)) {
+        manualAudioRestoredGeneration = loadGeneration
+      }
+      applyPlaybackState(state, loadGeneration)
 
       if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return@runCatching false
 
@@ -4953,7 +4977,7 @@ class PlayerActivity :
    */
   private suspend fun applyPlaybackState(
     state: PlaybackStateEntity?,
-    restoreAudioTrack: Boolean,
+    loadGeneration: Long,
   ) {
     if (state == null) return
 
@@ -4976,11 +5000,11 @@ class PlayerActivity :
     // protected from automatic selection but never forces subtitles visible on its own.
     val generation = PlaybackSession.state.value.generation
     val subtitleTracks = TrackKeys.tracks("sub", viewModel::subtitleSourceFor)
-    restoredTrackId(state.sidKey, state.sid, subtitleTracks)?.let { sid ->
+    TrackKeys.restoredId(state.sidKey, state.sid, subtitleTracks)?.let { sid ->
       setTrackSelectionId("sid", sid, source = SubtitleSelectionSource.RESTORED, generation = generation)
       Log.d(TAG, "Restored primary subtitle track: $sid (keyed=${state.sidKey != null})")
     }
-    restoredTrackId(state.secondarySidKey, state.secondarySid, subtitleTracks)?.let { sid ->
+    TrackKeys.restoredId(state.secondarySidKey, state.secondarySid, subtitleTracks)?.let { sid ->
       setTrackSelectionId("secondary-sid", sid, source = SubtitleSelectionSource.RESTORED, generation = generation)
       Log.d(TAG, "Restored secondary subtitle track: $sid (keyed=${state.secondarySidKey != null})")
     }
@@ -4996,11 +5020,10 @@ class PlayerActivity :
       screenHeight = player.height.takeIf { it > 0 }?.toFloat(),
     )
 
-    if (restoreAudioTrack) {
-      restoredTrackId(state.aidKey, state.aid, TrackKeys.tracks("audio"))?.let { aid ->
-        player.aid = aid
-        Log.d(TAG, "Restored audio track: $aid (keyed=${state.aidKey != null})")
-      }
+    if (manualAudioRestoredGeneration != loadGeneration &&
+      ManualAudioRestore.apply(state, loadGeneration) { viewModel.addAudioSuspend(it, forRestore = true) }
+    ) {
+      manualAudioRestoredGeneration = loadGeneration
     }
 
     PlaybackSession.setPropertyDouble("sub-delay", subDelay)
@@ -5015,16 +5038,12 @@ class PlayerActivity :
     viewModel.setVideoZoom(state.videoZoom)
   }
 
-  /** Saved track to restore: by stable key when one was saved, else (older rows) by raw id. */
-  private fun restoredTrackId(
-    key: String?,
-    savedId: Int,
-    tracks: List<TrackKeys.Descriptor>,
-  ): Int? =
-    if (key != null) {
-      TrackKeys.resolve(key, tracks.firstOrNull()?.type ?: return null, tracks)
+  /** The user's pick to save: none while mpv.conf owns audio selection (the app stays out of it). */
+  private fun manualAidToSave(identifier: String): Int? =
+    if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.AUDIO_TRACK_SELECTION)) {
+      null
     } else {
-      savedId.takeIf { id -> id > 0 && tracks.any { it.id == id } }
+      ManualAudioSelectionTracker.manualAidToSave(identifier, getTrackSelectionId("aid"))
     }
 
 private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {

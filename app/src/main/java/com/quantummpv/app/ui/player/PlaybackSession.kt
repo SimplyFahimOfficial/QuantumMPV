@@ -1142,6 +1142,33 @@ object PlaybackSession : MPVLib.EventObserver {
       true
     }
 
+  /**
+   * Adds [path] to load [expectedGeneration] as an audio track that is present but not selected,
+   * unless [isSameFile] recognises one of the external audio tracks mpv already has. Returns false
+   * when that load is no longer the current one.
+   */
+  internal fun addExternalAudioForGeneration(
+    expectedGeneration: Long,
+    path: String,
+    title: String?,
+    isSameFile: (String) -> Boolean,
+  ): Boolean =
+    withReadyCore(false) {
+      val current = _state.value
+      if (expectedGeneration <= 0L || current.generation != expectedGeneration ||
+        loadedGeneration != expectedGeneration || current.phase == PlaybackPhase.STOPPING
+      ) {
+        return@withReadyCore false
+      }
+      for (index in 0 until (MPVLib.getPropertyInt("track-list/count") ?: 0)) {
+        if (MPVLib.getPropertyString("track-list/$index/type") != "audio") continue
+        val existing = MPVLib.getPropertyString("track-list/$index/external-filename") ?: continue
+        if (isSameFile(existing)) return@withReadyCore true
+      }
+      if (title == null) MPVLib.command("audio-add", path, "auto") else MPVLib.command("audio-add", path, "auto", title)
+      true
+    }
+
   fun commandNode(vararg command: String): MPVNode? =
     withCore(null) {
       // Keep command callers on the same pause-intent path as media buttons, including audiobook

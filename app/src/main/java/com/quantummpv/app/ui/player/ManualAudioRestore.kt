@@ -1,0 +1,60 @@
+/*
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+package com.quantummpv.app.ui.player
+
+import android.net.Uri
+import android.util.Log
+import com.quantummpv.app.database.entities.PlaybackStateEntity
+import com.quantummpv.app.preferences.MpvConfigControlledFeatures
+import com.quantummpv.app.preferences.MpvConfigOverridePolicy
+import java.io.File
+
+/**
+ * Applies the audio track the user picked by hand for a file (mpvRx 1ec7b08b, adapted to
+ * QuantumMPV's stable track keys). Shared by the player and the background service so a queue that
+ * advances off screen gets the same audio as one that advances on screen.
+ *
+ * Order: mpv.conf owning audio selection wins and nothing is touched; then the user's external
+ * audio is added back; then a saved manual pick (a track, or audio turned off) is applied, on every
+ * load including one that carries a start position. What mpv or the automatic correction chose last
+ * time is not restored, so the preferred language decides again. A pick that does not exist in this
+ * load stays saved and this open is decided automatically.
+ */
+internal object ManualAudioRestore {
+  private const val TAG = "ManualAudioRestore"
+
+  /** True when the saved pick decided load [generation]. */
+  suspend fun apply(
+    state: PlaybackStateEntity,
+    generation: Long,
+    addExternalAudio: suspend (Uri) -> Unit,
+  ): Boolean {
+    if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.AUDIO_TRACK_SELECTION)) return false
+    for (audioUri in state.externalAudio.split("|").filter { it.isNotBlank() }) {
+      if (!PlaybackSession.isCurrentGeneration(generation)) return false
+      addExternalAudio(Uri.parse(audioUri))
+    }
+    if (!state.aidManual) return false
+    // A companion file found next to the video is not in the user's list; a pick of it names it.
+    TrackKeys.externalPath(state.aidKey)?.takeIf { File(it).isFile }?.let {
+      ExternalAudioDiscovery.addIfAbsent(it, generation, File(it).nameWithoutExtension)
+    }
+    val aid = targetAid(state, TrackKeys.tracks("audio")) ?: return false
+    if (!PlaybackSession.commandForGeneration(generation, "set", "aid", if (aid > 0) aid.toString() else "no")) return false
+    Log.d(TAG, "Restored manual audio track: $aid (keyed=${state.aidKey != null})")
+    return true
+  }
+
+  /** The mpv `aid` a manual record asks for: 0 for audio off, null when its track is not in [audioTracks]. */
+  internal fun targetAid(
+    state: PlaybackStateEntity,
+    audioTracks: List<TrackKeys.Descriptor>,
+  ): Int? =
+    when {
+      !state.aidManual -> null
+      state.aid <= 0 -> 0
+      else -> TrackKeys.restoredId(state.aidKey, state.aid, audioTracks)
+    }
+}

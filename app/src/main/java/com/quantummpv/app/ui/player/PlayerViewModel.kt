@@ -746,8 +746,12 @@ class PlayerViewModel : ViewModel(),
   }
 
   fun selectAudioTrack(track: TrackNode) {
+    // The one place a user picks an audio track by hand, so the one place a manual mark is made.
+    val session = PlaybackSession.state.value
+    val identifier = session.currentItem?.stableId.orEmpty()
     if (getTrackSelectionId("aid") == track.id) {
       setTrackSelectionId("aid", null)
+      ManualAudioSelectionTracker.mark(identifier, 0, session.generation)
       return
     }
 
@@ -758,10 +762,15 @@ class PlayerViewModel : ViewModel(),
       val selectedVideo = pairedYtdlTrack(track, TrackNode::isVideo)
         ?: allTracks.value.firstOrNull { candidate -> candidate.isVideo && candidate.isSelected }
       val selector = buildYtdlFormatSelector(videoTrack = selectedVideo, audioTrack = track)
-      if (selector != null && host.reloadCurrentYtdlFormat(selector)) return
+      if (selector != null && host.reloadCurrentYtdlFormat(selector)) {
+        // The reload renumbers the tracks; the restore resolves this to the track it selected.
+        ManualAudioSelectionTracker.markReloadPending(identifier)
+        return
+      }
     }
 
     setTrackSelectionId("aid", track.id)
+    ManualAudioSelectionTracker.mark(identifier, track.id, session.generation)
   }
 
   private fun currentItemRequiresYtdlp(): Boolean {
@@ -1682,6 +1691,23 @@ val isBrightnessSliderShown = MutableStateFlow(false)
   // External subtitle tracking
   private val _externalSubtitles = mutableListOf<String>()
   val externalSubtitles: List<String> get() = _externalSubtitles.toList()
+
+  // External audio the user added to the current load. Scoped by load generation, not by title:
+  // a title can repeat across files, and a stale list would be saved under the next file's record.
+  private val externalAudioUris = mutableListOf<String>()
+  private var externalAudioGeneration = -1L
+  private val audioAddMutex = Mutex()
+
+  val externalAudioTracks: List<String>
+    get() = synchronized(externalAudioUris) { externalAudioUrisFor(PlaybackSession.state.value.generation).toList() }
+
+  private fun externalAudioUrisFor(generation: Long): MutableList<String> {
+    if (externalAudioGeneration != generation) {
+      externalAudioGeneration = generation
+      externalAudioUris.clear()
+    }
+    return externalAudioUris
+  }
 
   // Mutex to prevent race-condition duplicates when scan adds multiple subtitle URIs concurrently
   private val subtitleAddMutex = Mutex()
@@ -2881,7 +2907,20 @@ val isBrightnessSliderShown = MutableStateFlow(false)
   // ==================== Audio/Subtitle Management ====================
 
   fun addAudio(uri: Uri) {
-    viewModelScope.launch(Dispatchers.IO) {
+    viewModelScope.launch(Dispatchers.IO) { addAudioSuspend(uri) }
+  }
+
+  /**
+   * Adds an external audio track and remembers its URI so the next open of this file has it again.
+   * With [forRestore] the track is added unselected (the saved manual pick decides right after)
+   * and only if mpv does not already have that file.
+   */
+  suspend fun addAudioSuspend(
+    uri: Uri,
+    forRestore: Boolean = false,
+  ) {
+    audioAddMutex.withLock {
+      val generation = PlaybackSession.state.value.generation
       runCatching {
         if (uri.scheme == "content") {
           try {
@@ -2899,24 +2938,30 @@ val isBrightnessSliderShown = MutableStateFlow(false)
 
         val path =
           uri.resolveUri(appContext)
-            ?: return@launch withContext(Dispatchers.Main) {
-              showToast("Failed to load audio file: Invalid URI")
+            ?: run {
+              if (!forRestore) withContext(Dispatchers.Main) { showToast("Failed to load audio file: Invalid URI") }
+              return@withLock
             }
+        if (!PlaybackSession.isCurrentGeneration(generation)) return@withLock
 
         val title = getFileNameFromUri(uri)?.substringBeforeLast(".")?.ifBlank { null }
-
-        withContext(Dispatchers.Main) {
-          if (title != null) {
-            PlaybackSession.command("audio-add", path, "cached", title)
-          } else {
-            PlaybackSession.command("audio-add", path, "cached")
+        if (forRestore) {
+          if (!ExternalAudioDiscovery.addIfAbsent(path, generation, title)) return@withLock
+        } else {
+          withContext(Dispatchers.Main) {
+            if (title != null) {
+              PlaybackSession.command("audio-add", path, "cached", title)
+            } else {
+              PlaybackSession.command("audio-add", path, "cached")
+            }
+            showToast("Audio track added")
           }
-          showToast("Audio track added")
+        }
+        synchronized(externalAudioUris) {
+          externalAudioUrisFor(generation).let { uris -> if (uri.toString() !in uris) uris += uri.toString() }
         }
       }.onFailure { e ->
-        withContext(Dispatchers.Main) {
-          showToast("Failed to load audio: ${e.message}")
-        }
+        if (!forRestore) withContext(Dispatchers.Main) { showToast("Failed to load audio: ${e.message}") }
         android.util.Log.e("PlayerViewModel", "Error adding audio", e)
       }
     }
