@@ -12,7 +12,6 @@ import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.util.concurrent.ConcurrentHashMap
 
 object MusicLibraryScanner {
   private const val TAG = "MusicLibraryScanner"
@@ -118,20 +117,30 @@ object MusicLibraryScanner {
     songs
   }
 
-  // Tags read from .mka files, kept for the life of the process; the key changes when the file does.
-  private val matroskaTagCache = ConcurrentHashMap<String, MatroskaAudioTags>()
+  // Tags read from .mka files, per path with the size and mtime they were read at, so an edited
+  // file replaces its entry; the 512 most recently used paths are kept.
+  private val matroskaTagCache =
+    object : LinkedHashMap<String, Pair<String, MatroskaAudioTags>>(64, 0.75f, true) {
+      override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<String, MatroskaAudioTags>>): Boolean =
+        size > MATROSKA_TAG_CACHE_SIZE
+    }
   private val noMatroskaTags = MatroskaAudioTags()
+  private const val MATROSKA_TAG_CACHE_SIZE = 512
 
   private fun matroskaTags(
     context: Context,
     uri: Uri,
     file: File,
     size: Long,
-  ): MatroskaAudioTags? =
-    matroskaTagCache
-      .getOrPut("${file.path}|$size|${file.lastModified()}") {
-        MatroskaAudioTagReader.read(context, uri, file.path) ?: noMatroskaTags
-      }.takeIf { it !== noMatroskaTags }
+  ): MatroskaAudioTags? {
+    val stamp = "$size|${file.lastModified()}"
+    synchronized(matroskaTagCache) { matroskaTagCache[file.path] }?.takeIf { it.first == stamp }?.let { (_, tags) ->
+      return tags.takeIf { it !== noMatroskaTags }
+    }
+    val tags = MatroskaAudioTagReader.read(context, uri, file.path) ?: noMatroskaTags
+    synchronized(matroskaTagCache) { matroskaTagCache[file.path] = stamp to tags }
+    return tags.takeIf { it !== noMatroskaTags }
+  }
 
   suspend fun scanAlbums(context: Context, songs: List<MusicSong>): List<MusicAlbum> = withContext(Dispatchers.IO) {
     if (songs.isNotEmpty()) {
