@@ -157,7 +157,8 @@ object SubtitleOps : KoinComponent {
               SubtitleDiscovery.Entry(
                 name = if (child != null) file.name else "",
                 path = child?.value.orEmpty(),
-                isDirectory = child != null && file.isDirectory,
+                // A linked folder can lead outside the video's tree; local discovery does not follow links either.
+                isDirectory = child != null && file.isDirectory && !file.isLink,
                 size = file.size,
               )
             }

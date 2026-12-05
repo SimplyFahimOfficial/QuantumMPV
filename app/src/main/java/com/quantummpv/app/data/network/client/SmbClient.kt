@@ -241,6 +241,8 @@ class SmbClient(
                   size = if (isDirectory) 0L else fileInfo.endOfFile,
                   lastModified = fileInfo.lastWriteTime.toEpochMillis(),
                   mimeType = if (!isDirectory) NetworkMimeTypes.forFileName(fileName) else null,
+                  // FILE_ATTRIBUTE_REPARSE_POINT: a symbolic link or junction.
+                  isLink = fileInfo.fileAttributes and 0x400 != 0L,
                 )
               }.getOrNull()
             }
