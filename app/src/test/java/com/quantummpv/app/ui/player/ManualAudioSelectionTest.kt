@@ -212,4 +212,45 @@ class ManualAudioSelectionTest {
     // The outgoing load's list is gone, so a transition save keeps that file's record.
     assertNull(list.tracksFor(4))
   }
+
+  private fun externalAudio(
+    id: Int,
+    filename: String,
+  ) = Descriptor(id, "audio", external = true, externalFilename = filename, srcId = 1, codec = "aac", lang = null, title = null)
+
+  @Test
+  fun aContentUriTrackKeepsItsIdentityAcrossOneShotDescriptors() {
+    val uri = "content://media/external/audio/media/42"
+    val sources = mapOf("fd://31" to uri, "fd://57" to uri)
+    // Saved while mpv had the file as fd://31: the key names the content URI.
+    val key = TrackKeys.keyOf(externalAudio(3, sources.getValue("fd://31")))
+    assertEquals("ext:$uri", key)
+    val pick = saved(aid = 3, aidKey = key, aidManual = true)
+    // Next open: another external track took id 3, and the picked one came back as fd://57 with id 4.
+    val reopened = listOf(audio(1, 1, "eng"), externalAudio(3, "/sdcard/Other.mka"), externalAudio(4, sources.getValue("fd://57")))
+    assertEquals(4, ManualAudioRestore.targetAid(pick, reopened))
+    // The picked file is missing this time: nothing is restored, not whatever now has id 3.
+    assertNull(ManualAudioRestore.targetAid(pick, reopened.filterNot { it.id == 4 }))
+  }
+
+  @Test
+  fun aKeylessPickNeverLandsOnAnExternalTrack() {
+    val keyless = saved(aid = 3, aidKey = null, aidManual = true)
+    assertNull(ManualAudioRestore.targetAid(keyless, listOf(audio(1, 1, "eng"), audio(2, 2, "jpn"), externalAudio(3, "/sdcard/Other.mka"))))
+    // The container's own track numbers are stable, so an old keyless record still works for them.
+    assertEquals(2, ManualAudioRestore.targetAid(saved(aid = 2, aidManual = true), listOf(audio(1, 1, "eng"), audio(2, 2, "jpn"))))
+  }
+
+  @Test
+  fun aScreenAttachingToRunningPlaybackSavesOnlyTheLoadedFile() {
+    for (phase in listOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND)) {
+      assertEquals(PlaybackSaveTarget("b", 7), attachedSaveTarget(phase, generation = 7, loaded = true, identifier = "b"))
+    }
+    // Loaded and still restoring its position: the incoming file is the one on screen.
+    assertEquals(PlaybackSaveTarget("b", 7), attachedSaveTarget(PlaybackPhase.LOADING, generation = 7, loaded = true, identifier = "b"))
+    // Still opening: mpv may report the outgoing file, so nothing is saved yet.
+    assertNull(attachedSaveTarget(PlaybackPhase.LOADING, generation = 7, loaded = false, identifier = "b"))
+    assertNull(attachedSaveTarget(PlaybackPhase.STOPPING, generation = 7, loaded = true, identifier = "b"))
+    assertNull(attachedSaveTarget(PlaybackPhase.READY, generation = 7, loaded = true, identifier = ""))
+  }
 }

@@ -1215,7 +1215,7 @@ class MediaPlaybackService :
     val state = runCatching { playbackStateRepository.getVideoDataByTitle(identifier) }.getOrNull() ?: return
     if (!PlaybackSession.isCurrentGeneration(generation) || !canHandleDetachedTransport()) return
     ManualAudioRestore.apply(state, generation) { uri, loadGeneration ->
-      uri.resolveUri(this)?.let { path -> ExternalAudioDiscovery.addIfAbsent(path, loadGeneration) }
+      uri.resolveUri(this)?.takeIf { path -> ExternalAudioDiscovery.addIfAbsent(path, loadGeneration) }
     }
   }
 

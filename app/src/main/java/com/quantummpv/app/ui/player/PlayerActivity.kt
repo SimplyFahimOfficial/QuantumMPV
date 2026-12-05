@@ -358,6 +358,10 @@ class PlayerActivity :
   @Volatile
   private var activeSaveGeneration = 0L
 
+  /** Attached while the next file was still opening: nothing is saved until it loads. */
+  @Volatile
+  private var awaitingAttachedLoad = false
+
   private var pendingBackgroundPlaybackStart = false
   private var lastLockedControlsBackPressAtMs = 0L
 
@@ -2500,6 +2504,17 @@ class PlayerActivity :
 
     fileName = currentItem.title?.takeIf { it.isNotBlank() } ?: getFileNameFromUri(Uri.parse(currentItem.originalUri))
     mediaIdentifier = currentItem.stableId
+    // No FILE_LOADED reaches a screen that attaches late, so point saves at the loaded file here.
+    val saveTarget =
+      attachedSaveTarget(
+        phase = sessionState.phase,
+        generation = sessionState.generation,
+        loaded = PlaybackSession.isLoadedGeneration(sessionState.generation),
+        identifier = currentItem.stableId,
+      )
+    activeSaveMediaIdentifier = saveTarget?.identifier.orEmpty()
+    activeSaveGeneration = saveTarget?.generation ?: 0L
+    awaitingAttachedLoad = saveTarget == null
     currentPlayableUri = currentItem.playableUri
     isReady = sessionState.phase == PlaybackPhase.READY || sessionState.phase == PlaybackPhase.BACKGROUND
     player.isExiting = false
@@ -4550,6 +4565,7 @@ class PlayerActivity :
     val loadedIntent = Intent(intent)
     val loadedPlaylistIndex = playlistIndex
     val loadedPlaylist = playlist.toList()
+    awaitingAttachedLoad = false
     if (loadedMediaIdentifier.isNotBlank()) {
       // MPV has confirmed that the incoming file is active, so subsequent lifecycle saves must
       // target it even while its database-backed resume position is still being restored.
@@ -5054,6 +5070,7 @@ class PlayerActivity :
     // Use the save-specific identifier so a save fired mid-transition (when mediaIdentifier
     // already points at the incoming item but MPV still reports the outgoing item's position)
     // is written under the correct video's record.
+    if (awaitingAttachedLoad) return null
     val saveIdentifier = activeSaveMediaIdentifier.ifBlank { mediaIdentifier }
     if (saveIdentifier.isBlank()) return null
 
@@ -5074,9 +5091,9 @@ class PlayerActivity :
       audioDelayMs = ((PlaybackSession.getPropertyDouble("audio-delay") ?: 0.0) * MILLISECONDS_TO_SECONDS).toInt(),
       externalSubtitles = viewModel.externalSubtitles.joinToString("|"),
       subVisibility = SubtitleVisibility.userValue(),
-      sidKey = TrackKeys.currentKey("sub", viewModel::subtitleSourceFor),
-      secondarySidKey = TrackKeys.currentKey("sub2", viewModel::subtitleSourceFor),
-      aidKey = TrackKeys.currentKey("audio"),
+      sidKey = TrackKeys.currentKey("sub", viewModel::externalTrackSourceFor),
+      secondarySidKey = TrackKeys.currentKey("sub2", viewModel::externalTrackSourceFor),
+      aidKey = TrackKeys.currentKey("audio", viewModel::externalTrackSourceFor),
       mediaLocation = verifiedLocalLocation(saveIdentifier),
       manualAid = manualAidToSave(saveIdentifier, activeSaveGeneration),
       // Only the list of the load being saved; during a transition that is still the outgoing one.
@@ -5220,7 +5237,7 @@ class PlayerActivity :
     // language; rows saved before keys existed fall back to the raw id. A restored choice is
     // protected from automatic selection but never forces subtitles visible on its own.
     val generation = PlaybackSession.state.value.generation
-    val subtitleTracks = TrackKeys.tracks("sub", viewModel::subtitleSourceFor)
+    val subtitleTracks = TrackKeys.tracks("sub", viewModel::externalTrackSourceFor)
     TrackKeys.restoredId(state.sidKey, state.sid, subtitleTracks)?.let { sid ->
       setTrackSelectionId("sid", sid, source = SubtitleSelectionSource.RESTORED, generation = generation)
       Log.d(TAG, "Restored primary subtitle track: $sid (keyed=${state.sidKey != null})")
@@ -5242,8 +5259,9 @@ class PlayerActivity :
     )
 
     if (manualAudioRestoredGeneration != loadGeneration &&
-      ManualAudioRestore.apply(state, loadGeneration) { uri, generation ->
+      ManualAudioRestore.apply(state, loadGeneration, viewModel::externalTrackSourceFor) { uri, generation ->
         viewModel.addAudioSuspend(uri, forRestore = true, expectedGeneration = generation)
+        null
       }
     ) {
       manualAudioRestoredGeneration = loadGeneration

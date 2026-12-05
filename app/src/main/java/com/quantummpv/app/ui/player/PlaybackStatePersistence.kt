@@ -149,3 +149,27 @@ internal object PlaybackStatePersistence {
       (oldState?.hasBeenWatched == true)
   }
 }
+
+/** The file a player screen saves state for, and the load generation it belongs to. */
+internal data class PlaybackSaveTarget(
+  val identifier: String,
+  val generation: Long,
+)
+
+/**
+ * The save target of a screen that attaches to playback already running (notification, Recents,
+ * mini player): the current file once mpv has loaded it, including while its position is still
+ * being restored. Null while the incoming file is still opening, because mpv may still report the
+ * outgoing one; the screen then saves nothing until that file loads.
+ */
+internal fun attachedSaveTarget(
+  phase: PlaybackPhase,
+  generation: Long,
+  loaded: Boolean,
+  identifier: String,
+): PlaybackSaveTarget? =
+  PlaybackSaveTarget(identifier, generation).takeIf {
+    loaded &&
+      identifier.isNotBlank() &&
+      phase in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND, PlaybackPhase.LOADING)
+  }

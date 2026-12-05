@@ -267,6 +267,7 @@ object PlaybackSession : MPVLib.EventObserver {
   private var desiredPaused: Boolean
     get() = startGate.desiredPaused
     set(value) { startGate.desiredPaused = value }
+  @Volatile
   private var loadedGeneration = 0L
   private var loadedPlaybackItem: PlaybackItem? = null
   private var loadedAudiobookDurationMs = 0L
@@ -1311,6 +1312,9 @@ object PlaybackSession : MPVLib.EventObserver {
     }
 
   fun isCurrentGeneration(generation: Long): Boolean = generation > 0L && _state.value.generation == generation
+
+  /** True once mpv reported FILE_LOADED for [generation] (it may still be restoring its position). */
+  fun isLoadedGeneration(generation: Long): Boolean = generation > 0L && loadedGeneration == generation
 
   fun isPositionRestorePending(generation: Long): Boolean =
     nativeLock.withLock {

@@ -27,30 +27,39 @@ internal object ManualAudioRestore {
 
   /**
    * True when the saved pick decided load [generation]. [addExternalAudio] gets that same
-   * generation and must add only to it: it can run after the next file has started loading.
+   * generation and must add only to it: it can run after the next file has started loading. It
+   * returns the path it handed to mpv, if it knows it, so a one-shot `fd://` track still matches its
+   * saved URI key; [sourceOf] maps paths the caller added earlier.
    */
   suspend fun apply(
     state: PlaybackStateEntity,
     generation: Long,
-    addExternalAudio: suspend (Uri, Long) -> Unit,
+    sourceOf: (String) -> String? = { null },
+    addExternalAudio: suspend (Uri, Long) -> String?,
   ): Boolean {
     if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.AUDIO_TRACK_SELECTION)) return false
+    val added = mutableMapOf<String, String>()
     for (audioUri in state.externalAudio.split("|").filter { it.isNotBlank() }) {
       if (!PlaybackSession.isCurrentGeneration(generation)) return false
-      addExternalAudio(Uri.parse(audioUri), generation)
+      addExternalAudio(Uri.parse(audioUri), generation)?.let { path -> added[path] = audioUri }
     }
     if (!state.aidManual) return false
     // A companion file found next to the video is not in the user's list; a pick of it names it.
     TrackKeys.externalPath(state.aidKey)?.takeIf { File(it).isFile }?.let {
       ExternalAudioDiscovery.addIfAbsent(it, generation, File(it).nameWithoutExtension)
     }
-    val aid = targetAid(state, TrackKeys.tracks("audio")) ?: return false
+    val aid = targetAid(state, TrackKeys.tracks("audio") { path -> added[path] ?: sourceOf(path) }) ?: return false
     if (!PlaybackSession.commandForGeneration(generation, "set", "aid", if (aid > 0) aid.toString() else "no")) return false
     Log.d(TAG, "Restored manual audio track: $aid (keyed=${state.aidKey != null})")
     return true
   }
 
-  /** The mpv `aid` a manual record asks for: 0 for audio off, null when its track is not in [audioTracks]. */
+  /**
+   * The mpv `aid` a manual record asks for: 0 for audio off, null when its track is not in
+   * [audioTracks]. A record without a key names its track by number only, which is stable for the
+   * container's own tracks but not for external ones: when an external file is missing, the next
+   * one takes its number. So a keyless pick never lands on an external track.
+   */
   internal fun targetAid(
     state: PlaybackStateEntity,
     audioTracks: List<TrackKeys.Descriptor>,
@@ -58,6 +67,7 @@ internal object ManualAudioRestore {
     when {
       !state.aidManual -> null
       state.aid <= 0 -> 0
+      state.aidKey == null -> TrackKeys.restoredId(null, state.aid, audioTracks.filterNot { it.external })
       else -> TrackKeys.restoredId(state.aidKey, state.aid, audioTracks)
     }
 }

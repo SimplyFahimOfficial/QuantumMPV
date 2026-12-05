@@ -2958,6 +2958,8 @@ val isBrightnessSliderShown = MutableStateFlow(false)
               return@withLock
             }
         if (!PlaybackSession.isCurrentGeneration(generation)) return@withLock
+        // A content URI reaches mpv as a one-shot fd://; the saved key must name the URI (as for subtitles).
+        mpvPathToUriMap[path] = uri.toString()
 
         val title = getFileNameFromUri(uri)?.substringBeforeLast(".")?.ifBlank { null }
         if (forRestore) {
@@ -3155,10 +3157,10 @@ val isBrightnessSliderShown = MutableStateFlow(false)
   }
 
   /**
-   * The URI an external subtitle was loaded from, for a path handed to mpv (which may be a one-shot
-   * `fd://`). Used to give external tracks a stable identity across sessions.
+   * The URI an external subtitle or audio track was loaded from, for a path handed to mpv (which
+   * may be a one-shot `fd://`). Used to give external tracks a stable identity across sessions.
    */
-  fun subtitleSourceFor(mpvPath: String): String? = mpvPathToUriMap[mpvPath]
+  fun externalTrackSourceFor(mpvPath: String): String? = mpvPathToUriMap[mpvPath]
 
   private suspend fun confirmAddedSubtitleSelection(
     mpvPath: String,
