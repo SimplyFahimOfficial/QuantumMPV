@@ -985,6 +985,24 @@ val MIGRATION_25_26 =
     }
   }
 
+/**
+ * v27: manual audio-track memory (mpvRx 1ec7b08b, adapted) and saved external audio tracks.
+ * Additive only. Until now every saved audio track was restored on the next open, so rows that
+ * hold one keep that behaviour: they are marked manual. From v27 on only an explicit pick is.
+ */
+val MIGRATION_26_27 =
+  object : Migration(26, 27) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+      if (!db.hasColumn("PlaybackStateEntity", "aidManual")) {
+        db.execSQL("ALTER TABLE `PlaybackStateEntity` ADD COLUMN `aidManual` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("UPDATE `PlaybackStateEntity` SET `aidManual` = 1 WHERE `aid` > 0")
+      }
+      if (!db.hasColumn("PlaybackStateEntity", "externalAudio")) {
+        db.execSQL("ALTER TABLE `PlaybackStateEntity` ADD COLUMN `externalAudio` TEXT NOT NULL DEFAULT ''")
+      }
+    }
+  }
+
 private val MEDIA_INDEX_FTS_TRIGGERS =
   listOf(
     "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_media_index_fts_BEFORE_UPDATE BEFORE UPDATE ON " +
@@ -1040,6 +1058,7 @@ val DATABASE_MIGRATIONS: Array<Migration> =
     MIGRATION_23_24,
     MIGRATION_24_25,
     MIGRATION_25_26,
+    MIGRATION_26_27,
   )
 
 val DatabaseModule =

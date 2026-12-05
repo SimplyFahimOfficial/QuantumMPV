@@ -22,4 +22,6 @@ data class NetworkFile(
   val isDirectory: Boolean,
   val lastModified: Long = 0,
   val mimeType: String? = null,
+  /** A link (SFTP symlink, SMB reparse point); [isDirectory] then describes its target. */
+  val isLink: Boolean = false,
 )

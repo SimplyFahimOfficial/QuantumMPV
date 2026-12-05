@@ -33,12 +33,14 @@ assert 'org.bouncycastle:bcprov-jdk18on:1.86' in app_gradle
 assert 'org.bouncycastle:bcpkix-jdk18on:1.86' in app_gradle
 assert 'requested.group == "org.bouncycastle" -> useVersion("1.85")' in (root / 'build.gradle.kts').read_text()
 assert 'configurations.classpath' in (root / 'build.gradle.kts').read_text()
-assert 'standard.artifact_revision=mpvlib-v1.0.10' in (root / 'app/src/main/assets/native-build-metadata.properties').read_text()
+assert 'standard.artifact_revision=mpvlib-v1.1.8.9' in (root / 'app/src/main/assets/native-build-metadata.properties').read_text()
 assert (root / 'native-artifacts.properties').read_text() == (root / 'app/src/main/assets/native-build-metadata.properties').read_text()
 for flavor, spec in manifest['artifacts'].items():
     assert len(spec['sha256']) == 64
     assert len(spec['source_revision']) == 40
     assert spec['file'].endswith('.aar')
+    # Only the publisher's tagged release may be pinned; a branch or "latest" URL is not reproducible.
+    assert spec['download'].startswith(f"{manifest['repository']}/releases/download/{manifest['release_tag']}/"), flavor
 assert not subprocess.check_output(['git', 'ls-files', 'app/libs'], cwd=root, text=True).strip(), 'checked-in AARs bypass the pinned fetch gate'
 for workflow in ('build.yml', 'ci.yml', 'pre-release.yml', 'preview.yml', 'release.yml'):
     text = (root / '.github/workflows' / workflow).read_text()
@@ -146,5 +148,93 @@ with TemporaryDirectory() as temporary:
     apk = fixture_dir / 'QuantumMPV-arm64-v8a-fixture.apk'
     write_package(apk, bundle=False, omit_abi='armeabi-v7a')
     verifier.verify_native_package(fixture_manifest, apk, is_bundle=False)
+
+# mpvlib 1.1.7+ ships unstripped libraries and Gradle strips them while packaging, so the verifier
+# compares what the loader maps. A stripped copy must pass; changed code or leftover DWARF must not.
+import struct
+
+
+def fake_elf(payload: bytes, debug: bool, bits: int = 64, dynamic_link: int = 2, dynstr_offset: int = 0) -> bytes:
+    """One PT_LOAD segment plus .dynamic, .dynstr, optionally .debug_info, and .shstrtab headers."""
+    wide = bits == 64
+    header_size, program_size = (0x40, 0x38) if wide else (0x34, 0x20)
+    names = b'\0.shstrtab\0' + (b'.debug_info\0' if debug else b'')
+    loaded_size = header_size + program_size + len(payload)
+
+    def section(kind: int, flags: int, offset: int, size: int, link: int = 0) -> bytes:
+        if wide:
+            return struct.pack('<IIQQQQIIQQ', 1, kind, flags, offset, offset, size, link, 0, 1, 0)
+        return struct.pack('<IIIIIIIIII', 1, kind, flags, offset, offset, size, link, 0, 1, 0)
+
+    sections = [
+        bytes(0x40 if wide else 0x28),
+        section(6, 3, header_size + program_size, 1, link=dynamic_link),  # .dynamic, allocated
+        section(3, 2, dynstr_offset or header_size + program_size, len(payload)),  # .dynstr, allocated
+    ]
+    if debug:
+        sections.append(section(1, 0, loaded_size, 0))
+    sections.append(section(3, 0, loaded_size, len(names)))
+    table_offset = loaded_size + len(names)
+    if wide:
+        header = struct.pack(
+            '<4s5B7xHHIQQQIHHHHHH', b'\x7fELF', 2, 1, 1, 0, 0, 3, 0xB7, 1, 0, 0x40,
+            table_offset, 0, 0x40, 0x38, 1, 0x40, len(sections), len(sections) - 1,
+        )
+        program_header = struct.pack('<IIQQQQQQ', 1, 5, 0, 0, 0, loaded_size, loaded_size, 0x1000)
+    else:
+        header = struct.pack(
+            '<4s5B7xHHIIIIIHHHHHH', b'\x7fELF', 1, 1, 1, 0, 0, 3, 0x28, 1, 0, 0x34,
+            table_offset, 0, 0x34, 0x20, 1, 0x28, len(sections), len(sections) - 1,
+        )
+        program_header = struct.pack('<IIIIIIII', 1, 0, 0, 0, loaded_size, loaded_size, 5, 0x1000)
+    return header + program_header + payload + names + b''.join(sections)
+
+
+for bits in (64, 32):
+    unstripped = fake_elf(b'native code', debug=True, bits=bits)
+    stripped = fake_elf(b'native code', debug=False, bits=bits)
+    assert unstripped != stripped
+    assert verifier.same_native_code(stripped, unstripped), 'a stripped library must match its pinned original'
+    assert not verifier.same_native_code(fake_elf(b'native c0de', debug=False, bits=bits), unstripped), 'changed code was accepted'
+    # The linker reads DT_NEEDED names through the dynamic section header's link, outside any segment.
+    relinked = fake_elf(b'native code', debug=False, bits=bits, dynamic_link=3)
+    assert not verifier.same_native_code(relinked, unstripped), 'a relinked dynamic section was accepted'
+    moved = fake_elf(b'native code', debug=False, bits=bits, dynstr_offset=0x4000)
+    assert not verifier.same_native_code(moved, unstripped), 'a repointed dynamic string table was accepted'
+    assert not verifier.same_native_code(stripped[:0x60], unstripped), 'a truncated library was accepted'
+    assert verifier.has_debug_info(unstripped) and not verifier.has_debug_info(stripped)
+assert not verifier.same_native_code(b'not an elf', b'another blob')
+
+with TemporaryDirectory() as temporary:
+    fixture_dir = Path(temporary)
+    verifier.LIBS = fixture_dir
+    libraries = verifier.REQUIRED_NATIVE | {'libffmpeg.so', 'libc++_shared.so'}
+    with ZipFile(fixture_dir / artifact_spec['file'], 'w') as aar:
+        for abi in verifier.ABI_DIRS:
+            for library in libraries:
+                aar.writestr(f'jni/{abi}/{library}', unstripped)
+
+    def write_elf_apk(name: str, contents: dict[str, bytes]) -> Path:
+        path = fixture_dir / name
+        with ZipFile(path, 'w') as package:
+            package.writestr('assets/native-build-metadata.properties', metadata)
+            for library in libraries:
+                package.writestr(f'lib/arm64-v8a/{library}', contents.get(library, stripped))
+        return path
+
+    # libc++_shared.so may come from another dependency, so it is the one library not compared.
+    verifier.verify_native_package(
+        fixture_manifest, write_elf_apk('QuantumMPV-stripped.apk', {'libc++_shared.so': b'other'}), is_bundle=False,
+    )
+    for name, contents, message in (
+        ('QuantumMPV-unstripped.apk', {'libffmpeg.so': unstripped}, 'still has debug sections'),
+        ('QuantumMPV-patched.apk', {'libffmpeg.so': fake_elf(b'native c0de', debug=False)}, 'differs from pinned'),
+    ):
+        try:
+            verifier.verify_native_package(fixture_manifest, write_elf_apk(name, contents), is_bundle=False)
+        except SystemExit as error:
+            assert message in str(error), error
+        else:
+            raise AssertionError(f'APK verifier accepted {name}')
 
 print('native artifact and subtitle font regression checks passed')

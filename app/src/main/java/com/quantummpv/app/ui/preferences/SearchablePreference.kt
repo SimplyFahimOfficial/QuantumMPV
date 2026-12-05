@@ -10,9 +10,11 @@
 package com.quantummpv.app.ui.preferences
 
 import androidx.annotation.StringRes
+import com.quantummpv.app.BuildConfig
 import com.quantummpv.app.R
 import com.quantummpv.app.presentation.Screen
 import com.quantummpv.app.ui.player.DolbyVisionDirect
+import com.quantummpv.app.ui.player.MediaCodecEmbed
 import java.text.Normalizer
 import kotlin.math.abs
 import kotlin.math.min
@@ -793,7 +795,45 @@ object SearchablePreferences {
           screen = DecoderPreferencesScreen,
         ),
       )
-      if (DolbyVisionDirect.isBuildSupported) {
+      if (BuildConfig.MPV_SUPPORTS_FONGMI_EXTENSIONS) {
+        add(
+          SearchablePreference(
+            titleRes = R.string.motion_title,
+            summaryRes = R.string.motion_summary,
+            keywords = listOf("motion", "interpolation", "smooth", "frame", "fps", "60", "generation"),
+            category = "Decoder",
+            screen = DecoderPreferencesScreen,
+          ),
+        )
+        add(
+          SearchablePreference(
+            titleRes = R.string.pref_decoder_dovi_p7_title,
+            keywords = listOf("dolby", "vision", "profile", "7", "hdr10", "enhancement"),
+            category = "Decoder",
+            screen = DecoderPreferencesScreen,
+          ),
+        )
+        add(
+          SearchablePreference(
+            titleRes = R.string.pref_decoder_vulkan_import_title,
+            keywords = listOf("vulkan", "import", "direct", "compute", "fragment"),
+            category = "Decoder",
+            screen = DecoderPreferencesScreen,
+          ),
+        )
+      }
+      if (MediaCodecEmbed.isBuildSupported) {
+        add(
+          SearchablePreference(
+            titleRes = R.string.pref_decoder_mediacodec_embed_title,
+            summaryRes = R.string.pref_decoder_mediacodec_embed_summary,
+            keywords = listOf("mediacodec", "embed", "direct", "decoder", "power", "battery", "passthrough"),
+            category = "Decoder",
+            screen = DecoderPreferencesScreen,
+          ),
+        )
+      }
+      if (DolbyVisionDirect.isSupported) {
         add(
           SearchablePreference(
             titleRes = R.string.pref_decoder_dolby_vision_direct_title,
@@ -1058,6 +1098,24 @@ object SearchablePreferences {
         SearchablePreference(
           titleRes = R.string.pref_audio_volume_boost_cap,
           keywords = listOf("volume", "boost", "cap", "maximum", "amplify"),
+          category = "Audio",
+          screen = AudioPreferencesScreen,
+        ),
+      )
+
+      add(
+        SearchablePreference(
+          titleRes = R.string.pref_audio_output_title,
+          keywords = listOf("audio", "output", "audiotrack", "aaudio", "opensl"),
+          category = "Audio",
+          screen = AudioPreferencesScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
+          titleRes = R.string.pref_audio_passthrough_title,
+          summaryRes = R.string.pref_audio_passthrough_summary,
+          keywords = listOf("surround", "passthrough", "hdmi", "dts", "truehd", "ac3"),
           category = "Audio",
           screen = AudioPreferencesScreen,
         ),
@@ -1542,6 +1600,7 @@ object SearchablePreferences {
         screen = AudioPreferencesScreen,
         anchorItemIndex = 5,
         SearchEntrySpec(R.string.pref_audio_drc_title, listOf("audio", "dynamic range", "compression", "drc", "loudness")),
+        SearchEntrySpec(R.string.pref_audio_spatial_title, listOf("audio", "spatial", "stereo", "widen", "surround", "headphones")),
         SearchEntrySpec(R.string.pref_lyrics_auto_translate, listOf("lyrics", "translation", "automatic", "language")),
         SearchEntrySpec(R.string.pref_lyrics_target_language, listOf("lyrics", "translation", "target", "language")),
         SearchEntrySpec(R.string.pref_lyrics_display_mode, listOf("lyrics", "translation", "display", "style")),

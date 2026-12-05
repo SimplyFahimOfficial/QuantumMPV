@@ -49,7 +49,7 @@ class SecureFolderRepository(
   companion object {
     private const val TAG = "SecureFolderRepository"
     private const val BUFFER_SIZE = 8 * 1024 // 8KB, matches CopyPasteOps
-    private const val SECURE_DIR_NAME = "secure_media"
+    internal const val SECURE_DIR_NAME = "secure_media"
     private const val MAX_FILENAME_ATTEMPTS = 1000
     private const val FLUSH_CHUNK_SIZE = 50
   }

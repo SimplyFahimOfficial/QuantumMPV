@@ -9,6 +9,9 @@
 
 package com.quantummpv.app.ui.player
 
+import android.content.Context
+import android.hardware.display.DisplayManager
+import android.view.Display
 import androidx.annotation.StringRes
 import com.quantummpv.app.R
 import com.quantummpv.app.domain.hdr.HdrToysProfile
@@ -24,6 +27,7 @@ import com.quantummpv.app.domain.hdr.HdrToysProfile
  * - [BT_2100_HLG] — HLG hdr-toys pipeline.
  * - [BT_2020]     — BT.2020 hdr-toys gamut pipeline.
  * - [LINEAR]      — mpv-native gpu-next HDR path, without hdr-toys shaders.
+ * - [LINEAR_PASSTHROUGH] — hdr-toys pipeline that sends PQ HDR to an HDR display.
  */
 enum class HdrScreenMode(
   @StringRes val titleRes: Int,
@@ -59,15 +63,41 @@ enum class HdrScreenMode(
     shortTitleRes = R.string.hdr_mode_linear_short,
     descriptionRes = R.string.hdr_mode_linear_description,
   ),
+  LINEAR_PASSTHROUGH(
+    titleRes = R.string.hdr_mode_linear_passthrough,
+    shortTitleRes = R.string.hdr_mode_linear_passthrough_short,
+    descriptionRes = R.string.hdr_mode_linear_passthrough_description,
+    hdrToysProfile = HdrToysProfile.LINEAR_PASSTHROUGH,
+  ),
   ;
 
   companion object {
-    val selectableModes = listOf(BT_2100_PQ, BT_2100_HLG, BT_2020, LINEAR)
+    val selectableModes = listOf(BT_2100_PQ, BT_2100_HLG, BT_2020, LINEAR, LINEAR_PASSTHROUGH)
 
     // The lightest hdr-toys profile; also works on the legacy GPU renderer.
     val defaultEnabledMode = BT_2020
   }
 }
+
+/** Whether [videoOutput] with [gpuApi] can run this mode (mpvRx ad0c1563). */
+internal fun HdrScreenMode.isSupportedBy(
+  videoOutput: String,
+  gpuApi: String,
+): Boolean =
+  when (this) {
+    HdrScreenMode.OFF -> true
+    // These send HDR to the display itself, which only gpu-next on Vulkan can do.
+    HdrScreenMode.LINEAR, HdrScreenMode.LINEAR_PASSTHROUGH -> videoOutput == "gpu-next" && gpuApi == "vulkan"
+    // Astra declares more parameters than the legacy renderer accepts (SHADER_MAX_PARAMS is 16).
+    HdrScreenMode.BT_2100_PQ, HdrScreenMode.BT_2100_HLG -> videoOutput == "gpu-next"
+    HdrScreenMode.BT_2020 -> true
+  }
+
+/** This mode, or the one that replaces it on a renderer that cannot run it. */
+internal fun HdrScreenMode.resolveForRenderer(
+  videoOutput: String,
+  gpuApi: String,
+): HdrScreenMode = if (isSupportedBy(videoOutput, gpuApi)) this else HdrScreenMode.defaultEnabledMode
 
 /**
  * All mpv options owned by the HDR mode controller.
@@ -88,17 +118,44 @@ private val HDR_OWNED_PROPERTIES =
     "glsl-shader-opts",
   )
 
+/**
+ * The brightness hdr-toys maps HDR output to: the display's desired peak, limited to the 1000 nits
+ * reference_white allows. A display that reports no HDR peak gets 1000, as hdr-toys' README uses.
+ */
+internal fun hdrToysDisplayPeakNits(desiredMaxLuminance: Float?): Int =
+  if (desiredMaxLuminance != null && desiredMaxLuminance.isFinite() && desiredMaxLuminance > HDR_REFERENCE_WHITE_NITS) {
+    desiredMaxLuminance.toInt().coerceAtMost(HDR_TOYS_MAX_REFERENCE_WHITE_NITS)
+  } else {
+    HDR_TOYS_MAX_REFERENCE_WHITE_NITS
+  }
+
+@Suppress("DEPRECATION") // hdrCapabilities is the only source of the desired luminance before API 34.
+internal fun hdrToysDisplayPeakNits(context: Context): Int =
+  hdrToysDisplayPeakNits(
+    runCatching {
+      context
+        .getSystemService(DisplayManager::class.java)
+        ?.getDisplay(Display.DEFAULT_DISPLAY)
+        ?.hdrCapabilities
+        ?.desiredMaxLuminance
+    }.getOrNull(),
+  )
+
+private const val HDR_REFERENCE_WHITE_NITS = 203
+private const val HDR_TOYS_MAX_REFERENCE_WHITE_NITS = 1000
+
 internal fun hdrScreenOutputSettings(
   mode: HdrScreenMode,
   pipelineReady: Boolean,
   boostSdrToHdr: Boolean = false,
+  displayPeakNits: Int = HDR_TOYS_MAX_REFERENCE_WHITE_NITS,
 ): List<Pair<String, String>> {
   val activeMode = if (pipelineReady) mode else HdrScreenMode.OFF
   val settings =
     when (activeMode) {
       HdrScreenMode.OFF -> offSettings()
       HdrScreenMode.LINEAR -> linearHdrSettings(boostSdrToHdr)
-      else -> hdrToysSettings(activeMode.hdrToysProfile ?: HdrToysProfile.BT_2100_PQ)
+      else -> hdrToysSettings(activeMode.hdrToysProfile ?: HdrToysProfile.BT_2100_PQ, displayPeakNits)
     }
 
   // Defensive invariant for future modes: never allow a partial color-state profile to ship.
@@ -143,18 +200,22 @@ private fun offSettings(): List<Pair<String, String>> =
     shaderOptions = "",
   )
 
-private fun hdrToysSettings(profile: HdrToysProfile): List<Pair<String, String>> =
+private fun hdrToysSettings(
+  profile: HdrToysProfile,
+  displayPeakNits: Int,
+): List<Pair<String, String>> =
   commonSettings(
-    // hdr-toys owns transfer/gamut/tone processing in GLSL. Do not ask gpu-next to negotiate a
-    // second HDR output transform on top of the shader pipeline.
-    targetColorspaceHint = "no",
+    // hdr-toys owns transfer/gamut/tone processing in GLSL, and target-prim/target-trc match its
+    // output so mpv converts nothing. Only an HDR output profile hints its PQ result to the
+    // display; the others must not get a second HDR output transform from gpu-next.
+    targetColorspaceHint = if (profile.outputsHdr) "yes" else "no",
     targetColorspaceHintMode = "target",
     targetPrim = profile.targetPrim,
     targetTrc = profile.targetTrc,
     targetPeak = "auto",
     inverseToneMapping = "no",
     hdrComputePeak = "no",
-    shaderOptions = profile.shaderOptionsValue,
+    shaderOptions = profile.shaderOptionsValue(displayPeakNits),
   )
 
 private fun linearHdrSettings(boostSdrToHdr: Boolean): List<Pair<String, String>> =
@@ -177,8 +238,9 @@ fun applyHdrScreenOutputOptions(
   mode: HdrScreenMode,
   pipelineReady: Boolean,
   boostSdrToHdr: Boolean = false,
+  displayPeakNits: Int,
 ) {
-  hdrScreenOutputSettings(mode, pipelineReady, boostSdrToHdr).forEach { (property, value) ->
+  hdrScreenOutputSettings(mode, pipelineReady, boostSdrToHdr, displayPeakNits).forEach { (property, value) ->
     PlaybackSession.setOptionString(property, value)
   }
 }
@@ -194,8 +256,9 @@ fun applyHdrScreenOutputProperties(
   mode: HdrScreenMode,
   pipelineReady: Boolean,
   boostSdrToHdr: Boolean = false,
+  displayPeakNits: Int,
 ) {
-  hdrScreenOutputSettings(mode, pipelineReady, boostSdrToHdr).forEach { (property, value) ->
+  hdrScreenOutputSettings(mode, pipelineReady, boostSdrToHdr, displayPeakNits).forEach { (property, value) ->
     PlaybackSession.setPropertyString(property, value)
   }
 }

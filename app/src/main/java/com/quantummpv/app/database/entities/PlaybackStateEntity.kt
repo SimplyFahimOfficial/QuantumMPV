@@ -36,4 +36,8 @@ data class PlaybackStateEntity(
   val aidKey: String? = null,
   /** Last known location (local path or URI) so rows for vanished files can be swept. */
   val mediaLocation: String? = null,
+  /** True when [aid]/[aidKey] record a track the user picked by hand (aid <= 0: audio turned off). */
+  val aidManual: Boolean = false,
+  /** '|'-joined URIs of external audio tracks the user added, re-added on the next open. */
+  val externalAudio: String = "",
 )

@@ -241,6 +241,9 @@ class SmbClient(
                   size = if (isDirectory) 0L else fileInfo.endOfFile,
                   lastModified = fileInfo.lastWriteTime.toEpochMillis(),
                   mimeType = if (!isDirectory) NetworkMimeTypes.forFileName(fileName) else null,
+                  // A reparse point (0x400) whose tag, which EaSize carries for it (MS-FSCC 2.4.17), has the
+                  // name-surrogate bit: a symbolic link or junction. Cloud-filter folders are not links.
+                  isLink = fileInfo.fileAttributes and 0x400 != 0L && fileInfo.eaSize and 0x20000000L != 0L,
                 )
               }.getOrNull()
             }

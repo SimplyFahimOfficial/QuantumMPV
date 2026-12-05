@@ -55,6 +55,8 @@ import androidx.core.content.ContextCompat
 import com.quantummpv.app.R
 import com.quantummpv.app.data.lyrics.LyricsLanguageOptions
 import com.quantummpv.app.preferences.AudioChannels
+import com.quantummpv.app.preferences.AudioOutput
+import com.quantummpv.app.preferences.AudioPassthrough
 import com.quantummpv.app.preferences.AudioPlayerOrientation
 import com.quantummpv.app.preferences.AudioPreferences
 import com.quantummpv.app.preferences.AudioVisualizerStyle
@@ -481,6 +483,22 @@ object AudioPreferencesScreen : Screen {
               )
 
               PreferenceDivider()
+              val spatialAudio by preferences.spatialAudio.collectAsState()
+              SwitchPreference(
+                modifier = Modifier.settingsSearchTarget(R.string.pref_audio_spatial_title),
+                value = spatialAudio,
+                enabled = "af" !in configOwnedOptions,
+                onValueChange = { preferences.spatialAudio.set(it) },
+                title = { Text(stringResource(R.string.pref_audio_spatial_title)) },
+                summary = {
+                  Text(
+                    stringResource(R.string.pref_audio_spatial_summary),
+                    color = MaterialTheme.colorScheme.outline,
+                  )
+                },
+              )
+
+              PreferenceDivider()
               val drcEnabled by preferences.drcEnabled.collectAsState()
               SwitchPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_audio_drc_title),
@@ -554,6 +572,45 @@ object AudioPreferencesScreen : Screen {
                 },
               )
 
+              PreferenceDivider()
+              val audioOutput by preferences.audioOutput.collectAsState()
+              val audioPassthrough by preferences.audioPassthrough.collectAsState()
+              val passthroughOwnsOutput = audioPassthrough != AudioPassthrough.Off && "audio-spdif" !in configOwnedOptions
+              ListPreference(
+                modifier = Modifier.settingsSearchTarget(R.string.pref_audio_output_title),
+                value = audioOutput,
+                onValueChange = preferences.audioOutput::set,
+                values = AudioOutput.entries,
+                enabled = "ao" !in configOwnedOptions && !passthroughOwnsOutput,
+                valueToText = { AnnotatedString(resources.getString(it.titleRes)) },
+                title = { Text(stringResource(R.string.pref_audio_output_title)) },
+                summary = {
+                  Text(
+                    stringResource(if (passthroughOwnsOutput) R.string.pref_audio_output_passthrough else audioOutput.titleRes),
+                    color = MaterialTheme.colorScheme.outline,
+                  )
+                },
+              )
+              PreferenceDivider()
+              ListPreference(
+                modifier = Modifier.settingsSearchTarget(R.string.pref_audio_passthrough_title),
+                value = audioPassthrough,
+                onValueChange = preferences.audioPassthrough::set,
+                values = AudioPassthrough.entries,
+                enabled = "audio-spdif" !in configOwnedOptions,
+                valueToText = { AnnotatedString(resources.getString(it.titleRes)) },
+                title = { Text(stringResource(R.string.pref_audio_passthrough_title)) },
+                summary = {
+                  Column {
+                    Text(stringResource(audioPassthrough.titleRes), color = MaterialTheme.colorScheme.outline)
+                    Text(
+                      stringResource(R.string.pref_audio_passthrough_summary),
+                      color = MaterialTheme.colorScheme.outline,
+                      style = MaterialTheme.typography.bodySmall,
+                    )
+                  }
+                },
+              )
               PreferenceDivider()
               val audioChannel by preferences.audioChannels.collectAsState()
               ListPreference(
