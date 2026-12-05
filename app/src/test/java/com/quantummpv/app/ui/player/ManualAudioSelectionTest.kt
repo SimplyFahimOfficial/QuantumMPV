@@ -179,4 +179,35 @@ class ManualAudioSelectionTest {
     assertNull(TrackKeys.externalPath(TrackKeys.keyOf(audio(1, 1, "eng"))))
     assertNull(TrackKeys.externalPath("ext:https://example.com/a.mka"))
   }
+
+  @Test
+  fun marksAreBoundedAndTheMostRecentlyUsedSurvive() {
+    ManualAudioSelectionTracker.mark("first", 2, generation = 1)
+    for (index in 0 until ManualAudioSelectionTracker.MAX_MARKS * 3) {
+      ManualAudioSelectionTracker.mark("file-$index", 1, generation = 1)
+      ManualAudioSelectionTracker.markReloadPending("pending-$index")
+      // Saving the file being watched keeps its mark the most recently used.
+      ManualAudioSelectionTracker.manualAidToSave("first", 2)
+    }
+    assertTrue(ManualAudioSelectionTracker.sizeForTest() <= ManualAudioSelectionTracker.MAX_MARKS * 2)
+    assertEquals(2, ManualAudioSelectionTracker.manualAidToSave("first", 2))
+    assertNull(ManualAudioSelectionTracker.manualAidToSave("file-0", 1))
+  }
+
+  @Test
+  fun externalAudioBelongsToTheLoadItWasAddedTo() {
+    val list = ExternalAudioList()
+    list.record(loadGeneration = 4, currentGeneration = 4, uri = "a")
+    // An add for the previous load that finishes after the next one started is dropped.
+    list.record(loadGeneration = 4, currentGeneration = 5, uri = "late")
+    assertEquals(listOf("a"), list.tracksFor(4))
+    // Saving the next load before anything was added to it keeps its saved list.
+    assertNull(list.tracksFor(5))
+
+    list.record(loadGeneration = 5, currentGeneration = 5, uri = "b")
+    list.record(loadGeneration = 5, currentGeneration = 5, uri = "b")
+    assertEquals(listOf("b"), list.tracksFor(5))
+    // The outgoing load's list is gone, so a transition save keeps that file's record.
+    assertNull(list.tracksFor(4))
+  }
 }

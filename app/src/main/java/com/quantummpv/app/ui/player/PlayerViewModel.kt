@@ -1696,20 +1696,11 @@ val isBrightnessSliderShown = MutableStateFlow(false)
 
   // External audio the user added to the current load. Scoped by load generation, not by title:
   // a title can repeat across files, and a stale list would be saved under the next file's record.
-  private val externalAudioUris = mutableListOf<String>()
-  private var externalAudioGeneration = -1L
+  private val externalAudioUris = ExternalAudioList()
   private val audioAddMutex = Mutex()
 
-  val externalAudioTracks: List<String>
-    get() = synchronized(externalAudioUris) { externalAudioUrisFor(PlaybackSession.state.value.generation).toList() }
-
-  private fun externalAudioUrisFor(generation: Long): MutableList<String> {
-    if (externalAudioGeneration != generation) {
-      externalAudioGeneration = generation
-      externalAudioUris.clear()
-    }
-    return externalAudioUris
-  }
+  /** The external audio added to load [generation]; null when this view model has no list for it. */
+  fun externalAudioTracksFor(generation: Long): List<String>? = externalAudioUris.tracksFor(generation)
 
   // Mutex to prevent race-condition duplicates when scan adds multiple subtitle URIs concurrently
   private val subtitleAddMutex = Mutex()
@@ -2925,20 +2916,24 @@ val isBrightnessSliderShown = MutableStateFlow(false)
   // ==================== Audio/Subtitle Management ====================
 
   fun addAudio(uri: Uri) {
-    viewModelScope.launch(Dispatchers.IO) { addAudioSuspend(uri) }
+    // The file on screen when the user picked the audio, not whichever loads before the add runs.
+    val generation = PlaybackSession.state.value.generation
+    viewModelScope.launch(Dispatchers.IO) { addAudioSuspend(uri, expectedGeneration = generation) }
   }
 
   /**
    * Adds an external audio track and remembers its URI so the next open of this file has it again.
    * With [forRestore] the track is added unselected (the saved manual pick decides right after)
-   * and only if mpv does not already have that file.
+   * and only if mpv does not already have that file. Nothing is added or saved once load
+   * [expectedGeneration] is no longer the current one.
    */
   suspend fun addAudioSuspend(
     uri: Uri,
     forRestore: Boolean = false,
+    expectedGeneration: Long,
   ) {
     audioAddMutex.withLock {
-      val generation = PlaybackSession.state.value.generation
+      val generation = expectedGeneration
       runCatching {
         if (uri.scheme == "content") {
           try {
@@ -2966,18 +2961,14 @@ val isBrightnessSliderShown = MutableStateFlow(false)
         if (forRestore) {
           if (!ExternalAudioDiscovery.addIfAbsent(path, generation, title)) return@withLock
         } else {
-          withContext(Dispatchers.Main) {
-            if (title != null) {
-              PlaybackSession.command("audio-add", path, "cached", title)
-            } else {
-              PlaybackSession.command("audio-add", path, "cached")
+          val added =
+            withContext(Dispatchers.Main) {
+              val command = listOfNotNull("audio-add", path, "cached", title).toTypedArray()
+              PlaybackSession.commandForGeneration(generation, *command).also { if (it) showToast("Audio track added") }
             }
-            showToast("Audio track added")
-          }
+          if (!added) return@withLock
         }
-        synchronized(externalAudioUris) {
-          externalAudioUrisFor(generation).let { uris -> if (uri.toString() !in uris) uris += uri.toString() }
-        }
+        externalAudioUris.record(generation, PlaybackSession.state.value.generation, uri.toString())
       }.onFailure { e ->
         if (!forRestore) withContext(Dispatchers.Main) { showToast("Failed to load audio: ${e.message}") }
         android.util.Log.e("PlayerViewModel", "Error adding audio", e)

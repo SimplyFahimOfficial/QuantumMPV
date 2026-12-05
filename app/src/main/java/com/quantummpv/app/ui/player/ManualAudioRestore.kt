@@ -25,16 +25,19 @@ import java.io.File
 internal object ManualAudioRestore {
   private const val TAG = "ManualAudioRestore"
 
-  /** True when the saved pick decided load [generation]. */
+  /**
+   * True when the saved pick decided load [generation]. [addExternalAudio] gets that same
+   * generation and must add only to it: it can run after the next file has started loading.
+   */
   suspend fun apply(
     state: PlaybackStateEntity,
     generation: Long,
-    addExternalAudio: suspend (Uri) -> Unit,
+    addExternalAudio: suspend (Uri, Long) -> Unit,
   ): Boolean {
     if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.AUDIO_TRACK_SELECTION)) return false
     for (audioUri in state.externalAudio.split("|").filter { it.isNotBlank() }) {
       if (!PlaybackSession.isCurrentGeneration(generation)) return false
-      addExternalAudio(Uri.parse(audioUri))
+      addExternalAudio(Uri.parse(audioUri), generation)
     }
     if (!state.aidManual) return false
     // A companion file found next to the video is not in the user's list; a pick of it names it.
@@ -57,4 +60,31 @@ internal object ManualAudioRestore {
       state.aid <= 0 -> 0
       else -> TrackKeys.restoredId(state.aidKey, state.aid, audioTracks)
     }
+}
+
+/**
+ * External audio the user added to one load, for saving with that file. A list belongs to one load
+ * generation; an add for a load that is no longer current is dropped instead of clearing or joining
+ * the current file's list, and a save for another load gets null, which keeps its saved list.
+ */
+internal class ExternalAudioList {
+  private val uris = mutableListOf<String>()
+  private var generation = -1L
+
+  @Synchronized
+  fun record(
+    loadGeneration: Long,
+    currentGeneration: Long,
+    uri: String,
+  ) {
+    if (loadGeneration != currentGeneration) return
+    if (loadGeneration != generation) {
+      generation = loadGeneration
+      uris.clear()
+    }
+    if (uri !in uris) uris += uri
+  }
+
+  @Synchronized
+  fun tracksFor(loadGeneration: Long): List<String>? = uris.toList().takeIf { loadGeneration == generation }
 }

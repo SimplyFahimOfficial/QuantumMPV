@@ -354,6 +354,10 @@ class PlayerActivity :
   @Volatile
   private var activeSaveMediaIdentifier: String = ""
 
+  /** Load generation of [activeSaveMediaIdentifier], re-pointed together with it. */
+  @Volatile
+  private var activeSaveGeneration = 0L
+
   private var pendingBackgroundPlaybackStart = false
   private var lastLockedControlsBackPressAtMs = 0L
 
@@ -4550,6 +4554,7 @@ class PlayerActivity :
       // MPV has confirmed that the incoming file is active, so subsequent lifecycle saves must
       // target it even while its database-backed resume position is still being restored.
       activeSaveMediaIdentifier = loadedMediaIdentifier
+      activeSaveGeneration = loadGeneration
     }
     currentUri?.let { viewModel.calculateVideoHash(it) }
 
@@ -5074,7 +5079,8 @@ class PlayerActivity :
       aidKey = TrackKeys.currentKey("audio"),
       mediaLocation = verifiedLocalLocation(saveIdentifier),
       manualAid = manualAidToSave(saveIdentifier),
-      externalAudio = viewModel.externalAudioTracks.joinToString("|"),
+      // Only the list of the load being saved; during a transition that is still the outgoing one.
+      externalAudio = viewModel.externalAudioTracksFor(activeSaveGeneration)?.joinToString("|"),
     )
   }
 
@@ -5236,7 +5242,9 @@ class PlayerActivity :
     )
 
     if (manualAudioRestoredGeneration != loadGeneration &&
-      ManualAudioRestore.apply(state, loadGeneration) { viewModel.addAudioSuspend(it, forRestore = true) }
+      ManualAudioRestore.apply(state, loadGeneration) { uri, generation ->
+        viewModel.addAudioSuspend(uri, forRestore = true, expectedGeneration = generation)
+      }
     ) {
       manualAudioRestoredGeneration = loadGeneration
     }

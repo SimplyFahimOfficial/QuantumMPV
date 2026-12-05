@@ -23,8 +23,20 @@ internal object ManualAudioSelectionTracker {
     val generation: Long,
   )
 
-  private val marks = mutableMapOf<String, Mark>()
-  private val reloadPending = mutableSetOf<String>()
+  /**
+   * Files with a mark kept in memory. Every pick is saved with its file's record, and a save
+   * without a mark keeps the saved pick, so dropping the least recently used mark loses nothing
+   * except the automatic-correction guard of a load that ended long ago.
+   */
+  internal const val MAX_MARKS = 64
+
+  private val marks = boundedMap<Mark>()
+  private val reloadPending = boundedMap<Unit>()
+
+  private fun <V> boundedMap(): MutableMap<String, V> =
+    object : LinkedHashMap<String, V>(16, 0.75f, true) {
+      override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, V>): Boolean = size > MAX_MARKS
+    }
 
   @Synchronized
   fun mark(
@@ -39,7 +51,7 @@ internal object ManualAudioSelectionTracker {
 
   @Synchronized
   fun markReloadPending(identifier: String) {
-    if (identifier.isNotBlank()) reloadPending.add(identifier)
+    if (identifier.isNotBlank()) reloadPending[identifier] = Unit
   }
 
   /** Resolves a pending yt-dlp pick to [currentTrackId]; true when there was one. */
@@ -49,7 +61,7 @@ internal object ManualAudioSelectionTracker {
     currentTrackId: Int,
     generation: Long,
   ): Boolean {
-    if (!reloadPending.remove(identifier)) return false
+    if (reloadPending.remove(identifier) == null) return false
     marks[identifier] = Mark(currentTrackId.coerceAtLeast(0), generation)
     return true
   }
@@ -70,6 +82,9 @@ internal object ManualAudioSelectionTracker {
     identifier: String,
     currentTrackId: Int?,
   ): Int? = marks[identifier]?.trackId?.takeIf { currentTrackId != null && it == currentTrackId.coerceAtLeast(0) }
+
+  @Synchronized
+  internal fun sizeForTest(): Int = marks.size + reloadPending.size
 
   @Synchronized
   internal fun clearForTest() {
