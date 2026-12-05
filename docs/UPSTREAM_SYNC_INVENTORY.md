@@ -145,7 +145,7 @@ section lists what a device must confirm.
 | SOFA/HRTF spatial audio | `a45ed217`, `9def3430` | Rejected upstream | Upstream deleted its HRTF filter, SOFA asset and settings in `9def3430`; nothing remains to port. QuantumMPV's spatial audio is the stereo widening above. |
 | Audio focus and background | `56a7deff`, `ef3f8f9e` | Adapted (Earlier) | Focus on every start; the background queue keeps its own file's state. |
 | External audio discovery | `45832909` | Adapted (Earlier) | `Movie.mka` beside `Movie.mkv` added unselected. Not setting `cover-art-auto=no` is Intentionally different: QuantumMPV relies on mpv's cover-art discovery for audio files. |
-| Manual audio-track memory | `1ec7b08b`, `38263c7a`, `134b8e4d` | Adapted (Earlier) | Room 26→27 adds `aidManual` and `externalAudio`; rows holding an audio track are marked manual. Rows saved with audio off (`aid <= 0`) are not, so such a file opens with the preferred language once. External audio restore, user adds and the saved list all use the load generation they were made for; the in-memory pick marks keep the 64 most recently used. `MpvRxDatabaseMigrationTest`, `ManualAudioSelectionTest`. |
+| Manual audio-track memory | `1ec7b08b`, `38263c7a`, `134b8e4d` | Adapted (Earlier) | Room 26→27 adds `aidManual` and `externalAudio`; rows holding an audio track are marked manual. Rows saved with audio off (`aid <= 0`) are not, so such a file opens with the preferred language once. External audio restore, user adds and the saved list all use the load generation they were made for; a content-URI track is keyed by its URI, not its one-shot `fd://`, and a keyless pick never lands on an external track; a screen that reattaches saves for the loaded file only; the in-memory pick marks keep the 64 most recently used. `MpvRxDatabaseMigrationTest`, `ManualAudioSelectionTest`. |
 | Matroska audio metadata | `64e2333f`, `956fffd6` | Adapted (Earlier) + This PR | `.mka` tags and embedded cover. This PR bounds the parser for untrusted files (65,536 element headers, 512 tags, 64 seek targets). |
 | Ignore audio focus, equalizer, AutoEq | `fd7e000f`, `a45ed217`, `ea449b49` | Already implemented | Earlier ports. |
 
@@ -235,7 +235,7 @@ Run locally on a Linux machine with JDK 17, Android SDK platform 37.2, build-too
 the three pinned AARs (downloaded and verified by `tools/verify_native_artifacts.py --download`):
 
 - Kotlin compilation of the standard, noVulkan and FongMi debug variants.
-- `:app:testStandardDebugUnitTest`: 536 tests, 0 failures.
+- `:app:testStandardDebugUnitTest`: 539 tests, 0 failures.
 - `:app:ktlintCheck` and `ktlintKotlinScriptCheck`: clean. detekt 1.23.8 (CI's pinned jar): 0 findings.
 - `tools/validate_quantummpv_identity.py`, `test_quantummpv_custom_features.py`, `test_upstream_release_ports.py`,
   `validate_p0_files.py`, `check_android_security.py`, `test_native_artifacts.py`: all pass.
