@@ -2933,6 +2933,9 @@ val isBrightnessSliderShown = MutableStateFlow(false)
   ) {
     audioAddMutex.withLock {
       val generation = expectedGeneration
+      // A saved track stays saved even when it cannot be added this time (card unmounted, permission
+      // not granted yet, or mpv already has it); only the user drops it.
+      if (forRestore) externalAudioUris.record(generation, PlaybackSession.state.value.generation, uri.toString())
       runCatching {
         if (uri.scheme == "content") {
           try {
