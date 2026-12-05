@@ -75,6 +75,7 @@ import com.quantummpv.app.ui.player.PlaybackSession
 import com.quantummpv.app.ui.player.PlayerActivity
 import com.quantummpv.app.ui.player.PlayerViewModel
 import com.quantummpv.app.ui.player.Sheets
+import com.quantummpv.app.ui.player.StatisticsPages
 import com.quantummpv.app.ui.player.VideoAspect
 import com.quantummpv.app.ui.player.clip.ClipOverlayView
 import com.quantummpv.app.ui.player.controls.components.AbLoopIcon
@@ -1211,17 +1212,7 @@ fun renderPlayerButton(
         val clockFormat by playerPreferences.clockFormat.collectAsState()
         val stat by rememberTimeAndNetworkStat(clockFormat)
         val toggleTimeAndNetwork = {
-          if (PlaybackSession.getPropertyBoolean("user-data/mpv/console/open") == true) {
-            PlaybackSession.command("script-message-to", "console", "disable")
-          }
-          if (statisticsPage == 6) {
-            advancedPreferences.enabledStatisticsPage.set(0)
-          } else {
-            if (statisticsPage in 1..5) {
-              PlaybackSession.command("script-binding", "stats/display-stats-toggle")
-            }
-            advancedPreferences.enabledStatisticsPage.set(6)
-          }
+          PlaybackSession.setStatisticsPage(if (statisticsPage == StatisticsPages.APP_OVERLAY) 0 else StatisticsPages.APP_OVERLAY)
           onOpenSheet(Sheets.None)
         }
         if (compact) {

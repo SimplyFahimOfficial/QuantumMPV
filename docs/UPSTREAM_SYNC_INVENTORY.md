@@ -1,0 +1,272 @@
+# Upstream synchronization inventory: mpvRx 3.2.0
+
+The standing record of what QuantumMPV has taken from [Riteshp2001/mpvRx](https://github.com/Riteshp2001/mpvRx),
+what it has not, and why. It answers issues #235 (v3.1.1) and #243 (v3.2.0). Update it in the same pull request
+as every later port. Policy: [UPSTREAM_SYNC.md](UPSTREAM_SYNC.md). Earlier reviews:
+[UPSTREAM_3_0_SYNC_REVIEW.md](UPSTREAM_3_0_SYNC_REVIEW.md), [upstream-sync-audit-2026-11.md](upstream-sync-audit-2026-11.md).
+
+This is the playback phase ("Prompt 1"). QuantumMPV is **not** fully synchronized with upstream: library,
+networking, lyrics, TV and interface work is deferred to a second phase ("Prompt 2") and listed below with its
+dependency. No upstream commit was merged; nothing here records upstream ancestry.
+
+## Pinned references
+
+| What | Value |
+| --- | --- |
+| QuantumMPV base of this review | `master` at `5468d751` (2026-12-03), version 2.0.0 |
+| Last shared commit | `a83c3493` (2026-08-21), upstream tag `v2.2.2` |
+| Upstream `v3.0.2` | `f6c14077` (2026-10-25) |
+| Upstream `v3.1.1` | `501f1099` (2026-11-23) |
+| Upstream `v3.2.0` (stable baseline) | `5866ca52` (2026-11-28) |
+| Upstream `master` evaluated | `3b97256f` (2026-12-04), 32 commits after `v3.2.0` |
+| Upstream `master` read for later changes | `6b4a01f4` (2026-12-04), 10 commits after the pin, marked "post-pin" |
+| Native backend | [mpvlibAndroid `v1.1.8.9`](https://github.com/Riteshp2001/mpvlibAndroid/releases/tag/v1.1.8.9), used by `v3.2.0` and by `6b4a01f4` |
+
+Upstream tags are source references only. QuantumMPV keeps its own version, application id, signing, updater
+and release channels.
+
+## Status words
+
+| Status | Meaning |
+| --- | --- |
+| Already implemented | QuantumMPV had it, from an earlier port or its own work. |
+| Imported | Taken in this pull request with upstream's logic. |
+| Adapted | Taken in this pull request, changed to fit QuantumMPV. The row says how. |
+| Intentionally different | QuantumMPV keeps its own behaviour, usually because upstream removed or replaced a feature QuantumMPV keeps. The row says why. |
+| Rejected | Not wanted, with the technical reason. |
+| Deferred to Prompt 2 | Library, networking, feature or interface work for the second phase. The row names the dependency. |
+
+## How the two trees were compared
+
+A plain merge or diff is useless here: upstream code lives in `app.gyrolet.mpvrx` and QuantumMPV's in
+`com.quantummpv.app`, so every Kotlin file differs by path. `tools/upstream_sync_compare.py` maps upstream paths
+and package names onto QuantumMPV's and sorts every file by what happened to it since the shared commit:
+
+```sh
+git clone https://github.com/Riteshp2001/mpvRx /tmp/mpvRx
+python3 tools/upstream_sync_compare.py /tmp/mpvRx v3.2.0
+python3 tools/upstream_sync_compare.py /tmp/mpvRx v3.2.0 --list upstream-changed-only
+```
+
+Result for `v3.2.0` against `5468d751` (Kotlin sources under `app/src/main/java`):
+
+| What happened since `a83c3493` | Kotlin files | Meaning for a sync |
+| --- | --- | --- |
+| Changed in both | 282 | Hand port only. Includes `PlayerViewModel` (7,239 lines here, 9,151 upstream), `PlayerActivity`, `PlaybackSession` (2,029 against 3,972) and `MediaPlaybackService`. |
+| Added in both, differently | 134 | Features both sides built or QuantumMPV ported and then changed. |
+| Only upstream changed it | 81 | Candidates for a direct import, but most call code from the two rows above. |
+| New upstream, absent here | 274 | Upstream-only features (floating lyrics, TV controls, frame capture, DLNA, ...). |
+| New here, absent upstream | 90 | QuantumMPV-only work (Media3 session layer, glass renderer, intent sanitizer, auto crop, ...). |
+| Deleted upstream, still here | 25 | Mostly features upstream removed and QuantumMPV keeps. |
+| Identical | 49 | |
+
+Because the file view says nothing about behaviour, every one of the 358 commits after `v3.0.2` was then
+classified: the 240 that touch `ui/player` and every playback-relevant one outside it (preferences, mpv options,
+native pins, manifest, HDR assets) were read as diffs against QuantumMPV's code; the rest were judged from the
+files they touch and a search of QuantumMPV, and say so. The result, one row per commit, is
+[UPSTREAM_SYNC_INVENTORY_COMMITS.md](UPSTREAM_SYNC_INVENTORY_COMMITS.md). No file was overwritten with its
+upstream version and no conflict side was taken wholesale.
+
+## Native playback backend: Imported
+
+| Item | Before | Now |
+| --- | --- | --- |
+| Standard, no-Vulkan | mpvlib 1.0.10 (mpv 0.41-dev, FFmpeg n9.0) | mpvlib 1.1.8.9 (mpv 0.42.0, FFmpeg n9.1) |
+| FongMi | mpvlib-fongmi 1.0.9 | mpvlib-fongmi 1.1.8.9 (FongMi mpv 0.42.0-dev `g78fcc8320`, FongMi FFmpeg `1a6411b`) |
+
+Files: `native-artifacts.json`, `native-artifacts.properties`, `app/src/main/assets/native-build-metadata.properties`,
+`tools/verify_native_artifacts.py`, `tools/test_native_artifacts.py`. Verification, the changed package check and
+the behaviour that changes with the native side are in [NATIVE_ARTIFACT_AUDIT.md](../NATIVE_ARTIFACT_AUDIT.md),
+section "mpvlib 1.1.8.9".
+
+- No JNI binding in the app had to change: the standard and no-Vulkan Java API only gained members. FongMi-only
+  calls (`attachOsdSurface`, `detachOsdSurface`, `replaceSurface`) are looked up by reflection behind
+  `BuildConfig.MPV_SUPPORTS_FONGMI_EXTENSIONS` / `MPV_SUPPORTS_DOLBY_VISION_DIRECT`.
+- Motion interpolation, Vulkan frame import, Profile 7 handling, MediaCodec direct output and in-place Surface
+  replacement are all FongMi-only and gated by those flags. The options they set exist only in the FongMi
+  library (`vo=mediacodec_embed` exists in all three, but direct output needs FongMi's subtitle overlay).
+- Build variants, ABI splits, signing and version codes are untouched. mpvlib 1.1.9 (needed by upstream's
+  post-pin FongMi PCM visualizer, `f0f823d5`) is not pinned.
+
+## Playback features
+
+Upstream hashes in the second column. "This PR" is a commit on branch `reason/quantummpv-mpvrx-v3-2-0-ee9f84f5`
+after `2b12e866`; "Earlier" is one of the branch's first nine commits. Nothing was played on hardware; the last
+section lists what a device must confirm.
+
+### Engine, lifecycle and performance
+
+| Feature | Upstream | Status | What QuantumMPV does now |
+| --- | --- | --- | --- |
+| Thermal headroom interpretation | `4b30db33` | Adapted (Earlier) | `PowerManager.getThermalHeadroom` reports the envelope in use (1.0 is severe throttling); it was read as margin left. Converted, with `NaN` and rate-limit handling and ambient bands at 0.05/0.15/0.30. `ThermalMonitor.kt`, `ThermalMonitorTest`. |
+| Audio at the start of a file | `96be9000` | Adapted (Earlier) | A load stays paused inside mpv until `PLAYBACK_RESTART`, unmutes, then starts; 1.5 s failsafe; also on the saved-position path. `PlaybackStartGate.kt`, `PlaybackStartGateTest`. |
+| Non-blocking seeking and scrubbing | `00ef73c7`, `9506a5ff`, `741f09bb`, `6cf3a2d7`, `1fccb345` | Adapted (This PR) | Drag previews, release seeks and coalesced double-tap seeks leave through one serialized worker; pending double-tap offsets sit behind one lock with a ticket, so an older worker cannot take or clear newer taps; a preview is dropped once the release cancelled it (checked under the native lock) and every seek carries its file's generation. A seekbar or swipe release at the end seeks to 100% exactly; other seeks keep their mode. Swipe seeking needs a duration. Kept: QuantumMPV's opt-in precise seeking and its seek audio guard. `PlayerViewModel.seekDispatcher`, `PlaybackSession.commandForGenerationIf`. |
+| Safe playback property caching | `a63ed8da`, `24ff86b5` | Adapted (This PR) | Main-thread reads of an observed property return mpv's last report instead of waiting on the native lock; for 500 ms after the app writes a property, reads go to mpv (mpv reports only changed values), so read-modify-write callers see their own write. Other threads read mpv. Seeding reads mpv, so no value outlives its core. The pause start hold answers without the lock. `hasNext`/`hasPrevious` read the immutable queue. The lock stays fair (upstream made it unfair). |
+| Observers off the native lock | none (review of `2b12e866`) | Fixed (This PR) | On FongMi, events are processed on a worker under the lock; observer callbacks (audio focus binder calls, UI) now run right after it is released, in order, and are dropped if the core was destroyed in between. |
+| Lightweight background video decoding | `0571a576`, `69dd8b7b` | Adapted (This PR) | QuantumMPV never deselected `vid` on Surface loss, so the cache always survived. Now, after 1.5 s without a Surface, the kept track decodes keyframes in software (`hwdec=no`, `vd-lavc-skipframe=nonkey`); the previous values return before `vo` when a Surface comes back, and a decoder choice made meanwhile applies then. An option mpv.conf owns (decoder group, which includes `vd-lavc-skipframe`) is never touched, and each option is switched and restored on its own, so one failed write cannot leave the other changed. The delay keeps mini player, PiP and rotation hand-offs from switching decoders twice; upstream switches at once because it has no video mini player. |
+| Paused frame after a resize | `69dd8b7b` | Adapted (This PR) | A paused player redraws once 150 ms after a Surface resize (`osd-overlay` with no content), off the main thread and only for the same Surface. |
+| Detached playback when the service is destroyed | `c4caa905` | Adapted (This PR) | `onDestroy` released mpv access first, which made its final stop a no-op, so audio could keep playing with no service and no notification. The detached generation is captured first and stopped only if it is still current and no Surface took it back, atomically (`PlaybackSession.stopIfDetached`). Mini player, PiP and hand-back to the player are excluded by the existing flags. |
+| Stale-file events | `c4caa905` | Intentionally different | QuantumMPV filters queued FongMi events by core epoch (`PlaybackEventQueue`) and every media command by load generation; Surfaces bind synchronously, so upstream's 5 s Surface wait does not apply. |
+| Startup script cache | `a8675ce4` | Intentionally different | QuantumMPV never blocks start on `runBlocking`; user scripts are keyed by `activeUserScriptsKey`. |
+| PiP action receiver | `ff5bcfc7`, `1407597a` | Adapted (This PR) / Already implemented | `onStop` removed the PiP button receiver and `onStart` never restored it; now restored and idempotent. The source-rect hint is already skipped inside PiP. |
+| Shuffle from media controllers | `0fd6535a` | Adapted (This PR) | A shuffle change from the notification, Bluetooth or Android Auto updates the player's state. Notification actions stay in QuantumMPV's Media3 session layer. |
+| Resume hold for never-played videos | `dd817561` | Intentionally different | QuantumMPV's resume hold also adds launch subtitles and applies preferred-language tracks before audio starts; skipping it would switch audio tracks audibly. |
+| Manual rotation kept for the session | `b56459f9` | Intentionally different | QuantumMPV's rotation button is temporary for the current video; the orientation preference applies again on the next one, as documented in `cycleScreenRotations`. |
+| Album art is not video geometry | `a17e3a3c` | Already implemented | Audio uses the audio orientation before the video preference (`PlayerActivity.setOrientation`). |
+| Paused position poll in the background | `1ab3ef3d` | Rejected (part) | The visualizer and capture already stop off screen (Earlier). QuantumMPV has no app-foreground signal, the poll is 1 Hz when paused, and the mini player reads the position. |
+| Cache preservation across Surface loss | `0571a576`, `b9edf984` | Already implemented | No `vid` change on Surface hand-off; READY does not wait for `current-vo`. |
+| Aspect preset resets zoom, exact seeks, `#` in file names | `b27989cb`, `66d1a4d6`, `18470efc` | Already implemented | Earlier ports. Forcing exact seeks for short clips and A-B loops stays opt-in (Intentionally different). |
+
+### Video and HDR
+
+| Feature | Upstream | Status | What QuantumMPV does now |
+| --- | --- | --- | --- |
+| Dolby Vision decoder gate | `39472fff`, `9ff79362` | Adapted (Earlier) | Direct output only with a Dolby Vision MediaCodec decoder. `DolbyVisionDirect.kt`. |
+| Dolby Vision Profile 7 | `a064c699` | Adapted (Earlier) | FongMi only; Automatic keeps QuantumMPV's existing P7-to-8.1 conversion for direct output. |
+| Vulkan frame import | `a064c699` | Adapted (Earlier) | FongMi-only Auto/Direct/Compute/Fragment; Auto stays default. |
+| GPU motion interpolation | `76fe0bce`, `1da59efd` | Adapted (Earlier) | FongMi only, off by default, paused by the thermal monitor. `MotionInterpolation.kt`. Upstream's `eb50303b` switches HDR output on when motion is enabled: Intentionally different, a setting is never changed behind the user's back. |
+| MediaCodec embedding, direct output | `8c388a23`, `0bdd6f33` | Adapted (Earlier) + This PR | Experimental, off by default, FongMi only. This PR: auto crop reports unsupported under direct output, horizontal/vertical flip explain why they cannot apply, screenshots fail cleanly when the frame does not fit in memory. |
+| In-place Surface switching | `5b1a87cf` | Adapted (Earlier) | FongMi `replaceSurface` only on an unchanged output; otherwise detach/attach. |
+| MediaCodec screenshots and teardown | `823afc1d`, `0bf19eb8` | Adapted (Earlier) | PixelCopy capture; terminal exit retires the swapchain on an IO worker. |
+| Linear HDR passthrough | `d9bbe4fe`, `ad0c1563` | Adapted (Earlier) + This PR | `LINEAR_PASSTHROUGH` appended to `HdrScreenMode` (no stored value changes). This PR: when mpv.conf sets `vo` or `gpu-api`, the mode that renderer can run is applied once mpv.conf is read. The player uses the same renderer to judge modes afterwards, so a saved PQ/HLG mode survives an mpv.conf `vo=gpu-next`. HDR output on by default: Rejected (upstream reverted it in `65b004bb`). Forcing inverse tone mapping and clip for Linear (`eb50303b`): Intentionally different, QuantumMPV keeps its SDR-boost switch. |
+| HLS quality selection | `19851bc3` | Adapted (Earlier) | Editions for HLS variants and MPEG-TS programs; `hls-bitrate=no` stays the default. |
+| HW+ limits | `a748a5c7` | Adapted (This PR) | Flip filters explain that HW+ (`mediacodec`, no copy) cannot apply them. Upstream's "switch to HW" toast action needs the Prompt 2 toast component. |
+| Custom video filter presets | `85c5dba5` | Adapted (This PR) | Save, apply, rename and delete named presets next to the built-ins; JSON under `filter_custom_presets`, malformed entries skipped, values clamped, 24-character unique names, at most 50. Built-ins unchanged. `CustomFilterPreset.kt`, `CustomFilterPresetTest`. |
+| Automatic black-bar cropping | `247dec5f`; removed upstream in `6cabae8b` | Intentionally different (kept) + Adapted retry | QuantumMPV keeps auto crop. A failed analysis retries once after 10 s per file; upstream retries every 10 s, but a probe can switch the decoder. |
+| Pinch-zoom aspect caching | `bedd156f`, `e92e9780` | Intentionally different | QuantumMPV transforms the Android view and glass and never reads the aspect per zoom frame. |
+| gpu-next by default | `50ec85c8` (post-pin) | Intentionally different | Would change HDR, motion and Anime4K availability on every install and on low-end GLES devices; `gpu_next` stays false. |
+
+### Audio
+
+| Feature | Upstream | Status | What QuantumMPV does now |
+| --- | --- | --- | --- |
+| Audio output and surround passthrough | `7711a516`, `39472fff` | Adapted (Earlier) | Auto/AudioTrack/AAudio/OpenSL ES and off/AC3/E-AC3/DTS/HD; defaults Auto/off. The system media-output device sheet (`c58c6dfa`) is Prompt 2 UI. |
+| Stereo widening | `883f2acc` | Adapted (Earlier) | Off by default, stereo sources only, rides on the session's `af` writes. |
+| SOFA/HRTF spatial audio | `a45ed217`, `9def3430` | Rejected upstream | Upstream deleted its HRTF filter, SOFA asset and settings in `9def3430`; nothing remains to port. QuantumMPV's spatial audio is the stereo widening above. |
+| Audio focus and background | `56a7deff`, `ef3f8f9e` | Adapted (Earlier) | Focus on every start; the background queue keeps its own file's state. |
+| External audio discovery | `45832909` | Adapted (Earlier) | `Movie.mka` beside `Movie.mkv` added unselected. Not setting `cover-art-auto=no` is Intentionally different: QuantumMPV relies on mpv's cover-art discovery for audio files. |
+| Manual audio-track memory | `1ec7b08b`, `38263c7a`, `134b8e4d` | Adapted (Earlier) | Room 26→27 adds `aidManual` and `externalAudio`; rows holding an audio track are marked manual. Rows saved with audio off (`aid <= 0`) are not, so such a file opens with the preferred language once. External audio restore, user adds and the saved list all use the load generation they were made for; a content-URI track is keyed by its URI, not its one-shot `fd://`, and a keyless pick never lands on an external track; a screen that reattaches saves for the loaded file only; the in-memory pick marks keep the 64 most recently used. `MpvRxDatabaseMigrationTest`, `ManualAudioSelectionTest`. |
+| Matroska audio metadata | `64e2333f`, `956fffd6` | Adapted (Earlier) + This PR | `.mka` tags and embedded cover. This PR bounds the parser for untrusted files (65,536 element headers, 512 tags, 64 seek targets). |
+| Ignore audio focus, equalizer, AutoEq | `fd7e000f`, `a45ed217`, `ea449b49` | Already implemented | Earlier ports. |
+
+### Subtitles
+
+| Feature | Upstream | Status | What QuantumMPV does now |
+| --- | --- | --- | --- |
+| Nested subtitle discovery | `4937ad50` | Adapted (This PR) | Up to two folder levels below the video with upstream's bounds; episode/season filtering, language-only names, no duplicates. Different: links are never followed, the secure folder is never entered from a parent, numbered tracks (`Movie.1.srt`) still load unless that name is a video in the folder, and network autoload keeps working when mpv.conf owns `sub-auto` (mpv only sees a proxy URL). |
+| Window scaling and margins | `d4c4edee` | Adapted (This PR) | An mpv.conf `sub-use-margins` no longer locks the window-scaling switch. Upstream later removed window scaling (`a4707b78`): Intentionally different, QuantumMPV keeps it. |
+| Rounded background boxes | `ca5937fa` | Adapted (This PR) | 0-40 radius slider for the background-box style, `sub_back_radius` default 0 (square, as before), in the mpv.conf override list. |
+| Seeking beside subtitle panels | `0a53cf61` | Adapted (This PR) | Swipe seeking works beside the subtitle delay and settings panels and follows "allow gestures in panels"; a tap still closes the panel. |
+| Secondary subtitle delay | `85c5dba5` | Adapted (This PR) | A saved per-file delay and a hash-matched download's zero delay also reach the secondary track. |
+| yt-dlp subtitle languages | `9def3430` | Adapted (This PR) | Regional variants (`en-US`, `en-orig`) through yt-dlp's regex syntax; explicit (no-)write-auto-subs. The live reload on setting change is not ported. |
+| Hold and pinch to resize a subtitle | `762257f3` | Intentionally different | QuantumMPV already resizes subtitles by pinching over them; a second recognizer inside the hold would compete with it and the two-finger speed swipe. |
+| Subtitle track matching order | `a93802da` | Intentionally different | QuantumMPV keeps its own TrackSelector and progressive-narrowing title matcher. |
+| Font downloader for undrawable scripts | `d02073b4` | Rejected | Upstream removed it again (`2ab65372`). QuantumMPV keeps its bundled, checksum-verified fallback font. |
+| Hangul composition, fontconfig fallback | native 1.1.8.x | Imported | With mpvlib 1.1.8.9. |
+
+### Statistics, OSD, skip markers, screenshots
+
+| Feature | Upstream | Status | What QuantumMPV does now |
+| --- | --- | --- | --- |
+| Statistics page persistence and app overlay | `37b87218`, `881aef15`, `de07fc46` | Adapted (Earlier) | `StatisticsPages.kt`; the saved page comes back on a new core. |
+| Bundled and localized stats.lua, app diagnostics page | `881aef15`, `770bea79`, `74224350`, `1f23fe03` | Deferred to Prompt 2 | Needs bundling upstream's 2,129-line stats.lua and its translations; QuantumMPV uses mpv's built-in stats script. |
+| OSD above Ambient | `a0d9b2fc` | Intentionally different | QuantumMPV draws the OSD on its own `OsdOverlayHost` Surface. |
+| Multilingual skip markers | `edaa07c7`, `c63d9cac` | Adapted (This PR) | NFKD/diacritics/CamelCase/NFKC normalization, whole words, post-credits excluded, intro+credits counts as intro. `SkipMarkerResolverTest`. |
+| Stream screenshot names | `a9125b49` | Adapted (This PR) | Named after the title, not `videoplayback?...` or `master.m3u8`. `ScreenshotTemplateTest`. |
+
+### Live streams, radio, Cast
+
+| Feature | Upstream | Status | What QuantumMPV does now |
+| --- | --- | --- | --- |
+| SHOUTcast and ICY radio | `89bc3c59`, `1885ea53`, `29a078f0` | Adapted (This PR) | FFmpeg 9.1 rejects `ICY 200 OK`, so these stations had stopped playing. `IcyCompatibilityProxy` relays a registered plain-http mount on 127.0.0.1: 192-bit token per stream, origin fixed at registration, credential-free http only, 16 KiB heads with deadlines, 16 connections, no redirects followed, no URLs or tokens logged, sockets closed on release. Radio mounts bypass yt-dlp, count as audio, are not offered as downloads, and use the `libmpv` user agent when the default is browser-like (an mpv.conf user agent is kept). |
+| Live HLS picker | `19851bc3` | Adapted (Earlier) | Through the edition quality sheet. |
+| DLNA live streams | `24459317` | Deferred to Prompt 2 | Needs the DLNA client and discovery. |
+| Cast session reliability | `053333f4` | Adapted (This PR) | Process-wide `CastRemote`: the remote survives the player closing and process recreation, the local file server stops whenever the session ends, receiver callbacks are registered once per client and stale sessions ignored, failed starts reset the state, a connecting state, polling only while observed, and a notification forwarder (`CastNotificationActivity`) so a tap no longer clears the player's task. `CastMediaServer`'s LAN-only binding and token are unchanged. |
+| Cast on another subnet | `4c4216c8` | Already implemented | |
+
+### Music/video layout switching foundations
+
+| Item | Upstream | Status | Notes |
+| --- | --- | --- | --- |
+| Player presentation switch (audio in video layout and back) | `38333856`, `774b9eb7`, `d875d695` | Deferred to Prompt 2 | Depends on upstream's in-app music player (`InAppMusicPlayer.kt`) and its layout, which QuantumMPV does not have. Engine foundations it needs are already here: `vid` kept across Surface hand-offs and the audio orientation applied to album art. When porting, keep the video Surface visible in the audio-in-video layout because mpv draws the OSD on it. |
+
+## Where upstream removed something QuantumMPV keeps
+
+Intentionally different. Nothing below was removed, and no existing preference key or default changed in this
+pull request. New settings default to the old behaviour.
+
+| QuantumMPV keeps | Upstream change |
+| --- | --- |
+| Video mini player and swipe-down to minimize | Removed in `ea29fdb6` |
+| Automatic black-bar cropping (`AutoCropAnalyzer`) | Added `5538710d`, made opt-in `d3a0be73`, removed `6cabae8b` |
+| Background playback options | Collapsed into one switch in `bff78dd4`, `869748cb` |
+| Playback continues after the task is cleared from Recents | Ended in `2bfe4c05` |
+| Preview and stable update channels, updater, APK integrity check | Preview channel removed in `f9ddf21b`; signed CI beta updates `7115e340` |
+| Two-finger speed swipe | Reverted in `a8f31f6e` |
+| Subtitle window scaling | Removed in `a4707b78` |
+| Bundled, checksum-verified subtitle fallback font | Font downloader added `d02073b4`, removed `2ab65372` |
+| Baseline profiles | Removed in `7920c3cc`, `87187c32` |
+| Quiet Geometry, themes, Liquid Glass as opt-in, launcher identity | Expressive redesign, Lavender default `7e73fec8`, festival and launcher icons |
+| Media3 session layer for notifications and controllers | Notification rewrites `19be6845`, `641a2f2d`, `0fd6535a` |
+| Thumbnail core and size limits | "Always every core, no size limit" `61b6045b` (Rejected: battery and heat) |
+| No third-party telemetry | Measure SDK `5a4d3a21`, `549a6eea` (Rejected; upstream removed it in `8cca98f9`) |
+| Dependabot | Removed in `5324f9c4` (Rejected) |
+| HDR screen output off by default | On by default in `d9bbe4fe`, off again in `65b004bb` |
+| `gpu_next` off by default | On by default in `50ec85c8` (post-pin) |
+
+## Deferred to Prompt 2
+
+Not playback-engine work. Each needs the named dependency first.
+
+| Area | Upstream work | Dependency |
+| --- | --- | --- |
+| Library, thumbnails, MediaStore | Metadata versioning, watched threshold UI, hidden-folder badges, format badges, Media Info rebuild, MediaInfo AAC crash on 32-bit | The library/indexer port; QuantumMPV customized its indexer. |
+| Lyrics and artwork | Provider registry, floating lyrics, high-quality and motion artwork | Privacy review: new third-party services and an overlay permission. |
+| Network | DLNA (browsing, live streams, music library), LAN discovery, SMB hardening, ISO WebDAV ranges, FTP MLSD and bracketed paths (`6b4a01f4`, `2722632b`) | The networking port and real servers. |
+| Android TV and remote | TV controls, pickers, pairing server | Security review (opens a local listener). |
+| In-app music player | Layout switching, queue covers, visualizer (FongMi PCM needs mpvlib 1.1.9) | The music player port; a native update for the PCM visualizer. |
+| Player controls and sheets | Settings drawer, seek waves, toasts, connected menus, title marquee, mpv.conf title in the title bar, left/right single-tap actions, overlay tap-to-dismiss, audio output device sheet, "switch to HW" toast action | The interface port, reviewed against Quiet Geometry and Liquid Glass. |
+| Snapshots, image viewer, ZIP media, media widget, clip burn-in | New features | Their own ports; snapshots need a Room migration. |
+| Torrent downloads, YouTube cookie recovery | New features | Security review. |
+
+## What was checked for this pull request
+
+Run locally on a Linux machine with JDK 17, Android SDK platform 37.2, build-tools 37.0.0, NDK 27.3.13750724 and
+the three pinned AARs (downloaded and verified by `tools/verify_native_artifacts.py --download`):
+
+- Kotlin compilation of the standard, noVulkan and FongMi debug variants.
+- `:app:testStandardDebugUnitTest`: 541 tests, 0 failures.
+- `:app:ktlintCheck` and `ktlintKotlinScriptCheck`: clean. detekt 1.23.8 (CI's pinned jar): 0 findings.
+- `tools/validate_quantummpv_identity.py`, `test_quantummpv_custom_features.py`, `test_upstream_release_ports.py`,
+  `validate_p0_files.py`, `check_android_security.py`, `test_native_artifacts.py`: all pass.
+
+Android lint, the debug APK build, native APK contents and the Room migration instrumentation tests (API 30 and
+34 emulators) run in CI; the pull request records the result for its head commit. The API 30 failure at
+`2b12e866` was Maven Central answering HTTP 429 during dependency resolution, not a test; the re-run passed.
+
+## Physical-device verification still required
+
+Nothing was played on hardware. These need a device (FongMi where noted) before release:
+
+1. Seeking feel: drag previews, release at the end, double-tap bursts near a file change, network streams.
+2. Background: leave the player with video playing, wait more than 1.5 s, return; check no visible stutter on
+   return, lower battery use in the background, and the decoder choice (HW, HW+, direct output) restored.
+3. Service teardown: background playback, then disabling notifications or background playback; audio must stop
+   with the service. Mini player and PiP must keep playing.
+4. Paused mini player, rotation and PiP: the paused frame redraws at the new size.
+5. SHOUTcast `/;` mounts and fastcast4u relays over plain http; https stations play directly.
+6. Cast: start, close the player mid-cast, control from the notification and the remote, end on the TV; the
+   local file server must stop.
+7. FongMi: MediaCodec direct output, Dolby Vision Profile 7, Vulkan frame import, motion interpolation with the
+   thermal monitor, in-place Surface swaps.
+8. HDR display: Linear passthrough, and an mpv.conf `vo=gpu-next` with the setting on `gpu`.
+9. Subtitles: rounded boxes, nested folders on SMB/WebDAV, seeking beside the subtitle panels.
+10. Receiver: surround passthrough.
+
+## Suggested order for Prompt 2
+
+1. Device pass over this pull request (the list above).
+2. Player controls and sheets, ported into Quiet Geometry.
+3. Networking: DLNA, FTP listing, SMB/WebDAV hardening.
+4. Library and metadata, then the in-app music player and layout switching.
+5. Lyrics and artwork after the privacy review; TV after the security review.

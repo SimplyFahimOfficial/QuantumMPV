@@ -65,6 +65,41 @@ class MpvRxDatabaseMigrationTest {
   }
 
   @Test
+  fun migrate26To27KeepsSavedAudioTracksRestorableAndAddsExternalAudio() {
+    helper.createDatabase(TEST_DATABASE_27, 26).apply {
+      execSQL(
+        "INSERT INTO PlaybackStateEntity (mediaTitle, lastPosition, playbackSpeed, videoZoom, sid, secondarySid, " +
+          "subDelay, subSpeed, aid, audioDelay, timeRemaining, externalSubtitles, hasBeenWatched, aidKey) VALUES " +
+          "('picked', 10, 1.0, 0, 1, -1, 0, 1.0, 2, 0, 5, 'a.srt', 1, 'int:2'), " +
+          "('no-audio-record', 0, 1.0, 0, -1, -1, 0, 1.0, -1, 0, 0, '', 0, NULL)",
+      )
+      close()
+    }
+
+    helper.runMigrationsAndValidate(TEST_DATABASE_27, 27, true, *DATABASE_MIGRATIONS).use { db ->
+      db
+        .query(
+          "SELECT aidManual, externalAudio, aid, aidKey, lastPosition, externalSubtitles, hasBeenWatched " +
+            "FROM PlaybackStateEntity ORDER BY mediaTitle DESC",
+        ).use { cursor ->
+          // A row that held an audio track was restored before v27 and still is.
+          assertTrue(cursor.moveToFirst())
+          assertEquals(1, cursor.getInt(0))
+          assertEquals("", cursor.getString(1))
+          assertEquals(2, cursor.getInt(2))
+          assertEquals("int:2", cursor.getString(3))
+          assertEquals(10, cursor.getInt(4))
+          assertEquals("a.srt", cursor.getString(5))
+          assertEquals(1, cursor.getInt(6))
+          // A row without one never becomes a manual "audio off".
+          assertTrue(cursor.moveToNext())
+          assertEquals(0, cursor.getInt(0))
+          assertEquals(-1, cursor.getInt(2))
+        }
+    }
+  }
+
+  @Test
   fun migration21To22CreatesDurableYtdlpQueueTable() {
     val database = helper.createDatabase(TEST_DATABASE_YTDLP, 21)
     MIGRATION_21_22.migrate(database)
@@ -112,5 +147,6 @@ class MpvRxDatabaseMigrationTest {
     private const val TEST_DATABASE_DEFAULTS = "migration-defaults.db"
     private const val TEST_DATABASE_YTDLP = "migration-ytdlp.db"
     private const val TEST_DATABASE_26 = "migration-26.db"
+    private const val TEST_DATABASE_27 = "migration-27.db"
   }
 }

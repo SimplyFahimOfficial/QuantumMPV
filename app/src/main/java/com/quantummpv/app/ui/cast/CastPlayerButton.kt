@@ -20,6 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -84,6 +85,8 @@ fun CastPlayerButton(
   val castContentDescription =
     androidx.compose.ui.res
       .stringResource(com.quantummpv.app.R.string.ui_cast)
+  // Connection only, so the button does not keep the receiver position polling.
+  val castConnected by CastRemote.isConnected.collectAsState()
   Surface(
     shape = CircleShape,
     color =
@@ -94,7 +97,11 @@ fun CastPlayerButton(
       },
     // Callers pass the surrounding content color (e.g. drawer tiles) so the icon
     // matches its sibling buttons instead of staying fixed white.
-    contentColor = contentColor ?: if (hideBackground) controlColor else MaterialTheme.colorScheme.onSurface,
+    contentColor =
+      when {
+        castConnected -> MaterialTheme.colorScheme.primary
+        else -> contentColor ?: if (hideBackground) controlColor else MaterialTheme.colorScheme.onSurface
+      },
     border =
       if (hideBackground) {
         null

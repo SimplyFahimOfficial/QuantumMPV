@@ -65,6 +65,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.github.k1rakishou.fsaf.FileManager
 import com.quantummpv.app.R
+import com.quantummpv.app.preferences.MpvConfigControlledFeatures
 import com.quantummpv.app.preferences.SubtitlesPreferences
 import com.quantummpv.app.preferences.preference.collectAsState
 import com.quantummpv.app.presentation.Screen
@@ -411,11 +412,7 @@ object SubtitlesPreferencesScreen : Screen {
               SwitchPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.player_sheets_sub_scale_by_window),
                 value = scaleByWindow,
-                  enabled =
-                    setOf(
-                      "sub-scale-by-window",
-                      "sub-use-margins",
-                    ).none(configOwnedOptions::contains),
+                  enabled = MpvConfigControlledFeatures.SUBTITLE_WINDOW_SCALING.none(configOwnedOptions::contains),
                 onValueChange = { preferences.scaleByWindow.set(it) },
                 title = { Text(stringResource(R.string.player_sheets_sub_scale_by_window)) },
                 summary = {

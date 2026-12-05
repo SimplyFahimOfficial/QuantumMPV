@@ -9,6 +9,8 @@
 
 package com.quantummpv.app.ui.player
 
+import android.net.Uri
+import com.quantummpv.app.utils.media.HttpUtils
 import com.quantummpv.app.utils.media.fileExtension
 import com.quantummpv.app.utils.storage.FileTypeUtils
 import java.net.URI
@@ -119,7 +121,10 @@ internal fun PlaybackItem.declaredMediaKind(): DeclaredPlaybackMediaKind {
   if (sequenceOf(originalUri, playableUri).any { candidate ->
       candidate.contains("/Audio/", ignoreCase = true) ||
         candidate.contains("includeItemTypes=Audio", ignoreCase = true)
-    }) {
+    } ||
+    HttpUtils.isDirectRadioUrl(Uri.parse(originalUri)) ||
+    (playableUri != originalUri && HttpUtils.isDirectRadioUrl(Uri.parse(playableUri)))
+  ) {
     return DeclaredPlaybackMediaKind.AUDIO
   }
   return DeclaredPlaybackMediaKind.UNKNOWN

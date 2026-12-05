@@ -11,6 +11,7 @@ package com.quantummpv.app.domain.download
 
 import android.net.Uri
 import com.quantummpv.app.ui.player.ytdlp.YtdlpManager
+import com.quantummpv.app.utils.media.HttpUtils
 
 /**
  * Routes a link download to the right engine: plain HTTP(S) files go through the
@@ -29,6 +30,8 @@ class LinkDownloadCoordinator(
     if (scheme != "http" && scheme != "https") return Route.UNSUPPORTED
     val path = uri.path?.lowercase().orEmpty()
     return when {
+      // Live radio never ends, so it cannot be downloaded as a file.
+      HttpUtils.isDirectRadioUrl(uri) -> Route.UNSUPPORTED
       // Manifests play directly in mpv but need yt-dlp to be downloaded as one file.
       path.endsWith(".m3u8") || path.endsWith(".mpd") -> Route.YTDLP
       YtdlpManager.requiresYtdlp(url) -> Route.YTDLP

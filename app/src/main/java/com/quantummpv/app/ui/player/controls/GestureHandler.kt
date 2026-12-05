@@ -218,6 +218,10 @@ fun GestureHandler(
   val panelShown by viewModel.panelShown.collectAsState()
   val anyPanelShown = panelShown != Panels.None || externalPanelShown
   val allowGesturesInPanels by playerPreferences.allowGesturesInPanels.collectAsState()
+  // Subtitle tuning leaves the uncovered video seekable, so the change can be checked against other lines
+  // (mpvRx 0a53cf61). A tap still closes the panel unless the preference allows gestures in panels.
+  val subtitlePanelShown = panelShown == Panels.SubtitleDelay || panelShown == Panels.SubtitleSettings
+  val seekBesidePanel = allowGesturesInPanels || (subtitlePanelShown && !externalPanelShown)
   val paused by PlaybackSession.propBoolean["pause"].collectAsState()
   val duration by PlaybackSession.propInt["duration"].collectAsState()
   val position by PlaybackSession.propInt["time-pos"].collectAsState()
@@ -1412,6 +1416,7 @@ fun GestureHandler(
           swipeSubtitlesToSeekDialog,
           isSwipeSubtitlesInverted,
           anyPanelShown,
+          seekBesidePanel,
           leftEdgeDeadZonePx,
           rightEdgeDeadZonePx,
         ) {
@@ -1513,7 +1518,9 @@ fun GestureHandler(
                       // Don't conflict with long press
                       !isDynamicSpeedControlActive &&
                       // Don't conflict with speed control
-                      !anyPanelShown
+                      (!anyPanelShown || seekBesidePanel) &&
+                      // Without a duration (a live stream) the target would clamp to 0 (mpvRx 00ef73c7).
+                      (duration ?: 0) > 0
                     ) { // Only when no panels are shown
                       if (claimGesture(GestureOwner.HORIZONTAL_SEEK)) {
                         gestureType = "horizontal_seek"
@@ -1578,7 +1585,7 @@ fun GestureHandler(
 
             // Apply the final seek when gesture ends
             if (hasStartedSeeking) {
-              pendingSeekPosition?.let { viewModel.seekTo(it.toInt()) }
+              pendingSeekPosition?.let { viewModel.seekTo(it.toInt(), scrubReleased = true) }
               if (gestureType == "subtitle_dialog_seek") {
                 coroutineScope.launch {
                   delay(300)

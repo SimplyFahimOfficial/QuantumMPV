@@ -526,6 +526,8 @@ class PlayerViewModel : ViewModel(),
   private val renderPrepDispatcher = Dispatchers.Default.limitedParallelism(1)
   private var autoCropJob: Job? = null
   private var autoCropReadinessJob: Job? = null
+  private var autoCropRetryJob: Job? = null
+  private var autoCropRetriedGeneration = -1L
   private var autoCropAnalyzedGeneration = -1L
   private var autoCropApplied = false
 
@@ -664,7 +666,13 @@ class PlayerViewModel : ViewModel(),
       .stateIn(viewModelScope, SharingStarted.Eagerly, persistentListOf())
 
   val videoQualityTracks: StateFlow<List<TrackNode>> =
-    combine(allTracks, PlaybackSession.state) { tracks, session ->
+    combine(
+      allTracks,
+      PlaybackSession.state,
+      PlaybackSession.propNode["edition-list"],
+      PlaybackSession.propInt["current-edition"],
+      PlaybackSession.propString["file-format"],
+    ) { tracks, session, editionList, activeEdition, fileFormat ->
       val item = session.currentItem
       val isNetworkStream =
         sequenceOf(item?.originalUri, item?.playableUri)
@@ -674,7 +682,7 @@ class PlayerViewModel : ViewModel(),
         return@combine persistentListOf()
       }
 
-      tracks
+      val qualityTracks = tracks
         .asSequence()
         .filter { track -> track.isVideo && !track.isAlbumArtwork }
         .sortedByDescending(TrackNode::isSelected)
@@ -695,7 +703,11 @@ class PlayerViewModel : ViewModel(),
             .thenByDescending { track -> track.demuxFps ?: 0.0 }
             .thenByDescending { track -> track.effectiveBitrate ?: 0L },
         ).toList()
-        .toImmutableList()
+      // Matroska editions are not qualities, so only a variant or program stream may offer them.
+      val isVariantStream = fileFormat?.split(',')?.any { it == "hls" || it == "mpegts" } == true
+      if (qualityTracks.size > 1 || !isVariantStream) return@combine qualityTracks.toImmutableList()
+      val editions = runCatching { editionList?.toObject<List<EditionNode>>(json) }.getOrNull().orEmpty()
+      editionQualityTracks(editions, activeEdition, session.generation).ifEmpty { qualityTracks }.toImmutableList()
     }.stateIn(viewModelScope, SharingStarted.Eagerly, persistentListOf())
 
   val showVideoQualitySelector: StateFlow<Boolean> =
@@ -711,6 +723,10 @@ class PlayerViewModel : ViewModel(),
     }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
   fun selectVideoQuality(track: TrackNode) {
+    track.editionIndex?.let { editionIndex ->
+      track.editionGeneration?.let { generation -> PlaybackSession.selectEdition(generation, editionIndex) }
+      return
+    }
     if (currentItemRequiresYtdlp() && !MpvConfigOverridePolicy.isOwnedByMpvConf("ytdl-format")) {
       val selectedAudio = pairedYtdlTrack(track, TrackNode::isAudio)
         ?: allTracks.value.firstOrNull { candidate -> candidate.isAudio && candidate.isSelected }
@@ -732,8 +748,12 @@ class PlayerViewModel : ViewModel(),
   }
 
   fun selectAudioTrack(track: TrackNode) {
+    // The one place a user picks an audio track by hand, so the one place a manual mark is made.
+    val session = PlaybackSession.state.value
+    val identifier = session.currentItem?.stableId.orEmpty()
     if (getTrackSelectionId("aid") == track.id) {
       setTrackSelectionId("aid", null)
+      ManualAudioSelectionTracker.mark(identifier, 0, session.generation)
       return
     }
 
@@ -744,10 +764,15 @@ class PlayerViewModel : ViewModel(),
       val selectedVideo = pairedYtdlTrack(track, TrackNode::isVideo)
         ?: allTracks.value.firstOrNull { candidate -> candidate.isVideo && candidate.isSelected }
       val selector = buildYtdlFormatSelector(videoTrack = selectedVideo, audioTrack = track)
-      if (selector != null && host.reloadCurrentYtdlFormat(selector)) return
+      if (selector != null && host.reloadCurrentYtdlFormat(selector)) {
+        // The reload renumbers the tracks; the restore resolves this to the track it selected.
+        ManualAudioSelectionTracker.markReloadPending(identifier)
+        return
+      }
     }
 
     setTrackSelectionId("aid", track.id)
+    ManualAudioSelectionTracker.mark(identifier, track.id, session.generation)
   }
 
   private fun currentItemRequiresYtdlp(): Boolean {
@@ -1669,11 +1694,20 @@ val isBrightnessSliderShown = MutableStateFlow(false)
   private val _externalSubtitles = mutableListOf<String>()
   val externalSubtitles: List<String> get() = _externalSubtitles.toList()
 
+  // External audio the user added to the current load. Scoped by load generation, not by title:
+  // a title can repeat across files, and a stale list would be saved under the next file's record.
+  private val externalAudioUris = ExternalAudioSources.list
+  private val audioAddMutex = Mutex()
+
+  /** The external audio added to load [generation]; null when this view model has no list for it. */
+  fun externalAudioTracksFor(generation: Long): List<String>? = externalAudioUris.tracksFor(generation)
+
   // Mutex to prevent race-condition duplicates when scan adds multiple subtitle URIs concurrently
   private val subtitleAddMutex = Mutex()
 
   // Mapping from mpv internal path/URI to the original source URI (resolves deletion issues)
-  private val mpvPathToUriMap = mutableMapOf<String, String>()
+  // Written by audio and subtitle adds on IO threads, read on the main thread.
+  private val mpvPathToUriMap = java.util.concurrent.ConcurrentHashMap<String, String>()
 
   fun calculateVideoHash(uri: Uri) {
     _videoHash.value = null
@@ -1717,12 +1751,6 @@ val isBrightnessSliderShown = MutableStateFlow(false)
 
   private val _hdrScreenMode = MutableStateFlow(initialHdrScreenMode())
   val hdrScreenMode: StateFlow<HdrScreenMode> = _hdrScreenMode.asStateFlow()
-
-  private val isGpuNextEnabledFlow = MutableStateFlow(decoderPreferences.gpuNext.get())
-  private val isVulkanEnabledFlow = MutableStateFlow(decoderPreferences.useVulkan.get())
-  val isLinearHdrAvailable: StateFlow<Boolean> =
-    combine(isGpuNextEnabledFlow, isVulkanEnabledFlow) { gpuNext, vulkan -> gpuNext && vulkan }
-      .stateIn(viewModelScope, SharingStarted.Eagerly, isGpuNextEnabledFlow.value && isVulkanEnabledFlow.value)
 
   private val _isHdrScreenOutputPipelineReady = MutableStateFlow(isHdrScreenOutputAvailable())
   val isHdrScreenOutputPipelineReady: StateFlow<Boolean> = _isHdrScreenOutputPipelineReady.asStateFlow()
@@ -1860,16 +1888,10 @@ val isBrightnessSliderShown = MutableStateFlow(false)
 
   init {
     viewModelScope.launch {
-      decoderPreferences.gpuNext.changes().collect { enabled ->
-        isGpuNextEnabledFlow.value = enabled
-        reconcileHdrModeWithRenderer()
-      }
+      decoderPreferences.gpuNext.changes().collect { reconcileHdrModeWithRenderer() }
     }
     viewModelScope.launch {
-      decoderPreferences.useVulkan.changes().collect { enabled ->
-        isVulkanEnabledFlow.value = enabled
-        reconcileHdrModeWithRenderer()
-      }
+      decoderPreferences.useVulkan.changes().collect { reconcileHdrModeWithRenderer() }
     }
     syncplayManager.playbackStateProvider = { currentSyncplayPlaybackState() }
     syncplayManager.fileInfoProvider = { currentSyncplayFileInfo() }
@@ -1954,9 +1976,15 @@ val isBrightnessSliderShown = MutableStateFlow(false)
       while (isActive) {
         if (isMpvCoreReadyFlow.value && paused == false) {
           val newHeadroom = ThermalMonitor.getHeadroom(appContext)
-          if (kotlin.math.abs(newHeadroom - thermalHeadroom) > 0.08f) {
+          // 0.03 is about 1 °C: enough to keep a reading that hovers on a band edge from recompiling
+          // the shader every sample, and smaller than the narrowest band.
+          if (kotlin.math.abs(newHeadroom - thermalHeadroom) > 0.03f) {
+            val budget = _ambientBlurSamples.value
+            val capChanged =
+              ThermalMonitor.clampAmbientSampleBudget(budget, newHeadroom) !=
+                ThermalMonitor.clampAmbientSampleBudget(budget, thermalHeadroom)
             thermalHeadroom = newHeadroom
-            if (_isAmbientEnabled.value) {
+            if (capChanged && _isAmbientEnabled.value) {
               // Invalidate the spec cache so the new budget cap is applied on the
               // next scheduled ambient update.
               lastCompiledSpec = null
@@ -2063,6 +2091,20 @@ val isBrightnessSliderShown = MutableStateFlow(false)
         }
       }
     }
+    // Output reinitialization can block on the device. Never run it on a pointer/UI callback.
+    viewModelScope.launch(playbackStateDispatcher) {
+      combine(audioPreferences.audioOutput.changes(), audioPreferences.audioPassthrough.changes()) { _, _ -> }
+        .drop(1).collect {
+          if (!isMpvCoreReadyFlow.value) return@collect
+          PlaybackSession.setPropertyString("audio-spdif", audioPreferences.audioPassthrough.get().codecs)
+          PlaybackSession.setPropertyString("ao", audioPreferences.mpvAudioOutput())
+        }
+    }
+    viewModelScope.launch(playbackStateDispatcher) {
+      combine(decoderPreferences.vulkanFrameImport.changes(), decoderPreferences.doviProfile7.changes()) { _, _ -> }
+        .drop(1).collect { PlaybackSession.applyFongMiPlaybackOptions() }
+    }
+
     // Observe audio effect changes to update mpv af filters
     viewModelScope.launch(playbackStateDispatcher) {
       combine(
@@ -2075,6 +2117,10 @@ val isBrightnessSliderShown = MutableStateFlow(false)
         if (!isMpvCoreReadyFlow.value) return@collect
         applyEqualizerMpvFilters(immediate = true)
       }
+    }
+
+    viewModelScope.launch(playbackStateDispatcher) {
+      audioPreferences.spatialAudio.changes().drop(1).collect { PlaybackSession.refreshSpatialAudio() }
     }
 
     // Monitor duration and AB loop changes to automatically enable precise seeking
@@ -2123,10 +2169,20 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     setupCustomButtons()
   }
 
+  /** FongMi's GPU motion interpolation; inert on the other builds. */
+  val motionInterpolation =
+    MotionInterpolationController(
+      context = appContext,
+      preferences = decoderPreferences,
+      scope = viewModelScope,
+      showText = { text -> playerUpdate.value = PlayerUpdates.ShowText(text) },
+    )
+
   fun onMpvCoreInitialized() {
     isMpvCoreReadyFlow.value = true
     scheduleAmbientUpdate(0)
     startMpvStateCollectors()
+    motionInterpolation.refresh()
     isMpvReadyForCustomButtons = true
     reloadCustomButtonsScript("mpv_core_initialized")
     startAndroidSystemInfoBridge()
@@ -2198,6 +2254,13 @@ val isBrightnessSliderShown = MutableStateFlow(false)
             .map { it.repeatMode }
             .distinctUntilChanged()
             .collect { _repeatMode.value = it }
+        }
+        launch {
+          // Media controllers (notification, Bluetooth, Auto) change shuffle on the session queue (mpvRx 0fd6535a).
+          PlaybackSession.queue
+            .map { it.shuffleEnabled }
+            .distinctUntilChanged()
+            .collect { _shuffleEnabled.value = it }
         }
       }
   }
@@ -2730,8 +2793,13 @@ val isBrightnessSliderShown = MutableStateFlow(false)
   }
 
   // Seek coalescing for smooth performance
-  private var pendingSeekOffset: Int = 0
+  private val seekCoalescer = SeekCoalescer()
   private var seekCoalesceJob: Job? = null
+
+  // Every seek leaves through one worker, so a late preview can never land after the release seek,
+  // and a seek aimed at one file is dropped once the next file loads (mpvRx 00ef73c7, 6cf3a2d7).
+  private val seekDispatcher = Dispatchers.IO.limitedParallelism(1)
+  private val seekPreviewEpoch = AtomicLong()
   private val seekPreviewLock = Any()
   private var pendingSeekPreviewPosition: Float? = null
   private var seekPreviewJob: Job? = null
@@ -2743,6 +2811,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     const val AUTO_CROP_MIN_VALID_SAMPLES = 3
     const val AUTO_CROP_THUMBNAIL_SIZE = 640
     const val AUTO_CROP_READY_TIMEOUT_MS = 15_000L
+    const val AUTO_CROP_RETRY_DELAY_MS = 10_000L
     const val AUTO_CROP_CACHE_CAPACITY = 20
     const val AUTO_CROP_FILTER_LABEL = "mpvrx_autocrop_detect"
     const val AUTO_CROP_DETECT_LIMIT = "24/255"
@@ -2847,7 +2916,27 @@ val isBrightnessSliderShown = MutableStateFlow(false)
   // ==================== Audio/Subtitle Management ====================
 
   fun addAudio(uri: Uri) {
-    viewModelScope.launch(Dispatchers.IO) {
+    // The file on screen when the user picked the audio, not whichever loads before the add runs.
+    val generation = PlaybackSession.state.value.generation
+    viewModelScope.launch(Dispatchers.IO) { addAudioSuspend(uri, expectedGeneration = generation) }
+  }
+
+  /**
+   * Adds an external audio track and remembers its URI so the next open of this file has it again.
+   * With [forRestore] the track is added unselected (the saved manual pick decides right after)
+   * and only if mpv does not already have that file. Nothing is added or saved once load
+   * [expectedGeneration] is no longer the current one.
+   */
+  suspend fun addAudioSuspend(
+    uri: Uri,
+    forRestore: Boolean = false,
+    expectedGeneration: Long,
+  ) {
+    audioAddMutex.withLock {
+      val generation = expectedGeneration
+      // A saved track stays saved even when it cannot be added this time (card unmounted, permission
+      // not granted yet, or mpv already has it); only the user drops it.
+      if (forRestore) externalAudioUris.record(generation, PlaybackSession.state.value.generation, uri.toString())
       runCatching {
         if (uri.scheme == "content") {
           try {
@@ -2865,24 +2954,34 @@ val isBrightnessSliderShown = MutableStateFlow(false)
 
         val path =
           uri.resolveUri(appContext)
-            ?: return@launch withContext(Dispatchers.Main) {
-              showToast("Failed to load audio file: Invalid URI")
+            ?: run {
+              if (!forRestore) withContext(Dispatchers.Main) { showToast("Failed to load audio file: Invalid URI") }
+              return@withLock
             }
+        if (!PlaybackSession.isCurrentGeneration(generation)) return@withLock
+        ExternalAudioSources.record(generation, path, uri.toString())
 
         val title = getFileNameFromUri(uri)?.substringBeforeLast(".")?.ifBlank { null }
-
-        withContext(Dispatchers.Main) {
-          if (title != null) {
-            PlaybackSession.command("audio-add", path, "cached", title)
-          } else {
-            PlaybackSession.command("audio-add", path, "cached")
+        if (forRestore) {
+          if (!ExternalAudioDiscovery.addIfAbsent(path, generation, title)) return@withLock
+        } else {
+          val added =
+            withContext(Dispatchers.Main) {
+              val command = listOfNotNull("audio-add", path, "cached", title).toTypedArray()
+              PlaybackSession.commandForGeneration(generation, *command).also { if (it) showToast("Audio track added") }
+            }
+          if (!added) return@withLock
+          // audio-add selects the new track, so it is the user's pick like one made in the sheet.
+          val session = PlaybackSession.state.value
+          val identifier = session.currentItem?.stableId
+          val aid = getTrackSelectionId("aid")
+          if (session.generation == generation && identifier != null && aid > 0) {
+            ManualAudioSelectionTracker.mark(identifier, aid, generation)
           }
-          showToast("Audio track added")
         }
+        externalAudioUris.record(generation, PlaybackSession.state.value.generation, uri.toString())
       }.onFailure { e ->
-        withContext(Dispatchers.Main) {
-          showToast("Failed to load audio: ${e.message}")
-        }
+        if (!forRestore) withContext(Dispatchers.Main) { showToast("Failed to load audio: ${e.message}") }
         android.util.Log.e("PlayerViewModel", "Error adding audio", e)
       }
     }
@@ -4449,6 +4548,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
         .onSuccess { uri ->
           if (subtitle.isHashMatch) {
             PlaybackSession.setPropertyDouble("sub-delay", 0.0)
+            PlaybackSession.setPropertyDouble("secondary-sub-delay", 0.0)
             Log.d(TAG, "Applied perfect-sync subtitle match for ${subtitle.displayName}")
           }
           addSubtitle(uri)
@@ -4648,11 +4748,16 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     synchronized(seekPreviewLock) {
       pendingSeekPreviewPosition = position.coerceAtLeast(0f)
       if (seekPreviewJob?.isActive == true) return
-      seekPreviewJob = viewModelScope.launch(Dispatchers.IO) { runSeekPreviewLoop() }
+      val generation = PlaybackSession.state.value.generation
+      val epoch = seekPreviewEpoch.get()
+      seekPreviewJob = viewModelScope.launch(seekDispatcher) { runSeekPreviewLoop(generation, epoch) }
     }
   }
 
-  private suspend fun runSeekPreviewLoop() {
+  private suspend fun runSeekPreviewLoop(
+    generation: Long,
+    epoch: Long,
+  ) {
     while (kotlinx.coroutines.currentCoroutineContext().isActive) {
       val target =
         synchronized(seekPreviewLock) {
@@ -4662,26 +4767,34 @@ val isBrightnessSliderShown = MutableStateFlow(false)
               return
             }
         }
-      PlaybackSession.command("seek", target.toString(), "absolute+keyframes")
+      // The epoch is checked under the native lock, after any release seek queued behind this one.
+      PlaybackSession.commandForGenerationIf(generation, { epoch == seekPreviewEpoch.get() }, "seek", target.toString(), "absolute+keyframes")
       delay(PREVIEW_SEEK_INTERVAL_MS)
     }
   }
 
   private fun cancelSeekPreview() {
     synchronized(seekPreviewLock) {
+      seekPreviewEpoch.incrementAndGet()
       seekPreviewJob?.cancel()
       seekPreviewJob = null
       pendingSeekPreviewPosition = null
     }
   }
 
+  /** [scrubReleased]: a seekbar or swipe scrub let go here; only then does reaching the end finish the file. */
   fun seekTo(
     position: Int,
     fast: Boolean = false,
+    scrubReleased: Boolean = false,
   ) {
     cancelFrameSeek()
     cancelSeekPreview()
-    viewModelScope.launch(Dispatchers.IO) {
+    // An absolute seek replaces the taps made before it, not ones made while it waits for the worker.
+    seekCoalescer.cancel()
+    seekCoalesceJob?.cancel()
+    val generation = PlaybackSession.state.value.generation
+    viewModelScope.launch(seekDispatcher) {
       val maxDuration =
         (PlaybackSession.getPropertyDouble("duration")?.toInt() ?: duration ?: _preciseDuration.value.toInt())
           .coerceAtLeast(0)
@@ -4697,15 +4810,19 @@ val isBrightnessSliderShown = MutableStateFlow(false)
         clampedPosition = clampedPosition.coerceIn(min, max)
       }
 
-      // Cancel pending relative seek before absolute seek
-      seekCoalesceJob?.cancel()
-      pendingSeekOffset = 0
-
       // Exact seeking is intentionally opt-in. Forcing it on every short clip is expensive and can
       // leave sparse-keyframe MP4/MKV files on a black frame. Drag previews always use keyframes.
       val seekMode =
         if (!fast && playerPreferences.usePreciseSeeking.get()) "absolute+exact" else "absolute+keyframes"
-      PlaybackSession.command("seek", clampedPosition.toString(), seekMode)
+      // Released at the end: a keyframe seek would land a GOP early and keep playing (mpvRx 1fccb345).
+      val toEnd = scrubReleased && maxDuration > 0 && loopA == null && loopB == null && position >= maxDuration
+      val sent =
+        if (toEnd) {
+          PlaybackSession.commandForGeneration(generation, "seek", "100", "absolute-percent+exact")
+        } else {
+          PlaybackSession.commandForGeneration(generation, "seek", clampedPosition.toString(), seekMode)
+        }
+      if (!sent) return@launch
       syncplayManager.updatePlayerState(
         clampedPosition.toDouble(),
         PlaybackSession.getPropertyBoolean("pause") ?: false,
@@ -4715,13 +4832,15 @@ val isBrightnessSliderShown = MutableStateFlow(false)
   }
 
   private fun coalesceSeek(offset: Int) {
-    pendingSeekOffset += offset
+    // Taps queued for the previous file must not move the one that replaced it.
+    val ticket = seekCoalescer.add(offset, PlaybackSession.state.value.generation)
     seekCoalesceJob?.cancel()
     seekCoalesceJob =
-      viewModelScope.launch(Dispatchers.IO) {
+      viewModelScope.launch(seekDispatcher) {
         delay(SEEK_COALESCE_DELAY_MS)
-        val toApply = pendingSeekOffset
-        pendingSeekOffset = 0
+        val pending = seekCoalescer.take(ticket)
+        val toApply = pending?.offset ?: 0
+        val generation = pending?.generation ?: 0L
 
         if (toApply != 0) {
           val durationSeconds =
@@ -4787,7 +4906,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
             }
           val synchronizedPosition = targetPosition ?: requestedTarget
 
-          PlaybackSession.command("seek", seekValue, seekMode)
+          if (!PlaybackSession.commandForGeneration(generation, "seek", seekValue, seekMode)) return@launch
           syncplayManager.updatePlayerState(
             synchronizedPosition,
             PlaybackSession.getPropertyBoolean("pause") ?: false,
@@ -5118,7 +5237,8 @@ val isBrightnessSliderShown = MutableStateFlow(false)
 
   private fun scheduleAutoCropAnalysis(force: Boolean = false) {
     if (!playerPreferences.autoCropBlackBars.get()) return
-    if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.AUTO_CROP)) {
+    // MediaCodec's direct output skips video-crop, and the frame probe would drop its hardware decoder.
+    if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.AUTO_CROP) || MediaCodecEmbed.isActive()) {
       _autoCropState.value = AutoCropState.UNSUPPORTED
       return
     }
@@ -5151,6 +5271,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
               scheduleAutoCropAnalysis(force)
             } else if (PlaybackSession.isCurrentGeneration(expectedGeneration)) {
               _autoCropState.value = AutoCropState.ERROR
+              scheduleAutoCropRetry(expectedGeneration)
             }
           }
       }
@@ -5216,6 +5337,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
             Log.w(TAG, "Auto-crop could not inspect active video frames for generation=$generation")
             clearAutoCropProperty()
             _autoCropState.value = AutoCropState.ERROR
+            scheduleAutoCropRetry(generation)
             return@withContext
           }
           if (result == AutoCropAnalysisResult.NoBars) {
@@ -5490,7 +5612,27 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     autoCropApplied = false
   }
 
+  /**
+   * A slow stream or a busy decoder can make one analysis fail; try once more after 10 s (mpvRx
+   * 247dec5f). Upstream retries every 10 s; a probe may switch the decoder, so here it is once per file.
+   */
+  private fun scheduleAutoCropRetry(generation: Long) {
+    if (autoCropRetriedGeneration == generation) return
+    autoCropRetriedGeneration = generation
+    autoCropRetryJob?.cancel()
+    autoCropRetryJob =
+      viewModelScope.launch {
+        delay(AUTO_CROP_RETRY_DELAY_MS)
+        autoCropRetryJob = null
+        if (PlaybackSession.isCurrentGeneration(generation) && playerPreferences.autoCropBlackBars.get()) {
+          scheduleAutoCropAnalysis(force = true)
+        }
+      }
+  }
+
   private fun cancelAutoCropAnalysis() {
+    autoCropRetryJob?.cancel()
+    autoCropRetryJob = null
     autoCropJob?.cancel()
     autoCropJob = null
     autoCropReadinessJob?.cancel()
@@ -5808,10 +5950,10 @@ val isBrightnessSliderShown = MutableStateFlow(false)
 
     cancelSeekPreview()
     cancelFrameSeek()
+    seekCoalescer.cancel()
+    seekCoalesceJob?.cancel()
     frameSeekJob =
       viewModelScope.launch(Dispatchers.IO) {
-        seekCoalesceJob?.cancel()
-        pendingSeekOffset = 0
         if (PlaybackSession.getPropertyBoolean("pause") != true) {
           PlaybackSession.setPropertyBoolean("pause", true)
           withContext(Dispatchers.Main) { hostOrNull?.abandonAudioFocus() }
@@ -6514,6 +6656,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
 
   fun toggleMirroring() {
     val newMirrorState = !_transformState.value.isMirrored
+    if (newMirrorState && blockedForSoftwareVideoFilter(R.string.btn_label_mirror)) return
     _transformState.update { it.copy(isMirrored = newMirrorState) }
 
     // Use labeled video filter for mirroring to avoid state desync
@@ -6532,6 +6675,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
 
   fun toggleVerticalFlip() {
     val newState = !_transformState.value.isVerticalFlipped
+    if (newState && blockedForSoftwareVideoFilter(R.string.btn_label_vertical_flip)) return
     _transformState.update { it.copy(isVerticalFlipped = newState) }
 
     // Use labeled video filter for vflip to avoid state desync
@@ -6553,7 +6697,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
       if (_hdrScreenMode.value == HdrScreenMode.OFF) {
         val lastMode = decoderPreferences.lastHdrMode.get()
         val targetMode = if (lastMode == HdrScreenMode.OFF) HdrScreenMode.defaultEnabledMode else lastMode
-        if (targetMode == HdrScreenMode.LINEAR && !isLinearHdrAvailable.value) {
+        if (!supportsHdrMode(targetMode)) {
           HdrScreenMode.defaultEnabledMode
         } else {
           targetMode
@@ -6564,10 +6708,34 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     setHdrScreenMode(nextMode)
   }
 
+  /** True, with the reason shown, when [feature] cannot reach a picture MediaCodec draws directly. */
+  private fun blockedByDirectOutput(
+    @androidx.annotation.StringRes feature: Int,
+  ): Boolean {
+    if (!MediaCodecEmbed.isActive()) return false
+    playerUpdate.value =
+      PlayerUpdates.ShowText(appContext.getString(R.string.player_mediacodec_embed_unsupported, appContext.getString(feature)))
+    return true
+  }
+
+  /**
+   * True, with the reason shown, when [feature] is a software video filter: HW+ (`mediacodec`, no
+   * copy) and direct output hand mpv frames it cannot filter, so mpv drops the filter silently (mpvRx a748a5c7).
+   */
+  private fun blockedForSoftwareVideoFilter(
+    @androidx.annotation.StringRes feature: Int,
+  ): Boolean {
+    if (blockedByDirectOutput(feature)) return true
+    if (PlaybackSession.getPropertyString("hwdec-current") != Decoder.HWPlus.value) return false
+    playerUpdate.value = PlayerUpdates.ShowText(appContext.getString(R.string.player_hwplus_unsupported, appContext.getString(feature)))
+    return true
+  }
+
   fun setHdrScreenMode(mode: HdrScreenMode) {
     if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.HDR_OUTPUT)) return
+    if (mode != HdrScreenMode.OFF && blockedByDirectOutput(R.string.ui_hdr_output)) return
     val resolvedMode =
-      if (mode == HdrScreenMode.LINEAR && !isLinearHdrAvailable.value) {
+      if (!supportsHdrMode(mode)) {
         HdrScreenMode.defaultEnabledMode
       } else {
         mode
@@ -6589,8 +6757,24 @@ val isBrightnessSliderShown = MutableStateFlow(false)
       )
   }
 
-  private fun isHdrScreenOutputAvailable(mode: HdrScreenMode = _hdrScreenMode.value): Boolean =
-    mode != HdrScreenMode.LINEAR || isLinearHdrAvailable.value
+  private fun isHdrScreenOutputAvailable(mode: HdrScreenMode = _hdrScreenMode.value): Boolean = supportsHdrMode(mode)
+
+  /**
+   * Whether the renderer can run [mode]: the one the running core uses, which mpv.conf may have
+   * chosen, else the one the Decoder settings select (MPVView resolves the start the same way).
+   */
+  fun supportsHdrMode(mode: HdrScreenMode): Boolean {
+    val gpuNext = decoderPreferences.gpuNext.get()
+    val vulkan = gpuNext && decoderPreferences.useVulkan.get()
+    val output =
+      PlaybackSession.configuredVideoOutput?.takeUnless { it.isBlank() || it == "null" || it == MediaCodecEmbed.VO }
+        ?: if (gpuNext) "gpu-next" else "gpu"
+    val gpuApi =
+      PlaybackSession.getPropertyString("gpu-api")
+        ?.takeIf { MpvConfigOverridePolicy.isOwnedByMpvConf("gpu-api") && it.isNotBlank() && it != "auto" }
+        ?: if (vulkan) "vulkan" else "opengl"
+    return mode.isSupportedBy(output, gpuApi)
+  }
 
   private fun initialHdrScreenMode(): HdrScreenMode {
     if (!decoderPreferences.hdrScreenOutput.get()) {
@@ -6600,13 +6784,11 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     if (savedMode == HdrScreenMode.OFF) {
       return HdrScreenMode.OFF
     }
-    return if (savedMode == HdrScreenMode.LINEAR &&
-      !(decoderPreferences.gpuNext.get() && decoderPreferences.useVulkan.get())
-    ) HdrScreenMode.defaultEnabledMode else savedMode
+    return if (supportsHdrMode(savedMode)) savedMode else HdrScreenMode.defaultEnabledMode
   }
 
   private fun reconcileHdrModeWithRenderer() {
-    if (_hdrScreenMode.value == HdrScreenMode.LINEAR && !isLinearHdrAvailable.value) {
+    if (!supportsHdrMode(_hdrScreenMode.value)) {
       setHdrScreenMode(HdrScreenMode.defaultEnabledMode)
     } else {
       refreshHdrScreenOutputPipelineState()
@@ -6629,8 +6811,9 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     val pipelineReady = refreshHdrScreenOutputPipelineState()
     runCatching {
       val boostSdr = decoderPreferences.boostSdrToHdr.get()
-      applyHdrScreenOutputOptions(mode, pipelineReady, boostSdr)
-      applyHdrScreenOutputProperties(mode, pipelineReady, boostSdr)
+      val peakNits = hdrToysDisplayPeakNits(appContext)
+      applyHdrScreenOutputOptions(mode, pipelineReady, boostSdr, peakNits)
+      applyHdrScreenOutputProperties(mode, pipelineReady, boostSdr, peakNits)
       applyHdrToysMode(mode, pipelineReady)
     }.onFailure { e ->
       Log.e(TAG, "Error applying HDR screen output: mode=$mode, pipelineReady=$pipelineReady", e)
@@ -6639,11 +6822,17 @@ val isBrightnessSliderShown = MutableStateFlow(false)
 
   /** Re-applies the current HDR mode to a newly loaded video. */
   fun refreshHdrScreenOutputForCurrentVideo() {
+    // The mode was chosen before the core ran; the saved one may suit the renderer mpv.conf picked.
+    // Every user choice is saved at once, so this only undoes a fallback, never a pick.
+    if (!MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.HDR_OUTPUT)) {
+      _hdrScreenMode.value = initialHdrScreenMode()
+    }
     applyHdrScreenOutput(_hdrScreenMode.value)
   }
 
   fun selectAnime4KMode(mode: Anime4KManager.Mode) {
     if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.ANIME4K)) return
+    if (mode != Anime4KManager.Mode.OFF && blockedByDirectOutput(R.string.pref_anime4k_title)) return
     decoderPreferences.anime4kMode.set(mode.name)
     viewModelScope.launch(Dispatchers.Default) {
       runCatching {
@@ -6734,6 +6923,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
 
   fun toggleAmbientMode() {
     if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.AMBIENT)) return
+    if (!_isAmbientEnabled.value && blockedByDirectOutput(R.string.btn_label_ambient)) return
     _isAmbientEnabled.value = !_isAmbientEnabled.value
     playerPreferences.isAmbientEnabled.set(_isAmbientEnabled.value)
     if (_isAmbientEnabled.value) {

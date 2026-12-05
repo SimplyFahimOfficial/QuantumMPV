@@ -56,6 +56,11 @@ class MPVPipHelper(
   private val playerPreferences: PlayerPreferences by inject()
   private var pipReceiver: BroadcastReceiver? = null
 
+  /** onStop dropped the PiP action receiver; a PiP window that starts again needs it back (mpvRx ff5bcfc7). */
+  fun onStart() {
+    onPictureInPictureModeChanged(activity.isInPictureInPictureMode)
+  }
+
   fun onPictureInPictureModeChanged(isInPipMode: Boolean) {
     if (isInPipMode) {
       registerPipReceiver()
@@ -66,6 +71,7 @@ class MPVPipHelper(
 
   @Suppress("UnspecifiedRegisterReceiverFlag")
   private fun registerPipReceiver() {
+    if (pipReceiver != null || activity.isFinishing || activity.isDestroyed) return
     pipReceiver =
       object : BroadcastReceiver() {
         override fun onReceive(

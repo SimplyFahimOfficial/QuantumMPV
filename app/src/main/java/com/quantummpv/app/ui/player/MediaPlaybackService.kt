@@ -48,6 +48,8 @@ import com.quantummpv.app.preferences.AdvancedPreferences
 import com.quantummpv.app.preferences.AudioPreferences
 import com.quantummpv.app.preferences.BrowserPreferences
 import com.quantummpv.app.preferences.GesturePreferences
+import com.quantummpv.app.preferences.MpvConfigControlledFeatures
+import com.quantummpv.app.preferences.MpvConfigOverridePolicy
 import com.quantummpv.app.preferences.PlayerPreferences
 import com.quantummpv.app.ui.icons.Icons
 import com.quantummpv.app.ui.player.media3.MpvMedia3SessionHost
@@ -165,6 +167,9 @@ class MediaPlaybackService :
     }
 
     internal fun takeAudioOwnershipForDetachedPlayback(): Boolean = activeInstance?.takeAudioOwnership() == true
+
+    /** A play action by the user: takes focus back even from an app that only borrowed it. */
+    internal fun reclaimAudioFocusForPlay(): Boolean = activeInstance?.takeAudioOwnership(reclaim = true) == true
 
     /**
      * Marks that playback is being handed back to a foreground Activity (e.g. reopening the
@@ -513,6 +518,29 @@ class MediaPlaybackService :
     }
 
     serviceScope.launch {
+      // The session owns the widening filter, so the switch also works with no player on screen.
+      combine(audioPreferences.spatialAudio.changes(), audioPreferences.audioChannels.changes()) { _, _ -> }
+        .drop(1)
+        .collect { withContext(Dispatchers.IO) { PlaybackSession.refreshSpatialAudio() } }
+    }
+
+    serviceScope.launch {
+      // A queue that advances with no player on screen has no Activity restore: without this the
+      // next file ignores the audio track the user picked for it. Once per load generation.
+      var restoredGeneration = 0L
+      PlaybackSession.state.collect { session ->
+        val item = session.currentItem ?: return@collect
+        if (session.phase !in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND) ||
+          session.generation == restoredGeneration || !canHandleDetachedTransport()
+        ) {
+          return@collect
+        }
+        restoredGeneration = session.generation
+        launch(Dispatchers.IO) { restoreDetachedAudioSelection(item.stableId, session.generation) }
+      }
+    }
+
+    serviceScope.launch {
       advancedPreferences.notificationStyle.changes().drop(1).collect {
         if (!notificationsEnabled()) {
           stopDetachedPlaybackIfNeeded()
@@ -810,7 +838,12 @@ class MediaPlaybackService :
     usesAudioBackgroundPlayback = isAudio
   }
 
-  fun takeAudioOwnership(): Boolean {
+  /**
+   * Takes audio focus so other apps pause while this one plays (mpvRx 56a7deff). [reclaim] is for a
+   * play action by the user: it asks again even while another app has only borrowed focus (a short
+   * sound or the assistant). During a phone call the request fails and playback waits.
+   */
+  fun takeAudioOwnership(reclaim: Boolean = false): Boolean {
     if (audioPreferences.ignoreAudioFocus.get()) {
       abandonAudioOwnership()
       return true
@@ -819,7 +852,7 @@ class MediaPlaybackService :
     // Do not request focus and bounce it back to PlayerActivity; that focus ping-pong is exactly
     // what can turn a notification tap into an unexpected pause.
     if (activityForeground || handingBackToActivity) return true
-    if (ownsAudioFocus) {
+    if (AudioFocusPolicy.answersWithoutAsking(ownsAudioFocus, hasAudioFocus, reclaim)) {
       if (!hasAudioFocus) resumeAfterFocusGain = true
       return hasAudioFocus
     }
@@ -836,7 +869,13 @@ class MediaPlaybackService :
         .build()
         .also { audioFocusRequest = it }
     hasAudioFocus = audioManager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-    ownsAudioFocus = hasAudioFocus
+    if (hasAudioFocus) {
+      ownsAudioFocus = true
+      resumeAfterFocusGain = false
+    } else if (ownsAudioFocus) {
+      // Still queued behind the borrower (a call); resume when it hands focus back.
+      resumeAfterFocusGain = true
+    }
     return hasAudioFocus
   }
 
@@ -902,7 +941,7 @@ class MediaPlaybackService :
   private fun handleMediaPlayAction(shouldPlay: Boolean) {
     when (gesturePreferences.mediaPlayGesture.get()) {
       SingleActionGesture.PlayPause -> {
-        if (shouldPlay && !PlaybackSession.state.value.surfaceAttached && !takeAudioOwnership()) return
+        if (shouldPlay && !PlaybackSession.state.value.surfaceAttached && !takeAudioOwnership(reclaim = true)) return
         PlaybackSession.setPropertyBoolean("pause", !shouldPlay)
         refreshTransportControls()
       }
@@ -940,7 +979,9 @@ class MediaPlaybackService :
     lastPublishedPositionSeconds = 0.0
     mediaDurationSeconds = 0.0
     paused = false
-    playbackSpeed = 1.0f
+    // Speed is core-wide and can stay the same across files, so no new property event is guaranteed.
+    // Keep the real rate for the notification timeline (mpvRx ef3f8f9e).
+    playbackSpeed = readMpvDouble("speed", playbackSpeed.toDouble()).toFloat().takeIf { it.isFinite() && it > 0f } ?: 1.0f
     isCurrentFavorite = false
     if (itemChanged || artworkChanged) {
       chapters = emptyList()
@@ -1086,7 +1127,7 @@ class MediaPlaybackService :
   private fun togglePlaybackFromNotification() {
     if (!canHandleTransportAction()) return
     val shouldPlay = PlaybackSession.getPropertyBoolean("pause") != false
-    if (shouldPlay && !PlaybackSession.state.value.surfaceAttached && !takeAudioOwnership()) return
+    if (shouldPlay && !PlaybackSession.state.value.surfaceAttached && !takeAudioOwnership(reclaim = true)) return
     paused = !shouldPlay
     PlaybackSession.setPropertyBoolean("pause", paused)
     refreshTransportControls()
@@ -1105,14 +1146,20 @@ class MediaPlaybackService :
     stopSelf()
   }
 
-  private fun stopDetachedPlaybackIfNeeded() {
+  /**
+   * Stops playback nobody shows any more. [expectedGeneration] is the detached file captured before
+   * onDestroy released mpv access; only that file, still without a Surface, is stopped (mpvRx c4caa905).
+   */
+  private fun stopDetachedPlaybackIfNeeded(expectedGeneration: Long? = null) {
     // Never kill the shared PlaybackSession media while an Activity is taking it back over.
     // A fresh launch may already have destroyed and recreated the shared session before this
     // service's asynchronous onDestroy() callback reaches here.
-    if (mpvAccessReleased || activityForeground || handingBackToActivity) return
-    if (PlaybackSession.state.value.surfaceAttached) return
-    torrentStreamingEngine.stopStream()
-    PlaybackSession.stop(clearQueue = false)
+    if ((mpvAccessReleased && expectedGeneration == null) || activityForeground || handingBackToActivity) return
+    PlaybackSession.stopIfDetached(
+      expectedGeneration = expectedGeneration ?: PlaybackSession.state.value.generation,
+      ownerIsActive = { !activityForeground && !handingBackToActivity },
+      beforeStop = { torrentStreamingEngine.stopStream() },
+    )
   }
 
   private fun handleDetachedEndOfFile() {
@@ -1158,6 +1205,18 @@ class MediaPlaybackService :
     mediaSession = MpvMedia3SessionManager(this, media3Host, "service")
     mediaSession.setSessionActivity(buildContentIntent())
     sessionToken = mediaSession.mediaStyleToken
+  }
+
+  private suspend fun restoreDetachedAudioSelection(
+    identifier: String,
+    generation: Long,
+  ) {
+    ExternalAudioDiscovery.autoload(this, generation)
+    val state = runCatching { playbackStateRepository.getVideoDataByTitle(identifier) }.getOrNull() ?: return
+    if (!PlaybackSession.isCurrentGeneration(generation) || !canHandleDetachedTransport()) return
+    ManualAudioRestore.apply(state, generation) { uri, loadGeneration ->
+      uri.resolveUri(this)?.takeIf { path -> ExternalAudioDiscovery.addIfAbsent(path, loadGeneration) }
+    }
   }
 
   private fun canHandleDetachedTransport(): Boolean =
@@ -1244,9 +1303,16 @@ class MediaPlaybackService :
   }
 
   private fun sanitizedPositionMs(): Long {
-    val livePosition = runCatching { PlaybackSession.getPropertyDouble("time-pos") }.getOrNull()
-    if (livePosition != null && livePosition.isFinite() && livePosition >= 0.0) {
-      currentPositionSeconds = livePosition
+    val session = PlaybackSession.state.value
+    if (session.activeGeneration != session.generation) {
+      // Queue selection publishes the incoming title before loadfile replaces the old file: mpv
+      // still reports the outgoing position. Never put it under the incoming notification.
+      currentPositionSeconds = 0.0
+    } else {
+      val livePosition = runCatching { PlaybackSession.getPropertyDouble("time-pos") }.getOrNull()
+      if (livePosition != null && livePosition.isFinite() && livePosition >= 0.0) {
+        currentPositionSeconds = livePosition
+      }
     }
     val seconds = currentPositionSeconds.takeIf { it.isFinite() && it > 0.0 } ?: return 0L
     return (seconds * 1000.0)
@@ -1629,6 +1695,14 @@ class MediaPlaybackService :
       "pause" -> {
         serviceScope.launch {
           paused = value
+          // Any start of detached playback, including a next file that starts on its own after an
+          // earlier pause gave focus away, takes focus so other apps pause. Refused (a call): wait.
+          if (AudioFocusPolicy.mustTakeFocusToPlay(value, canHandleDetachedTransport(), hasAudioFocus) &&
+            !takeAudioOwnership()
+          ) {
+            paused = true
+            PlaybackSession.setPropertyBoolean("pause", true)
+          }
           updateMediaSessionPlaybackState()
           updateNotification()
           schedulePlaybackStateSave(force = true)
@@ -1790,6 +1864,7 @@ class MediaPlaybackService :
     oldState: PlaybackStateEntity?,
   ): PlaybackStateSnapshot? {
     if (identifier.isBlank()) return null
+    val saveGeneration = PlaybackSession.state.value.activeGeneration
 
     return PlaybackStateSnapshot(
       mediaIdentifier = identifier,
@@ -1820,6 +1895,18 @@ class MediaPlaybackService :
         ).toInt(),
       // The service does not track external subtitles; null keeps the list the player saved.
       externalSubtitles = null,
+      aidKey = TrackKeys.currentKey("audio") { path -> ExternalAudioSources.uriFor(saveGeneration, path) },
+      externalAudio = ExternalAudioSources.list.tracksFor(saveGeneration)?.joinToString("|"),
+      manualAid =
+        if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.AUDIO_TRACK_SELECTION)) {
+          null
+        } else {
+          ManualAudioSelectionTracker.manualAidToSave(
+            identifier,
+            readMpvTrackId("aid", Int.MIN_VALUE).takeIf { it != Int.MIN_VALUE },
+            saveGeneration,
+          )
+        },
     )
   }
 
@@ -1878,6 +1965,13 @@ class MediaPlaybackService :
   }
 
   override fun onDestroy() {
+    // Captured before releasing mpv access, which makes every later stop request a no-op.
+    val detachedGeneration =
+      if (mpvAccessReleased || activityForeground || handingBackToActivity || activeInstance !== this) {
+        null
+      } else {
+        PlaybackSession.state.value.takeUnless { it.surfaceAttached }?.generation
+      }
     try {
       Log.d(TAG, "Service destroyed")
 
@@ -1929,7 +2023,10 @@ class MediaPlaybackService :
     } finally {
       isServiceRunning = false
       if (activeInstance === this) activeInstance = null
-      stopDetachedPlaybackIfNeeded()
+      if (detachedGeneration != null) {
+        runCatching { stopDetachedPlaybackIfNeeded(detachedGeneration) }
+          .onFailure { error -> Log.e(TAG, "Error stopping detached playback after service destruction", error) }
+      }
       handingBackToActivity = false
       super.onDestroy()
     }

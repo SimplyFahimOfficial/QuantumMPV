@@ -40,6 +40,10 @@ internal class OsdOverlayHost(
   val isMounted: Boolean
     get() = overlay != null
 
+  /** The overlay with a live Surface, for a screenshot of direct output that includes subtitles. */
+  val liveView: SurfaceView?
+    get() = overlay?.takeIf { surface?.isValid == true && it.width > 0 && it.height > 0 }
+
   fun setEnabled(enabled: Boolean) {
     if (enabled == isMounted) return
     if (enabled) mount() else unmount()

@@ -229,6 +229,7 @@ class SftpClient(
         size = attrs.size,
         lastModified = attrs.mTime * 1000L,
         mimeType = if (!attrs.isDir) NetworkMimeTypes.forFileName(entry.filename) else null,
+        isLink = entry.attrs.isLink,
       )
     }.getOrNull()
 

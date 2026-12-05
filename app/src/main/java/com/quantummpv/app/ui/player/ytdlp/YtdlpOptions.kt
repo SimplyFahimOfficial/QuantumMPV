@@ -11,6 +11,7 @@ package com.quantummpv.app.ui.player.ytdlp
 
 import com.quantummpv.app.preferences.SubtitlesPreferences
 import com.quantummpv.app.preferences.YtdlPreferences
+import com.quantummpv.app.utils.media.normalizePlaybackLanguageTag
 
 enum class YtdlCodecPreference(
   val title: String,
@@ -111,8 +112,11 @@ data class YtdlpOptionSettings(
         subtitlesPreferences.preferredLanguages
           .get()
           .split(",")
-          .map(String::trim)
-          .filter { it.isLanguageCode() }
+          .mapNotNull(::normalizePlaybackLanguageTag)
+          .map { it.substringBefore('-') }
+          .distinct()
+          // yt-dlp uses full-match regexes; include en-US and the ASR source tag en-orig.
+          .map { "$it(?:-.*)?" }
           .joinToString(",")
       return YtdlpOptionSettings(
         writeSubs = ytdlPreferences.writeSubs.get(),
@@ -131,9 +135,6 @@ data class YtdlpOptionSettings(
         rawOptions = ytdlPreferences.customRawOptions.get(),
       )
     }
-
-    private fun String.isLanguageCode(): Boolean =
-      length in 2..3 && all { character -> character in 'a'..'z' || character in 'A'..'Z' }
   }
 }
 
@@ -182,7 +183,7 @@ object YtdlpOptionsBuilder {
     add("extractor-retries", "3")
     add("socket-timeout", "15")
     if (settings.writeSubs) add("write-subs")
-    if (settings.writeAutoSubs) add("write-auto-subs")
+    add(if (settings.writeAutoSubs) "write-auto-subs" else "no-write-auto-subs")
     settings.subtitleLanguages.ifBlank { "all" }.let { add("sub-langs", it) }
     settings.referer.ifNotBlank { add("referer", it) }
     settings.cookiesFile.ifNotBlank { add("cookies", it) }

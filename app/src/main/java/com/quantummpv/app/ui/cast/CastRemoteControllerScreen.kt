@@ -69,7 +69,7 @@ private data class CastBitrateOption(
 @Composable
 fun CastRemoteControllerScreen(
   castState: CastSessionState,
-  controller: CastPlaybackController,
+  controller: CastRemote,
   onBackClick: () -> Unit,
   onStopCasting: () -> Unit,
   modifier: Modifier = Modifier,
@@ -187,7 +187,7 @@ fun CastRemoteControllerScreen(
 @Composable
 private fun CastSeekBar(
   castState: CastSessionState,
-  controller: CastPlaybackController,
+  controller: CastRemote,
 ) {
   var seekDragPosition by remember { mutableFloatStateOf(-1f) }
 
@@ -230,7 +230,7 @@ private fun CastSeekBar(
 @Composable
 private fun CastPlaybackControls(
   castState: CastSessionState,
-  controller: CastPlaybackController,
+  controller: CastRemote,
 ) {
   Row(
     modifier = Modifier.fillMaxWidth(),
@@ -263,7 +263,7 @@ private fun CastPlaybackControls(
           ),
       contentAlignment = Alignment.Center,
     ) {
-      if (castState.isBuffering) {
+      if (castState.isBuffering || (castState.isConnecting && !castState.isConnected)) {
         CircularProgressIndicator(modifier = Modifier.size(40.dp), color = Color.White, strokeWidth = 3.dp)
       } else {
         Icon(
@@ -331,7 +331,7 @@ private fun CastOptionButton(
 @Composable
 private fun CastVolumeSlider(
   castState: CastSessionState,
-  controller: CastPlaybackController,
+  controller: CastRemote,
 ) {
   var volumeSliderValue by remember(castState.volume) { mutableFloatStateOf(castState.volume.toFloat()) }
 
@@ -427,7 +427,7 @@ private fun CastSpeedDialog(
 @Composable
 private fun CastBitrateDialog(
   castState: CastSessionState,
-  controller: CastPlaybackController,
+  controller: CastRemote,
   onDismiss: () -> Unit,
 ) {
   val bitrateOptions =

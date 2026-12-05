@@ -43,6 +43,9 @@ class SubtitlesPreferences(
   val borderColor = preferenceStore.getInt("sub_color_border", Color.Black.toArgb())
   val borderStyle = preferenceStore.getEnum("sub_border_style", SubtitlesBorderStyle.OutlineAndShadow)
   val shadowOffset = preferenceStore.getInt("sub_shadow_offset", 0)
+
+  /** Corner radius of the background box (mpvlib 1.1.8.8+, mpvRx ca5937fa); 0 keeps square corners. */
+  val backgroundRadius = preferenceStore.getInt("sub_back_radius", 0)
   val backgroundColor = preferenceStore.getInt("sub_color_bg", Color.Transparent.toArgb())
   val shadowColor = preferenceStore.getInt("sub_color_shadow", Color.Black.toArgb())
 

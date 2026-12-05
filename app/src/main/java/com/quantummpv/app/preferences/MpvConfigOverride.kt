@@ -38,9 +38,12 @@ enum class MpvConfigOverride(
         "hwdec-codecs",
         "vd-lavc-dr",
         "vd-lavc-film-grain",
+        // Background playback lowers it to keyframes only; an mpv.conf value is left alone.
+        "vd-lavc-skipframe",
         // The FongMi-only Dolby Vision direct switch lives on the decoder screen.
         "android-dolby-vision-output",
         "demuxer-dovi-profile7",
+        "android-vulkan-aimagereader-backend",
       ),
   ),
   HDR_AND_SHADERS(
@@ -100,7 +103,10 @@ enum class MpvConfigOverride(
     optionNames =
       setOf(
         "alang",
+        "audio-file-auto",
         "audio-display",
+        "ao",
+        "audio-spdif",
         "audio-delay",
         "audio-normalize-downmix",
         "volume-max",
@@ -143,10 +149,12 @@ enum class MpvConfigOverride(
         "sub-outline-size",
         "sub-border-style",
         "sub-shadow-offset",
+        "sub-back-radius",
         "sub-scale",
         "sub-pos",
         "sub-margin-x",
         "sub-scale-by-window",
+        "sub-scale-with-window",
         "sub-use-margins",
         "sub-ass-override",
         "sub-ass-justify",
@@ -168,6 +176,9 @@ enum class MpvConfigOverride(
         "hr-seek-framedrop",
         "video-sync",
         "framedrop",
+        // FongMi's motion core; display sync for it needs the refresh rate.
+        "motion-interpolation",
+        "display-fps-override",
       ),
   ),
   NETWORK_BUFFERING(
@@ -175,6 +186,7 @@ enum class MpvConfigOverride(
     optionNames =
       setOf(
         "hls-bitrate",
+        "edition",
         "cache",
         "cache-pause",
         "cache-pause-wait",
@@ -259,6 +271,9 @@ object MpvConfigControlledFeatures {
   val SUBTITLE_TRACK_SELECTION = setOf("slang")
 
   val SUBTITLE_DISCOVERY = setOf("sub-auto", "sub-file-paths", "subs-fallback")
+
+  // Margin placement can be owned by mpv.conf without locking the window-scaling switch (mpvRx d4c4edee).
+  val SUBTITLE_WINDOW_SCALING = setOf("sub-scale-by-window", "sub-scale-with-window")
 
   val VIDEO_ZOOM = setOf("video-zoom")
 

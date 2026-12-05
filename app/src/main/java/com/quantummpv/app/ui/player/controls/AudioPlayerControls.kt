@@ -121,12 +121,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.palette.graphics.Palette
 import com.quantummpv.app.R
 import com.quantummpv.app.database.repository.PlaylistRepository
 import com.quantummpv.app.domain.media.model.Video
 import com.quantummpv.app.domain.thumbnail.EmbeddedArtworkResolver
+import com.quantummpv.app.domain.thumbnail.MatroskaEmbeddedArtworkExtractor
 import com.quantummpv.app.preferences.AppearancePreferences
 import com.quantummpv.app.preferences.AudioPreferences
 import com.quantummpv.app.preferences.AudioVisualizerStyle
@@ -137,6 +141,7 @@ import com.quantummpv.app.presentation.components.RemoteImage
 import com.quantummpv.app.repository.JellyfinRepository
 import com.quantummpv.app.repository.NavidromeRepository
 import com.quantummpv.app.ui.browser.dialogs.AddToPlaylistDialog
+import com.quantummpv.app.ui.browser.music.MatroskaAudioTagReader
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
 import com.quantummpv.app.ui.player.Panels
@@ -225,6 +230,19 @@ private object AudioPresentationMetadataCache {
     return synchronized(cache) { cache.get(cacheKey(pathOrUri, artworkUri)) }
   }
 
+  /** Android does not read Matroska tags, so a .mka file's artist comes from the file itself. */
+  private fun matroskaArtist(
+    context: android.content.Context,
+    pathOrUri: String,
+    cleanPath: String?,
+    isNetworkStream: Boolean,
+  ): String? =
+    if (isNetworkStream) {
+      null
+    } else {
+      runCatching { MatroskaAudioTagReader.read(context, Uri.parse(pathOrUri), cleanPath ?: pathOrUri)?.artist }.getOrNull()
+    }
+
   suspend fun resolve(
     context: android.content.Context,
     pathOrUri: String,
@@ -275,13 +293,17 @@ private object AudioPresentationMetadataCache {
                   ?: it.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)
                   ?: it.extractMetadata(MediaMetadataRetriever.METADATA_KEY_AUTHOR)
                   ?: it.extractMetadata(MediaMetadataRetriever.METADATA_KEY_COMPOSER)
-              },
+              } ?: matroskaArtist(context, pathOrUri, cleanPath, isNetworkStream),
             )
           } catch (_: Exception) {
+            // MediaMetadataRetriever rejects some Matroska audio; its cover is still an attachment.
             val fallbackArtwork = explicitArtwork ?: if (cleanPath != null && !isNetworkStream) {
-              EmbeddedArtworkResolver.decodeSidecar(cleanPath)
+              MatroskaEmbeddedArtworkExtractor.decode(cleanPath) ?: EmbeddedArtworkResolver.decodeSidecar(cleanPath)
             } else null
-            AudioPresentationMetadata(artwork = fallbackArtwork, artist = null)
+            AudioPresentationMetadata(
+              artwork = fallbackArtwork,
+              artist = matroskaArtist(context, pathOrUri, cleanPath, isNetworkStream),
+            )
           } finally {
             runCatching { retriever?.release() }
           }
@@ -491,8 +513,12 @@ private fun AudioSpectrumCaptureEffect(
     }
   }
 
-  DisposableEffect(enabled, hasRecordPermission, features) {
-    val analyzer = if (enabled && hasRecordPermission) AudioSpectrumAnalyzer(features) else null
+  // Nothing draws the spectrum while the player is in the background, so stop capturing (mpvRx 1ab3ef3d).
+  val visible =
+    LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.STARTED)
+
+  DisposableEffect(enabled, hasRecordPermission, features, visible) {
+    val analyzer = if (enabled && hasRecordPermission && visible) AudioSpectrumAnalyzer(features) else null
     val job =
       scope.launch(Dispatchers.Default) {
         while (isActive && analyzer != null) {
@@ -1610,7 +1636,7 @@ fun AudioPlayerControls(
         duration = currentDurSec.coerceAtLeast(1f),
         remaining = { remaining.value ?: 0f },
         onValueChange = { value -> viewModel.seekPreviewTo(value) },
-        onValueChangeFinished = { targetPosition -> viewModel.seekTo(targetPosition.toInt(), fast = false) },
+        onValueChangeFinished = { targetPosition -> viewModel.seekTo(targetPosition.toInt(), fast = false, scrubReleased = true) },
         timersInverted = Pair(false, invertDuration),
         durationTimerOnCLick = { playerPreferences.invertDuration.set(!invertDuration) },
         positionTimerOnClick = {},

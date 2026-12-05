@@ -25,6 +25,7 @@ import com.quantummpv.app.preferences.MpvConfigControlledFeatures
 import com.quantummpv.app.preferences.MpvConfigOverride
 import com.quantummpv.app.preferences.preference.collectAsState
 import com.quantummpv.app.ui.player.Decoder
+import com.quantummpv.app.ui.player.MotionInterpolation
 import com.quantummpv.app.ui.player.Panels
 import com.quantummpv.app.ui.player.Sheets
 import com.quantummpv.app.ui.player.SubtitleSelectionSource
@@ -402,10 +403,13 @@ fun PlayerSheets(
     }
 
     Sheets.Decoders -> {
+      val motion by viewModel.motionInterpolation.state.composeCollectAsState()
       DecodersSheet(
         selectedDecoder = decoder,
         onSelect = onUpdateDecoder,
         onDismissRequest,
+        motion = motion.takeIf { MotionInterpolation.isBuildSupported },
+        onToggleMotion = viewModel.motionInterpolation::toggle,
       )
     }
 

@@ -17,7 +17,7 @@ Those archives had no embedded revision/provenance metadata. The repository's ow
   - `--download` fetches only the exact manifest URLs into ignored `app/libs` paths.
   - Verifies AAR SHA-256 and all four supported ABIs.
   - Verifies required native libraries.
-  - Verifies final APK metadata, flavor mapping, ABI set, required libraries, and byte-for-byte equality of packaged native libraries against the pinned AAR.
+  - Verifies final APK metadata, flavor mapping, ABI set, required libraries, and that every packaged native library matches the pinned AAR (byte-for-byte, or by loaded image once the AAR ships unstripped libraries; see "mpvlib 1.1.8.9").
 - Removed the three tracked AARs so a checked-in binary cannot bypass the fetch gate.
 - Corrected `mpvlib-no-vulkun.aar` to `mpvlib-no-vulkan.aar` everywhere.
 - Added embedded `assets/native-build-metadata.properties` and flavor-specific `BuildConfig` fields for artifact, mpv, FFmpeg, yt-dlp, and media-server provenance.
@@ -99,3 +99,75 @@ state where the new build came from.
 The unused `mpvlibGitHubReleases` Ivy repository was removed from `settings.gradle.kts`: no dependency used
 the `app.gyrolet.mpvlib` group, because the mpvlib AARs are fetched and SHA-256 verified by
 `tools/verify_native_artifacts.py` and consumed as local files.
+
+## mpvlib 1.1.8.9 (December 2026)
+
+All three flavors moved from `mpvlib-v1.0.10` (FongMi `v1.0.9`) to the upstream release
+[`v1.1.8.9`](https://github.com/Riteshp2001/mpvlibAndroid/releases/tag/v1.1.8.9), the version mpvRx 3.2.0 and
+upstream `master` (`3b97256f`) use and the newest non-prerelease mpvlib. The `kodi-*` tags are prereleases of a
+different engine and were not considered.
+
+### What was verified before pinning
+
+| Check | Result |
+| --- | --- |
+| SHA-256 of each downloaded AAR against three publisher sources: the release asset digest reported by the GitHub API, the `.sha256` file next to each AAR, and the checksum block in `release-notes-v1.1.8.9.md` | Match for all three AARs |
+| ABI set | `armeabi-v7a`, `arm64-v8a`, `x86`, `x86_64` in every AAR, same library names in each ABI |
+| 16 KB page alignment (`readelf -l`, `LOAD` alignment) | `0x4000` for every `arm64-v8a` and `x86_64` library, as in 1.0.10 |
+| AAR `minSdkVersion` | 24 (the app is 26) |
+| Java API (`javap` on `classes.jar`, old against new) | Standard and no-Vulkan: only `Utils.Versions.libMySofa` and a private `writeFontsConf` are added. FongMi: property setters and `observeProperty` return `int` instead of `void`, `EventObserver` gains three methods with default bodies, and `replaceSurface`, `replaceOsdSurface`, `commandResult`, `enqueueCommand`, `getPropertyByteArray` and `registerStream` are added. Nothing the app calls was removed. |
+| mpv options and properties the app names (185 string literals passed to `PlaybackSession`/`MPVLib` calls) | None that exists in the old `libmpv.so` is missing from the new one, for both the standard and the FongMi library |
+| Versions reported by the binaries | Standard and no-Vulkan: `mpv v0.42.0`, `FFmpeg n9.1`. FongMi: `mpv v0.42.0-dev-g78fcc8320` and `FFmpeg git-2026-11-21-1a6411b`, both FongMi forks. These are the `mpv_revision` and `ffmpeg_revision` values in the manifest; before this update `mpv_revision` repeated the mpvlibAndroid commit. |
+
+### Why the package check changed
+
+Since mpvlib 1.1.7 ("preserve native symbols in library AARs") the libraries inside the AAR carry DWARF debug
+sections: 527 MB unpacked for the standard AAR against 164 MB for 1.0.10. The Android Gradle Plugin strips them
+while packaging (`llvm-strip --strip-unneeded` from the pinned NDK 27.3.13750724), so a packaged library is no
+longer byte-identical to the pinned one and the old comparison would reject every build.
+
+`verify_native_artifacts.py` now accepts a packaged library when it is byte-identical **or** when everything
+Android's linker uses from it is: the ELF header, the program headers and the bytes of every `PT_LOAD` segment,
+with the three section-table fields of the header (`e_shoff`, `e_shnum`, `e_shstrndx`) zeroed because stripping
+rewrites them, plus every allocated or `SHT_DYNAMIC` section header with its index (all fields except the name
+offset). The section headers matter because bionic reads the `DT_NEEDED` library names through the dynamic
+section header's link, not through a segment: without them a library could be given a second string table that
+names a different dependency and still pass. Changed code, data or dependencies fail. Two more changes:
+
+- Every library an AAR ships is compared, not a fixed list of five. FongMi 1.1.8.9 ships one `libffmpeg.so`
+  instead of `libavcodec.so`, `libavformat.so` and the rest, which the fixed list could not express.
+  `libc++_shared.so` stays excluded, as before: other dependencies ship it and Gradle packages the first copy.
+- A packaged library that still has a `.debug_info` section is rejected. A build without the pinned NDK does not
+  strip, and would publish APKs about three times their normal size.
+
+Checked on the real artifacts with the pinned NDK's `llvm-strip`: all 96 libraries of the three AARs keep an
+identical loaded image after stripping, and the stripped standard libraries are about 5% larger than 1.0.10
+(44.2 MB against 42.0 MB for `arm64-v8a`). A synthetic APK built from the stripped libraries passes; one flipped
+byte in `libavcodec.so` or `libffmpeg.so`, the 1.0.10 libraries, unstripped libraries, and a `libplayer.so` whose
+dynamic string table was repointed to an appended copy naming another library are each rejected.
+`tools/test_native_artifacts.py` repeats those cases with generated 64-bit and 32-bit ELF files.
+
+Unchanged limits: `libc++_shared.so` is not compared, and the verifier does not reject libraries that are in the
+package but not in the AAR (the app adds its own, such as `libytdl.so`, `libqjs.so` and `libpython.so`).
+
+### Behaviour that changes with the native update
+
+These come from the native side and could not be exercised here (no device or emulator):
+
+- mpv 0.41-dev to 0.42.0 and FFmpeg 9.0 to 9.1.
+- Lua scripts run on LuaJIT instead of Lua 5.2 (mpvlib 1.1.6). A user script that needs a 5.2-only library such
+  as `bit32` has to use LuaJIT's `bit` instead. QuantumMPV bundles no Lua scripts.
+- `--flatten-editions` is set by the native player (1.1.6).
+- libmpv finds system fonts through fontconfig and no longer bundles `subfont.ttf` (1.1.8.1, 1.1.8.2).
+  QuantumMPV's own checksum-verified Go Noto fallback and `sub-fonts-dir` are unchanged.
+- AudioTrack is paused without flushing and passthrough is fixed (1.1.8.5); decomposed Hangul in subtitles is
+  composed (1.1.8.9); libmysofa and LittleCMS2 are linked (1.1.1, 1.1.3).
+- FFmpeg n9.1 rejects the `ICY 200 OK` status line of SHOUTcast v1 servers. Those stations play through the
+  app's loopback relay (`IcyCompatibilityProxy`, see the synchronization inventory); nothing native changed.
+
+Options checked in the `arm64-v8a` `libmpv.so` of all three AARs before the app started using them:
+`sub-back-radius` (rounded subtitle background boxes) and `sub-scale-with-window` are present in standard,
+no-Vulkan and FongMi. `motion-interpolation`, `android-vulkan-aimagereader-backend` and `demuxer-dovi-profile7`
+exist only in the FongMi library, and the app sets them only behind `BuildConfig.MPV_SUPPORTS_FONGMI_EXTENSIONS`.
+`vo=mediacodec_embed` exists in all three, but the app offers it only on FongMi, whose OSD overlay Surface
+carries the subtitles.

@@ -1838,7 +1838,7 @@ is PlayerUpdates.FrameInfo -> {
               onValueChangeFinished = { targetPosition ->
                 isSeeking = false
                 resetControlsTimestamp = System.currentTimeMillis()
-                viewModel.seekTo(targetPosition.toInt(), fast = false)
+                viewModel.seekTo(targetPosition.toInt(), fast = false, scrubReleased = true)
                 viewModel.showControls()
               },
               timersInverted = Pair(false, invertDuration),

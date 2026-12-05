@@ -27,6 +27,18 @@ class DecoderPreferences(
   /** FongMi build only: let MediaCodec render Dolby Vision directly, with subtitles on an overlay. Off by default. */
   val dolbyVisionDirect = preferenceStore.getBoolean("dolby_vision_direct", false)
 
+  /**
+   * FongMi build only: MediaCodec draws frames straight to the screen (vo=mediacodec_embed).
+   * Experimental and off by default: shaders, HDR modes, filters and live glass do not apply to it.
+   */
+  val mediaCodecEmbed = preferenceStore.getBoolean("mediacodec_embed", false)
+  val vulkanFrameImport = preferenceStore.getEnum("vulkan_frame_import", VulkanFrameImport.Auto)
+  val doviProfile7 = preferenceStore.getEnum("dovi_profile7", DolbyVisionProfile7.Automatic)
+
+  /** FongMi build only: GPU motion interpolation. Off by default; target 0 follows the display. */
+  val motionInterpolation = preferenceStore.getBoolean("motion_interpolation_enabled", false)
+  val motionInterpolationTargetFps = preferenceStore.getInt("motion_interpolation_target_fps", 0)
+
   val hdrScreenMode = preferenceStore.getEnum("hdr_screen_mode", HdrScreenMode.OFF)
   val lastHdrMode = preferenceStore.getEnum("hdr_last_selected_mode", HdrScreenMode.BT_2020)
 
@@ -46,6 +58,15 @@ class DecoderPreferences(
   val contrastFilter = preferenceStore.getInt("filter_contrast")
   val hueFilter = preferenceStore.getInt("filter_hue")
   val sharpnessFilter = preferenceStore.getInt("filter_sharpness")
+
+  /** User saved filter presets, offered next to the built in `FilterPreset` entries. */
+  val customFilterPresets =
+    preferenceStore.getObject(
+      key = "filter_custom_presets",
+      defaultValue = emptyList<CustomFilterPreset>(),
+      serializer = { presets -> CustomFilterPreset.encodeAll(presets) },
+      deserializer = { stored -> CustomFilterPreset.decodeAll(stored) },
+    )
 
   // Anime4K Preferences
   val enableAnime4K = preferenceStore.getBoolean("enable_anime4k", false)

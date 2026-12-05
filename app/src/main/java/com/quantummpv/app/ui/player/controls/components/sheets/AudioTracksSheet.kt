@@ -159,6 +159,7 @@ fun AudioTracksSheet(
 
             val volumeNormalization by audioPreferences.volumeNormalization.collectAsState()
             val drcEnabled by audioPreferences.drcEnabled.collectAsState()
+            val spatialAudio by audioPreferences.spatialAudio.collectAsState()
 
             Spacer(modifier = Modifier.height(MaterialTheme.spacing.medium))
             Text(
@@ -185,6 +186,15 @@ fun AudioTracksSheet(
                   enabled = audioEffectsEnabled,
                   onClick = { audioPreferences.drcEnabled.set(!drcEnabled) },
                   label = { Text(text = stringResource(id = R.string.pref_audio_drc_title)) },
+                  leadingIcon = null,
+                )
+              }
+              item {
+                FilterChip(
+                  selected = spatialAudio,
+                  enabled = audioEffectsEnabled,
+                  onClick = { audioPreferences.spatialAudio.set(!spatialAudio) },
+                  label = { Text(text = stringResource(id = R.string.pref_audio_spatial_title)) },
                   leadingIcon = null,
                 )
               }

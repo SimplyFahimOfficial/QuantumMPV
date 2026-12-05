@@ -10,9 +10,11 @@
 package com.quantummpv.app.ui.player
 
 import android.content.Context
+import android.hardware.display.DisplayManager
 import android.os.Environment
 import android.util.AttributeSet
 import android.util.Log
+import android.view.Display
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.Surface
@@ -121,12 +123,12 @@ class MPVView(
     return result
   }
 
-  fun releaseSurface() {
+  fun releaseSurface(teardown: Boolean = false) {
     holder.removeCallback(this)
     if (isSurfaceReady || PlaybackSession.state.value.surfaceAttached) {
       isSurfaceReady = false
-      PlaybackSession.unbindSurface(this)
-      PlaybackSession.unbindSurface(externalOwner)
+      PlaybackSession.unbindSurface(this, teardown)
+      PlaybackSession.unbindSurface(externalOwner, teardown)
     }
   }
 
@@ -263,30 +265,28 @@ class MPVView(
     PlaybackSession.setOptionString("profile", profile)
     val backend = selectRenderBackend()
     val useVulkan = backend.gpuApi == "vulkan"
-    val hwdecMode = preferredHwdecMode(useVulkan)
+    val mediaCodecEmbed = backend.vo == MediaCodecEmbed.VO
+    // Only decoding without a copy can feed MediaCodec's own output.
+    val hwdecMode = if (mediaCodecEmbed) Decoder.HWPlus.value else preferredHwdecMode(useVulkan)
     PlaybackSession.setVideoOutput(backend.vo)
     PlaybackSession.setOptionString("gpu-api", backend.gpuApi)
     PlaybackSession.setOptionString("gpu-context", backend.gpuContext)
 
-    val hdrScreenOutputEnabled = decoderPreferences.hdrScreenOutput.get()
-    val isLinearAvailable = useVulkan && backend.vo == "gpu-next"
+    // HDR modes, shaders and filters are steps of mpv's renderer, which direct output skips.
+    val hdrScreenOutputEnabled = decoderPreferences.hdrScreenOutput.get() && !mediaCodecEmbed
     val hdrScreenMode =
       if (!hdrScreenOutputEnabled) {
         HdrScreenMode.OFF
       } else {
-        val mode = decoderPreferences.hdrScreenMode.get()
-        if (mode == HdrScreenMode.LINEAR && !isLinearAvailable) {
-          HdrScreenMode.defaultEnabledMode
-        } else {
-          mode
-        }
+        decoderPreferences.hdrScreenMode.get().resolveForRenderer(backend.vo, backend.gpuApi)
       }
-    val hdrPipelineReady = hdrScreenMode != HdrScreenMode.LINEAR || isLinearAvailable
+    val hdrPipelineReady = hdrScreenMode.isSupportedBy(backend.vo, backend.gpuApi)
     if (!MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.HDR_OUTPUT)) {
       applyHdrScreenOutputOptions(
         mode = hdrScreenMode,
         pipelineReady = hdrPipelineReady,
         boostSdrToHdr = decoderPreferences.boostSdrToHdr.get(),
+        displayPeakNits = hdrToysDisplayPeakNits(context),
       )
     }
 
@@ -308,7 +308,12 @@ class MPVView(
     PlaybackSession.setOptionString("vd-lavc-dr", "auto")
     PlaybackSession.setOptionString("vd-lavc-queue", "no")
 
-    if (decoderPreferences.useYUV420P.get()) {
+    if (BuildConfig.MPV_SUPPORTS_FONGMI_EXTENSIONS) {
+      PlaybackSession.setOptionString("android-vulkan-aimagereader-backend", decoderPreferences.vulkanFrameImport.get().mpvValue)
+      PlaybackSession.setOptionString("demuxer-dovi-profile7", decoderPreferences.doviProfile7.get().mpvValueFor(directOutput = false))
+    }
+
+    if (decoderPreferences.useYUV420P.get() && !mediaCodecEmbed) {
       PlaybackSession.setOptionString("vf", "format=yuv420p")
     }
     val logLevel = if (advancedPreferences.verboseLogging.get()) "v" else "warn"
@@ -339,8 +344,8 @@ class MPVView(
     PlaybackSession.setOptionString("vd-lavc-film-grain", "auto")
 
     // Streaming improvements
-    // Use adaptive HLS bitrate selection to avoid forcing the heaviest stream profile.
-    // This reduces thermal load and helps prevent jitter/rebuffering on long sessions.
+    // "no" leaves mpv on the first variant of a master playlist instead of the heaviest one, which
+    // keeps decode load and data use down. The other variants are in the video quality sheet.
     PlaybackSession.setOptionString("hls-bitrate", "no")
     PlaybackSession.setOptionString("http-allow-redirect", "yes")
     PlaybackSession.setOptionString("cookies", "yes")
@@ -376,9 +381,14 @@ class MPVView(
     // This prevents timing jitter when the display refresh rate doesn't perfectly
     // match the video frame rate (e.g., 24fps content on 60Hz display).
     PlaybackSession.setOptionString("video-sync", "audio")
+    // FongMi's GPU motion core needs gpu-next on Vulkan and display sync; every other start keeps
+    // the defaults above. Changes after startup come from MotionInterpolationController.
+    MotionInterpolation.startupOptions(context, decoderPreferences, backend.vo, backend.gpuApi).forEach { (name, value) ->
+      PlaybackSession.setOptionString(name, value)
+    }
 
     // Anime4K shader initialization (MUST be in initOptions, not after file load!)
-    if (!MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.ANIME4K)) {
+    if (!mediaCodecEmbed && !MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.ANIME4K)) {
       applyAnime4KShaders(backend.vo, backend.gpuApi)
     }
     // HDR Toys shaders (loaded after Anime4K so they append in the correct order)
@@ -416,19 +426,35 @@ class MPVView(
     )
 
     applyOsdSafeAreaMargins()
+    reconcileHdrModeWithConfiguredRenderer()
 
-    when (decoderPreferences.debanding.get()) {
+    when (decoderPreferences.debanding.get().takeUnless { selectRenderBackend().vo == MediaCodecEmbed.VO }) {
+      null -> {}
       Debanding.None -> {}
       Debanding.CPU -> PlaybackSession.command("vf", "add", "@deband:gradfun=radius=12")
       Debanding.GPU -> PlaybackSession.setOptionString("deband", "yes")
     }
 
-    advancedPreferences.enabledStatisticsPage.get().let {
-      if (it in 1..5) {
-        PlaybackSession.command("script-binding", "stats/display-stats-toggle")
-        PlaybackSession.command("script-binding", "stats/display-page-$it")
-      }
-    }
+    PlaybackSession.restoreStatisticsPage()
+  }
+
+  /**
+   * The HDR mode was chosen for the renderer the settings predict. mpv.conf has now been read, and
+   * a vo or gpu-api it sets decides which mode can actually run (mpvRx ad0c1563).
+   */
+  private fun reconcileHdrModeWithConfiguredRenderer() {
+    if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.HDR_OUTPUT) || !decoderPreferences.hdrScreenOutput.get()) return
+    val backend = selectRenderBackend()
+    if (backend.vo == MediaCodecEmbed.VO) return
+    val output = PlaybackSession.getPropertyString("vo")?.takeUnless { it.isBlank() || it == "null" } ?: backend.vo
+    val gpuApi = PlaybackSession.getPropertyString("gpu-api")?.takeUnless { it.isBlank() || it == "auto" } ?: backend.gpuApi
+    val requested = decoderPreferences.hdrScreenMode.get()
+    val predicted = requested.resolveForRenderer(backend.vo, backend.gpuApi)
+    val actual = requested.resolveForRenderer(output, gpuApi)
+    if (actual == predicted) return
+    val ready = actual.isSupportedBy(output, gpuApi)
+    applyHdrScreenOutputProperties(actual, ready, decoderPreferences.boostSdrToHdr.get(), hdrToysDisplayPeakNits(context))
+    applyHdrToysMode(actual, ready)
   }
 
   fun applyOsdSafeAreaMargins(insets: WindowInsetsCompat? = null) {
@@ -485,12 +511,27 @@ class MPVView(
     width: Int,
     height: Int,
   ) {
-    PlaybackSession.resizeSurface(width, height, owner = this)
+    val (reportedWidth, reportedHeight) = directOutputViewport ?: (width to height)
+    PlaybackSession.resizeSurface(reportedWidth, reportedHeight, owner = this)
     applyFrameRate()
   }
 
+  /**
+   * The player's size while direct output moves and resizes this view: mpv's viewport must stay the
+   * whole player (`android-video-rect` is relative to it), not the Surface that shows the picture.
+   */
+  internal var directOutputViewport: Pair<Int, Int>? = null
+    set(value) {
+      if (field == value) return
+      field = value
+      val (reportedWidth, reportedHeight) = value ?: (width to height)
+      if (isSurfaceReady && !externalSurface) PlaybackSession.resizeSurface(reportedWidth, reportedHeight, owner = this)
+    }
+
   override fun surfaceCreated(holder: android.view.SurfaceHolder) {
-    isSurfaceReady = PlaybackSession.bindSurface(holder.surface, width, height, this)
+    val (reportedWidth, reportedHeight) = directOutputViewport ?: (width to height)
+    isSurfaceReady =
+      PlaybackSession.bindSurface(holder.surface, reportedWidth, reportedHeight, this, hostsDirectOutput = true)
     applyFrameRate()
     post {
       if (isSurfaceReady && holder.surface.isValid) {
@@ -504,14 +545,17 @@ class MPVView(
     PlaybackSession.unbindSurface(this)
   }
 
-  private fun applyFrameRate() {
+  /** Asks the display for the video's frame rate, or the motion target while interpolation runs. */
+  internal fun applyFrameRate() {
     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-      val fps = PlaybackSession.getPropertyDouble("container-fps") ?: 0.0
+      val content = PlaybackSession.getPropertyDouble("container-fps")?.takeIf { it > 0.0 }
+      val motionTarget = motionInterpolationTargetFps()
+      val fps = if (motionTarget > 0) MotionInterpolation.surfaceFrameRate(motionTarget, content) else content?.toFloat()
       val liveSurface = if (externalSurface) externalSurfaceValid else holder?.surface
-      if (fps > 0.0 && liveSurface?.isValid == true) {
+      if (fps != null && liveSurface?.isValid == true) {
         try {
           liveSurface.setFrameRate(
-            fps.toFloat(),
+            fps,
             android.view.Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
           )
         } catch (e: Exception) {
@@ -519,6 +563,36 @@ class MPVView(
         }
       }
     }
+  }
+
+  private fun motionInterpolationTargetFps(): Int =
+    if (MotionInterpolation.isBuildSupported) PlaybackSession.getPropertyInt(MotionInterpolation.OPTION) ?: 0 else 0
+
+  /** mpv cannot query Android's refresh rate; keep display sync in step with mode switches. */
+  private val displayListener =
+    object : DisplayManager.DisplayListener {
+      override fun onDisplayAdded(displayId: Int) = Unit
+
+      override fun onDisplayRemoved(displayId: Int) = Unit
+
+      override fun onDisplayChanged(displayId: Int) {
+        if (displayId != Display.DEFAULT_DISPLAY || isExiting || motionInterpolationTargetFps() <= 0) return
+        MotionInterpolation.displayFpsOverride(context)?.let { PlaybackSession.setOptionString("display-fps-override", it) }
+      }
+    }
+
+  override fun onAttachedToWindow() {
+    super.onAttachedToWindow()
+    if (MotionInterpolation.isBuildSupported) {
+      context.getSystemService(DisplayManager::class.java)?.registerDisplayListener(displayListener, handler)
+    }
+  }
+
+  override fun onDetachedFromWindow() {
+    if (MotionInterpolation.isBuildSupported) {
+      context.getSystemService(DisplayManager::class.java)?.unregisterDisplayListener(displayListener)
+    }
+    super.onDetachedFromWindow()
   }
 
   private val observedProps =
@@ -533,6 +607,7 @@ class MPVView(
       "video-params/w" to MPVLib.MpvFormat.MPV_FORMAT_INT64,
       "video-params/h" to MPVLib.MpvFormat.MPV_FORMAT_INT64,
       "container-fps" to MPVLib.MpvFormat.MPV_FORMAT_DOUBLE,
+      SpatialAudio.CHANNEL_COUNT_PROPERTY to MPVLib.MpvFormat.MPV_FORMAT_INT64,
       "eof-reached" to MPVLib.MpvFormat.MPV_FORMAT_FLAG,
       // Track rows are exposed through PlaybackSession.propNode["track-list"]. Without an
       // explicit node observation, subtitle/audio lists stay at their previous file's snapshot
@@ -569,6 +644,11 @@ class MPVView(
     PlaybackSession.setOptionString("volume-max", (audioPreferences.volumeBoostCap.get() + 100).toString())
     // Prevent automatic volume normalization when downmixing multi-channel audio
     PlaybackSession.setOptionString("audio-normalize-downmix", "no")
+    // Auto/off leaves the existing backend defaults and config untouched.
+    audioPreferences.mpvAudioOutput().takeIf(String::isNotEmpty)?.let { PlaybackSession.setOptionString("ao", it) }
+    audioPreferences.audioPassthrough.get().codecs.takeIf(String::isNotEmpty)?.let {
+      PlaybackSession.setOptionString("audio-spdif", it)
+    }
   }
 
   // Setup
@@ -672,6 +752,7 @@ class MPVView(
     PlaybackSession.setOptionString("sub-border-size", borderSize)
     PlaybackSession.setOptionString("sub-border-style", borderStyle)
     PlaybackSession.setOptionString("sub-shadow-offset", shadowOffset)
+    PlaybackSession.setOptionString("sub-back-radius", subtitlesPreferences.backgroundRadius.get().toString())
     PlaybackSession.setOptionString("sub-scale", subScale)
     PlaybackSession.setOptionString("sub-pos", subPos.toString())
     PlaybackSession.setOptionString("sub-scale-by-window", scaleByWindow)
@@ -798,6 +879,14 @@ class MPVView(
     )
 
   private fun selectRenderBackend(ignoreForcedOpenGlFallback: Boolean = false): RenderBackendSelection {
+    if (MediaCodecEmbed.isRequested(decoderPreferences, MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.HARDWARE_DECODER))) {
+      return RenderBackendSelection(
+        vo = MediaCodecEmbed.VO,
+        gpuApi = "opengl",
+        gpuContext = "android",
+        reason = "MediaCodec embed: the decoder draws straight to the Surface",
+      )
+    }
     val anime4kEnabled =
       decoderPreferences.enableAnime4K.get() &&
         (decoderPreferences.anime4kMode.get() != "OFF")
