@@ -245,6 +245,10 @@ class MotionInterpolationController(
     val enabled = preferences.motionInterpolation.get()
     val coreReady = PlaybackSession.getPropertyString("mpv-version") != null
     val running = coreReady && currentTargetFps() > 0
+    // The sampling loop only watches a running core; a hot device must not start it (startupOptions agrees).
+    if (enabled && !running && !thermallyPaused) {
+      thermallyPaused = ThermalMonitor.shouldPauseMotionInterpolation(paused = false, ThermalMonitor.getHeadroom(context))
+    }
     // mpv.conf may switch the core on without claiming the option; leave that alone.
     val configOwned =
       MpvConfigOverridePolicy.isOwnedByMpvConf(MotionInterpolation.OPTION) ||
