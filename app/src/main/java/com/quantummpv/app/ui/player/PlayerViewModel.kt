@@ -2792,8 +2792,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
   }
 
   // Seek coalescing for smooth performance
-  private var pendingSeekOffset: Int = 0
-  private var pendingSeekGeneration = 0L
+  private val seekCoalescer = SeekCoalescer()
   private var seekCoalesceJob: Job? = null
 
   // Every seek leaves through one worker, so a late preview can never land after the release seek,
@@ -4779,6 +4778,9 @@ val isBrightnessSliderShown = MutableStateFlow(false)
   ) {
     cancelFrameSeek()
     cancelSeekPreview()
+    // An absolute seek replaces the taps made before it, not ones made while it waits for the worker.
+    seekCoalescer.cancel()
+    seekCoalesceJob?.cancel()
     val generation = PlaybackSession.state.value.generation
     viewModelScope.launch(seekDispatcher) {
       val maxDuration =
@@ -4795,10 +4797,6 @@ val isBrightnessSliderShown = MutableStateFlow(false)
         val max = maxOf(loopA.toInt(), loopB.toInt())
         clampedPosition = clampedPosition.coerceIn(min, max)
       }
-
-      // Cancel pending relative seek before absolute seek
-      seekCoalesceJob?.cancel()
-      pendingSeekOffset = 0
 
       // Exact seeking is intentionally opt-in. Forcing it on every short clip is expensive and can
       // leave sparse-keyframe MP4/MKV files on a black frame. Drag previews always use keyframes.
@@ -4822,17 +4820,15 @@ val isBrightnessSliderShown = MutableStateFlow(false)
   }
 
   private fun coalesceSeek(offset: Int) {
-    val generation = PlaybackSession.state.value.generation
     // Taps queued for the previous file must not move the one that replaced it.
-    if (generation != pendingSeekGeneration) pendingSeekOffset = 0
-    pendingSeekGeneration = generation
-    pendingSeekOffset += offset
+    val ticket = seekCoalescer.add(offset, PlaybackSession.state.value.generation)
     seekCoalesceJob?.cancel()
     seekCoalesceJob =
       viewModelScope.launch(seekDispatcher) {
         delay(SEEK_COALESCE_DELAY_MS)
-        val toApply = pendingSeekOffset
-        pendingSeekOffset = 0
+        val pending = seekCoalescer.take(ticket)
+        val toApply = pending?.offset ?: 0
+        val generation = pending?.generation ?: 0L
 
         if (toApply != 0) {
           val durationSeconds =
@@ -5942,10 +5938,10 @@ val isBrightnessSliderShown = MutableStateFlow(false)
 
     cancelSeekPreview()
     cancelFrameSeek()
+    seekCoalescer.cancel()
+    seekCoalesceJob?.cancel()
     frameSeekJob =
       viewModelScope.launch(Dispatchers.IO) {
-        seekCoalesceJob?.cancel()
-        pendingSeekOffset = 0
         if (PlaybackSession.getPropertyBoolean("pause") != true) {
           PlaybackSession.setPropertyBoolean("pause", true)
           withContext(Dispatchers.Main) { hostOrNull?.abandonAudioFocus() }
