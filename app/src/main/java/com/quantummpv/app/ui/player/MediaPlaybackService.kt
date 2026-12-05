@@ -1864,6 +1864,7 @@ class MediaPlaybackService :
     oldState: PlaybackStateEntity?,
   ): PlaybackStateSnapshot? {
     if (identifier.isBlank()) return null
+    val saveGeneration = PlaybackSession.state.value.activeGeneration
 
     return PlaybackStateSnapshot(
       mediaIdentifier = identifier,
@@ -1894,6 +1895,8 @@ class MediaPlaybackService :
         ).toInt(),
       // The service does not track external subtitles; null keeps the list the player saved.
       externalSubtitles = null,
+      aidKey = TrackKeys.currentKey("audio") { path -> ExternalAudioSources.uriFor(saveGeneration, path) },
+      externalAudio = ExternalAudioSources.list.tracksFor(saveGeneration)?.joinToString("|"),
       manualAid =
         if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.AUDIO_TRACK_SELECTION)) {
           null
@@ -1901,7 +1904,7 @@ class MediaPlaybackService :
           ManualAudioSelectionTracker.manualAidToSave(
             identifier,
             readMpvTrackId("aid", Int.MIN_VALUE).takeIf { it != Int.MIN_VALUE },
-            PlaybackSession.state.value.activeGeneration,
+            saveGeneration,
           )
         },
     )

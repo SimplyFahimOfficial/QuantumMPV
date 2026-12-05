@@ -273,4 +273,18 @@ class ManualAudioSelectionTest {
     assertEquals("content://c", ExternalAudioSources.uriFor(6, "fd://31"))
     assertEquals("content://d", ExternalAudioSources.uriFor(7, "fd://31"))
   }
+
+  @Test
+  fun theExternalAudioListIsSharedAcrossScreensAndTheService() {
+    val shared = ExternalAudioSources.list
+    shared.record(loadGeneration = 9, currentGeneration = 9, uri = "content://a")
+    // The service restored a second track; a recreated screen adds a third to the same list.
+    shared.record(loadGeneration = 9, currentGeneration = 9, uri = "content://b")
+    shared.record(loadGeneration = 9, currentGeneration = 9, uri = "content://c")
+    assertEquals(listOf("content://a", "content://b", "content://c"), ExternalAudioSources.list.tracksFor(9))
+    // The service keys the playing track by its URI for the same generation.
+    ExternalAudioSources.record(9, "fd://12", "content://b")
+    val key = TrackKeys.keyOf(externalAudio(4, ExternalAudioSources.uriFor(9, "fd://12")!!))
+    assertEquals("ext:content://b", key)
+  }
 }

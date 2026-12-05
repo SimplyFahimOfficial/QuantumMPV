@@ -38,6 +38,8 @@ internal object ManualAudioRestore {
     if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.AUDIO_TRACK_SELECTION)) return false
     for (audioUri in state.externalAudio.split("|").filter { it.isNotBlank() }) {
       if (!PlaybackSession.isCurrentGeneration(generation)) return false
+      // Saved tracks stay in the list even when one cannot be added now, so a later save keeps them all.
+      ExternalAudioSources.list.record(generation, PlaybackSession.state.value.generation, audioUri)
       addExternalAudio(Uri.parse(audioUri), generation)?.let { path -> ExternalAudioSources.record(generation, path, audioUri) }
     }
     if (!state.aidManual) return false
@@ -104,6 +106,12 @@ internal class ExternalAudioList {
  * one); an fd number reused by a later file can therefore never borrow an old URI.
  */
 internal object ExternalAudioSources {
+  /**
+   * The external audio saved with the file being played. Process-wide like the fd map, so it
+   * survives a screen being recreated or reattached and is shared with the background service.
+   */
+  val list = ExternalAudioList()
+
   private val byGeneration = LinkedHashMap<Long, MutableMap<String, String>>()
 
   @Synchronized

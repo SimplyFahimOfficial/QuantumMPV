@@ -1696,7 +1696,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
 
   // External audio the user added to the current load. Scoped by load generation, not by title:
   // a title can repeat across files, and a stale list would be saved under the next file's record.
-  private val externalAudioUris = ExternalAudioList()
+  private val externalAudioUris = ExternalAudioSources.list
   private val audioAddMutex = Mutex()
 
   /** The external audio added to load [generation]; null when this view model has no list for it. */

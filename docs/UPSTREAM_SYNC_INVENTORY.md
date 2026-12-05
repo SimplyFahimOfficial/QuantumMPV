@@ -235,7 +235,7 @@ Run locally on a Linux machine with JDK 17, Android SDK platform 37.2, build-too
 the three pinned AARs (downloaded and verified by `tools/verify_native_artifacts.py --download`):
 
 - Kotlin compilation of the standard, noVulkan and FongMi debug variants.
-- `:app:testStandardDebugUnitTest`: 540 tests, 0 failures.
+- `:app:testStandardDebugUnitTest`: 541 tests, 0 failures.
 - `:app:ktlintCheck` and `ktlintKotlinScriptCheck`: clean. detekt 1.23.8 (CI's pinned jar): 0 findings.
 - `tools/validate_quantummpv_identity.py`, `test_quantummpv_custom_features.py`, `test_upstream_release_ports.py`,
   `validate_p0_files.py`, `check_android_security.py`, `test_native_artifacts.py`: all pass.
