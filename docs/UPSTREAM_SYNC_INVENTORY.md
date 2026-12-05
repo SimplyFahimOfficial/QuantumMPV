@@ -128,7 +128,7 @@ section lists what a device must confirm.
 | MediaCodec embedding, direct output | `8c388a23`, `0bdd6f33` | Adapted (Earlier) + This PR | Experimental, off by default, FongMi only. This PR: auto crop reports unsupported under direct output, horizontal/vertical flip explain why they cannot apply, screenshots fail cleanly when the frame does not fit in memory. |
 | In-place Surface switching | `5b1a87cf` | Adapted (Earlier) | FongMi `replaceSurface` only on an unchanged output; otherwise detach/attach. |
 | MediaCodec screenshots and teardown | `823afc1d`, `0bf19eb8` | Adapted (Earlier) | PixelCopy capture; terminal exit retires the swapchain on an IO worker. |
-| Linear HDR passthrough | `d9bbe4fe`, `ad0c1563` | Adapted (Earlier) + This PR | `LINEAR_PASSTHROUGH` appended to `HdrScreenMode` (no stored value changes). This PR: when mpv.conf sets `vo` or `gpu-api`, the mode that renderer can run is applied once mpv.conf is read. HDR output on by default: Rejected (upstream reverted it in `65b004bb`). Forcing inverse tone mapping and clip for Linear (`eb50303b`): Intentionally different, QuantumMPV keeps its SDR-boost switch. |
+| Linear HDR passthrough | `d9bbe4fe`, `ad0c1563` | Adapted (Earlier) + This PR | `LINEAR_PASSTHROUGH` appended to `HdrScreenMode` (no stored value changes). This PR: when mpv.conf sets `vo` or `gpu-api`, the mode that renderer can run is applied once mpv.conf is read. The player uses the same renderer to judge modes afterwards, so a saved PQ/HLG mode survives an mpv.conf `vo=gpu-next`. HDR output on by default: Rejected (upstream reverted it in `65b004bb`). Forcing inverse tone mapping and clip for Linear (`eb50303b`): Intentionally different, QuantumMPV keeps its SDR-boost switch. |
 | HLS quality selection | `19851bc3` | Adapted (Earlier) | Editions for HLS variants and MPEG-TS programs; `hls-bitrate=no` stays the default. |
 | HW+ limits | `a748a5c7` | Adapted (This PR) | Flip filters explain that HW+ (`mediacodec`, no copy) cannot apply them. Upstream's "switch to HW" toast action needs the Prompt 2 toast component. |
 | Custom video filter presets | `85c5dba5` | Adapted (This PR) | Save, apply, rename and delete named presets next to the built-ins; JSON under `filter_custom_presets`, malformed entries skipped, values clamped, 24-character unique names, at most 50. Built-ins unchanged. `CustomFilterPreset.kt`, `CustomFilterPresetTest`. |
@@ -235,7 +235,7 @@ Run locally on a Linux machine with JDK 17, Android SDK platform 37.2, build-too
 the three pinned AARs (downloaded and verified by `tools/verify_native_artifacts.py --download`):
 
 - Kotlin compilation of the standard, noVulkan and FongMi debug variants.
-- `:app:testStandardDebugUnitTest`: 539 tests, 0 failures.
+- `:app:testStandardDebugUnitTest`: 540 tests, 0 failures.
 - `:app:ktlintCheck` and `ktlintKotlinScriptCheck`: clean. detekt 1.23.8 (CI's pinned jar): 0 findings.
 - `tools/validate_quantummpv_identity.py`, `test_quantummpv_custom_features.py`, `test_upstream_release_ports.py`,
   `validate_p0_files.py`, `check_android_security.py`, `test_native_artifacts.py`: all pass.
