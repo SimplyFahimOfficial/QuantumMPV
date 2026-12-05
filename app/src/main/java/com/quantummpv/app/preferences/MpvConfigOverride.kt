@@ -38,6 +38,8 @@ enum class MpvConfigOverride(
         "hwdec-codecs",
         "vd-lavc-dr",
         "vd-lavc-film-grain",
+        // Background playback lowers it to keyframes only; an mpv.conf value is left alone.
+        "vd-lavc-skipframe",
         // The FongMi-only Dolby Vision direct switch lives on the decoder screen.
         "android-dolby-vision-output",
         "demuxer-dovi-profile7",

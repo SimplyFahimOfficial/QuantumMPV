@@ -258,12 +258,7 @@ object PlaybackSession : MPVLib.EventObserver {
   private var suspendedVideoTrack: SuspendedVideoTrack? = null
 
   /** The decoder settings to put back when a renderer returns; set while the kept track decodes lightly. */
-  private data class DetachedDecoderOptions(
-    val hwdec: String,
-    val skipFrame: String,
-  )
-
-  private var detachedDecoderRestore: DetachedDecoderOptions? = null
+  private var detachedDecoderRestore: DetachedVideoDecoder.Saved? = null
   private var surfaceAttachmentToken = 0L
   private var deferredVideoSelectionGeneration: Long? = null
   private var pendingStopClearQueue = false
@@ -675,32 +670,20 @@ object PlaybackSession : MPVLib.EventObserver {
 
   private fun useDetachedVideoDecoderLocked() {
     if (detachedDecoderRestore != null) return
-    val saved =
-      DetachedDecoderOptions(
-        hwdec = MPVLib.getPropertyString("hwdec") ?: "no",
-        skipFrame = MPVLib.getPropertyString("vd-lavc-skipframe") ?: "default",
+    detachedDecoderRestore =
+      DetachedVideoDecoder.switch(
+        owned = MpvConfigOverridePolicy::isOwnedByMpvConf,
+        read = MPVLib::getPropertyString,
+        write = MPVLib::setPropertyString,
       )
-    runCatching {
-      MPVLib.setPropertyString("hwdec", "no")
-      MPVLib.setPropertyString("vd-lavc-skipframe", "nonkey")
-    }.onSuccess {
-      detachedDecoderRestore = saved
-    }.onFailure { error ->
-      Log.w(TAG, "Could not switch the detached video track to light decoding", error)
-      runCatching {
-        MPVLib.setPropertyString("hwdec", saved.hwdec)
-        MPVLib.setPropertyString("vd-lavc-skipframe", saved.skipFrame)
-      }
-    }
   }
 
   private fun restoreAttachedVideoDecoderLocked() {
     val saved = detachedDecoderRestore ?: return
     detachedDecoderRestore = null
-    runCatching {
-      MPVLib.setPropertyString("vd-lavc-skipframe", saved.skipFrame)
-      MPVLib.setPropertyString("hwdec", saved.hwdec)
-    }.onFailure { error -> Log.w(TAG, "Could not restore the video decoder after Surface reattachment", error) }
+    if (!DetachedVideoDecoder.restore(saved, MPVLib::setPropertyString)) {
+      Log.w(TAG, "Could not restore every video decoder option after Surface reattachment")
+    }
   }
 
   /**
@@ -1666,7 +1649,7 @@ object PlaybackSession : MPVLib.EventObserver {
     recentWrites[property] = SystemClock.elapsedRealtime()
     withCore(Unit) {
       val detachedDecoder = detachedDecoderRestore
-      if (property == "hwdec" && detachedDecoder != null) {
+      if (property == DetachedVideoDecoder.HWDEC && detachedDecoder?.hwdec != null) {
         // The light decoder stays until a renderer returns; the choice applies then.
         detachedDecoderRestore = detachedDecoder.copy(hwdec = value)
         return@withCore
