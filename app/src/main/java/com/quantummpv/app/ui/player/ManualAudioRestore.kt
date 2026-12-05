@@ -28,27 +28,24 @@ internal object ManualAudioRestore {
   /**
    * True when the saved pick decided load [generation]. [addExternalAudio] gets that same
    * generation and must add only to it: it can run after the next file has started loading. It
-   * returns the path it handed to mpv, if it knows it, so a one-shot `fd://` track still matches its
-   * saved URI key; [sourceOf] maps paths the caller added earlier.
+   * returns the path it handed to mpv when it did not record it in [ExternalAudioSources] itself.
    */
   suspend fun apply(
     state: PlaybackStateEntity,
     generation: Long,
-    sourceOf: (String) -> String? = { null },
     addExternalAudio: suspend (Uri, Long) -> String?,
   ): Boolean {
     if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.AUDIO_TRACK_SELECTION)) return false
-    val added = mutableMapOf<String, String>()
     for (audioUri in state.externalAudio.split("|").filter { it.isNotBlank() }) {
       if (!PlaybackSession.isCurrentGeneration(generation)) return false
-      addExternalAudio(Uri.parse(audioUri), generation)?.let { path -> added[path] = audioUri }
+      addExternalAudio(Uri.parse(audioUri), generation)?.let { path -> ExternalAudioSources.record(generation, path, audioUri) }
     }
     if (!state.aidManual) return false
     // A companion file found next to the video is not in the user's list; a pick of it names it.
     TrackKeys.externalPath(state.aidKey)?.takeIf { File(it).isFile }?.let {
       ExternalAudioDiscovery.addIfAbsent(it, generation, File(it).nameWithoutExtension)
     }
-    val aid = targetAid(state, TrackKeys.tracks("audio") { path -> added[path] ?: sourceOf(path) }) ?: return false
+    val aid = targetAid(state, TrackKeys.tracks("audio") { path -> ExternalAudioSources.uriFor(generation, path) }) ?: return false
     if (!PlaybackSession.commandForGeneration(generation, "set", "aid", if (aid > 0) aid.toString() else "no")) return false
     Log.d(TAG, "Restored manual audio track: $aid (keyed=${state.aidKey != null})")
     return true
@@ -97,4 +94,35 @@ internal class ExternalAudioList {
 
   @Synchronized
   fun tracksFor(loadGeneration: Long): List<String>? = uris.toList().takeIf { loadGeneration == generation }
+}
+
+/**
+ * The content URI behind each one-shot `fd://` external audio track, per load generation and for
+ * the whole process, so a player screen that reattaches, or the background service, keys a track
+ * by the URI it came from. Only `fd://` paths are recorded: a filesystem path already is a stable
+ * key, and saved keys name it. The last two loads are kept (a save can still target the outgoing
+ * one); an fd number reused by a later file can therefore never borrow an old URI.
+ */
+internal object ExternalAudioSources {
+  private val byGeneration = LinkedHashMap<Long, MutableMap<String, String>>()
+
+  @Synchronized
+  fun record(
+    generation: Long,
+    path: String,
+    uri: String,
+  ) {
+    if (generation <= 0L || !path.startsWith("fd://", ignoreCase = true)) return
+    byGeneration.getOrPut(generation) { mutableMapOf() }[path] = uri
+    while (byGeneration.size > 2) byGeneration.remove(byGeneration.keys.min())
+  }
+
+  @Synchronized
+  fun uriFor(
+    generation: Long,
+    path: String,
+  ): String? = byGeneration[generation]?.get(path)
+
+  @Synchronized
+  internal fun clearForTest() = byGeneration.clear()
 }

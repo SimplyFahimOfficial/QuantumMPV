@@ -5091,9 +5091,9 @@ class PlayerActivity :
       audioDelayMs = ((PlaybackSession.getPropertyDouble("audio-delay") ?: 0.0) * MILLISECONDS_TO_SECONDS).toInt(),
       externalSubtitles = viewModel.externalSubtitles.joinToString("|"),
       subVisibility = SubtitleVisibility.userValue(),
-      sidKey = TrackKeys.currentKey("sub", viewModel::externalTrackSourceFor),
-      secondarySidKey = TrackKeys.currentKey("sub2", viewModel::externalTrackSourceFor),
-      aidKey = TrackKeys.currentKey("audio", viewModel::externalTrackSourceFor),
+      sidKey = TrackKeys.currentKey("sub", viewModel::subtitleSourceFor),
+      secondarySidKey = TrackKeys.currentKey("sub2", viewModel::subtitleSourceFor),
+      aidKey = TrackKeys.currentKey("audio") { path -> ExternalAudioSources.uriFor(activeSaveGeneration, path) },
       mediaLocation = verifiedLocalLocation(saveIdentifier),
       manualAid = manualAidToSave(saveIdentifier, activeSaveGeneration),
       // Only the list of the load being saved; during a transition that is still the outgoing one.
@@ -5237,7 +5237,7 @@ class PlayerActivity :
     // language; rows saved before keys existed fall back to the raw id. A restored choice is
     // protected from automatic selection but never forces subtitles visible on its own.
     val generation = PlaybackSession.state.value.generation
-    val subtitleTracks = TrackKeys.tracks("sub", viewModel::externalTrackSourceFor)
+    val subtitleTracks = TrackKeys.tracks("sub", viewModel::subtitleSourceFor)
     TrackKeys.restoredId(state.sidKey, state.sid, subtitleTracks)?.let { sid ->
       setTrackSelectionId("sid", sid, source = SubtitleSelectionSource.RESTORED, generation = generation)
       Log.d(TAG, "Restored primary subtitle track: $sid (keyed=${state.sidKey != null})")
@@ -5259,7 +5259,7 @@ class PlayerActivity :
     )
 
     if (manualAudioRestoredGeneration != loadGeneration &&
-      ManualAudioRestore.apply(state, loadGeneration, viewModel::externalTrackSourceFor) { uri, generation ->
+      ManualAudioRestore.apply(state, loadGeneration) { uri, generation ->
         viewModel.addAudioSuspend(uri, forRestore = true, expectedGeneration = generation)
         null
       }

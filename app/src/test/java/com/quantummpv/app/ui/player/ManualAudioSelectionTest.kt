@@ -14,7 +14,10 @@ import java.nio.file.Files
 /** Manual audio-track memory (mpvRx 1ec7b08b, 134b8e4d) and companion audio discovery (45832909). */
 class ManualAudioSelectionTest {
   @Before
-  fun reset() = ManualAudioSelectionTracker.clearForTest()
+  fun reset() {
+    ManualAudioSelectionTracker.clearForTest()
+    ExternalAudioSources.clearForTest()
+  }
 
   private fun audio(
     id: Int,
@@ -252,5 +255,22 @@ class ManualAudioSelectionTest {
     assertNull(attachedSaveTarget(PlaybackPhase.LOADING, generation = 7, loaded = false, identifier = "b"))
     assertNull(attachedSaveTarget(PlaybackPhase.STOPPING, generation = 7, loaded = true, identifier = "b"))
     assertNull(attachedSaveTarget(PlaybackPhase.READY, generation = 7, loaded = true, identifier = ""))
+  }
+
+  @Test
+  fun oneShotDescriptorsMapToTheirUriPerLoadOnly() {
+    ExternalAudioSources.record(5, "fd://31", "content://a")
+    // A filesystem path is a stable key already; mapping it would break keys saved under it.
+    ExternalAudioSources.record(5, "/storage/emulated/0/Dub.mka", "content://b")
+    assertEquals("content://a", ExternalAudioSources.uriFor(5, "fd://31"))
+    assertNull(ExternalAudioSources.uriFor(5, "/storage/emulated/0/Dub.mka"))
+    // The same fd number in another load is another file.
+    assertNull(ExternalAudioSources.uriFor(6, "fd://31"))
+    ExternalAudioSources.record(6, "fd://31", "content://c")
+    ExternalAudioSources.record(7, "fd://31", "content://d")
+    // Only the last two loads are kept.
+    assertNull(ExternalAudioSources.uriFor(5, "fd://31"))
+    assertEquals("content://c", ExternalAudioSources.uriFor(6, "fd://31"))
+    assertEquals("content://d", ExternalAudioSources.uriFor(7, "fd://31"))
   }
 }

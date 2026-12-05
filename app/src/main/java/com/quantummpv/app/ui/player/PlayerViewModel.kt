@@ -1706,7 +1706,8 @@ val isBrightnessSliderShown = MutableStateFlow(false)
   private val subtitleAddMutex = Mutex()
 
   // Mapping from mpv internal path/URI to the original source URI (resolves deletion issues)
-  private val mpvPathToUriMap = mutableMapOf<String, String>()
+  // Written by audio and subtitle adds on IO threads, read on the main thread.
+  private val mpvPathToUriMap = java.util.concurrent.ConcurrentHashMap<String, String>()
 
   fun calculateVideoHash(uri: Uri) {
     _videoHash.value = null
@@ -2958,8 +2959,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
               return@withLock
             }
         if (!PlaybackSession.isCurrentGeneration(generation)) return@withLock
-        // A content URI reaches mpv as a one-shot fd://; the saved key must name the URI (as for subtitles).
-        mpvPathToUriMap[path] = uri.toString()
+        ExternalAudioSources.record(generation, path, uri.toString())
 
         val title = getFileNameFromUri(uri)?.substringBeforeLast(".")?.ifBlank { null }
         if (forRestore) {
@@ -3157,10 +3157,10 @@ val isBrightnessSliderShown = MutableStateFlow(false)
   }
 
   /**
-   * The URI an external subtitle or audio track was loaded from, for a path handed to mpv (which
-   * may be a one-shot `fd://`). Used to give external tracks a stable identity across sessions.
+   * The URI an external subtitle was loaded from, for a path handed to mpv (which may be a one-shot
+   * `fd://`). Used to give external tracks a stable identity across sessions.
    */
-  fun externalTrackSourceFor(mpvPath: String): String? = mpvPathToUriMap[mpvPath]
+  fun subtitleSourceFor(mpvPath: String): String? = mpvPathToUriMap[mpvPath]
 
   private suspend fun confirmAddedSubtitleSelection(
     mpvPath: String,
@@ -6759,11 +6759,21 @@ val isBrightnessSliderShown = MutableStateFlow(false)
 
   private fun isHdrScreenOutputAvailable(mode: HdrScreenMode = _hdrScreenMode.value): Boolean = supportsHdrMode(mode)
 
-  /** Whether the renderer selected in the Decoder settings can run [mode]. */
+  /**
+   * Whether the renderer can run [mode]: the one the running core uses, which mpv.conf may have
+   * chosen, else the one the Decoder settings select (MPVView resolves the start the same way).
+   */
   fun supportsHdrMode(mode: HdrScreenMode): Boolean {
     val gpuNext = decoderPreferences.gpuNext.get()
     val vulkan = gpuNext && decoderPreferences.useVulkan.get()
-    return mode.isSupportedBy(if (gpuNext) "gpu-next" else "gpu", if (vulkan) "vulkan" else "opengl")
+    val output =
+      PlaybackSession.configuredVideoOutput?.takeUnless { it.isBlank() || it == "null" || it == MediaCodecEmbed.VO }
+        ?: if (gpuNext) "gpu-next" else "gpu"
+    val gpuApi =
+      PlaybackSession.getPropertyString("gpu-api")
+        ?.takeIf { MpvConfigOverridePolicy.isOwnedByMpvConf("gpu-api") && it.isNotBlank() && it != "auto" }
+        ?: if (vulkan) "vulkan" else "opengl"
+    return mode.isSupportedBy(output, gpuApi)
   }
 
   private fun initialHdrScreenMode(): HdrScreenMode {
@@ -6812,6 +6822,11 @@ val isBrightnessSliderShown = MutableStateFlow(false)
 
   /** Re-applies the current HDR mode to a newly loaded video. */
   fun refreshHdrScreenOutputForCurrentVideo() {
+    // The mode was chosen before the core ran; the saved one may suit the renderer mpv.conf picked.
+    // Every user choice is saved at once, so this only undoes a fallback, never a pick.
+    if (!MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.HDR_OUTPUT)) {
+      _hdrScreenMode.value = initialHdrScreenMode()
+    }
     applyHdrScreenOutput(_hdrScreenMode.value)
   }
 

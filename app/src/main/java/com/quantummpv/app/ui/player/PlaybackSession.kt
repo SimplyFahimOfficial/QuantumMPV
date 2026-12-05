@@ -241,6 +241,7 @@ object PlaybackSession : MPVLib.EventObserver {
   @Volatile
   private var nativeCoreReady = false
   private var applicationContext: Context? = null
+  @Volatile
   private var desiredVideoOutput = "gpu"
   private var activeCoreConfigurationKey: String? = null
   private var activeUserScriptsKey: String? = null
@@ -298,6 +299,10 @@ object PlaybackSession : MPVLib.EventObserver {
 
   val isInitialized: Boolean
     get() = initialized
+
+  /** The video output the running core uses, including one mpv.conf chose; null without a core. */
+  val configuredVideoOutput: String?
+    get() = desiredVideoOutput.takeIf { initialized }
 
   fun invalidateCoreConfiguration() {
     nativeLock.withLock { activeCoreConfigurationKey = null }
