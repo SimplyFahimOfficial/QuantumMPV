@@ -2969,6 +2969,13 @@ val isBrightnessSliderShown = MutableStateFlow(false)
               PlaybackSession.commandForGeneration(generation, *command).also { if (it) showToast("Audio track added") }
             }
           if (!added) return@withLock
+          // audio-add selects the new track, so it is the user's pick like one made in the sheet.
+          val session = PlaybackSession.state.value
+          val identifier = session.currentItem?.stableId
+          val aid = getTrackSelectionId("aid")
+          if (session.generation == generation && identifier != null && aid > 0) {
+            ManualAudioSelectionTracker.mark(identifier, aid, generation)
+          }
         }
         externalAudioUris.record(generation, PlaybackSession.state.value.generation, uri.toString())
       }.onFailure { e ->

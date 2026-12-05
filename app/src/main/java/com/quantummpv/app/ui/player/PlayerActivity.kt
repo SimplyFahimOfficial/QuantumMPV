@@ -5078,7 +5078,7 @@ class PlayerActivity :
       secondarySidKey = TrackKeys.currentKey("sub2", viewModel::subtitleSourceFor),
       aidKey = TrackKeys.currentKey("audio"),
       mediaLocation = verifiedLocalLocation(saveIdentifier),
-      manualAid = manualAidToSave(saveIdentifier),
+      manualAid = manualAidToSave(saveIdentifier, activeSaveGeneration),
       // Only the list of the load being saved; during a transition that is still the outgoing one.
       externalAudio = viewModel.externalAudioTracksFor(activeSaveGeneration)?.joinToString("|"),
     )
@@ -5264,11 +5264,14 @@ class PlayerActivity :
   }
 
   /** The user's pick to save: none while mpv.conf owns audio selection (the app stays out of it). */
-  private fun manualAidToSave(identifier: String): Int? =
+  private fun manualAidToSave(
+    identifier: String,
+    generation: Long,
+  ): Int? =
     if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.AUDIO_TRACK_SELECTION)) {
       null
     } else {
-      ManualAudioSelectionTracker.manualAidToSave(identifier, getTrackSelectionId("aid"))
+      ManualAudioSelectionTracker.manualAidToSave(identifier, getTrackSelectionId("aid"), generation)
     }
 
 private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {

@@ -122,14 +122,16 @@ class ManualAudioSelectionTest {
   @Test
   fun aMarkIsSavedOnlyWhileItsTrackIsStillTheCurrentOne() {
     ManualAudioSelectionTracker.mark("id", 3, generation = 10)
-    assertEquals(3, ManualAudioSelectionTracker.manualAidToSave("id", 3))
+    assertEquals(3, ManualAudioSelectionTracker.manualAidToSave("id", 3, generation = 10))
     // The audio paired with a quality change replaced the pick: not the user's choice.
-    assertNull(ManualAudioSelectionTracker.manualAidToSave("id", 4))
-    assertNull(ManualAudioSelectionTracker.manualAidToSave("id", null))
-    assertNull(ManualAudioSelectionTracker.manualAidToSave("other", 3))
+    assertNull(ManualAudioSelectionTracker.manualAidToSave("id", 4, generation = 10))
+    assertNull(ManualAudioSelectionTracker.manualAidToSave("id", null, generation = 10))
+    assertNull(ManualAudioSelectionTracker.manualAidToSave("other", 3, generation = 10))
+    // A mark from an earlier load of the same file is already in the saved record.
+    assertNull(ManualAudioSelectionTracker.manualAidToSave("id", 3, generation = 11))
 
     ManualAudioSelectionTracker.mark("id", 0, generation = 10)
-    assertEquals(0, ManualAudioSelectionTracker.manualAidToSave("id", -1))
+    assertEquals(0, ManualAudioSelectionTracker.manualAidToSave("id", -1, generation = 10))
   }
 
   @Test
@@ -143,9 +145,9 @@ class ManualAudioSelectionTest {
   fun aYtdlPickIsResolvedToTheTrackItsReloadSelected() {
     assertFalse(ManualAudioSelectionTracker.resolveReloadPending("id", 2, generation = 11))
     ManualAudioSelectionTracker.markReloadPending("id")
-    assertNull(ManualAudioSelectionTracker.manualAidToSave("id", 2))
+    assertNull(ManualAudioSelectionTracker.manualAidToSave("id", 2, generation = 11))
     assertTrue(ManualAudioSelectionTracker.resolveReloadPending("id", 2, generation = 11))
-    assertEquals(2, ManualAudioSelectionTracker.manualAidToSave("id", 2))
+    assertEquals(2, ManualAudioSelectionTracker.manualAidToSave("id", 2, generation = 11))
     assertTrue(ManualAudioSelectionTracker.hasMarkForGeneration("id", 11))
   }
 
@@ -187,11 +189,11 @@ class ManualAudioSelectionTest {
       ManualAudioSelectionTracker.mark("file-$index", 1, generation = 1)
       ManualAudioSelectionTracker.markReloadPending("pending-$index")
       // Saving the file being watched keeps its mark the most recently used.
-      ManualAudioSelectionTracker.manualAidToSave("first", 2)
+      ManualAudioSelectionTracker.manualAidToSave("first", 2, generation = 1)
     }
     assertTrue(ManualAudioSelectionTracker.sizeForTest() <= ManualAudioSelectionTracker.MAX_MARKS * 2)
-    assertEquals(2, ManualAudioSelectionTracker.manualAidToSave("first", 2))
-    assertNull(ManualAudioSelectionTracker.manualAidToSave("file-0", 1))
+    assertEquals(2, ManualAudioSelectionTracker.manualAidToSave("first", 2, generation = 1))
+    assertNull(ManualAudioSelectionTracker.manualAidToSave("file-0", 1, generation = 1))
   }
 
   @Test

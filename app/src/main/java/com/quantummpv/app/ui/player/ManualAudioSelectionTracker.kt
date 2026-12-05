@@ -74,14 +74,21 @@ internal object ManualAudioSelectionTracker {
   ): Boolean = marks[identifier]?.generation == generation
 
   /**
-   * The pick to save for [identifier]: the marked track while it is still the current one, else
-   * null (an automatic change after the pick is not the user's choice, nor is an unknown track).
+   * The pick to save for [identifier] in load [generation]: the marked track while it is still the
+   * current one, else null (an automatic change after the pick is not the user's choice, nor is an
+   * unknown track). A mark from an earlier load never counts: track ids can be reassigned between
+   * loads, and its pick is already in the saved record, which null keeps.
    */
   @Synchronized
   fun manualAidToSave(
     identifier: String,
     currentTrackId: Int?,
-  ): Int? = marks[identifier]?.trackId?.takeIf { currentTrackId != null && it == currentTrackId.coerceAtLeast(0) }
+    generation: Long,
+  ): Int? =
+    marks[identifier]
+      ?.takeIf { it.generation == generation }
+      ?.trackId
+      ?.takeIf { currentTrackId != null && it == currentTrackId.coerceAtLeast(0) }
 
   @Synchronized
   internal fun sizeForTest(): Int = marks.size + reloadPending.size

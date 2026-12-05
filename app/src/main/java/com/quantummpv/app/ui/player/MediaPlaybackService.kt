@@ -1901,6 +1901,7 @@ class MediaPlaybackService :
           ManualAudioSelectionTracker.manualAidToSave(
             identifier,
             readMpvTrackId("aid", Int.MIN_VALUE).takeIf { it != Int.MIN_VALUE },
+            PlaybackSession.state.value.activeGeneration,
           )
         },
     )
