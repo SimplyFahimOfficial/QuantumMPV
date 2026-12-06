@@ -1496,10 +1496,23 @@ class PlayerActivity :
     }
   }
 
+  /** The music layout is on screen: audio media, unless the user switched this file's layout (mpvRx f66e6a43). */
+  private fun isAudioLayoutShown(): Boolean =
+    (if (viewModelHostAttached) viewModel.playerPresentation.value else null)
+      ?: (viewModel.isAudioOnly.value || isKnownAudioLaunch(intent) || isCurrentMediaKnownAudio())
+
   private fun setupAudioPlayerViewObserver() {
     lifecycleScope.launch {
       repeatOnLifecycle(Lifecycle.State.STARTED) {
-        viewModel.isAudioOnly.collect { isAudioOnly ->
+        var wasAudioLayout = false
+        // A layout switch moves the surface and system bars too: a video in the music player stops
+        // drawing behind it, and going back to the video layout hides the bars again.
+        combine(viewModel.isAudioOnly, viewModel.playerPresentation) { audioOnly, presentation ->
+          presentation ?: audioOnly
+        }.distinctUntilChanged().collect { isAudioOnly ->
+          val leftAudioLayout = wasAudioLayout && !isAudioOnly
+          wasAudioLayout = isAudioOnly
+          if (leftAudioLayout) hideSystemBarsForPlayback()
           if (isAudioOnly) {
             applyPlaybackBrightnessPolicy(isAudio = true)
             viewModel.showControls()
@@ -2300,7 +2313,7 @@ class PlayerActivity :
   }
 
   private fun handleSystemBarsVisibility(insets: WindowInsetsCompat) {
-    val isAudio = viewModel.isAudioOnly.value || isKnownAudioLaunch(intent) || isCurrentMediaKnownAudio()
+    val isAudio = isAudioLayoutShown()
     if (isAudio) {
       cancelSystemBarsAutoHide()
       try {
@@ -2328,7 +2341,7 @@ class PlayerActivity :
   }
 
   private fun shouldAutoHideSystemBars(): Boolean {
-    val isAudio = viewModel.isAudioOnly.value || isKnownAudioLaunch(intent) || isCurrentMediaKnownAudio()
+    val isAudio = isAudioLayoutShown()
     return !isInPictureInPictureMode &&
       !isAudio &&
       !viewModel.controlsShown.value &&
@@ -2360,7 +2373,7 @@ class PlayerActivity :
   @Suppress("DEPRECATION")
   private fun hideSystemBarsForPlayback() {
     cancelSystemBarsAutoHide()
-    val isAudio = viewModel.isAudioOnly.value || isKnownAudioLaunch(intent) || isCurrentMediaKnownAudio()
+    val isAudio = isAudioLayoutShown()
     if (isAudio) {
       try {
         WindowCompat.setDecorFitsSystemWindows(window, true)

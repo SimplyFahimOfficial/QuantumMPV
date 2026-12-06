@@ -48,6 +48,9 @@ class AudioPreferences(
   val showAudioVisualizer = preferenceStore.getBoolean("show_audio_visualizer", true)
   val audioVisualizerStyle = preferenceStore.getEnum("audio_visualizer_style", AudioVisualizerStyle.Blob)
   val audioOrientation = preferenceStore.getEnum("audio_player_orientation", AudioPlayerOrientation.Auto)
+
+  /** Queue and lyrics beside the music player in tablet landscape (mpvRx 5f9584b6). On by default, as before. */
+  val dualPaneForTablet = preferenceStore.getBoolean("audio_dual_pane_for_tablet", true)
   val audioAmbientMode = preferenceStore.getBoolean("audio_ambient_mode", true)
   val audioWavySeekbar = preferenceStore.getBoolean("audio_wavy_seekbar", true)
   val enabledMusicTabs = preferenceStore.getStringSet(

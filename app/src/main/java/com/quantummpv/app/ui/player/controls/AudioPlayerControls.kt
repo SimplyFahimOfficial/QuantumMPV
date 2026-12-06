@@ -1004,7 +1004,8 @@ fun AudioPlayerControls(
   val configuration = LocalConfiguration.current
   val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
   val isTablet = configuration.smallestScreenWidthDp >= 600
-  val isTabletLandscape = !isPortrait && isTablet
+  val dualPaneForTablet by koinInject<AudioPreferences>().dualPaneForTablet.collectAsState()
+  val isTabletLandscape = !isPortrait && isTablet && dualPaneForTablet
   val isTabletPortrait = isPortrait && isTablet
 
   LaunchedEffect(isTabletLandscape) {
