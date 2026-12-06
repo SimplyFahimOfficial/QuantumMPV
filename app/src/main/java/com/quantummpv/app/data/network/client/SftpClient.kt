@@ -42,10 +42,12 @@ class SftpClient(
     private const val MAX_OPEN_CHANNELS = 8
   }
 
-  private val channelSlots = Semaphore(MAX_OPEN_CHANNELS, true)
+  // One pool per session: streams left open by a failed session must not starve its replacement.
+  @Volatile
+  private var channelSlots = Semaphore(MAX_OPEN_CHANNELS, true)
 
-  private fun acquireChannelSlot() {
-    if (!channelSlots.tryAcquire(CONNECT_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)) {
+  private fun acquireChannelSlot(slots: Semaphore) {
+    if (!slots.tryAcquire(CONNECT_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)) {
       throw IOException("No SFTP channel became available")
     }
   }
@@ -58,6 +60,7 @@ class SftpClient(
       try {
         val host = connection.host.trim().removePrefix("[").removeSuffix("]")
         val username = if (connection.isAnonymous) "anonymous" else connection.username
+        val candidateSlots = Semaphore(MAX_OPEN_CHANNELS, true)
         val candidate = JSch().getSession(username, host, connection.port)
         // Only a host key the user has confirmed is accepted. JSch checks it during key exchange,
         // before any authentication, so a spoofed server never receives the password.
@@ -77,7 +80,7 @@ class SftpClient(
         }
 
         try {
-          withChannel(candidate) { channel ->
+          withChannel(candidate, candidateSlots) { channel ->
             val attrs = channel.stat(remotePath(NetworkPath.from("")))
             if (!attrs.isDir) throw IOException("SFTP base path is not a directory")
           }
@@ -87,6 +90,7 @@ class SftpClient(
         }
 
         session?.let { previous -> runCatching { previous.disconnect() } }
+        channelSlots = candidateSlots
         session = candidate
         Result.success(Unit)
       } catch (cancellation: CancellationException) {
@@ -110,10 +114,11 @@ class SftpClient(
     withContext(Dispatchers.IO) {
       try {
         val activeSession = requireSession()
+        val slots = channelSlots
         val directory = NetworkPath.from(path)
         val files =
           runInterruptible {
-            withChannel(activeSession) { channel ->
+            withChannel(activeSession, slots) { channel ->
               channel
                 .ls(remotePath(directory))
                 .filterIsInstance<ChannelSftp.LsEntry>()
@@ -133,9 +138,10 @@ class SftpClient(
     withContext(Dispatchers.IO) {
       try {
         val activeSession = requireSession()
+        val slots = channelSlots
         val size =
           runInterruptible {
-            withChannel(activeSession) { channel ->
+            withChannel(activeSession, slots) { channel ->
               val attrs = channel.stat(remotePath(NetworkPath.from(path)))
               if (attrs.isDir) throw IOException("File not found or is a directory")
               attrs.size
@@ -155,13 +161,17 @@ class SftpClient(
   ): Result<InputStream> =
     withContext(Dispatchers.IO) {
       require(offset >= 0L) { "Stream offset must not be negative" }
+      val slots = channelSlots
       var channelToClose: ChannelSftp? = null
       var slotHeld = false
+      // Only the semaphore wait is interruptible: channel.connect and get block on a plain socket.
+      // So a cancelled open can still finish and build the stream, which must then be closed here.
+      var openedStream: SftpChannelStream? = null
       try {
         val activeSession = requireSession()
         val stream =
           runInterruptible {
-            acquireChannelSlot()
+            acquireChannelSlot(slots)
             slotHeld = true
             // Concurrent range streams must not share one channel: ChannelSftp serializes its
             // request pipeline, so each stream owns a channel that lives until the stream closes.
@@ -169,26 +179,36 @@ class SftpClient(
             channelToClose = channel
             channel.connect(CONNECT_TIMEOUT_MS)
             val rawStream = channel.get(remotePath(NetworkPath.from(path)), null, offset)
-            channelToClose = null
-            slotHeld = false
-            SftpChannelStream(rawStream, disconnect = { channel.disconnect() }, release = { channelSlots.release() })
+            SftpChannelStream(rawStream, disconnect = { channel.disconnect() }, release = { slots.release() })
+              .also {
+                openedStream = it
+                channelToClose = null
+                slotHeld = false
+              }
           }
         Result.success(stream)
       } catch (cancellation: CancellationException) {
-        releaseFailedOpen(channelToClose, slotHeld)
+        releaseFailedOpen(slots, channelToClose, slotHeld, openedStream)
         throw cancellation
       } catch (error: Exception) {
-        releaseFailedOpen(channelToClose, slotHeld)
+        releaseFailedOpen(slots, channelToClose, slotHeld, openedStream)
         Result.failure(error)
       }
     }
 
   private fun releaseFailedOpen(
+    slots: Semaphore,
     channel: ChannelSftp?,
     slotHeld: Boolean,
+    opened: SftpChannelStream?,
   ) {
+    // close() is idempotent and releases the slot itself, so the slot is released once either way.
+    if (opened != null) {
+      opened.close()
+      return
+    }
     runCatching { channel?.disconnect() }
-    if (slotHeld) channelSlots.release()
+    if (slotHeld) slots.release()
   }
 
   /** Credential-free origin URI. Authenticated playback must use the loopback proxy. */
@@ -210,9 +230,10 @@ class SftpClient(
 
   private inline fun <T> withChannel(
     session: Session,
+    slots: Semaphore,
     block: (ChannelSftp) -> T,
   ): T {
-    acquireChannelSlot()
+    acquireChannelSlot(slots)
     try {
       val channel = session.openChannel("sftp") as ChannelSftp
       try {
@@ -222,7 +243,7 @@ class SftpClient(
         runCatching { channel.disconnect() }
       }
     } finally {
-      channelSlots.release()
+      slots.release()
     }
   }
 
@@ -279,7 +300,12 @@ internal class SftpChannelStream(
     b: ByteArray,
     off: Int,
     len: Int,
-  ): Int = if (closed.get()) -1 else rawStream.read(b, off, len)
+  ): Int =
+    when {
+      len == 0 -> 0
+      closed.get() -> -1
+      else -> rawStream.read(b, off, len)
+    }
 
   override fun available(): Int = if (closed.get()) 0 else rawStream.available()
 

@@ -1,6 +1,19 @@
 package com.quantummpv.app.data.network.client
 
+import com.jcraft.jsch.ChannelSftp
+import com.jcraft.jsch.Session
+import com.quantummpv.app.domain.network.NetworkConnection
+import com.quantummpv.app.domain.network.NetworkProtocol
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.InputStream
@@ -37,4 +50,39 @@ class SftpChannelStreamTest {
     stream.close()
     assertEquals(1, releases)
   }
+
+  @Test
+  fun aZeroLengthReadReturnsZeroEvenAfterClose() {
+    val stream = SftpChannelStream(ByteArrayInputStream(ByteArray(3)), disconnect = {}, release = {})
+    stream.close()
+    assertEquals(0, stream.read(ByteArray(1), 0, 0))
+    assertEquals(-1, stream.read(ByteArray(1), 0, 1))
+  }
+
+  private fun clientWith(session: Session): SftpClient {
+    val client = SftpClient(NetworkConnection(name = "t", protocol = NetworkProtocol.SFTP, host = "h", port = 22), mockk())
+    SftpClient::class.java.getDeclaredField("session").apply { isAccessible = true }.set(client, session)
+    return client
+  }
+
+  @Test
+  fun anOpenCancelledAfterItBuiltTheStreamStillFreesItsChannelAndSlot() =
+    runBlocking {
+      val channel = mockk<ChannelSftp>(relaxed = true)
+      val session = mockk<Session>()
+      every { session.isConnected } returns true
+      every { session.openChannel("sftp") } returns channel
+      val client = clientWith(session)
+      lateinit var job: kotlinx.coroutines.Deferred<Result<java.io.InputStream>>
+      every { channel.get(any<String>(), any(), any<Long>()) } answers {
+        job.cancel()
+        ByteArrayInputStream(ByteArray(1))
+      }
+      job = async(Dispatchers.IO, start = CoroutineStart.LAZY) { client.getFileStream("/a.mkv", 0) }
+      job.start()
+      assertTrue(runCatching { job.await() }.exceptionOrNull() is CancellationException)
+      verify(exactly = 1) { channel.disconnect() }
+      val slots = SftpClient::class.java.getDeclaredField("channelSlots").apply { isAccessible = true }.get(client) as java.util.concurrent.Semaphore
+      assertEquals(8, slots.availablePermits())
+    }
 }

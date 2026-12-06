@@ -26,7 +26,12 @@ internal object FtpListing {
       throw IOException("FTP directory is unavailable (reply ${client.replyCode})")
     }
     try {
-      return client.listFiles()
+      val bare = client.listFiles()
+      // Commons Net returns an empty array for a rejected LIST; that is a failure, not an empty folder.
+      if (!FTPReply.isPositiveCompletion(client.replyCode)) {
+        throw IOException("FTP directory listing failed (reply ${client.replyCode})")
+      }
+      return bare
     } finally {
       client.changeWorkingDirectory(home)
     }
