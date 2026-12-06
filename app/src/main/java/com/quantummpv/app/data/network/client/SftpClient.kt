@@ -42,9 +42,11 @@ class SftpClient(
     private const val MAX_OPEN_CHANNELS = 8
   }
 
-  // One pool per session: streams left open by a failed session must not starve its replacement.
-  @Volatile
-  private var channelSlots = Semaphore(MAX_OPEN_CHANNELS, true)
+  /** A session and the channel pool it owns, published together so a reader never mixes two sessions. */
+  internal class Live(
+    val session: Session,
+    val slots: Semaphore = Semaphore(MAX_OPEN_CHANNELS, true),
+  )
 
   private fun acquireChannelSlot(slots: Semaphore) {
     if (!slots.tryAcquire(CONNECT_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)) {
@@ -53,15 +55,15 @@ class SftpClient(
   }
 
   @Volatile
-  private var session: Session? = null
+  internal var live: Live? = null
 
   override suspend fun connect(): Result<Unit> =
     withContext(Dispatchers.IO) {
       try {
         val host = connection.host.trim().removePrefix("[").removeSuffix("]")
         val username = if (connection.isAnonymous) "anonymous" else connection.username
-        val candidateSlots = Semaphore(MAX_OPEN_CHANNELS, true)
         val candidate = JSch().getSession(username, host, connection.port)
+        val candidateLive = Live(candidate)
         // Only a host key the user has confirmed is accepted. JSch checks it during key exchange,
         // before any authentication, so a spoofed server never receives the password.
         val hostKeys = StrictSftpHostKeyRepository(SftpHostKeyFormat.hostPort(host, connection.port), knownHosts)
@@ -80,7 +82,7 @@ class SftpClient(
         }
 
         try {
-          withChannel(candidate, candidateSlots) { channel ->
+          withChannel(candidateLive) { channel ->
             val attrs = channel.stat(remotePath(NetworkPath.from("")))
             if (!attrs.isDir) throw IOException("SFTP base path is not a directory")
           }
@@ -89,9 +91,8 @@ class SftpClient(
           throw error
         }
 
-        session?.let { previous -> runCatching { previous.disconnect() } }
-        channelSlots = candidateSlots
-        session = candidate
+        live?.let { previous -> runCatching { previous.session.disconnect() } }
+        live = candidateLive
         Result.success(Unit)
       } catch (cancellation: CancellationException) {
         throw cancellation
@@ -102,23 +103,22 @@ class SftpClient(
 
   override suspend fun disconnect() {
     withContext(Dispatchers.IO) {
-      val active = session
-      session = null
-      runCatching { active?.disconnect() }
+      val active = live
+      live = null
+      runCatching { active?.session?.disconnect() }
     }
   }
 
-  override fun isConnected(): Boolean = session?.isConnected == true
+  override fun isConnected(): Boolean = live?.session?.isConnected == true
 
   override suspend fun listFiles(path: String): Result<List<NetworkFile>> =
     withContext(Dispatchers.IO) {
       try {
-        val activeSession = requireSession()
-        val slots = channelSlots
+        val active = requireLive()
         val directory = NetworkPath.from(path)
         val files =
           runInterruptible {
-            withChannel(activeSession, slots) { channel ->
+            withChannel(active) { channel ->
               channel
                 .ls(remotePath(directory))
                 .filterIsInstance<ChannelSftp.LsEntry>()
@@ -137,11 +137,10 @@ class SftpClient(
   override suspend fun getFileSize(path: String): Result<Long> =
     withContext(Dispatchers.IO) {
       try {
-        val activeSession = requireSession()
-        val slots = channelSlots
+        val active = requireLive()
         val size =
           runInterruptible {
-            withChannel(activeSession, slots) { channel ->
+            withChannel(active) { channel ->
               val attrs = channel.stat(remotePath(NetworkPath.from(path)))
               if (attrs.isDir) throw IOException("File not found or is a directory")
               attrs.size
@@ -158,43 +157,55 @@ class SftpClient(
   override suspend fun getFileStream(
     path: String,
     offset: Long,
-  ): Result<InputStream> =
-    withContext(Dispatchers.IO) {
-      require(offset >= 0L) { "Stream offset must not be negative" }
-      val slots = channelSlots
-      var channelToClose: ChannelSftp? = null
-      var slotHeld = false
-      // Only the semaphore wait is interruptible: channel.connect and get block on a plain socket.
-      // So a cancelled open can still finish and build the stream, which must then be closed here.
-      var openedStream: SftpChannelStream? = null
-      try {
-        val activeSession = requireSession()
-        val stream =
-          runInterruptible {
-            acquireChannelSlot(slots)
-            slotHeld = true
-            // Concurrent range streams must not share one channel: ChannelSftp serializes its
-            // request pipeline, so each stream owns a channel that lives until the stream closes.
-            val channel = activeSession.openChannel("sftp") as ChannelSftp
-            channelToClose = channel
-            channel.connect(CONNECT_TIMEOUT_MS)
-            val rawStream = channel.get(remotePath(NetworkPath.from(path)), null, offset)
-            SftpChannelStream(rawStream, disconnect = { channel.disconnect() }, release = { slots.release() })
-              .also {
-                openedStream = it
-                channelToClose = null
-                slotHeld = false
-              }
-          }
-        Result.success(stream)
-      } catch (cancellation: CancellationException) {
-        releaseFailedOpen(slots, channelToClose, slotHeld, openedStream)
-        throw cancellation
-      } catch (error: Exception) {
-        releaseFailedOpen(slots, channelToClose, slotHeld, openedStream)
-        Result.failure(error)
+  ): Result<InputStream> {
+    require(offset >= 0L) { "Stream offset must not be negative" }
+    // Declared outside withContext: a cancellation that lands after the block built the stream
+    // discards its result, and only this reference can still close it.
+    var openedStream: SftpChannelStream? = null
+    try {
+      return withContext(Dispatchers.IO) {
+        var channelToClose: ChannelSftp? = null
+        var slotHeld = false
+        val active = try {
+          requireLive()
+        } catch (error: Exception) {
+          return@withContext Result.failure(error)
+        }
+        val slots = active.slots
+        try {
+          // Only the semaphore wait is interruptible: channel.connect and get block on a plain socket.
+          val stream =
+            runInterruptible {
+              acquireChannelSlot(slots)
+              slotHeld = true
+              // Concurrent range streams must not share one channel: ChannelSftp serializes its
+              // request pipeline, so each stream owns a channel that lives until the stream closes.
+              val channel = active.session.openChannel("sftp") as ChannelSftp
+              channelToClose = channel
+              channel.connect(CONNECT_TIMEOUT_MS)
+              val rawStream = channel.get(remotePath(NetworkPath.from(path)), null, offset)
+              SftpChannelStream(rawStream, disconnect = { channel.disconnect() }, release = { slots.release() })
+                .also {
+                  openedStream = it
+                  channelToClose = null
+                  slotHeld = false
+                }
+            }
+          Result.success(stream)
+        } catch (cancellation: CancellationException) {
+          releaseFailedOpen(slots, channelToClose, slotHeld, openedStream)
+          throw cancellation
+        } catch (error: Exception) {
+          releaseFailedOpen(slots, channelToClose, slotHeld, openedStream)
+          Result.failure(error)
+        }
       }
+    } catch (cancellation: CancellationException) {
+      // close() is idempotent, so a stream already closed above is not released twice.
+      openedStream?.close()
+      throw cancellation
     }
+  }
 
   private fun releaseFailedOpen(
     slots: Semaphore,
@@ -225,17 +236,16 @@ class SftpClient(
       }
     }
 
-  private fun requireSession(): Session =
-    session?.takeIf { it.isConnected } ?: throw IOException("Not connected")
+  private fun requireLive(): Live = live?.takeIf { it.session.isConnected } ?: throw IOException("Not connected")
 
   private inline fun <T> withChannel(
-    session: Session,
-    slots: Semaphore,
+    live: Live,
     block: (ChannelSftp) -> T,
   ): T {
+    val slots = live.slots
     acquireChannelSlot(slots)
     try {
-      val channel = session.openChannel("sftp") as ChannelSftp
+      val channel = live.session.openChannel("sftp") as ChannelSftp
       try {
         channel.connect(CONNECT_TIMEOUT_MS)
         return block(channel)

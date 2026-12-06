@@ -289,7 +289,8 @@ class NetworkBrowserViewModel(
     rawUri: String,
     connection: NetworkConnection,
   ): NetworkPath? =
-    runCatching {
+    // DLNA addresses media by server object ID, so a URL cannot be turned back into a path.
+    if (connection.protocol == NetworkProtocol.DLNA) null else runCatching {
       val uri = URI(rawUri)
       val expectedScheme =
         when (connection.protocol) {

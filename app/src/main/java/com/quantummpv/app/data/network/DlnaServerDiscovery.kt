@@ -21,6 +21,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
 import java.net.DatagramPacket
@@ -45,10 +47,18 @@ internal class DlnaServerDiscovery(
 ) {
   private companion object {
     const val MAX_DESCRIPTION_ATTEMPTS = 2
+    const val DESCRIPTION_WORKERS = 4
   }
 
   private val manager = context.applicationContext.getSystemService(ConnectivityManager::class.java)
-  private val http = SharedHttpClient.derive { callTimeout(3, TimeUnit.SECONDS) }
+
+  // No redirects: the description must come from the host that answered the search.
+  private val http =
+    SharedHttpClient.derive {
+      callTimeout(3, TimeUnit.SECONDS)
+      followRedirects(false)
+      followSslRedirects(false)
+    }
 
   @Suppress("DEPRECATION")
   suspend fun discover(onServer: (DlnaSuggestion) -> Unit) =
@@ -85,7 +95,7 @@ internal class DlnaServerDiscovery(
             .dns { host -> network.getAllByName(host).toList() }
             .build()
         }
-      DatagramSocket().use { socket ->
+      coroutineScope { DatagramSocket().use { socket ->
         network?.bindSocket(socket)
         socket.soTimeout = 500
         val searchTypes = listOf("urn:schemas-upnp-org:device:MediaServer:1", "ssdp:all")
@@ -102,7 +112,9 @@ internal class DlnaServerDiscovery(
         var nextSearch = 0L
         // Routers, TVs and casting devices answer ssdp:all on every search too; two looks at each
         // description (one may time out) are enough to tell they have no ContentDirectory.
-        val failures = HashMap<String, Int>()
+        val failures = ConcurrentHashMap<String, Int>()
+        val pending = ConcurrentHashMap.newKeySet<String>()
+        val workers = Semaphore(DESCRIPTION_WORKERS)
         while (currentCoroutineContext().isActive && System.nanoTime() < end && seen.size < 100) {
           if (System.nanoTime() >= nextSearch) {
             searches.forEach { message ->
@@ -129,45 +141,58 @@ internal class DlnaServerDiscovery(
                 }
               }.firstOrNull()
               ?.toHttpUrlOrNull() ?: continue
+          // Only the device that answered may name the description host; a spoofed LOCATION cannot
+          // make the app fetch from another machine.
+          val sender = packet.address?.hostAddress
           if (location.username.isNotEmpty() ||
             location.password.isNotEmpty() ||
             location.query != null ||
             location.fragment != null ||
+            sender == null ||
+            location.host != sender.substringBefore('%') ||
             seen.contains(location.toString()) ||
-            (failures[location.toString()] ?: 0) >= MAX_DESCRIPTION_ATTEMPTS
+            (failures[location.toString()] ?: 0) >= MAX_DESCRIPTION_ATTEMPTS ||
+            !pending.add(location.toString())
           ) {
             continue
           }
           val path =
-            runCatching { NetworkPath.from(location.pathSegments.joinToString("/")).value }.getOrNull() ?: continue
-          val suggestion =
-            runCatching {
-              val request =
-                Request
-                  .Builder()
-                  .url(location)
-                  .get()
-                  .build()
-              networkHttp.newCall(request).execute().use { result ->
-                if (!result.isSuccessful) return@use null
-                val device = DlnaXml.description(DlnaXml.readBounded(result.body.byteStream()), result.request.url)
-                DlnaSuggestion(
-                  name = device.name.ifBlank { location.host },
-                  host = location.host,
-                  port = location.port,
-                  path = path,
-                  useHttps = location.isHttps,
-                )
-              }
-            }.getOrNull()
-          if (suggestion != null) {
-            seen.add(location.toString())
-          } else {
-            failures[location.toString()] = (failures[location.toString()] ?: 0) + 1
+            runCatching { NetworkPath.from(location.pathSegments.joinToString("/")).value }.getOrNull()
+          if (path == null) {
+            pending.remove(location.toString())
+            continue
           }
-          if (suggestion != null && currentCoroutineContext().isActive) onServer(suggestion)
+          // Descriptions are fetched beside the receive loop so a slow device cannot eat the scan window.
+          launch(Dispatchers.IO) {
+            try {
+              val suggestion =
+                workers.withPermit {
+                  runCatching {
+                    networkHttp.newCall(Request.Builder().url(location).get().build()).execute().use { result ->
+                      if (!result.isSuccessful) return@use null
+                      val device = DlnaXml.description(DlnaXml.readBounded(result.body.byteStream()), location)
+                      DlnaSuggestion(
+                        name = device.name.ifBlank { location.host },
+                        host = location.host,
+                        port = location.port,
+                        path = path,
+                        useHttps = location.isHttps,
+                      )
+                    }
+                  }.getOrNull()
+                }
+              if (suggestion != null) {
+                seen.add(location.toString())
+                if (isActive) onServer(suggestion)
+              } else {
+                failures.merge(location.toString(), 1, Int::plus)
+              }
+            } finally {
+              pending.remove(location.toString())
+            }
+          }
         }
-      }
+      } }
     } catch (_: java.io.IOException) {
       // Other interfaces may still discover devices; manual entry remains available.
     } catch (_: SecurityException) {

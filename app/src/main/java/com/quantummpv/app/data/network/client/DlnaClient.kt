@@ -40,7 +40,18 @@ class DlnaClient(
     private const val MAX_METADATA_ENTRIES = 4096
     private val soapType = "text/xml; charset=utf-8".toMediaType()
     private val contentRange = Regex("bytes\\s+(\\d+)-(\\d+)/(\\d+|\\*)", RegexOption.IGNORE_CASE)
-    private val http by lazy { SharedHttpClient.derive { callTimeout(0, TimeUnit.SECONDS) } }
+
+    // Redirects stay off: a device must not move the session, or a stream, to a host the user did not enter.
+    private val http by lazy {
+      SharedHttpClient.derive {
+        callTimeout(0, TimeUnit.SECONDS)
+        followRedirects(false)
+        followSslRedirects(false)
+      }
+    }
+
+    // A server that ignores Range sends the whole file; skipping to the offset is capped.
+    private const val MAX_SKIP_BYTES = 64L * 1024 * 1024
   }
 
   @Volatile private var device: DlnaDevice? = null
@@ -57,7 +68,8 @@ class DlnaClient(
             .removePrefix("[")
             .removeSuffix("]"),
         ).port(connection.port)
-    NetworkPath.from(connection.path).segments.forEach(builder::addPathSegment)
+    // Keeps a trailing slash: /description/ and /description are different documents.
+    builder.addPathSegments(connection.path.trim().trimStart('/'))
     return builder.build()
   }
 
@@ -74,7 +86,7 @@ class DlnaClient(
         val found =
           http.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw IOException("DLNA description failed with HTTP ${response.code}")
-            DlnaXml.description(DlnaXml.readBounded(response.body.byteStream()), response.request.url)
+            DlnaXml.description(DlnaXml.readBounded(response.body.byteStream()), location)
           }
         currentCoroutineContext().ensureActive()
         device = found
@@ -135,7 +147,9 @@ class DlnaClient(
               val key = entry.kind to entry.id
               val duplicate = occurrences.getOrDefault(key, 0)
               occurrences[key] = duplicate + 1
-              val child = DlnaPath.child(directory, entry.id, entry.kind, duplicate)
+              // An object ID too long for a path segment would otherwise fail the whole folder.
+              val child = runCatching { DlnaPath.child(directory, entry.id, entry.kind, duplicate) }.getOrNull()
+                ?: return@forEach
               metadata.put(entry.id, entry)
               files +=
                 NetworkFile(
@@ -228,10 +242,11 @@ class DlnaClient(
     val total: Long?,
   )
 
+  /** Null when the server says the offset is past the end (416). */
   private fun open(
     url: HttpUrl,
     offset: Long,
-  ): RangedResponse {
+  ): RangedResponse? {
     val request =
       Request
         .Builder()
@@ -243,11 +258,14 @@ class DlnaClient(
         .build()
     val response = http.newCall(request).execute()
     try {
-      // A redirect must not carry the stream to another host.
-      if (!response.request.url.host.equals(url.host, ignoreCase = true)) throw IOException("DLNA stream redirected to another host")
+      if (response.code == 416) {
+        response.close()
+        return null
+      }
       val length = response.body.contentLength()
       if (response.code == 200) {
         if (length >= 0 && offset > length) throw IOException("DLNA stream offset is out of range")
+        if (offset > MAX_SKIP_BYTES) throw IOException("DLNA server does not support byte ranges")
         val input = response.body.byteStream()
         val buffer = ByteArray(64 * 1024)
         var remaining = offset
@@ -281,12 +299,27 @@ class DlnaClient(
   override suspend fun getFileStream(
     path: String,
     offset: Long,
+  ): Result<InputStream> {
+    // Outside withContext so a cancellation that discards a built stream can still close it.
+    var opened: InputStream? = null
+    try {
+      return getFileStreamIo(path, offset) { opened = it }
+    } catch (cancelled: CancellationException) {
+      opened?.close()
+      throw cancelled
+    }
+  }
+
+  private suspend fun getFileStreamIo(
+    path: String,
+    offset: Long,
+    onOpened: (InputStream) -> Unit,
   ): Result<InputStream> =
     withContext(Dispatchers.IO) {
       try {
         require(offset >= 0) { "Stream offset must not be negative" }
         val url = requireNotNull(resolve(path).resource)
-        val first = open(url, offset)
+        val first = open(url, offset) ?: throw IOException("DLNA stream offset is out of range")
         Result.success(
           object : InputStream() {
             private var current = first
@@ -311,11 +344,13 @@ class DlnaClient(
               check(!closed) { "DLNA stream is closed" }
               while (true) {
                 if (remaining == 0L) {
-                  val length = total ?: return -1
-                  if (position >= length) return -1
+                  val length = total
+                  if (length != null && position >= length) return -1
                   current.response.close()
-                  val next = open(url, position)
-                  if (next.total != null && next.total != length) {
+                  // With an unknown total ("bytes a-b/*") the end of the file is a 416.
+                  val next =
+                    open(url, position) ?: if (length == null) return -1 else throw IOException("DLNA range not satisfiable")
+                  if (next.total != null && length != null && next.total != length) {
                     next.response.close()
                     throw IOException("DLNA resource length changed during playback")
                   }
@@ -343,7 +378,7 @@ class DlnaClient(
               }
             }
           },
-        )
+        ).also { onOpened(it.getOrThrow()) }
       } catch (cancelled: CancellationException) {
         throw cancelled
       } catch (error: Exception) {

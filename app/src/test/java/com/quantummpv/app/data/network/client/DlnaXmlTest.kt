@@ -75,4 +75,14 @@ class DlnaXmlTest {
     assertEquals("x", DlnaPath.objectId(DlnaPath.child(NetworkPath.from(""), "x", 'v', duplicate = 2)))
     assertThrows(IllegalArgumentException::class.java) { DlnaPath.objectId(NetworkPath.from("plain")) }
   }
+
+  @Test
+  fun hlsManifestsAreNotOffered() {
+    val didl =
+      """<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/">
+        <item id="9"><dc:title>Live</dc:title><upnp:class>object.item.videoItem</upnp:class>
+          <res protocolInfo="http-get:*:application/vnd.apple.mpegurl:*">http://192.168.1.5:8200/live.m3u8</res></item>
+      </DIDL-Lite>"""
+    assertEquals(emptyList<String>(), DlnaXml.browseResponse(browse(didl), location).entries.map { it.id })
+  }
 }

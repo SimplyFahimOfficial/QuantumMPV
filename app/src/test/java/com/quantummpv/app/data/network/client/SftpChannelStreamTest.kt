@@ -61,7 +61,7 @@ class SftpChannelStreamTest {
 
   private fun clientWith(session: Session): SftpClient {
     val client = SftpClient(NetworkConnection(name = "t", protocol = NetworkProtocol.SFTP, host = "h", port = 22), mockk())
-    SftpClient::class.java.getDeclaredField("session").apply { isAccessible = true }.set(client, session)
+    client.live = SftpClient.Live(session)
     return client
   }
 
@@ -82,7 +82,15 @@ class SftpChannelStreamTest {
       job.start()
       assertTrue(runCatching { job.await() }.exceptionOrNull() is CancellationException)
       verify(exactly = 1) { channel.disconnect() }
-      val slots = SftpClient::class.java.getDeclaredField("channelSlots").apply { isAccessible = true }.get(client) as java.util.concurrent.Semaphore
-      assertEquals(8, slots.availablePermits())
+      assertEquals(8, client.live!!.slots.availablePermits())
     }
+
+  @Test
+  fun eachSessionOwnsItsOwnChannelPool() {
+    val old = SftpClient.Live(mockk())
+    val fresh = SftpClient.Live(mockk())
+    repeat(8) { old.slots.tryAcquire() }
+    assertEquals(0, old.slots.availablePermits())
+    assertEquals(8, fresh.slots.availablePermits())
+  }
 }
