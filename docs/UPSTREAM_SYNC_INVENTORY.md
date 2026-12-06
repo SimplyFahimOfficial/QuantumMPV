@@ -214,6 +214,18 @@ pull request. New settings default to the old behaviour.
 | HDR screen output off by default | On by default in `d9bbe4fe`, off again in `65b004bb` |
 | `gpu_next` off by default | On by default in `50ec85c8` (post-pin) |
 
+## Phase 2 progress (this branch)
+
+Upstream re-pinned for Phase 2: `origin/master` `12363acd` (2026-12-05), tag v3.3.0 `a877dd40`.
+
+| Upstream | Status | Notes |
+| --- | --- | --- |
+| 6b4a01f4 FTP listing | Adapted | MLSD with CWD + bare listing fallback, no folder name in LIST arguments, control channel serialized. The larger upstream `ListingFtpClient` rewrite is not ported. |
+| c3708c23 SFTP channels | Implemented | 8-channel cap, interruptible blocking calls, stream close disconnects the channel only. |
+| SMB share access | Implemented | Read opens no longer deny concurrent writers. Upstream `ReadAheadStream` not ported (needs a real SMB server to verify). |
+
+Everything else listed under "Deferred to Prompt 2" and the 12 commits after `6b4a01f4` (fc3a7ac0 to 12363acd) is **not yet implemented** and remains deferred to a follow-up PR. This includes DLNA/UPnP, in-app music player, floating lyrics, TV pairing, torrent, YouTube cookies and the player UI redesigns. Nothing was rejected in this pass.
+
 ## Deferred to Prompt 2
 
 Not playback-engine work. Each needs the named dependency first.
