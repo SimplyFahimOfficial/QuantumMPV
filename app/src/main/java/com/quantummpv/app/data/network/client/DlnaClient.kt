@@ -34,6 +34,7 @@ import java.util.concurrent.TimeUnit
 /** UPnP ContentDirectory browsing with durable object IDs and ranged HTTP playback. */
 class DlnaClient(
   private val connection: NetworkConnection,
+  private val localRoute: (String) -> javax.net.SocketFactory? = { null },
 ) : NetworkClient {
   companion object {
     private const val PAGE_SIZE = 128
@@ -44,7 +45,7 @@ class DlnaClient(
     private val contentRange = Regex("bytes\\s+(\\d+)-(\\d+)/(\\d+|\\*)", RegexOption.IGNORE_CASE)
 
     // OkHttp redirects stay off; DlnaRedirects follows only same-host ones, so a device cannot move the session elsewhere.
-    private val http by lazy {
+    private val sharedHttp by lazy {
       SharedHttpClient.derive {
         callTimeout(0, TimeUnit.SECONDS)
         followRedirects(false)
@@ -55,6 +56,14 @@ class DlnaClient(
 
     // A server that ignores Range sends the whole file; skipping to the offset is capped.
     private const val MAX_SKIP_BYTES = 64L * 1024 * 1024
+  }
+
+  // A server on a LAN that is not the default network is reached through that LAN, with its own pool so
+  // no socket from the default network is reused.
+  private val http by lazy {
+    localRoute(connection.host)?.let { factory ->
+      sharedHttp.newBuilder().socketFactory(factory).connectionPool(okhttp3.ConnectionPool()).build()
+    } ?: sharedHttp
   }
 
   @Volatile private var device: DlnaDevice? = null
