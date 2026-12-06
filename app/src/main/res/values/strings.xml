@@ -2999,4 +2999,5 @@
   <string name="ui_dlna_scanning">Scanning…</string>
   <string name="player_switch_to_audio">Switch to music player</string>
   <string name="player_switch_to_video">Switch to video player</string>
+  <string name="ui_hidden_folder">Hidden folder</string>
 </resources>

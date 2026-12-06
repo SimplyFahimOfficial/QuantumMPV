@@ -471,7 +471,7 @@ class FolderListViewModel(
           _hasCompletedInitialLoad.value = true
           published?.complete(Unit)
 
-          val indexedFolders = MediaFileRepository.getIndexedNoMediaFolders()
+          val indexedFolders = MediaFileRepository.getIndexedNoMediaFolders().map { it.copy(isHidden = true) }
           var visibleFolders = mergeFolders(mediaStoreFolders, indexedFolders)
           _allVideoFolders.value = visibleFolders
           Log.d(TAG, "Published ${mediaStoreFolders.size} MediaStore and ${indexedFolders.size} indexed folders")
@@ -488,13 +488,14 @@ class FolderListViewModel(
                 context = getApplication(),
                 forceDiscovery = forceFileSystemCheck,
               ).collect { batch ->
-                visibleFolders = mergeFolders(visibleFolders, batch)
+                visibleFolders = mergeFolders(visibleFolders, batch.map { it.copy(isHidden = true) })
                 _allVideoFolders.value = visibleFolders
                 _scanStatus.value = "Found ${visibleFolders.size} folders"
               }
 
             // Replace the old indexed snapshot after the scan, removing deleted/stale folders.
-            visibleFolders = mergeFolders(mediaStoreFolders, MediaFileRepository.getIndexedNoMediaFolders())
+            visibleFolders =
+              mergeFolders(mediaStoreFolders, MediaFileRepository.getIndexedNoMediaFolders().map { it.copy(isHidden = true) })
             _allVideoFolders.value = visibleFolders
           }
 

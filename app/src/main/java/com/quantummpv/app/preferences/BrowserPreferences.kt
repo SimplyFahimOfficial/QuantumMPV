@@ -123,6 +123,9 @@ class BrowserPreferences(
   val showSubtitleIndicator = preferenceStore.getBoolean("show_subtitle_indicator", false)
   val showCodecSupportIndicator = preferenceStore.getBoolean("show_codec_support_indicator", false)
   val showProgressBar = preferenceStore.getBoolean("show_progress_bar", true)
+
+  /** Watched videos lose their thumbnail colour so unwatched ones stand out (mpvRx 65e1a019). Off by default. */
+  val grayscaleWatchedThumbnails = preferenceStore.getBoolean("grayscale_watched_thumbnails", false)
   val centerGridTitles = preferenceStore.getBoolean("center_grid_titles", true)
   val mediaLayoutMode = preferenceStore.getEnum("media_layout_mode", MediaLayoutMode.LIST)
   val folderViewFolderLayoutMode = preferenceStore.getEnum("folder_view_folder_layout_mode", MediaLayoutMode.LIST)

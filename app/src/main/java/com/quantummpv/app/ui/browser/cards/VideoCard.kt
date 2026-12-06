@@ -109,6 +109,7 @@ data class VideoCardUiConfig(
   val showCodecSupportIndicator: Boolean,
   val showProgressBar: Boolean,
   val showDateChip: Boolean,
+  val grayscaleWatchedThumbnails: Boolean = false,
   val showUnplayedOldVideoLabel: Boolean,
   val unplayedOldVideoDays: Int,
   val showExtensionField: Boolean = true,
@@ -117,6 +118,9 @@ data class VideoCardUiConfig(
   val thumbnailQuality: ThumbnailQuality = ThumbnailQuality.High,
   val thumbnailGenerator: ThumbnailGenerator = ThumbnailGenerator.Native,
 )
+
+private val WatchedThumbnailFilter =
+  androidx.compose.ui.graphics.ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(0f) })
 
 /** Hoist this once per screen and pass the result to every card rather than collecting per item. */
 @Composable
@@ -131,6 +135,7 @@ fun rememberVideoCardUiConfig(): VideoCardUiConfig {
   val showFramerateInResolutionConfig by browserPreferences.showFramerateInResolution.collectAsState()
   val showCodecSupportIndicator by browserPreferences.showCodecSupportIndicator.collectAsState()
   val showProgressBarConfig by browserPreferences.showProgressBar.collectAsState()
+  val grayscaleWatchedConfig by browserPreferences.grayscaleWatchedThumbnails.collectAsState()
   val showDateChipConfig by browserPreferences.showDateChip.collectAsState()
   val showUnplayedOldVideoLabelConfig by appearancePreferences.showUnplayedOldVideoLabel.collectAsState()
   val unplayedOldVideoDaysConfig by appearancePreferences.unplayedOldVideoDays.collectAsState()
@@ -148,6 +153,7 @@ fun rememberVideoCardUiConfig(): VideoCardUiConfig {
     showFramerateInResolutionConfig,
     showCodecSupportIndicator,
     showProgressBarConfig,
+    grayscaleWatchedConfig,
     showDateChipConfig,
     showUnplayedOldVideoLabelConfig,
     unplayedOldVideoDaysConfig,
@@ -165,6 +171,7 @@ fun rememberVideoCardUiConfig(): VideoCardUiConfig {
       showFramerateInResolution = showFramerateInResolutionConfig,
       showCodecSupportIndicator = showCodecSupportIndicator,
       showProgressBar = showProgressBarConfig,
+      grayscaleWatchedThumbnails = grayscaleWatchedConfig,
       showDateChip = showDateChipConfig,
       showUnplayedOldVideoLabel = showUnplayedOldVideoLabelConfig,
       unplayedOldVideoDays = unplayedOldVideoDaysConfig,
@@ -219,6 +226,7 @@ fun VideoCard(
   val showFramerateInResolution = resolvedUiConfig.showFramerateInResolution
   val showCodecSupportIndicator = resolvedUiConfig.showCodecSupportIndicator
   val showProgressBar = resolvedUiConfig.showProgressBar
+  val thumbnailColorFilter = if (isWatched && resolvedUiConfig.grayscaleWatchedThumbnails) WatchedThumbnailFilter else null
   val showDateChip = resolvedUiConfig.showDateChip
   val showUnplayedOldVideoLabel = resolvedUiConfig.showUnplayedOldVideoLabel
   val unplayedOldVideoDays = resolvedUiConfig.unplayedOldVideoDays
@@ -482,6 +490,7 @@ fun VideoCard(
                       .stringResource(com.quantummpv.app.R.string.ui_thumbnail),
                   modifier = Modifier.matchParentSize().graphicsLayer { alpha = thumbnailAlpha.value },
                   contentScale = ContentScale.Crop,
+                  colorFilter = thumbnailColorFilter,
                 )
               }
             } else {
@@ -814,6 +823,7 @@ fun VideoCard(
                       .stringResource(com.quantummpv.app.R.string.ui_thumbnail),
                   modifier = Modifier.matchParentSize().graphicsLayer { alpha = thumbnailAlpha.value },
                   contentScale = ContentScale.Crop,
+                  colorFilter = thumbnailColorFilter,
                 )
               }
             } else {
