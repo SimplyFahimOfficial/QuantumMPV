@@ -125,6 +125,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.palette.graphics.Palette
 import com.quantummpv.app.R
 import com.quantummpv.app.database.repository.PlaylistRepository
@@ -832,12 +833,16 @@ fun AudioPlayerControls(
    val visualizerFeatures = rememberAudioVisualizerFeatures(isPlaying, volumeScale)
 
   // Hardware buttons, Bluetooth devices and system panels can change STREAM_MUSIC without
-  // going through the player's volume callbacks. Keep the visualizer's gain synchronized.
-  LaunchedEffect(viewModel, isPlaying) {
-    viewModel.syncCurrentVolumeState()
-    while (isPlaying && isActive) {
-      kotlinx.coroutines.delay(200L)
+  // going through the player's volume callbacks. Keep the visualizer's gain synchronized while the
+  // player is on screen; nothing draws it during background playback (mpvRx 3c54fb11).
+  val volumeSyncLifecycle = LocalLifecycleOwner.current
+  LaunchedEffect(viewModel, isPlaying, volumeSyncLifecycle) {
+    volumeSyncLifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
       viewModel.syncCurrentVolumeState()
+      while (isPlaying && isActive) {
+        kotlinx.coroutines.delay(200L)
+        viewModel.syncCurrentVolumeState()
+      }
     }
   }
 

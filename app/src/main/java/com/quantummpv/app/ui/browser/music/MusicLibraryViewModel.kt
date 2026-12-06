@@ -169,9 +169,9 @@ class MusicLibraryViewModel : ViewModel(), KoinComponent {
       }
     }
     val sorted = when (field) {
-      MusicSortField.TITLE -> result.sortedBy { it.title.lowercase() }
-      MusicSortField.ARTIST -> result.sortedBy { it.artist.lowercase() }
-      MusicSortField.ALBUM -> result.sortedBy { it.album.lowercase() }
+      MusicSortField.TITLE -> result.sortedByLowercase { it.title }
+      MusicSortField.ARTIST -> result.sortedByLowercase { it.artist }
+      MusicSortField.ALBUM -> result.sortedByLowercase { it.album }
       MusicSortField.DURATION -> result.sortedBy { it.durationMs }
       MusicSortField.DATE_ADDED -> result.sortedBy { it.dateAdded }
       MusicSortField.TRACK_COUNT, MusicSortField.YEAR -> result.sortedBy { it.year }
@@ -191,11 +191,11 @@ class MusicLibraryViewModel : ViewModel(), KoinComponent {
       }
     }
     val sorted = when (field) {
-      MusicSortField.TITLE, MusicSortField.ALBUM -> result.sortedBy { it.title.lowercase() }
-      MusicSortField.ARTIST -> result.sortedBy { it.artist.lowercase() }
+      MusicSortField.TITLE, MusicSortField.ALBUM -> result.sortedByLowercase { it.title }
+      MusicSortField.ARTIST -> result.sortedByLowercase { it.artist }
       MusicSortField.TRACK_COUNT -> result.sortedBy { it.songCount }
       MusicSortField.YEAR -> result.sortedBy { it.year }
-      else -> result.sortedBy { it.title.lowercase() }
+      else -> result.sortedByLowercase { it.title }
     }
     if (order == MusicSortOrder.DESCENDING) sorted.reversed() else sorted
   }.flowOn(Dispatchers.Default)
@@ -211,7 +211,7 @@ class MusicLibraryViewModel : ViewModel(), KoinComponent {
     }
     val sorted = when (field) {
       MusicSortField.TRACK_COUNT -> result.sortedBy { it.songCount }
-      else -> result.sortedBy { it.name.lowercase() }
+      else -> result.sortedByLowercase { it.name }
     }
     if (order == MusicSortOrder.DESCENDING) sorted.reversed() else sorted
   }.flowOn(Dispatchers.Default)
@@ -288,7 +288,7 @@ class MusicLibraryViewModel : ViewModel(), KoinComponent {
           albumArtUri = firstSong.albumArtUri,
         )
       }
-      .sortedBy { it.title.lowercase() }
+      .sortedByLowercase { it.title }
 
   private fun buildArtists(songs: List<MusicSong>): List<MusicArtist> =
     songs
@@ -302,7 +302,7 @@ class MusicLibraryViewModel : ViewModel(), KoinComponent {
           albumCount = artistSongs.map { it.albumId }.distinct().size,
         )
       }
-      .sortedBy { it.name.lowercase() }
+      .sortedByLowercase { it.name }
 
   fun scanLibrary(context: Context? = null) {
     viewModelScope.launch {
@@ -474,3 +474,11 @@ class MusicLibraryViewModel : ViewModel(), KoinComponent {
 }
 
 private const val MEDIA_STORE_SCAN_DEBOUNCE_MS = 500L
+
+/**
+ * [sortedBy] a lowercase key, computing each key once instead of twice per comparison, which allocated
+ * about 2 n log n strings on every search keystroke or library refresh (mpvRx 3c54fb11). Stable, so the
+ * order is unchanged.
+ */
+internal inline fun <T> List<T>.sortedByLowercase(crossinline key: (T) -> String): List<T> =
+  map { it to key(it).lowercase() }.sortedBy { it.second }.map { it.first }
