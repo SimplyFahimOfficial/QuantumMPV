@@ -119,7 +119,7 @@ data class VideoCardUiConfig(
   val thumbnailGenerator: ThumbnailGenerator = ThumbnailGenerator.Native,
 )
 
-private val WatchedThumbnailFilter =
+internal val WatchedThumbnailFilter =
   androidx.compose.ui.graphics.ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(0f) })
 
 /** Hoist this once per screen and pass the result to every card rather than collecting per item. */

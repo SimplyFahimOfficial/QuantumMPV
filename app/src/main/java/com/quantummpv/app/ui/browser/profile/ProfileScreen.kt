@@ -119,6 +119,10 @@ object ProfileScreen : Screen {
     val recentVideos =
       remember(recentShelf) { recentShelf.filterIsInstance<RecentlyPlayedItem.VideoItem>().map { it.video } }
     val playbackInfo = rememberSwipePlaybackInfo(recentVideos)
+    val greyWatched by org.koin.compose
+      .koinInject<com.quantummpv.app.preferences.BrowserPreferences>()
+      .grayscaleWatchedThumbnails
+      .collectAsState()
 
     var activeVideoItem by remember { mutableStateOf<RecentlyPlayedItem.VideoItem?>(null) }
     var playlistToDelete by remember { mutableStateOf<PlaylistEntity?>(null) }
@@ -228,6 +232,7 @@ object ProfileScreen : Screen {
                       RecentVideoCard(
                         video = item.video,
                         progress = info?.progressPercentage?.takeUnless { info.isWatched },
+                        greyed = greyWatched && info?.isWatched == true,
                         onClick = { playRecent(item.video) },
                         onLongClick = {
                           haptics.pickup()

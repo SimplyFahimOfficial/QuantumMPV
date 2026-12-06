@@ -1298,14 +1298,19 @@ class PlayerActivity :
     width: Int,
     height: Int,
     includeSubtitles: Boolean,
+    isHdr: Boolean = false,
   ): Bitmap? {
     if (width <= 0 || height <= 0 || !binding.player.holder.surface.isValid) return null
+    // An SDR decoder writes BT.709 pixels, which PixelCopy would otherwise convert as if they were sRGB,
+    // shifting the colours. Copying into a BT.709 bitmap and relabelling it sRGB keeps them (mpvRx 306471d8).
+    val sdrColour = !isHdr && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
     // An 8K frame is about 130 MB: a device that cannot hold it gets no screenshot instead of a crash.
-    val frame = allocateFrame(width, height) ?: return null
+    val frame = allocateFrame(width, height, if (sdrColour) android.graphics.ColorSpace.Named.BT709 else null) ?: return null
     if (!copyPixels(binding.player, frame)) {
       frame.recycle()
       return null
     }
+    if (sdrColour) runCatching { frame.setColorSpace(android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.SRGB)) }
     val overlay = osdOverlay.liveView?.takeIf { includeSubtitles && it.width > 0 && it.height > 0 } ?: return frame
     val layer = allocateFrame(overlay.width, overlay.height) ?: return frame
     try {
@@ -1332,9 +1337,14 @@ class PlayerActivity :
   private fun allocateFrame(
     width: Int,
     height: Int,
+    colourSpace: android.graphics.ColorSpace.Named? = null,
   ): Bitmap? =
     try {
-      Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+      if (colourSpace != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888, true, android.graphics.ColorSpace.get(colourSpace))
+      } else {
+        Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+      }
     } catch (_: OutOfMemoryError) {
       null
     }
