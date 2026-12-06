@@ -33,7 +33,8 @@ internal object FtpListing {
       }
       return bare
     } finally {
-      client.changeWorkingDirectory(home)
+      // A failed restore leaves the shared control channel in the wrong folder; drop it so the next call reconnects.
+      if (!client.changeWorkingDirectory(home)) runCatching { client.disconnect() }
     }
   }
 

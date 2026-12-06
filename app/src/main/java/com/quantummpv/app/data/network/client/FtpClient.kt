@@ -78,56 +78,56 @@ class FtpClient(
   override suspend fun listFiles(path: String): Result<List<NetworkFile>> =
     withContext(Dispatchers.IO) {
       controlMutex.withLock {
-      try {
-        var client = ftpClient ?: return@withContext Result.failure(IOException("Not connected"))
-        if (!client.isConnected || !runCatching { client.sendNoOp() }.getOrDefault(false)) {
-          disconnect()
-          connect().getOrThrow()
-          client = ftpClient ?: throw IOException("FTP reconnect did not create a client")
-        }
-
-        val directory = NetworkPath.from(path)
-        val rawFiles = FtpListing.list(client, remotePath(directory), remotePath(NetworkPath.ROOT))
-        val files =
-          rawFiles.mapNotNull { file ->
-            val name = file.name.takeUnless { it == "." || it == ".." } ?: return@mapNotNull null
-            runCatching {
-              val filePath = directory.child(name)
-              NetworkFile(
-                name = name,
-                path = filePath.value,
-                isDirectory = file.isDirectory,
-                size = if (file.isDirectory) 0L else file.size,
-                lastModified = file.timestamp?.timeInMillis ?: 0,
-                mimeType = if (!file.isDirectory) NetworkMimeTypes.forFileName(name) else null,
-              )
-            }.getOrNull()
+        try {
+          var client = ftpClient ?: return@withContext Result.failure(IOException("Not connected"))
+          if (!client.isConnected || !runCatching { client.sendNoOp() }.getOrDefault(false)) {
+            disconnect()
+            connect().getOrThrow()
+            client = ftpClient ?: throw IOException("FTP reconnect did not create a client")
           }
-        Result.success(files)
-      } catch (cancellation: CancellationException) {
-        throw cancellation
-      } catch (error: Exception) {
-        Result.failure(error)
-      }
+
+          val directory = NetworkPath.from(path)
+          val rawFiles = FtpListing.list(client, remotePath(directory), remotePath(NetworkPath.ROOT))
+          val files =
+            rawFiles.mapNotNull { file ->
+              val name = file.name.takeUnless { it == "." || it == ".." } ?: return@mapNotNull null
+              runCatching {
+                val filePath = directory.child(name)
+                NetworkFile(
+                  name = name,
+                  path = filePath.value,
+                  isDirectory = file.isDirectory,
+                  size = if (file.isDirectory) 0L else file.size,
+                  lastModified = file.timestamp?.timeInMillis ?: 0,
+                  mimeType = if (!file.isDirectory) NetworkMimeTypes.forFileName(name) else null,
+                )
+              }.getOrNull()
+            }
+          Result.success(files)
+        } catch (cancellation: CancellationException) {
+          throw cancellation
+        } catch (error: Exception) {
+          Result.failure(error)
+        }
       }
     }
 
   override suspend fun getFileSize(path: String): Result<Long> =
     withContext(Dispatchers.IO) {
       controlMutex.withLock {
-      try {
-        val client = ftpClient ?: return@withContext Result.failure(IOException("Not connected"))
-        val file = FtpListing.find(client, remotePath(NetworkPath.from(path)), remotePath(NetworkPath.ROOT))
-        if (file == null || file.isDirectory || file.size < 0L) {
-          Result.failure(IOException("FTP file size is unavailable"))
-        } else {
-          Result.success(file.size)
+        try {
+          val client = ftpClient ?: return@withContext Result.failure(IOException("Not connected"))
+          val file = FtpListing.find(client, remotePath(NetworkPath.from(path)), remotePath(NetworkPath.ROOT))
+          if (file == null || file.isDirectory || file.size < 0L) {
+            Result.failure(IOException("FTP file size is unavailable"))
+          } else {
+            Result.success(file.size)
+          }
+        } catch (cancellation: CancellationException) {
+          throw cancellation
+        } catch (error: Exception) {
+          Result.failure(error)
         }
-      } catch (cancellation: CancellationException) {
-        throw cancellation
-      } catch (error: Exception) {
-        Result.failure(error)
-      }
       }
     }
 
