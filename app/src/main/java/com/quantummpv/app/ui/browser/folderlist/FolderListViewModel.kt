@@ -239,7 +239,7 @@ class FolderListViewModel(
   private fun serializeFoldersToJson(folders: List<VideoFolder>): String {
     // Simple JSON serialization
     return folders.joinToString(separator = "|") { folder ->
-      "${folder.bucketId}::${folder.name}::${folder.path}::${folder.videoCount}::${folder.totalSize}::${folder.totalDuration}::${folder.lastModified}"
+      "${folder.bucketId}::${folder.name}::${folder.path}::${folder.videoCount}::${folder.totalSize}::${folder.totalDuration}::${folder.lastModified}::${folder.isHidden}"
     }
   }
 
@@ -247,7 +247,8 @@ class FolderListViewModel(
     try {
       json.split("|").mapNotNull { item ->
         val parts = item.split("::")
-        if (parts.size == 7) {
+        // Entries saved before the hidden flag have 7 parts; a scan corrects them.
+        if (parts.size == 7 || parts.size == 8) {
           VideoFolder(
             bucketId = parts[0],
             name = parts[1],
@@ -256,6 +257,7 @@ class FolderListViewModel(
             totalSize = parts[4].toLongOrNull() ?: 0L,
             totalDuration = parts[5].toLongOrNull() ?: 0L,
             lastModified = parts[6].toLongOrNull() ?: 0L,
+            isHidden = parts.getOrNull(7) == "true",
           )
         } else {
           null
@@ -511,7 +513,8 @@ class FolderListViewModel(
                 cached.lastModified == folder.lastModified &&
                 cachedIsComplete
               ) {
-                cached
+                // Metadata comes from the cache; the hidden flag from this scan.
+                cached.copy(isHidden = folder.isHidden)
               } else {
                 needsEnrichment = true
                 folder

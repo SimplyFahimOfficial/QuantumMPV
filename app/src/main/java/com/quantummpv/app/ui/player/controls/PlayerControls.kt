@@ -506,17 +506,19 @@ fun PlayerControls(
       topRightControlsPref,
       bottomRightControlsPref,
       bottomLeftControlsPref,
+      defaultAudioPlayer,
     ) {
       val usedButtons = mutableSetOf<com.quantummpv.app.preferences.PlayerButton>()
       val topR = appearancePreferences.parseButtons(topRightControlsPref, usedButtons)
       val bottomR = appearancePreferences.parseButtons(bottomRightControlsPref, usedButtons)
       val bottomL = appearancePreferences.parseButtons(bottomLeftControlsPref, usedButtons)
-      listOf(topR, bottomR, bottomL)
+      listOf(withWayBackToMusic(topR, usedButtons, defaultAudioPlayer), bottomR, bottomL)
     }
 
   val portraitBottomButtons =
-    remember(portraitBottomControlsPref) {
-      appearancePreferences.parseButtons(portraitBottomControlsPref, mutableSetOf())
+    remember(portraitBottomControlsPref, defaultAudioPlayer) {
+      val used = mutableSetOf<PlayerButton>()
+      withWayBackToMusic(appearancePreferences.parseButtons(portraitBottomControlsPref, used), used, defaultAudioPlayer)
     }
   val landscapeHasConfiguredQualityButton =
     remember(topRightButtons, bottomRightButtons, bottomLeftButtons) {
@@ -2308,6 +2310,17 @@ private data class ProcessMemorySnapshot(
   val javaHeapMaxBytes: Long,
   val nativeHeapBytes: Long,
 )
+
+/**
+ * An audio file the user moved to the video layout always gets the button back to the music player,
+ * even when no layout includes it; video files keep the configured layout unchanged.
+ */
+internal fun withWayBackToMusic(
+  buttons: List<PlayerButton>,
+  used: Set<PlayerButton>,
+  isAudioMedia: Boolean,
+): List<PlayerButton> =
+  if (isAudioMedia && PlayerButton.SWITCH_PLAYER_LAYOUT !in used) listOf(PlayerButton.SWITCH_PLAYER_LAYOUT) + buttons else buttons
 
 @Composable
 private fun AudioArtworkVideoBackground(item: com.quantummpv.app.ui.player.PlaybackItem?) {

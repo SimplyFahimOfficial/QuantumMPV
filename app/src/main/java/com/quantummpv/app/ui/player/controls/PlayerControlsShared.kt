@@ -784,7 +784,11 @@ fun renderPlayerButton(
       PlayerButton.SWITCH_PLAYER_LAYOUT -> {
         ControlsButton(
           icon = button.icon,
-          onClick = { viewModel.setAudioPlayerPresentation(true) },
+          onClick = {
+            // Opened from More, the sheet would otherwise stay up over the music player.
+            onOpenSheet(Sheets.None)
+            viewModel.setAudioPlayerPresentation(true)
+          },
           title = stringResource(R.string.player_switch_to_audio),
           color = if (hideBackground) controlColor else MaterialTheme.colorScheme.onSurface,
           modifier = Modifier.size(buttonSize),

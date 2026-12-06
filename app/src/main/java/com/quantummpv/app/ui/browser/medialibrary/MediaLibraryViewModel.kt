@@ -83,7 +83,8 @@ class MediaLibraryViewModel(
   @Synchronized
   private fun loadData() {
     loadJob?.cancel()
-    loadJob = viewModelScope.launch(Dispatchers.IO) {
+    // Stored before it starts, so a scan that finishes at once still sees itself as current.
+    val job = viewModelScope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
       try {
         _isLoading.value = true
         var videoList =
@@ -113,6 +114,8 @@ class MediaLibraryViewModel(
         if (loadJob === coroutineContext[Job]) _isLoading.value = false
       }
     }
+    loadJob = job
+    job.start()
   }
 
   override fun refresh() {

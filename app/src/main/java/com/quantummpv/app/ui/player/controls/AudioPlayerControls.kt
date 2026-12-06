@@ -144,6 +144,7 @@ import com.quantummpv.app.ui.browser.dialogs.AddToPlaylistDialog
 import com.quantummpv.app.ui.browser.music.MatroskaAudioTagReader
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
+import com.quantummpv.app.ui.player.DeclaredPlaybackMediaKind
 import com.quantummpv.app.ui.player.Panels
 import com.quantummpv.app.ui.player.PlaybackQueueReducer
 import com.quantummpv.app.ui.player.PlaybackSession
@@ -157,6 +158,7 @@ import com.quantummpv.app.ui.player.controls.components.MiniAudioVisualizer
 import com.quantummpv.app.ui.player.controls.components.SeekbarWithTimers
 import com.quantummpv.app.ui.player.controls.components.sheets.PlaylistItem
 import com.quantummpv.app.ui.player.controls.components.tvFocusHighlight
+import com.quantummpv.app.ui.player.declaredMediaKind
 import com.quantummpv.app.ui.player.resolveUri
 import com.quantummpv.app.ui.player.visualizer.AudioFeatures
 import com.quantummpv.app.ui.player.visualizer.AudioSpectrumAnalyzer
@@ -616,6 +618,13 @@ fun AudioPlayerControls(
   val playlistItems by viewModel.playlistItems.collectAsState()
   val isAudioOnly by viewModel.isAudioOnly.collectAsState()
   val switchedToAudio = viewModel.playerPresentation.collectAsState().value == true
+  // A video shown here stays a video for favourites and playlists; the layout does not change what it is.
+  val favouriteAsAudio =
+    when (currentItem?.declaredMediaKind()) {
+      DeclaredPlaybackMediaKind.AUDIO -> true
+      DeclaredPlaybackMediaKind.VIDEO -> false
+      else -> isAudioOnly || !switchedToAudio
+    }
   // A video the user switched to the music player stays in its own queue.
   val filteredPlaylist =
     remember(playlistItems, isAudioOnly, switchedToAudio) {
@@ -968,7 +977,7 @@ fun AudioPlayerControls(
   }
 
   val isCurrentTrackFavoriteLocal by remember(activeTrackPath, mediaPath) {
-    playlistRepository.observeIsFavorite((mediaPath?.takeIf { it.isNotBlank() } ?: activeTrackPath).orEmpty(), isAudio = true)
+    playlistRepository.observeIsFavorite((mediaPath?.takeIf { it.isNotBlank() } ?: activeTrackPath).orEmpty(), isAudio = favouriteAsAudio)
   }.collectAsState(initial = false)
 
   val isCurrentTrackFavorite = jellyfinFavoriteOverride ?: navidromeFavoriteOverride ?: isCurrentTrackFavoriteLocal
@@ -1607,7 +1616,7 @@ fun AudioPlayerControls(
 
                 coroutineScope.launch {
                   // Toggle local Room favorite state
-                  playlistRepository.toggleFavorite(filePath = path, fileName = displayTitle, isAudio = true)
+                  playlistRepository.toggleFavorite(filePath = path, fileName = displayTitle, isAudio = favouriteAsAudio)
                   // Toggle Jellyfin server favorite status via API if playing from Jellyfin
                   if (server != null && !itemId.isNullOrBlank()) {
                     jellyfinFavoriteOverride = newFavState
@@ -2122,7 +2131,7 @@ fun AudioPlayerControls(
             height = 0,
             fps = 0f,
             resolution = "",
-            isAudio = true,
+            isAudio = favouriteAsAudio,
           )
         }
 

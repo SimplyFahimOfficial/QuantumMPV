@@ -772,6 +772,7 @@ fun FileSystemBrowserScreen(path: String? = null) {
                 isLoading = isSearchLoading,
                 videoFilesWithPlayback = videoFilesWithPlayback,
                 newVideoIds = newVideoIds,
+                watchedVideoIds = watchedVideoIds,
                 showSubtitleIndicator = showSubtitleIndicator,
                 isAtRoot = isAtRoot,
                 navigationBarHeight = navigationBarHeight,
@@ -1306,6 +1307,7 @@ private fun FileSystemBrowserContent(
   val showResolutionChip by browserPreferences.showResolutionChip.collectAsState()
   val showFramerateInResolution by browserPreferences.showFramerateInResolution.collectAsState()
   val showProgressBar by browserPreferences.showProgressBar.collectAsState()
+  val grayscaleWatchedThumbnails by browserPreferences.grayscaleWatchedThumbnails.collectAsState()
   val showDateChip by browserPreferences.showDateChip.collectAsState()
   val showCodecSupportIndicator by browserPreferences.showCodecSupportIndicator.collectAsState()
   val showUnplayedOldVideoLabel by appearancePreferences.showUnplayedOldVideoLabel.collectAsState()
@@ -1323,6 +1325,7 @@ private fun FileSystemBrowserContent(
       showResolutionChip,
       showFramerateInResolution,
       showProgressBar,
+      grayscaleWatchedThumbnails,
       showDateChip,
       showUnplayedOldVideoLabel,
       unplayedOldVideoDays,
@@ -1341,6 +1344,7 @@ private fun FileSystemBrowserContent(
         showFramerateInResolution = showFramerateInResolution,
         showCodecSupportIndicator = showCodecSupportIndicator,
         showProgressBar = showProgressBar,
+        grayscaleWatchedThumbnails = grayscaleWatchedThumbnails,
         showDateChip = showDateChip,
         showUnplayedOldVideoLabel = showUnplayedOldVideoLabel,
         unplayedOldVideoDays = unplayedOldVideoDays,
@@ -1720,6 +1724,7 @@ private fun FileSystemSearchContent(
   isLoading: Boolean,
   videoFilesWithPlayback: Map<Long, Float>,
   newVideoIds: Set<Long>,
+  watchedVideoIds: Set<Long>,
   showSubtitleIndicator: Boolean,
   isAtRoot: Boolean,
   navigationBarHeight: Dp,
@@ -1737,6 +1742,7 @@ private fun FileSystemSearchContent(
   val showResolutionChip by browserPreferences.showResolutionChip.collectAsState()
   val showFramerateInResolution by browserPreferences.showFramerateInResolution.collectAsState()
   val showProgressBar by browserPreferences.showProgressBar.collectAsState()
+  val grayscaleWatchedThumbnails by browserPreferences.grayscaleWatchedThumbnails.collectAsState()
   val showDateChip by browserPreferences.showDateChip.collectAsState()
   val showCodecSupportIndicator by browserPreferences.showCodecSupportIndicator.collectAsState()
   val unlimitedNameLines by appearancePreferences.unlimitedNameLines.collectAsState()
@@ -1755,6 +1761,7 @@ private fun FileSystemSearchContent(
       showResolutionChip,
       showFramerateInResolution,
       showProgressBar,
+      grayscaleWatchedThumbnails,
       showDateChip,
       showUnplayedOldVideoLabel,
       unplayedOldVideoDays,
@@ -1773,6 +1780,7 @@ private fun FileSystemSearchContent(
         showFramerateInResolution = showFramerateInResolution,
         showCodecSupportIndicator = showCodecSupportIndicator,
         showProgressBar = showProgressBar,
+        grayscaleWatchedThumbnails = grayscaleWatchedThumbnails,
         showDateChip = showDateChip,
         showUnplayedOldVideoLabel = showUnplayedOldVideoLabel,
         unplayedOldVideoDays = unplayedOldVideoDays,
@@ -1945,6 +1953,7 @@ private fun FileSystemSearchContent(
                     onLongClick = { },
                     onThumbClick = { onVideoClick(videoFile.video) },
                     isOldAndUnplayed = newVideoIds.contains(videoFile.video.id),
+                    isWatched = watchedVideoIds.contains(videoFile.video.id),
                     isGridMode = true,
                     showSubtitleIndicator = showSubtitleIndicator,
                     overrideShowSizeChip = null,
@@ -2025,6 +2034,7 @@ private fun FileSystemSearchContent(
                   onLongClick = { },
                   onThumbClick = { onVideoClick(videoFile.video) },
                   isOldAndUnplayed = newVideoIds.contains(videoFile.video.id),
+                  isWatched = watchedVideoIds.contains(videoFile.video.id),
                   isGridMode = false,
                   showSubtitleIndicator = showSubtitleIndicator,
                   overrideShowSizeChip = null,

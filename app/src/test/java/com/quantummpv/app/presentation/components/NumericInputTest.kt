@@ -13,5 +13,7 @@ class NumericInputTest {
     assertEquals("-2.25", normalizeNumericInput("\u22122,25", german))
     assertEquals("12", normalizeNumericInput("\u0661\u0662", DecimalFormatSymbols.getInstance(Locale.US)))
     assertEquals("abc", normalizeNumericInput("abc", german))
+    val arabic = DecimalFormatSymbols.getInstance(Locale.forLanguageTag("ar-EG"))
+    assertEquals("-1.5", normalizeNumericInput("%.1f".format(Locale.forLanguageTag("ar-EG"), -1.5f), arabic))
   }
 }

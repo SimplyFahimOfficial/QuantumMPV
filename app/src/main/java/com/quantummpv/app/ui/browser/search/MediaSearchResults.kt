@@ -141,6 +141,7 @@ private fun rememberVideoCardUiConfig(): VideoCardUiConfig {
   val showResolutionChip by browserPreferences.showResolutionChip.collectAsState()
   val showFramerateInResolution by browserPreferences.showFramerateInResolution.collectAsState()
   val showProgressBar by browserPreferences.showProgressBar.collectAsState()
+  val grayscaleWatchedThumbnails by browserPreferences.grayscaleWatchedThumbnails.collectAsState()
   val showDateChip by browserPreferences.showDateChip.collectAsState()
   val showCodecSupportIndicator by browserPreferences.showCodecSupportIndicator.collectAsState()
   val unlimitedNameLines by appearancePreferences.unlimitedNameLines.collectAsState()
@@ -159,6 +160,7 @@ private fun rememberVideoCardUiConfig(): VideoCardUiConfig {
     showFramerateInResolution,
     showCodecSupportIndicator,
     showProgressBar,
+    grayscaleWatchedThumbnails,
     showDateChip,
     showUnplayedOldVideoLabel,
     unplayedOldVideoDays,
@@ -176,6 +178,7 @@ private fun rememberVideoCardUiConfig(): VideoCardUiConfig {
       showFramerateInResolution = showFramerateInResolution,
       showCodecSupportIndicator = showCodecSupportIndicator,
       showProgressBar = showProgressBar,
+      grayscaleWatchedThumbnails = grayscaleWatchedThumbnails,
       showDateChip = showDateChip,
       showUnplayedOldVideoLabel = showUnplayedOldVideoLabel,
       unplayedOldVideoDays = unplayedOldVideoDays,

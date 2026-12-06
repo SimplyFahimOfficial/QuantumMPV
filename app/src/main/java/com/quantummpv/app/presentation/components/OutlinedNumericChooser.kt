@@ -196,6 +196,8 @@ internal fun normalizeNumericInput(
 ): String =
   text
     .trim()
+    // Arabic and Persian formatting puts bidi marks before the minus sign.
+    .filterNot { it == '\u061C' || it == '\u200E' || it == '\u200F' }
     .map { character ->
       when (character) {
         symbols.decimalSeparator, ',' -> '.'

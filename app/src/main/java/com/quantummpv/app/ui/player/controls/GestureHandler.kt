@@ -537,11 +537,18 @@ fun GestureHandler(
 
                   // A side set to single tap acts on the first tap, and keeps acting on each tap after it
                   // (mpvRx f1896790). Controls are then toggled from the center.
+                  // With a panel up and gestures in panels off, the tap only closes the panel, as any tap does.
                   val singleTapActs =
-                    (region == "left" && useSingleTapForLeft) || (region == "right" && useSingleTapForRight)
+                    ((region == "left" && useSingleTapForLeft) || (region == "right" && useSingleTapForRight)) &&
+                      (!anyPanelShown || allowGesturesInPanels)
                   if ((isDoubleTap || singleTapActs) && !areControlsLocked) {
                     // Valid double-tap (or single-tap side) detected
-                    tapCount = 2
+                    if (!isDoubleTap) {
+                      // A tap still waiting in another region gets its own action first.
+                      pendingSingleTapRegion?.takeIf { it != region }?.let(::performSingleTap)
+                    }
+                    // An immediate side action is not a double-tap sequence, so a center tap right after it counts.
+                    tapCount = if (isDoubleTap) 2 else 0
                     lastTapTime = downTime
                     lastTapPosition = downPosition
                     pendingSingleTapRegion = null // Cancel pending single tap
