@@ -221,23 +221,25 @@ Upstream pinned at `origin/master` `12363acd` (2026-12-05), tag v3.3.0 `a877dd40
 
 | Area | Done in Phase 2 |
 | --- | --- |
-| Networking | FTP listing without globbing (2722632b, 6b4a01f4 partly); SFTP channel cap, cancellation-safe opens, per-session slots (c3708c23); SMB shared opens; DLNA/UPnP browsing and playback with redirects off, host-pinned URLs and bounded XML (be027ffb, 24459317); opt-in SSDP scan limited to the answering host (e92e9780), which declares the normal permission ACCESS_NETWORK_STATE. |
+| Player interface | Music/video layout switching for the current file (38333856, 774b9eb7); controls stay hidden after closing a sheet or panel on touch devices (4a71b84e); mpv.conf `title=` in the title bar (3f6397ee); title marquee, which honours the player's "Reduce player animation" (on by default, so it scrolls only once that is turned off) (90e855dd); numeric fields with locale input and validation (6e400969). |
+| Gestures | Optional single-tap actions for the left and right sides (f1896790). |
+| Music | Previous/next disabled at the queue ends (92d004d9); sleep timer in the music queue (7770c641); Matroska artwork decodes in full colour on first display (f75d2653, partly). |
+| Library | Free-space check before copy/move (039aaa46); no crash opening a deleted video, and the library refreshes (81f2ba6f); 32-bit metadata probe without libmediainfo (9c9c089f); MediaStore thumbnail batches serialized (f812d1c2); MediaStore resolution in the chip (047b18ee); opt-in grey watched thumbnails (65e1a019, ee6fc142); eye-off badge on hidden folders (de935cf7); one library scan at a time. |
 | Privacy | No automatic notification or microphone prompts (18334573). |
-| Library | Free-space check before copy/move (039aaa46); no crash opening a deleted video (81f2ba6f, first half); 32-bit metadata probe without libmediainfo (9c9c089f); MediaStore thumbnail batches serialized (f812d1c2). |
-| Player interface | Title marquee honouring reduced motion (90e855dd). |
-| Music | Matroska artwork decodes in full colour on first display (f75d2653, partly). |
+| Networking | FTP listing without globbing (2722632b, 6b4a01f4 partly); SFTP channel cap, cancellation-safe opens, per-session slots (c3708c23); SMB shared opens; DLNA/UPnP browsing and playback with same-host-only redirects, host-pinned URLs and bounded XML (be027ffb, 24459317), including live streams of unknown length through the proxy; opt-in, bounded SSDP scan pinned to the answering device, hostname LOCATIONs verified by resolution (e92e9780), which declares the normal permission ACCESS_NETWORK_STATE. |
 
-Not done in Phase 2, and recorded as "Deferred (not ported in Phase 2)" row by row: the in-app music player and
-layout switching, lyrics providers and visualizers, floating lyrics (needs the overlay permission), Android TV
-pairing (needs an authenticated local listener), torrent changes, opt-in YouTube cookie recovery, motion
-artwork providers (external services), widgets, clip export, image viewer, ZIP media, profile customization, hidden
-folders, recently-added shelves, Jellyfin and other media servers, and the settings drawer, sheet, toast,
-gesture and adaptive-layout redesigns. Each needs its own design pass against Quiet Geometry and Liquid Glass, and
-most need a device to verify. They stay open for a follow-up PR. Nothing in this list was judged unsafe; the
-listener, overlay, cookie and external-service items must be built opt-in with the limits named in the Phase 2 brief.
+Not done in Phase 2, and recorded as "Deferred (not ported in Phase 2)" row by row: the settings drawer
+(26df448a), sheet, toast, connected-menu and adaptive-layout redesigns, the center single-tap height rule
+(cbaae405), lyrics providers and visualizers, floating lyrics (needs the overlay permission), Android TV pairing
+(needs an authenticated local listener) and TV controls, torrent changes, opt-in YouTube cookie recovery, motion
+artwork providers (external services), widgets, clip export, image viewer, ZIP media, profile customization and
+shelves, Jellyfin, and the screenshot colour fix (306471d8, fe518cff). Each needs its own design pass against Quiet
+Geometry and Liquid Glass, and most need a device to verify. Nothing in this list was judged unsafe; the listener,
+overlay, cookie and external-service items must be built opt-in with the limits named in the Phase 2 brief.
 
-Checked on this branch: the named unit tests, ktlint and the standard debug compile. Not exercised on a device: DLNA
-against a real server, the SSDP scan, FTP/SFTP/SMB servers, the deleted-file launch and the marquee.
+Checked on this branch: standard, FongMi and noVulkan compile, the full standard unit suite (565 tests), ktlint, detekt and the repo checks. Not exercised on a device: DLNA
+against a real server, the SSDP scan, FTP/SFTP/SMB servers, the deleted-file launch, the marquee, layout switching,
+single-tap gestures and the new badges.
 
 ## Deferred to Prompt 2
 
