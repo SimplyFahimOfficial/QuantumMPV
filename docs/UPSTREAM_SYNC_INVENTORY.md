@@ -214,17 +214,29 @@ pull request. New settings default to the old behaviour.
 | HDR screen output off by default | On by default in `d9bbe4fe`, off again in `65b004bb` |
 | `gpu_next` off by default | On by default in `50ec85c8` (post-pin) |
 
-## Phase 2 progress (this branch)
+## Phase 2 (pull request #257)
 
-Upstream re-pinned for Phase 2: `origin/master` `12363acd` (2026-12-05), tag v3.3.0 `a877dd40`.
+Upstream pinned at `origin/master` `12363acd` (2026-12-05), tag v3.3.0 `a877dd40`. Per-commit status is in
+[UPSTREAM_SYNC_INVENTORY_COMMITS.md](UPSTREAM_SYNC_INVENTORY_COMMITS.md).
 
-| Upstream | Status | Notes |
-| --- | --- | --- |
-| 6b4a01f4 FTP listing | Adapted | MLSD with CWD + bare listing fallback, no folder name in LIST arguments, control channel serialized. The larger upstream `ListingFtpClient` rewrite is not ported. |
-| c3708c23 SFTP channels | Implemented | 8-channel cap, interruptible blocking calls, stream close disconnects the channel only. |
-| SMB share access | Implemented | Read opens no longer deny concurrent writers. Upstream `ReadAheadStream` not ported (needs a real SMB server to verify). |
+| Area | Done in Phase 2 |
+| --- | --- |
+| Networking | FTP listing without globbing (2722632b, 6b4a01f4 partly); SFTP channel cap, cancellation-safe opens, per-session slots (c3708c23); SMB shared opens; DLNA/UPnP browsing and playback with host-pinned URLs and bounded XML (be027ffb, 24459317); opt-in SSDP scan (e92e9780). |
+| Library | Free-space check before copy/move (039aaa46); no crash opening a deleted video (81f2ba6f, first half); 32-bit metadata probe without libmediainfo (9c9c089f); MediaStore thumbnail batches serialized (f812d1c2). |
+| Player interface | Title marquee honouring reduced motion (90e855dd). |
+| Music | Full-colour Matroska artwork (f75d2653, partly). |
 
-Everything else listed under "Deferred to Prompt 2" and the 12 commits after `6b4a01f4` (fc3a7ac0 to 12363acd) is **not yet implemented** and remains deferred to a follow-up PR. This includes DLNA/UPnP, in-app music player, floating lyrics, TV pairing, torrent, YouTube cookies and the player UI redesigns. Nothing was rejected in this pass.
+Not done in Phase 2, and recorded as "Deferred (not ported in Phase 2)" row by row: the in-app music player and
+layout switching, lyrics providers and visualizers, floating lyrics (needs the overlay permission), Android TV
+pairing (needs an authenticated local listener), torrent changes, opt-in YouTube cookie recovery, motion
+artwork providers (external services), widgets, clip export, image viewer, ZIP media, profile customization, hidden
+folders, recently-added shelves, Jellyfin and other media servers, and the settings drawer, sheet, toast,
+gesture and adaptive-layout redesigns. Each needs its own design pass against Quiet Geometry and Liquid Glass, and
+most need a device to verify. They stay open for a follow-up PR. Nothing in this list was judged unsafe; the
+listener, overlay, cookie and external-service items must be built opt-in with the limits named in the Phase 2 brief.
+
+Checked on this branch: the named unit tests, ktlint and the standard debug compile. Not exercised on a device: DLNA
+against a real server, the SSDP scan, FTP/SFTP/SMB servers, the deleted-file launch and the marquee.
 
 ## Deferred to Prompt 2
 
