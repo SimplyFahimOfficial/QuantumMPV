@@ -452,6 +452,38 @@ object GesturePreferencesScreen : Screen {
 
               PreferenceDivider()
 
+              val useSingleTapForLeft by preferences.useSingleTapForLeft.collectAsState()
+              SwitchPreference(
+                modifier = Modifier.settingsSearchTarget(R.string.pref_gesture_use_single_tap_for_left_title),
+                value = useSingleTapForLeft,
+                onValueChange = { preferences.useSingleTapForLeft.set(it) },
+                title = { Text(text = stringResource(id = R.string.pref_gesture_use_single_tap_for_left_title)) },
+                summary = {
+                  Text(
+                    text = stringResource(id = R.string.pref_gesture_use_single_tap_for_left_summary),
+                    color = MaterialTheme.colorScheme.outline,
+                  )
+                },
+              )
+
+              PreferenceDivider()
+
+              val useSingleTapForRight by preferences.useSingleTapForRight.collectAsState()
+              SwitchPreference(
+                modifier = Modifier.settingsSearchTarget(R.string.pref_gesture_use_single_tap_for_right_title),
+                value = useSingleTapForRight,
+                onValueChange = { preferences.useSingleTapForRight.set(it) },
+                title = { Text(text = stringResource(id = R.string.pref_gesture_use_single_tap_for_right_title)) },
+                summary = {
+                  Text(
+                    text = stringResource(id = R.string.pref_gesture_use_single_tap_for_right_summary),
+                    color = MaterialTheme.colorScheme.outline,
+                  )
+                },
+              )
+
+              PreferenceDivider()
+
               val useSingleTapForCenter by preferences.useSingleTapForCenter.collectAsState()
               SwitchPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_gesture_use_single_tap_for_center_title),

@@ -230,7 +230,9 @@ fun GestureHandler(
   val areControlsLocked by viewModel.areControlsLocked.collectAsState()
   val seekState by viewModel.seekState.collectAsState()
   val seekAmount = seekState.amount
+  val useSingleTapForLeft by gesturePreferences.useSingleTapForLeft.collectAsState()
   val useSingleTapForCenter by gesturePreferences.useSingleTapForCenter.collectAsState()
+  val useSingleTapForRight by gesturePreferences.useSingleTapForRight.collectAsState()
   val doubleTapSeekAreaWidth by gesturePreferences.doubleTapSeekAreaWidth.collectAsState()
   val centerVerticalSubtitlePositionGesture by gesturePreferences.centerVerticalSubtitlePositionGesture.collectAsState()
   val enableCenterSwipeUpGesture by gesturePreferences.enableCenterSwipeUpGesture.collectAsState()
@@ -373,6 +375,8 @@ fun GestureHandler(
       if (anyPanelShown && !allowGesturesInPanels) {
         if (panelShown != Panels.None) viewModel.panelShown.update { Panels.None }
         if (externalPanelShown) onDismissExternalPanel()
+        // The tap only closed the panel; the controls stay hidden behind it.
+        if (!areControlsLocked) return
       }
       if (areControlsLocked) {
         viewModel.showControls()
@@ -451,6 +455,8 @@ fun GestureHandler(
           leftDoubleTapAction,
           centerDoubleTapAction,
           rightDoubleTapAction,
+          useSingleTapForLeft,
+          useSingleTapForRight,
         ) {
           // Isolated double-tap detection that doesn't interfere with other gestures
           if (isVerticalGestureActive) return@pointerInput
@@ -529,8 +535,12 @@ fun GestureHandler(
                       positionChange < doubleTapSlopPx &&
                       tapCount == 1
 
-                  if (isDoubleTap && !areControlsLocked) {
-                    // Valid double-tap detected
+                  // A side set to single tap acts on the first tap, and keeps acting on each tap after it
+                  // (mpvRx f1896790). Controls are then toggled from the center.
+                  val singleTapActs =
+                    (region == "left" && useSingleTapForLeft) || (region == "right" && useSingleTapForRight)
+                  if ((isDoubleTap || singleTapActs) && !areControlsLocked) {
+                    // Valid double-tap (or single-tap side) detected
                     tapCount = 2
                     lastTapTime = downTime
                     lastTapPosition = downPosition

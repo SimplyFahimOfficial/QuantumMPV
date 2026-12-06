@@ -259,9 +259,20 @@ fun PlaylistSheet(
   isSwipeActive: Boolean = false,
   swipeOffset: Float = 0f,
   isAudioOnly: Boolean = false,
+  sleepTimerRemaining: Int = 0,
+  /** Set for music: the queue is where a listener looks for "stop after a while" (mpvRx 7770c641). */
+  onStartSleepTimer: ((Int) -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
   val configuration = LocalConfiguration.current
+  var showSleepTimer by remember { mutableStateOf(false) }
+  if (showSleepTimer && onStartSleepTimer != null) {
+    TimePickerDialog(
+      remainingTime = sleepTimerRemaining,
+      onDismissRequest = { showSleepTimer = false },
+      onTimeSelect = onStartSleepTimer,
+    )
+  }
   val thumbnailRepository = koinInject<ThumbnailRepository>()
 
   val accentColor = MaterialTheme.colorScheme.primary
@@ -413,6 +424,17 @@ fun PlaylistSheet(
                 contentDescription = stringResource(R.string.save_queue_as_playlist),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
               )
+            }
+
+            if (onStartSleepTimer != null) {
+              IconButton(onClick = { showSleepTimer = true }) {
+                Icon(
+                  imageVector = Icons.RoundedFilled.Timer,
+                  contentDescription = stringResource(R.string.timer_title),
+                  tint =
+                    if (sleepTimerRemaining > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
             }
 
             // Toggle button for list/grid view (only in landscape)

@@ -559,6 +559,8 @@ fun PlayerSheets(
           isM3UPlaylist = isM3U,
           playerPreferences = playerPreferences,
           isSwipeActive = isPlaylistSwipeActive,
+          sleepTimerRemaining = sleepTimerTimeRemaining,
+          onStartSleepTimer = if (isAudioOnly) onStartSleepTimer else null,
           swipeOffset = playlistSwipeOffset,
           isAudioOnly = isAudioOnly,
         )

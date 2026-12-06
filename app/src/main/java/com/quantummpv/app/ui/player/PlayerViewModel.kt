@@ -1677,6 +1677,21 @@ val isBrightnessSliderShown = MutableStateFlow(false)
 
   // Timer
   private var timerJob: Job? = null
+
+  // Null follows the media (music player for audio); true or false is the layout the user switched to,
+  // kept until the next file is opened from outside the player.
+  private val _playerPresentation = MutableStateFlow<Boolean?>(null)
+  val playerPresentation: StateFlow<Boolean?> = _playerPresentation.asStateFlow()
+
+  fun setAudioPlayerPresentation(audio: Boolean) {
+    _playerPresentation.value = audio
+    showControls()
+  }
+
+  fun resetPlayerPresentation() {
+    _playerPresentation.value = null
+  }
+
   private val _remainingTime = MutableStateFlow(0)
   val remainingTime: StateFlow<Int> = _remainingTime.asStateFlow()
 

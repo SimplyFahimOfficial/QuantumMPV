@@ -992,16 +992,17 @@ class PlayerActivity :
   }
 
   private fun handleBackPress() {
-    // Dismiss overlays first
+    // Dismiss overlays first; touch devices keep the controls hidden after closing one (mpvRx 4a71b84e),
+    // a TV remote needs them back as a focus target.
     if (viewModel.sheetShown.value != Sheets.None) {
       viewModel.sheetShown.update { Sheets.None }
-      viewModel.showControls()
+      if (isTelevision) viewModel.showControls()
       return
     }
 
     if (viewModel.panelShown.value != Panels.None) {
       viewModel.panelShown.update { Panels.None }
-      viewModel.showControls()
+      if (isTelevision) viewModel.showControls()
       return
     }
 
@@ -5586,6 +5587,7 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
     val previouslyLoadedTorrentFileIndex = this.intent.getIntExtra("torrent_file_index", -1)
     val previousItemWasReady = isReady
 
+    viewModel.resetPlayerPresentation()
     setIntent(intent)
     applyInitialVideoOrientation(intent)
     applyPlaybackBrightnessPolicy(isAudio = isCurrentMediaKnownAudio())

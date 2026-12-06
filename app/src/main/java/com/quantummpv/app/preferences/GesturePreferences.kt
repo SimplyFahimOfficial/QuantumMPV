@@ -23,7 +23,9 @@ class GesturePreferences(
   val leftSingleActionGesture = preferenceStore.getEnum("left_double_tap_gesture", SingleActionGesture.Seek)
   val centerSingleActionGesture = preferenceStore.getEnum("center_drag_gesture", SingleActionGesture.PlayPause)
   val rightSingleActionGesture = preferenceStore.getEnum("right_drag_gesture", SingleActionGesture.Seek)
+  val useSingleTapForLeft = preferenceStore.getBoolean("use_single_tap_for_left", false)
   val useSingleTapForCenter = preferenceStore.getBoolean("use_single_tap_for_center", false)
+  val useSingleTapForRight = preferenceStore.getBoolean("use_single_tap_for_right", false)
 
   // Classic tap timing: every single tap waits for a possible double tap, even where double tap does nothing.
   val waitForDoubleTapEverywhere = preferenceStore.getBoolean("wait_for_double_tap_everywhere", false)

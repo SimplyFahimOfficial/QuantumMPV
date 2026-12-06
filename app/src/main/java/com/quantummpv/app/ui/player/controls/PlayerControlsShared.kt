@@ -781,6 +781,16 @@ fun renderPlayerButton(
         )
       }
 
+      PlayerButton.SWITCH_PLAYER_LAYOUT -> {
+        ControlsButton(
+          icon = button.icon,
+          onClick = { viewModel.setAudioPlayerPresentation(true) },
+          title = stringResource(R.string.player_switch_to_audio),
+          color = if (hideBackground) controlColor else MaterialTheme.colorScheme.onSurface,
+          modifier = Modifier.size(buttonSize),
+        )
+      }
+
       PlayerButton.SCOPES -> {
         val scopeState by viewModel.mediaScopesUiState.collectAsState()
         ControlsButton(

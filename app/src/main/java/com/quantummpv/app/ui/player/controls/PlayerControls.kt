@@ -85,6 +85,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -108,7 +109,10 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.constraintlayout.compose.ConstraintLayout
 import androidx.constraintlayout.compose.Dimension
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.quantummpv.app.R
 import com.quantummpv.app.domain.torrent.TorrentStreamingState
@@ -358,11 +362,13 @@ fun PlayerControls(
   val isAmbientEnabled by viewModel.isAmbientEnabled.collectAsState()
   val backgroundPlaybackEnabled by audioPreferences.backgroundPlayback.collectAsState()
 
-  val onOpenSheet: (Sheets) -> Unit = remember(viewModel) {
+  // Closing a sheet or panel leaves the controls hidden on touch devices; a TV remote needs them back
+  // to keep a focus target (mpvRx 4a71b84e).
+  val onOpenSheet: (Sheets) -> Unit = remember(viewModel, isTelevision) {
     {
       viewModel.sheetShown.update { _ -> it }
       if (it == Sheets.None) {
-        viewModel.showControls()
+        if (isTelevision) viewModel.showControls()
       } else {
         viewModel.hideControls()
         viewModel.panelShown.update { Panels.None }
@@ -370,11 +376,11 @@ fun PlayerControls(
     }
   }
 
-  val onOpenPanel: (Panels) -> Unit = remember(viewModel) {
+  val onOpenPanel: (Panels) -> Unit = remember(viewModel, isTelevision) {
     {
       viewModel.panelShown.update { _ -> it }
       if (it == Panels.None) {
-        viewModel.showControls()
+        if (isTelevision) viewModel.showControls()
       } else {
         viewModel.hideControls()
         viewModel.sheetShown.update { Sheets.None }
@@ -385,13 +391,15 @@ fun PlayerControls(
   val isAudioOnly by viewModel.isAudioOnly.collectAsState()
   val activity = LocalActivity.current as? PlayerActivity
   val currentPlaybackItem = playbackQueue.currentItem
-  val useAudioPlayer =
+  val defaultAudioPlayer =
     when (currentPlaybackItem?.declaredMediaKind()) {
       null -> activity?.isCurrentMediaKnownAudio() == true
       DeclaredPlaybackMediaKind.VIDEO -> false
       DeclaredPlaybackMediaKind.AUDIO -> true
       DeclaredPlaybackMediaKind.UNKNOWN -> isAudioOnly || activity?.isCurrentMediaKnownAudio() == true
     }
+  val playerPresentation by viewModel.playerPresentation.collectAsState()
+  val useAudioPlayer = playerPresentation ?: defaultAudioPlayer
   if (useAudioPlayer) {
     val rawMediaTitle by PlaybackSession.propString["media-title"].collectAsState()
     val queuedTitle =
@@ -417,6 +425,7 @@ fun PlayerControls(
         onBackPress = onBackPress,
         onOpenSheet = onOpenSheet,
         onOpenPanel = onOpenPanel,
+        onSwitchToVideo = { viewModel.setAudioPlayerPresentation(false) },
       )
 
       PlayerSheets(
@@ -474,12 +483,18 @@ fun PlayerControls(
   val rawMediaTitle by PlaybackSession.propString["media-title"].collectAsState()
   val queuedTitle =
     playbackQueue.currentItem?.title?.takeIf { playbackQueue.isExplicitQueue && it.isNotBlank() }
-  val mediaTitle =
+  val defaultMediaTitle =
     remember(queuedTitle, rawMediaTitle, playerActivity) {
       queuedTitle
         ?: playerActivity.getTitleForControls().takeIf { it.isNotBlank() }
         ?: rawMediaTitle
     }
+  // A `title=` set in mpv.conf replaces the title bar text, expanded by mpv (mpvRx 3f6397ee).
+  val hasLoadedVideo =
+    playbackSessionState.phase == PlaybackPhase.READY || playbackSessionState.phase == PlaybackPhase.BACKGROUND
+  val configuredTitle =
+    if (hasLoadedVideo) rememberConfiguredVideoTitle(playbackSessionState.generation, controlsShown) else null
+  val mediaTitle = configuredTitle ?: defaultMediaTitle
 
   val topRightControlsPref by appearancePreferences.topRightControls.collectAsState()
   val bottomRightControlsPref by appearancePreferences.bottomRightControls.collectAsState()
@@ -546,7 +561,7 @@ fun PlayerControls(
       isPlayerDrawerShown = visible
       if (visible) {
         viewModel.hideControls()
-      } else if (viewModel.sheetShown.value == Sheets.None && viewModel.panelShown.value == Panels.None) {
+      } else if (isTelevision && viewModel.sheetShown.value == Sheets.None && viewModel.panelShown.value == Panels.None) {
         viewModel.showControls()
       }
     }
@@ -603,6 +618,11 @@ fun PlayerControls(
     animationSpec = transparentOverlaySpec,
     label = "controls_transparent_overlay",
   )
+
+  // An audio file shown in the video layout has no picture of its own; show its artwork behind the controls.
+  if (defaultAudioPlayer) {
+    key(playbackSessionState.generation) { AudioArtworkVideoBackground(currentPlaybackItem) }
+  }
 
   GestureHandler(
     viewModel = viewModel,
@@ -2288,6 +2308,63 @@ private data class ProcessMemorySnapshot(
   val javaHeapMaxBytes: Long,
   val nativeHeapBytes: Long,
 )
+
+@Composable
+private fun AudioArtworkVideoBackground(item: com.quantummpv.app.ui.player.PlaybackItem?) {
+  val path by PlaybackSession.propString["path"].collectAsStateWithLifecycle()
+  val source = item?.originalUri?.takeIf { it.isNotBlank() } ?: path
+  val artwork = rememberAudioAlbumArt(source, item?.artworkUri?.takeIf { it.isNotBlank() })
+  Box(
+    modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer),
+    contentAlignment = Alignment.Center,
+  ) {
+    if (artwork != null) {
+      androidx.compose.foundation.Image(
+        bitmap = remember(artwork) { artwork.asImageBitmap() },
+        contentDescription = null,
+        contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+        modifier = Modifier.fillMaxSize(),
+      )
+    } else {
+      Icon(
+        imageVector = Icons.RoundedFilled.Audiotrack,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.size(96.dp),
+      )
+    }
+  }
+}
+
+/**
+ * The mpv `title` option when the user changed it from mpv's default, expanded with `expand-text`.
+ * Templates can reference live properties, so it refreshes once a second, and only while visible.
+ */
+@Composable
+private fun rememberConfiguredVideoTitle(
+  playbackGeneration: Long,
+  visible: Boolean,
+): String? {
+  val format by PlaybackSession.propString["options/title"].collectAsStateWithLifecycle()
+  val defaultFormat by PlaybackSession.propString["option-info/title/default-value"].collectAsStateWithLifecycle()
+  val customFormat = format?.takeUnless { it.isBlank() || it == defaultFormat } ?: return null
+  if ('$' !in customFormat) return customFormat
+
+  val lifecycleOwner = LocalLifecycleOwner.current
+  var expandedTitle by remember(playbackGeneration, customFormat) { mutableStateOf<String?>(null) }
+  LaunchedEffect(lifecycleOwner, playbackGeneration, customFormat, visible) {
+    if (!visible) return@LaunchedEffect
+    lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+      while (PlaybackSession.state.value.generation == playbackGeneration) {
+        val title = withContext(Dispatchers.IO) { PlaybackSession.commandNode("expand-text", customFormat)?.asString() }
+        if (PlaybackSession.state.value.generation != playbackGeneration) break
+        expandedTitle = title ?: break
+        delay(1_000)
+      }
+    }
+  }
+  return expandedTitle
+}
 
 private fun readProcessMemorySnapshot(): ProcessMemorySnapshot {
   val runtime = Runtime.getRuntime()

@@ -145,6 +145,7 @@ import com.quantummpv.app.ui.browser.music.MatroskaAudioTagReader
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
 import com.quantummpv.app.ui.player.Panels
+import com.quantummpv.app.ui.player.PlaybackQueueReducer
 import com.quantummpv.app.ui.player.PlaybackSession
 import com.quantummpv.app.ui.player.PlayerActivity
 import com.quantummpv.app.ui.player.PlayerViewModel
@@ -335,7 +336,7 @@ private fun rememberAudioPresentationMetadata(
 }
 
 @Composable
-private fun rememberAudioAlbumArt(
+internal fun rememberAudioAlbumArt(
   pathOrUri: String?,
   artworkUri: String? = null,
 ): Bitmap? = rememberAudioPresentationMetadata(pathOrUri, artworkUri)?.artwork
@@ -599,6 +600,7 @@ fun AudioPlayerControls(
   onBackPress: () -> Unit,
   onOpenSheet: (Sheets) -> Unit,
   onOpenPanel: (Panels) -> Unit,
+  onSwitchToVideo: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val speedConfigOwned = isMpvOptionOwnedByConfig("speed")
@@ -613,9 +615,11 @@ fun AudioPlayerControls(
   val currentItem = playbackState.currentItem ?: queueState.currentItem
   val playlistItems by viewModel.playlistItems.collectAsState()
   val isAudioOnly by viewModel.isAudioOnly.collectAsState()
+  val switchedToAudio = viewModel.playerPresentation.collectAsState().value == true
+  // A video the user switched to the music player stays in its own queue.
   val filteredPlaylist =
-    remember(playlistItems, isAudioOnly) {
-      if (isAudioOnly) playlistItems else playlistItems.filter { it.isAudio }
+    remember(playlistItems, isAudioOnly, switchedToAudio) {
+      if (isAudioOnly || switchedToAudio) playlistItems else playlistItems.filter { it.isAudio }
     }
 
   var showInPlaceLyrics by rememberSaveable { mutableStateOf(false) }
@@ -1124,6 +1128,14 @@ fun AudioPlayerControls(
           modifier = Modifier.align(Alignment.CenterEnd),
           verticalAlignment = Alignment.CenterVertically,
         ) {
+          ReactiveIconButton(onClick = onSwitchToVideo) {
+            Icon(
+              imageVector = Icons.RoundedFilled.Movie,
+              contentDescription = stringResource(R.string.player_switch_to_video),
+              tint = MaterialTheme.colorScheme.onSurface,
+              modifier = Modifier.size(26.dp),
+            )
+          }
           ReactiveIconButton(onClick = { onOpenSheet(Sheets.AudioProperties) }) {
             Icon(
               imageVector = Icons.RoundedFilled.Info,
@@ -1677,7 +1689,11 @@ fun AudioPlayerControls(
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        ReactiveIconButton(onClick = { viewModel.playPrevious() }, enabled = playlistModeEnabled) {
+        // The queue's own ends (repeat and shuffle included) decide; matches the artwork swipe (mpvRx 92d004d9).
+        ReactiveIconButton(
+          onClick = { viewModel.playPrevious() },
+          enabled = playlistModeEnabled && remember(queueState) { PlaybackQueueReducer.hasPrevious(queueState) },
+        ) {
           Icon(
             imageVector = Icons.RoundedFilled.SkipPrevious,
             contentDescription = androidx.compose.ui.res.stringResource(com.quantummpv.app.R.string.pref_gesture_media_previous),
@@ -1726,7 +1742,10 @@ fun AudioPlayerControls(
             modifier = Modifier.size(34.dp),
           )
         }
-        ReactiveIconButton(onClick = { viewModel.playNext() }, enabled = playlistModeEnabled) {
+        ReactiveIconButton(
+          onClick = { viewModel.playNext() },
+          enabled = playlistModeEnabled && remember(queueState) { PlaybackQueueReducer.hasNext(queueState) },
+        ) {
           Icon(
             imageVector = Icons.RoundedFilled.SkipNext,
             contentDescription = androidx.compose.ui.res.stringResource(com.quantummpv.app.R.string.pref_gesture_media_next),
