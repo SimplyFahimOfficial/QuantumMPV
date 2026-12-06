@@ -28,7 +28,9 @@ import com.quantummpv.app.ui.player.PlaybackIdentity
 import com.quantummpv.app.utils.media.MediaLibraryEvents
 import com.quantummpv.app.utils.media.MetadataRetrieval
 import com.quantummpv.app.utils.media.PlaybackStateEvents
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -57,12 +59,19 @@ class MediaLibraryViewModel(
 
   private val tag = "MediaLibraryViewModel"
 
+  private var loadJob: Job? = null
+
   init {
-    loadData()
-    // A file found missing when opening it (MediaUtils.startPlayer) refreshes the list.
-    viewModelScope.launch(Dispatchers.IO) {
-      MediaLibraryEvents.changes.collectLatest { loadData() }
+    // Subscribed before the first load so a change during that scan is not missed. A file found
+    // missing when opening it (MediaUtils.startPlayer) refreshes the list too.
+    viewModelScope.launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) {
+      MediaLibraryEvents.changes.collect {
+        // New folders are invisible to a warm folder cache.
+        MediaFileRepository.invalidateFolderCache()
+        loadData()
+      }
     }
+    loadData()
     viewModelScope.launch(Dispatchers.IO) {
       PlaybackStateEvents.changes.collectLatest { mediaIdentifier ->
         if (_videos.value.isNotEmpty()) updatePlaybackInfo(mediaIdentifier)
@@ -70,8 +79,11 @@ class MediaLibraryViewModel(
     }
   }
 
+  /** One scan at a time: a newer request cancels the one still running. */
+  @Synchronized
   private fun loadData() {
-    viewModelScope.launch(Dispatchers.IO) {
+    loadJob?.cancel()
+    loadJob = viewModelScope.launch(Dispatchers.IO) {
       try {
         _isLoading.value = true
         var videoList =
@@ -92,10 +104,13 @@ class MediaLibraryViewModel(
 
         _videos.value = videoList
         loadPlaybackInfo(videoList)
+      } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
       } catch (e: Exception) {
         Log.e(tag, "Error loading media library videos", e)
       } finally {
-        _isLoading.value = false
+        // A superseded scan must not clear the spinner of the scan that replaced it.
+        if (loadJob === coroutineContext[Job]) _isLoading.value = false
       }
     }
   }

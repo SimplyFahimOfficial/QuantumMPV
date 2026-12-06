@@ -142,8 +142,11 @@ object CopyPasteOps {
         if (videos.isEmpty()) {
           return@withContext Result.failure(IllegalArgumentException("No files to copy"))
         }
-        val space = spaceRequirement(videos, destinationPath, OperationType.Copy)
-        if (!space.fits) return@withContext notEnoughSpace(context, space)
+        // Direct operations check the files they will actually copy, after filtering, below.
+        if (!canUseDirectFileOperations()) {
+          val space = spaceRequirement(videos, destinationPath, OperationType.Copy)
+          if (!space.fits) return@withContext notEnoughSpace(context, space)
+        }
 
         val copiedFilePaths =
           if (canUseDirectFileOperations()) {
@@ -176,6 +179,8 @@ object CopyPasteOps {
                 IllegalArgumentException("No valid files to copy"),
               )
             }
+            val space = spaceRequirement(validVideos, destinationPath, OperationType.Copy)
+            if (!space.fits) return@withContext notEnoughSpace(context, space)
 
             val totalBytes = validVideos.sumOf { it.size }
 
@@ -216,8 +221,11 @@ object CopyPasteOps {
         if (videos.isEmpty()) {
           return@withContext Result.failure(IllegalArgumentException("No files to move"))
         }
-        val space = spaceRequirement(videos, destinationPath, OperationType.Move)
-        if (!space.fits) return@withContext notEnoughSpace(context, space)
+        // Direct operations check the files they will actually move, after filtering, below.
+        if (!canUseDirectFileOperations()) {
+          val space = spaceRequirement(videos, destinationPath, OperationType.Move)
+          if (!space.fits) return@withContext notEnoughSpace(context, space)
+        }
 
         val movedFilePaths =
           if (canUseDirectFileOperations()) {
@@ -250,6 +258,8 @@ object CopyPasteOps {
                 IllegalArgumentException("No valid files to move"),
               )
             }
+            val space = spaceRequirement(validVideos, destinationPath, OperationType.Move)
+            if (!space.fits) return@withContext notEnoughSpace(context, space)
 
             // Check available disk space (only needed if move crosses filesystems)
             val totalBytes = validVideos.sumOf { it.size }
@@ -739,8 +749,6 @@ object CopyPasteOps {
       videos.sumOf { video ->
         val source = File(video.path)
         when {
-          // A direct operation skips a source that is gone, so it needs no space.
-          canUseDirectFileOperations() && !source.exists() -> 0L
           source.parent == destinationPath -> 0L
           renameDevice != null && deviceId(source) == renameDevice -> 0L
           else -> video.size.coerceAtLeast(0L)

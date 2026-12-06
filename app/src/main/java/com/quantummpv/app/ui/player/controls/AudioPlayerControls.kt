@@ -523,6 +523,13 @@ private fun AudioSpectrumCaptureEffect(
   // Nothing draws the spectrum while the player is in the background, so stop capturing (mpvRx 1ab3ef3d).
   val visible =
     LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.STARTED)
+  // A grant made in system settings applies on return, without asking again.
+  LaunchedEffect(visible) {
+    if (visible) {
+      hasRecordPermission =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+    }
+  }
 
   DisposableEffect(enabled, hasRecordPermission, features, visible) {
     val analyzer = if (enabled && hasRecordPermission && visible) AudioSpectrumAnalyzer(features) else null

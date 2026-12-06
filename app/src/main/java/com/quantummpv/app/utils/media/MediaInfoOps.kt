@@ -538,7 +538,7 @@ object MediaInfoOps {
       "ssa" in mime || "ass" in mime -> "ASS"
       "pgs" in mime || "hdmv" in mime -> "PGS"
       "vtt" in mime -> "VTT"
-      "tx3g" in mime || "quicktime-text" in mime -> "TX3G"
+      "tx3g" in mime || "quicktime-text" in mime || mime == "text/3gpp-tt" -> "TX3G"
       else -> "TEXT"
     }
 
@@ -550,7 +550,8 @@ object MediaInfoOps {
     val base = extractRetrieverMetadata(context, uri) ?: VideoMetadata(0L, 0L, 0, 0, 0f, false)
     val size = runCatching { context.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } }.getOrNull() ?: 0L
     var result = base.copy(sizeBytes = size.coerceAtLeast(0L))
-    runCatching {
+    // An extractor failure fails the whole probe, so a result missing codec or subtitles is never cached.
+    run {
       val extractor = MediaExtractor()
       try {
         extractor.setDataSource(context, uri, null)
