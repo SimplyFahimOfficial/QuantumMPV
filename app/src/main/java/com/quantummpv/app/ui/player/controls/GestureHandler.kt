@@ -218,6 +218,9 @@ fun GestureHandler(
   val panelShown by viewModel.panelShown.collectAsState()
   val anyPanelShown = panelShown != Panels.None || externalPanelShown
   val allowGesturesInPanels by playerPreferences.allowGesturesInPanels.collectAsState()
+  // The tap pointer block outlives compositions; it must read the panel state of the moment.
+  val currentAnyPanelShown by rememberUpdatedState(anyPanelShown)
+  val currentAllowGesturesInPanels by rememberUpdatedState(allowGesturesInPanels)
   // Subtitle tuning leaves the uncovered video seekable, so the change can be checked against other lines
   // (mpvRx 0a53cf61). A tap still closes the panel unless the preference allows gestures in panels.
   val subtitlePanelShown = panelShown == Panels.SubtitleDelay || panelShown == Panels.SubtitleSettings
@@ -540,7 +543,7 @@ fun GestureHandler(
                   // With a panel up and gestures in panels off, the tap only closes the panel, as any tap does.
                   val singleTapActs =
                     ((region == "left" && useSingleTapForLeft) || (region == "right" && useSingleTapForRight)) &&
-                      (!anyPanelShown || allowGesturesInPanels)
+                      (!currentAnyPanelShown || currentAllowGesturesInPanels)
                   if ((isDoubleTap || singleTapActs) && !areControlsLocked) {
                     // Valid double-tap (or single-tap side) detected
                     if (!isDoubleTap) {

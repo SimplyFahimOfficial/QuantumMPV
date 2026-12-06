@@ -40,6 +40,7 @@ class DlnaClient(
     private const val MAX_ITEMS = 50_000
     private const val MAX_METADATA_ENTRIES = 4096
     private val soapType = "text/xml; charset=utf-8".toMediaType()
+    private val strayPercent = Regex("%(?![0-9A-Fa-f]{2})")
     private val contentRange = Regex("bytes\\s+(\\d+)-(\\d+)/(\\d+|\\*)", RegexOption.IGNORE_CASE)
 
     // OkHttp redirects stay off; DlnaRedirects follows only same-host ones, so a device cannot move the session elsewhere.
@@ -59,7 +60,7 @@ class DlnaClient(
   @Volatile private var device: DlnaDevice? = null
   private val metadata = LruCache<String, DlnaEntry>(MAX_METADATA_ENTRIES)
 
-  private fun descriptionUrl(): HttpUrl {
+  internal fun descriptionUrl(): HttpUrl {
     val builder =
       HttpUrl
         .Builder()
@@ -71,8 +72,9 @@ class DlnaClient(
             .removeSuffix("]"),
         ).port(connection.port)
     // Keeps a trailing slash: /description/ and /description are different documents.
-    // Encoded form, so an escaped "/" stays inside its segment; anything unescaped is encoded here.
-    builder.addEncodedPathSegments(connection.path.trim().trimStart('/'))
+    // Taken as already encoded, so a discovered "%2F" stays inside its segment. OkHttp still encodes
+    // characters a URL cannot hold (space, brackets); a typed "%" that starts no escape is encoded here.
+    builder.addEncodedPathSegments(connection.path.trim().trimStart('/').replace(strayPercent, "%25"))
     return builder.build()
   }
 

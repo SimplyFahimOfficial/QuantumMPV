@@ -74,4 +74,16 @@ class DlnaClientRedirectTest {
       assertEquals(listOf("/desc/", "/real.xml"), origin.paths)
     }
   }
+
+  @Test
+  fun typedAndDiscoveredDescriptionPathsBothBecomeValidUrls() {
+    fun url(path: String) =
+      DlnaClient(NetworkConnection(name = "t", protocol = NetworkProtocol.DLNA, host = "nas", port = 8200, path = path))
+        .descriptionUrl()
+        .encodedPath
+    assertEquals("/My%20Server/desc.xml", url("/My Server/desc.xml"))
+    assertEquals("/a%2Fb/desc.xml", url("/a%2Fb/desc.xml"))
+    assertEquals("/desc/", url("/desc/"))
+    assertEquals("/100%25/x.xml", url("/100%/x.xml"))
+  }
 }

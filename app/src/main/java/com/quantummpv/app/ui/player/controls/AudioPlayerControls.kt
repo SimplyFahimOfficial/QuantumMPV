@@ -623,7 +623,8 @@ fun AudioPlayerControls(
     when (currentItem?.declaredMediaKind()) {
       DeclaredPlaybackMediaKind.AUDIO -> true
       DeclaredPlaybackMediaKind.VIDEO -> false
-      else -> isAudioOnly || !switchedToAudio
+      // Undeclared media follows mpv's track decision, as the notification's favourite button does.
+      else -> isAudioOnly
     }
   // A video the user switched to the music player stays in its own queue.
   val filteredPlaylist =
@@ -976,7 +977,7 @@ fun AudioPlayerControls(
     }
   }
 
-  val isCurrentTrackFavoriteLocal by remember(activeTrackPath, mediaPath) {
+  val isCurrentTrackFavoriteLocal by remember(activeTrackPath, mediaPath, favouriteAsAudio) {
     playlistRepository.observeIsFavorite((mediaPath?.takeIf { it.isNotBlank() } ?: activeTrackPath).orEmpty(), isAudio = favouriteAsAudio)
   }.collectAsState(initial = false)
 
