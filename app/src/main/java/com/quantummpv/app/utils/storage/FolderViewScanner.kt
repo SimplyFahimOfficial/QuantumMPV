@@ -48,9 +48,14 @@ object FolderViewScanner {
   /**
    * Clear cache (call when media library changes)
    */
+  @Synchronized
   fun clearCache() {
+    cacheGeneration++
     folderCache = null
   }
+
+  // A scan that started before a library change must not put its older list back in the cache.
+  private var cacheGeneration = 0L
 
   /**
    * Folder metadata
@@ -103,6 +108,7 @@ object FolderViewScanner {
   ): List<VideoFolder> =
     withContext(Dispatchers.IO) {
       val now = System.currentTimeMillis()
+      val generation = synchronized(this@FolderViewScanner) { cacheGeneration }
 
       // Return cached data if still valid
       folderCache?.let { cached ->
@@ -141,8 +147,10 @@ object FolderViewScanner {
             )
           }.sortedBy { it.name.lowercase(Locale.getDefault()) }
 
-      // Update cache
-      folderCache = FolderCache(result, now, options.cacheKey)
+      // Update cache, unless the library changed while this scan ran.
+      synchronized(this@FolderViewScanner) {
+        if (generation == cacheGeneration) folderCache = FolderCache(result, now, options.cacheKey)
+      }
 
       result
     }

@@ -22,6 +22,7 @@ class FolderCacheFormatTest {
     assertEquals(listOf(VideoFolder("1", "A", "/a", 2, 3, 4, 5)), parse("1::A::/a::2::3::4::5"))
     // An old entry whose name holds "::" splits into 8 parts; it must not become another folder.
     assertEquals(emptyList<VideoFolder>(), parse("1::Show::S1::/a::2::3::4::5"))
-    assertEquals(emptyList<VideoFolder>(), parse(FolderListViewModel.serializeFoldersToJson(listOf(VideoFolder("1", "a::b", "/a", 1)))))
+    // A current entry whose flag slot holds something else is not trusted either.
+    assertEquals(emptyList<VideoFolder>(), parse("1::A::/a::2::3::4::5::maybe"))
   }
 }

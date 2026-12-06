@@ -624,8 +624,9 @@ fun AudioPlayerControls(
     when (currentItem?.declaredMediaKind()) {
       DeclaredPlaybackMediaKind.AUDIO -> true
       DeclaredPlaybackMediaKind.VIDEO -> false
-      // Undeclared media follows mpv's track decision, as the notification's favourite button does.
-      else -> isAudioOnly
+      // Undeclared media: mpv's track decision once it has one; until then the music layout itself
+      // is the audio evidence (extension or mpv), unless the user switched a video into it.
+      else -> isAudioOnly || !switchedToAudio
     }
   // A video the user switched to the music player stays in its own queue.
   val filteredPlaylist =

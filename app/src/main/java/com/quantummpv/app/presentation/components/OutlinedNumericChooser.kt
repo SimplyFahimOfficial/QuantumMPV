@@ -163,7 +163,8 @@ fun OutlinedNumericChooser(
       onValueChange = { newValue ->
         valueString = newValue
         val parsed = normalizeNumericInput(newValue, symbols).toFloatOrNull()?.takeIf { it.isFinite() }
-        if (newValue.isBlank()) onChange(0f) else parsed?.let(onChange)
+        // A field left with only a bidi mark (Arabic minus formatting) counts as cleared.
+        if (normalizeNumericInput(newValue, symbols).isBlank()) onChange(0f) else parsed?.let(onChange)
       },
       isError = invalidInput || shownValue > max || shownValue < min,
       supportingText = {

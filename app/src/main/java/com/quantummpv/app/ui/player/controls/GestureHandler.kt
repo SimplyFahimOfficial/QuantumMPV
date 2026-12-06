@@ -375,7 +375,7 @@ fun GestureHandler(
     if (useSingleTapForCenter && region == "center") {
       viewModel.handleCenterSingleTap()
     } else {
-      if (anyPanelShown && !allowGesturesInPanels) {
+      if (currentAnyPanelShown && !currentAllowGesturesInPanels) {
         if (panelShown != Panels.None) viewModel.panelShown.update { Panels.None }
         if (externalPanelShown) onDismissExternalPanel()
         // The tap only closed the panel; the controls stay hidden behind it.
@@ -588,6 +588,9 @@ fun GestureHandler(
                         viewModel.handleCenterDoubleTap()
                       }
                     }
+                    // An immediate side seek is not a double-tap sequence; leaving the flag set would
+                    // swallow a center tap made while its feedback is still on screen.
+                    if (!isDoubleTap) isDoubleTapSeeking = false
                   } else if (isMultiTapContinuation && isDoubleTapSeeking) {
                     // Continue multi-tap seeking
                     tapCount++

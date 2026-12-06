@@ -83,10 +83,11 @@ class MediaLibraryViewModel(
   @Synchronized
   private fun loadData() {
     loadJob?.cancel()
+    // Set here, under the lock, so only the current scan can clear it.
+    _isLoading.value = true
     // Stored before it starts, so a scan that finishes at once still sees itself as current.
     val job = viewModelScope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
       try {
-        _isLoading.value = true
         var videoList =
           MediaFileRepository.getAllVideos(
             context = getApplication(),

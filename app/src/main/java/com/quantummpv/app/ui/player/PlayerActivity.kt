@@ -1513,6 +1513,7 @@ class PlayerActivity :
           val leftAudioLayout = wasAudioLayout && !isAudioOnly
           wasAudioLayout = isAudioOnly
           if (leftAudioLayout) hideSystemBarsForPlayback()
+          if (::pipHelper.isInitialized) pipHelper.updatePictureInPictureParams()
           if (isAudioOnly) {
             applyPlaybackBrightnessPolicy(isAudio = true)
             viewModel.showControls()
@@ -1550,7 +1551,7 @@ class PlayerActivity :
     pipHelper = MPVPipHelper(
       activity = this,
       mpvView = player,
-      isAudioPlayer = { viewModel.isAudioOnly.value || isCurrentMediaKnownAudio() },
+      isAudioPlayer = { isAudioLayoutShown() },
       isVideoLoaded = { isReady },
     )
   }
@@ -1712,7 +1713,8 @@ class PlayerActivity :
     PlayerLifecyclePolicy.shouldEnterPipOnNavigation(
       autoPipEnabled = playerPreferences.autoPiPOnNavigation.get(),
       mediaReady = isReady,
-      isAudioMedia = viewModel.isAudioOnly.value || isCurrentMediaKnownAudio(),
+      // The music layout never goes to PiP, even for a video the user switched into it.
+      isAudioMedia = isAudioLayoutShown(),
       isActivityUnavailable = isFinishing || isDestroyed || isUserFinishing,
       isAlreadyInPip = isInPictureInPictureMode,
     )
