@@ -15,6 +15,8 @@ import com.quantummpv.app.domain.network.NetworkFile
 import com.quantummpv.app.domain.network.NetworkPath
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.apache.commons.net.ftp.FTP
 import org.apache.commons.net.ftp.FTPClient
@@ -28,6 +30,9 @@ class FtpClient(
   private val connection: NetworkConnection,
 ) : NetworkClient {
   private var ftpClient: FTPClient? = null
+
+  // Listings change the control channel's working directory, so they must not overlap.
+  private val controlMutex = Mutex()
 
   override suspend fun connect(): Result<Unit> =
     withContext(Dispatchers.IO) {
@@ -72,6 +77,7 @@ class FtpClient(
 
   override suspend fun listFiles(path: String): Result<List<NetworkFile>> =
     withContext(Dispatchers.IO) {
+      controlMutex.withLock {
       try {
         var client = ftpClient ?: return@withContext Result.failure(IOException("Not connected"))
         if (!client.isConnected || !runCatching { client.sendNoOp() }.getOrDefault(false)) {
@@ -81,8 +87,7 @@ class FtpClient(
         }
 
         val directory = NetworkPath.from(path)
-        val rawFiles = client.listFiles(remotePath(directory))
-        ensurePositiveReply(client, "FTP directory listing failed")
+        val rawFiles = FtpListing.list(client, remotePath(directory), remotePath(NetworkPath.ROOT))
         val files =
           rawFiles.mapNotNull { file ->
             val name = file.name.takeUnless { it == "." || it == ".." } ?: return@mapNotNull null
@@ -104,14 +109,15 @@ class FtpClient(
       } catch (error: Exception) {
         Result.failure(error)
       }
+      }
     }
 
   override suspend fun getFileSize(path: String): Result<Long> =
     withContext(Dispatchers.IO) {
+      controlMutex.withLock {
       try {
         val client = ftpClient ?: return@withContext Result.failure(IOException("Not connected"))
-        val wirePath = remotePath(NetworkPath.from(path))
-        val file = client.mlistFile(wirePath) ?: client.listFiles(wirePath).firstOrNull()
+        val file = FtpListing.find(client, remotePath(NetworkPath.from(path)), remotePath(NetworkPath.ROOT))
         if (file == null || file.isDirectory || file.size < 0L) {
           Result.failure(IOException("FTP file size is unavailable"))
         } else {
@@ -121,6 +127,7 @@ class FtpClient(
         throw cancellation
       } catch (error: Exception) {
         Result.failure(error)
+      }
       }
     }
 

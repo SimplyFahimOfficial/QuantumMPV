@@ -19,10 +19,14 @@ import com.quantummpv.app.domain.network.NetworkFile
 import com.quantummpv.app.domain.network.NetworkPath
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.io.InputStream
 import java.net.URI
+import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 class SftpClient(
   private val connection: NetworkConnection,
@@ -31,6 +35,19 @@ class SftpClient(
   companion object {
     private const val CONNECT_TIMEOUT_MS = 15_000
     private const val SERVER_ALIVE_INTERVAL_MS = 15_000
+
+    // Every SFTP channel is one SSH session on the connection, and OpenSSH refuses more than
+    // MaxSessions (10 by default). Rapid seeking opened a channel per range request until the
+    // server refused new ones; past this many, a request waits for a channel to be released.
+    private const val MAX_OPEN_CHANNELS = 8
+  }
+
+  private val channelSlots = Semaphore(MAX_OPEN_CHANNELS, true)
+
+  private fun acquireChannelSlot() {
+    if (!channelSlots.tryAcquire(CONNECT_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)) {
+      throw IOException("No SFTP channel became available")
+    }
   }
 
   @Volatile
@@ -95,12 +112,14 @@ class SftpClient(
         val activeSession = requireSession()
         val directory = NetworkPath.from(path)
         val files =
-          withChannel(activeSession) { channel ->
-            channel
-              .ls(remotePath(directory))
-              .filterIsInstance<ChannelSftp.LsEntry>()
-              .filter { it.filename != "." && it.filename != ".." }
-              .mapNotNull { entry -> toNetworkFile(channel, directory, entry) }
+          runInterruptible {
+            withChannel(activeSession) { channel ->
+              channel
+                .ls(remotePath(directory))
+                .filterIsInstance<ChannelSftp.LsEntry>()
+                .filter { it.filename != "." && it.filename != ".." }
+                .mapNotNull { entry -> toNetworkFile(channel, directory, entry) }
+            }
           }
         Result.success(files)
       } catch (cancellation: CancellationException) {
@@ -115,10 +134,12 @@ class SftpClient(
       try {
         val activeSession = requireSession()
         val size =
-          withChannel(activeSession) { channel ->
-            val attrs = channel.stat(remotePath(NetworkPath.from(path)))
-            if (attrs.isDir) throw IOException("File not found or is a directory")
-            attrs.size
+          runInterruptible {
+            withChannel(activeSession) { channel ->
+              val attrs = channel.stat(remotePath(NetworkPath.from(path)))
+              if (attrs.isDir) throw IOException("File not found or is a directory")
+              attrs.size
+            }
           }
         Result.success(size)
       } catch (cancellation: CancellationException) {
@@ -135,48 +156,40 @@ class SftpClient(
     withContext(Dispatchers.IO) {
       require(offset >= 0L) { "Stream offset must not be negative" }
       var channelToClose: ChannelSftp? = null
+      var slotHeld = false
       try {
         val activeSession = requireSession()
-        // Concurrent range streams must not share one channel: ChannelSftp serializes its
-        // request pipeline, so each stream owns a channel that lives until the stream closes.
-        val channel = activeSession.openChannel("sftp") as ChannelSftp
-        channelToClose = channel
-        channel.connect(CONNECT_TIMEOUT_MS)
-        val rawStream = channel.get(remotePath(NetworkPath.from(path)), null, offset)
-        channelToClose = null
-
-        Result.success(
-          object : InputStream() {
-            private var closed = false
-
-            override fun read(): Int = rawStream.read()
-
-            override fun read(b: ByteArray): Int = rawStream.read(b)
-
-            override fun read(
-              b: ByteArray,
-              off: Int,
-              len: Int,
-            ): Int = rawStream.read(b, off, len)
-
-            override fun available(): Int = rawStream.available()
-
-            override fun close() {
-              if (closed) return
-              closed = true
-              runCatching { rawStream.close() }
-              runCatching { channel.disconnect() }
-            }
-          },
-        )
+        val stream =
+          runInterruptible {
+            acquireChannelSlot()
+            slotHeld = true
+            // Concurrent range streams must not share one channel: ChannelSftp serializes its
+            // request pipeline, so each stream owns a channel that lives until the stream closes.
+            val channel = activeSession.openChannel("sftp") as ChannelSftp
+            channelToClose = channel
+            channel.connect(CONNECT_TIMEOUT_MS)
+            val rawStream = channel.get(remotePath(NetworkPath.from(path)), null, offset)
+            channelToClose = null
+            slotHeld = false
+            SftpChannelStream(rawStream, disconnect = { channel.disconnect() }, release = { channelSlots.release() })
+          }
+        Result.success(stream)
       } catch (cancellation: CancellationException) {
-        runCatching { channelToClose?.disconnect() }
+        releaseFailedOpen(channelToClose, slotHeld)
         throw cancellation
       } catch (error: Exception) {
-        runCatching { channelToClose?.disconnect() }
+        releaseFailedOpen(channelToClose, slotHeld)
         Result.failure(error)
       }
     }
+
+  private fun releaseFailedOpen(
+    channel: ChannelSftp?,
+    slotHeld: Boolean,
+  ) {
+    runCatching { channel?.disconnect() }
+    if (slotHeld) channelSlots.release()
+  }
 
   /** Credential-free origin URI. Authenticated playback must use the loopback proxy. */
   override suspend fun getFileUri(path: String): Result<Uri> =
@@ -199,12 +212,17 @@ class SftpClient(
     session: Session,
     block: (ChannelSftp) -> T,
   ): T {
-    val channel = session.openChannel("sftp") as ChannelSftp
-    channel.connect(CONNECT_TIMEOUT_MS)
+    acquireChannelSlot()
     try {
-      return block(channel)
+      val channel = session.openChannel("sftp") as ChannelSftp
+      try {
+        channel.connect(CONNECT_TIMEOUT_MS)
+        return block(channel)
+      } finally {
+        runCatching { channel.disconnect() }
+      }
     } finally {
-      runCatching { channel.disconnect() }
+      channelSlots.release()
     }
   }
 
@@ -236,5 +254,38 @@ class SftpClient(
   private fun remotePath(path: NetworkPath): String {
     val segments = NetworkPath.from(connection.path).segments + path.segments
     return if (segments.isEmpty()) "/" else "/${segments.joinToString("/")}"
+  }
+}
+
+/**
+ * A range stream that owns its SFTP channel and channel slot until it is closed. Closing ends the
+ * channel without closing JSch's stream first: that close reads every reply still in flight and then
+ * waits for the server to confirm the file close, with no timeout, so an abandoned seek stream could
+ * block the next seek for good (mpvRx c3708c23). Ending the channel frees the server's file handle
+ * and fails a read blocked on it.
+ */
+internal class SftpChannelStream(
+  private val rawStream: InputStream,
+  private val disconnect: () -> Unit,
+  private val release: () -> Unit,
+) : InputStream() {
+  private val closed = AtomicBoolean(false)
+
+  override fun read(): Int = if (closed.get()) -1 else rawStream.read()
+
+  override fun read(b: ByteArray): Int = read(b, 0, b.size)
+
+  override fun read(
+    b: ByteArray,
+    off: Int,
+    len: Int,
+  ): Int = if (closed.get()) -1 else rawStream.read(b, off, len)
+
+  override fun available(): Int = if (closed.get()) 0 else rawStream.available()
+
+  override fun close() {
+    if (!closed.compareAndSet(false, true)) return
+    runCatching { disconnect() }
+    release()
   }
 }

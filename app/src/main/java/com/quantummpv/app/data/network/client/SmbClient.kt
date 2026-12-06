@@ -278,7 +278,8 @@ class SmbClient(
                   relativePath,
                   EnumSet.of(AccessMask.GENERIC_READ),
                   null,
-                  EnumSet.of(SMB2ShareAccess.FILE_SHARE_READ),
+                  // Read-only opens must not deny other writers: a file still being written on the server failed with a sharing violation (mpvRx c3708c23).
+                  EnumSet.allOf(SMB2ShareAccess::class.java),
                   SMB2CreateDisposition.FILE_OPEN,
                   null,
                 )
@@ -381,7 +382,8 @@ class SmbClient(
                   parseNetworkPath(path).relative,
                   EnumSet.of(AccessMask.GENERIC_READ),
                   null,
-                  EnumSet.of(SMB2ShareAccess.FILE_SHARE_READ),
+                  // Read-only opens must not deny other writers: a file still being written on the server failed with a sharing violation (mpvRx c3708c23).
+                  EnumSet.allOf(SMB2ShareAccess::class.java),
                   SMB2CreateDisposition.FILE_OPEN,
                   null,
                 )
