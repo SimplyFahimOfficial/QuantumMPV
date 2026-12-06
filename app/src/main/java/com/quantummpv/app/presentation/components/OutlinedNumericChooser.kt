@@ -12,6 +12,7 @@ package com.quantummpv.app.presentation.components
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -24,7 +25,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.quantummpv.app.R
@@ -32,6 +36,7 @@ import com.quantummpv.app.ui.icons.AppIcon
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
 import com.quantummpv.app.ui.theme.spacing
+import java.text.DecimalFormatSymbols
 
 @Composable
 fun OutlinedNumericChooser(
@@ -116,56 +121,85 @@ fun OutlinedNumericChooser(
   enabled: Boolean = true,
 ) {
   assert(max > min) { "min can't be larger than max ($min > $max)" }
+  fun format(number: Float): String =
+    valueFormatter?.invoke(number) ?: number.toString().dropLastWhile { it == '0' }.dropLastWhile { it == '.' }
+
+  var valueString by remember { mutableStateOf(format(value)) }
+  var focused by remember { mutableStateOf(false) }
+  val focusManager = LocalFocusManager.current
+  val symbols = remember { DecimalFormatSymbols.getInstance() }
+  val numericText = normalizeNumericInput(valueString, symbols)
+  val enteredValue = numericText.toFloatOrNull()?.takeIf { it.isFinite() }
+  // Text that can still become a number ("-", ".") is not an error yet (mpvRx 6e400969).
+  val invalidInput = numericText !in setOf("", "-", "+", ".", "-.", "+.") && enteredValue == null
+  val shownValue = enteredValue ?: value
+
+  LaunchedEffect(value, focused) {
+    // A property echo must not reformat what the user is still typing.
+    if (!focused) valueString = format(value)
+  }
+
+  fun changeFromButton(number: Float) {
+    valueString = format(number)
+    onChange(number)
+  }
+
   Row(
     modifier,
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.smaller),
   ) {
     RepeatingIconButton(
-      onClick = { onChange(value - step) },
+      onClick = { changeFromButton(value - step) },
       enabled = enabled,
       modifier = Modifier.size(48.dp),
     ) {
-      Icon(decreaseIcon, null)
-    }
-    var valueString by remember { mutableStateOf("$value") }
-    LaunchedEffect(value) {
-      if (valueString.isBlank() && value == 0f) return@LaunchedEffect
-      valueString =
-        valueFormatter?.invoke(value) ?: value.toString().dropLastWhile { it == '0' }.dropLastWhile { it == '.' }
+      Icon(decreaseIcon, stringResource(R.string.generic_decrease))
     }
     OutlinedTextField(
       value = valueString,
       enabled = enabled,
       label = label,
       onValueChange = { newValue ->
-        if (newValue.isBlank()) {
-          valueString = newValue
-          onChange(0f)
-        }
-        runCatching {
-          if (newValue.startsWith('.')) return@runCatching
-          val floatValue = if (newValue.trimStart() == "-") -0f else newValue.toFloat()
-          onChange(floatValue)
-          valueString = newValue
-        }
+        valueString = newValue
+        val parsed = normalizeNumericInput(newValue, symbols).toFloatOrNull()?.takeIf { it.isFinite() }
+        if (newValue.isBlank()) onChange(0f) else parsed?.let(onChange)
       },
-      isError = value > max || value < min,
+      isError = invalidInput || shownValue > max || shownValue < min,
       supportingText = {
-        if (value > max) Text(stringResource(R.string.numeric_chooser_value_too_big))
-        if (value < min) Text(stringResource(R.string.numeric_chooser_value_too_small))
+        when {
+          invalidInput -> Text(stringResource(R.string.numeric_chooser_invalid_value))
+          shownValue > max -> Text(stringResource(R.string.numeric_chooser_value_too_big))
+          shownValue < min -> Text(stringResource(R.string.numeric_chooser_value_too_small))
+        }
       },
-      modifier = Modifier.weight(1f),
+      modifier = Modifier.weight(1f).onFocusChanged { focused = it.isFocused },
       maxLines = 1,
       suffix = suffix,
-      keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+      keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+      keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
     )
     RepeatingIconButton(
-      onClick = { onChange(value + step) },
+      onClick = { changeFromButton(value + step) },
       enabled = enabled,
       modifier = Modifier.size(48.dp),
     ) {
-      Icon(increaseIcon, null)
+      Icon(increaseIcon, stringResource(R.string.generic_increase))
     }
   }
 }
+
+/** Accepts the locale's decimal separator, a comma, Unicode minus and non-ASCII digits. */
+internal fun normalizeNumericInput(
+  text: String,
+  symbols: DecimalFormatSymbols,
+): String =
+  text
+    .trim()
+    .map { character ->
+      when (character) {
+        symbols.decimalSeparator, ',' -> '.'
+        symbols.minusSign, '\u2212' -> '-'
+        else -> character.digitToIntOrNull()?.digitToChar() ?: character
+      }
+    }.joinToString("")
