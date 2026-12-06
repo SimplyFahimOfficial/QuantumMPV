@@ -25,6 +25,7 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -93,6 +94,12 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import com.quantummpv.app.ui.icons.Icon as AppSymbolIcon
 import com.quantummpv.app.ui.theme.controlColor as defaultControlColor
+
+/** Scrolls a title longer than its pill; static when the user reduces motion. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun Modifier.playerTitleMarquee(): Modifier =
+  if (AppMotion.shouldReduceMotion()) this else basicMarquee(iterations = Int.MAX_VALUE)
 
 @Composable
 fun renderPlayerButton(
@@ -190,7 +197,7 @@ fun renderPlayerButton(
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
               style = MaterialTheme.typography.bodyMedium,
-              modifier = Modifier.weight(1f, fill = false),
+              modifier = Modifier.weight(1f, fill = false).playerTitleMarquee(),
             )
             viewModel.getPlaylistInfo()?.let { playlistInfo ->
               Text(

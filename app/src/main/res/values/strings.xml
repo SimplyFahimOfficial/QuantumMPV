@@ -2989,4 +2989,6 @@
   <string name="pref_audio_passthrough_dolby">Dolby Digital (AC3, E-AC3)</string>
   <string name="pref_audio_passthrough_dolby_dts">Dolby Digital and DTS</string>
   <string name="pref_audio_passthrough_all">All, including TrueHD and DTS-HD</string>
+  <string name="file_op_not_enough_space">Not enough free space: needs %1$s, %2$s available</string>
+  <string name="toast_media_file_missing">This file no longer exists</string>
 </resources>

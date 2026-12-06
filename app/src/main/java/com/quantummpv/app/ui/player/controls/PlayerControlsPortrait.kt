@@ -130,7 +130,7 @@ fun TopPlayerControlsPortrait(
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis,
                   style = MaterialTheme.typography.bodyMedium,
-                  modifier = Modifier.weight(1f, fill = false),
+                  modifier = Modifier.weight(1f, fill = false).playerTitleMarquee(),
                 )
                 viewModel.getPlaylistInfo()?.let { playlistInfo ->
                   Text(
