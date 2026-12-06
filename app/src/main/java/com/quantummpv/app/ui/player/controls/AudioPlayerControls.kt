@@ -491,6 +491,7 @@ private fun AudioVisualizerViewport(
 @Composable
 private fun AudioSpectrumCaptureEffect(
   enabled: Boolean,
+  visualizerOn: Boolean,
   features: AudioFeatures,
 ) {
   val context = LocalContext.current
@@ -507,10 +508,16 @@ private fun AudioSpectrumCaptureEffect(
       hasRecordPermission = granted
     }
 
-  LaunchedEffect(enabled, hasRecordPermission) {
-    if (enabled && !hasRecordPermission) {
+  // Opening the player never asks. Only turning the visualizer on asks, once per tap; without the
+  // permission the visualizer stays still (mpvRx 18334573).
+  var visualizerWasOn by remember { mutableStateOf(visualizerOn) }
+  LaunchedEffect(visualizerOn) {
+    hasRecordPermission =
+      ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+    if (visualizerOn && !visualizerWasOn && !hasRecordPermission) {
       recordPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
+    visualizerWasOn = visualizerOn
   }
 
   // Nothing draws the spectrum while the player is in the background, so stop capturing (mpvRx 1ab3ef3d).
@@ -826,6 +833,7 @@ fun AudioPlayerControls(
         !isSheetOpen &&
         ((showVisualizer && !showInPlaceLyrics) ||
           (audioWavySeekbar && !isLyricsFullscreen)),
+    visualizerOn = showVisualizer,
     features = visualizerFeatures,
   )
 

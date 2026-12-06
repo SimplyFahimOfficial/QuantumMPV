@@ -112,10 +112,16 @@ object MetadataRetrieval {
           video.copy(
             duration = metadata.durationMs,
             durationFormatted = formatDuration(metadata.durationMs),
-            width = metadata.width,
-            height = metadata.height,
+            // MediaStore's size is what the library reports; a probe only fills in a missing one (mpvRx 047b18ee).
+            width = if (video.width > 0 && video.height > 0) video.width else metadata.width,
+            height = if (video.width > 0 && video.height > 0) video.height else metadata.height,
             fps = metadata.fps,
-            resolution = formatResolutionWithFps(metadata.width, metadata.height, metadata.fps),
+            resolution =
+              if (video.width > 0 && video.height > 0) {
+                formatResolutionWithFps(video.width, video.height, metadata.fps)
+              } else {
+                formatResolutionWithFps(metadata.width, metadata.height, metadata.fps)
+              },
             hasEmbeddedSubtitles = metadata.hasEmbeddedSubtitles,
             subtitleCodec = metadata.subtitleCodec,
             videoCodec = metadata.videoCodec,
@@ -199,10 +205,16 @@ object MetadataRetrieval {
           video.copy(
             duration = metadata.durationMs,
             durationFormatted = formatDuration(metadata.durationMs),
-            width = metadata.width,
-            height = metadata.height,
+            // MediaStore's size is what the library reports; a probe only fills in a missing one (mpvRx 047b18ee).
+            width = if (video.width > 0 && video.height > 0) video.width else metadata.width,
+            height = if (video.width > 0 && video.height > 0) video.height else metadata.height,
             fps = metadata.fps,
-            resolution = formatResolutionWithFps(metadata.width, metadata.height, metadata.fps),
+            resolution =
+              if (video.width > 0 && video.height > 0) {
+                formatResolutionWithFps(video.width, video.height, metadata.fps)
+              } else {
+                formatResolutionWithFps(metadata.width, metadata.height, metadata.fps)
+              },
             hasEmbeddedSubtitles = metadata.hasEmbeddedSubtitles,
             subtitleCodec = metadata.subtitleCodec,
             videoCodec = metadata.videoCodec,
