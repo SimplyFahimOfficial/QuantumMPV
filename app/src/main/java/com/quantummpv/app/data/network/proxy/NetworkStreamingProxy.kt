@@ -202,8 +202,11 @@ class NetworkStreamingProxy private constructor() :
     path: NetworkPath,
     rangeHeader: String,
   ): Response {
-    val fileSize = getFileSize(streamInfo, path)
-    if (fileSize < 0L) return upstreamFailure(headOnly)
+    val fileSize = getFileSize(streamInfo, path) ?: return upstreamFailure(headOnly)
+    // Unknown length (a DLNA live channel): no seeking, so only "bytes=0-" is served, as the whole stream.
+    if (fileSize < 0L) {
+      return if (HttpByteRange.startsAtZero(rangeHeader)) unknownLengthResponse(headOnly, streamInfo, path) else rangeNotSatisfiable(-1L)
+    }
     val range = HttpByteRange.parse(rangeHeader, fileSize) ?: return rangeNotSatisfiable(fileSize)
     val mimeType = mimeTypeFor(streamInfo, path)
 
@@ -231,10 +234,11 @@ class NetworkStreamingProxy private constructor() :
     streamInfo: StreamInfo,
     path: NetworkPath,
   ): Response {
-    val fileSize = getFileSize(streamInfo, path)
+    // A failed size probe still streams a plain GET, as before; only HEAD needs a known answer.
+    val fileSize = getFileSize(streamInfo, path) ?: if (headOnly) return upstreamFailure(headOnly) else -1L
     val mimeType = mimeTypeFor(streamInfo, path)
 
-    if (headOnly && fileSize < 0L) return upstreamFailure(headOnly)
+    if (fileSize < 0L) return unknownLengthResponse(headOnly, streamInfo, path)
     if (headOnly) {
       return HeadResponse(Response.Status.OK, mimeType, fileSize).apply {
         addHeader("Accept-Ranges", "bytes")
@@ -245,25 +249,34 @@ class NetworkStreamingProxy private constructor() :
     }
 
     val inputStream = getStream(streamInfo, path, 0L) ?: return upstreamFailure(headOnly)
-    return if (fileSize >= 0L) {
-      newFixedLengthResponse(Response.Status.OK, mimeType, inputStream, fileSize).apply {
-        addHeader("Accept-Ranges", "bytes")
-      }
-    } else {
-      newChunkedResponse(Response.Status.OK, mimeType, inputStream)
+    return newFixedLengthResponse(Response.Status.OK, mimeType, inputStream, fileSize).apply {
+      addHeader("Accept-Ranges", "bytes")
     }
   }
 
+  /** A chunked 200 with no Accept-Ranges, so the player treats the stream as unseekable. */
+  private fun unknownLengthResponse(
+    headOnly: Boolean,
+    streamInfo: StreamInfo,
+    path: NetworkPath,
+  ): Response {
+    val mimeType = mimeTypeFor(streamInfo, path)
+    if (headOnly) return newChunkedResponse(Response.Status.OK, mimeType, ByteArrayInputStream(ByteArray(0)))
+    val inputStream = getStream(streamInfo, path, 0L) ?: return upstreamFailure(headOnly)
+    return newChunkedResponse(Response.Status.OK, mimeType, inputStream)
+  }
+
+  /** The size, -1 when the server reports none (a live stream), or null when the probe failed. */
   private fun getFileSize(
     streamInfo: StreamInfo,
     path: NetworkPath,
-  ): Long {
+  ): Long? {
     streamInfo.knownSizes[path]?.let { return it }
 
     val discovered =
       awaitProxyIo {
         withConnectedClient(streamInfo) { client -> client.getFileSize(path.value) }
-      }.getOrNull() ?: -1L
+      }.getOrNull() ?: return null
 
     if (discovered >= 0L) {
       streamInfo.knownSizes.putIfAbsent(path, discovered)
@@ -432,8 +445,8 @@ class NetworkStreamingProxy private constructor() :
 
   private fun rangeNotSatisfiable(fileSize: Long): Response =
     emptyResponse(Response.Status.RANGE_NOT_SATISFIABLE, "application/octet-stream").apply {
-      addHeader("Content-Range", "bytes */$fileSize")
-      addHeader("Accept-Ranges", "bytes")
+      addHeader("Content-Range", if (fileSize < 0L) "bytes */*" else "bytes */$fileSize")
+      if (fileSize >= 0L) addHeader("Accept-Ranges", "bytes")
     }
 
   private fun notFound(headOnly: Boolean): Response =

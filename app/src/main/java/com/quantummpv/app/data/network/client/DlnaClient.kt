@@ -18,6 +18,7 @@ import com.quantummpv.app.domain.network.NetworkPath
 import com.quantummpv.app.network.SharedHttpClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -41,12 +42,13 @@ class DlnaClient(
     private val soapType = "text/xml; charset=utf-8".toMediaType()
     private val contentRange = Regex("bytes\\s+(\\d+)-(\\d+)/(\\d+|\\*)", RegexOption.IGNORE_CASE)
 
-    // Redirects stay off: a device must not move the session, or a stream, to a host the user did not enter.
+    // OkHttp redirects stay off; DlnaRedirects follows only same-host ones, so a device cannot move the session elsewhere.
     private val http by lazy {
       SharedHttpClient.derive {
         callTimeout(0, TimeUnit.SECONDS)
         followRedirects(false)
         followSslRedirects(false)
+        addInterceptor(DlnaRedirects)
       }
     }
 
@@ -86,7 +88,8 @@ class DlnaClient(
         val found =
           http.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw IOException("DLNA description failed with HTTP ${response.code}")
-            DlnaXml.description(DlnaXml.readBounded(response.body.byteStream()), location)
+            // DlnaRedirects keeps the final URL on the configured host; relative URLs resolve against it.
+            DlnaXml.description(DlnaXml.readBounded(response.body.byteStream()), response.request.url)
           }
         currentCoroutineContext().ensureActive()
         device = found
@@ -305,7 +308,7 @@ class DlnaClient(
     try {
       return getFileStreamIo(path, offset) { opened = it }
     } catch (cancelled: CancellationException) {
-      opened?.close()
+      opened?.let { stream -> withContext(NonCancellable + Dispatchers.IO) { stream.close() } }
       throw cancelled
     }
   }
@@ -341,7 +344,7 @@ class DlnaClient(
             ): Int {
               if (off < 0 || len < 0 || off > b.size - len) throw IndexOutOfBoundsException()
               if (len == 0) return 0
-              check(!closed) { "DLNA stream is closed" }
+              if (closed) throw IOException("DLNA stream is closed")
               while (true) {
                 if (remaining == 0L) {
                   val length = total

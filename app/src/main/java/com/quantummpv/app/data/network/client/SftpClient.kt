@@ -19,6 +19,7 @@ import com.quantummpv.app.domain.network.NetworkFile
 import com.quantummpv.app.domain.network.NetworkPath
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -201,8 +202,9 @@ class SftpClient(
         }
       }
     } catch (cancellation: CancellationException) {
-      // close() is idempotent, so a stream already closed above is not released twice.
-      openedStream?.close()
+      // close() is idempotent, so a stream already closed above is not released twice. It disconnects a
+      // JSch channel, which blocks, so it runs on IO even though this coroutine is cancelled.
+      openedStream?.let { stream -> withContext(NonCancellable + Dispatchers.IO) { stream.close() } }
       throw cancellation
     }
   }
