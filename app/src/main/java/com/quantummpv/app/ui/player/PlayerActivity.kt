@@ -1551,7 +1551,7 @@ class PlayerActivity :
     pipHelper = MPVPipHelper(
       activity = this,
       mpvView = player,
-      isAudioPlayer = { isAudioLayoutShown() },
+      isAudioPlayer = { isAudioLayoutShown() || viewModel.isAudioOnly.value || isCurrentMediaKnownAudio() },
       isVideoLoaded = { isReady },
     )
   }
@@ -1713,8 +1713,9 @@ class PlayerActivity :
     PlayerLifecyclePolicy.shouldEnterPipOnNavigation(
       autoPipEnabled = playerPreferences.autoPiPOnNavigation.get(),
       mediaReady = isReady,
-      // The music layout never goes to PiP, even for a video the user switched into it.
-      isAudioMedia = isAudioLayoutShown(),
+      // The music layout never goes to PiP, even for a video switched into it, and neither does audio
+      // switched into the video layout: there is no picture to show.
+      isAudioMedia = isAudioLayoutShown() || viewModel.isAudioOnly.value || isCurrentMediaKnownAudio(),
       isActivityUnavailable = isFinishing || isDestroyed || isUserFinishing,
       isAlreadyInPip = isInPictureInPictureMode,
     )

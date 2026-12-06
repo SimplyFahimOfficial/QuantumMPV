@@ -221,6 +221,8 @@ fun GestureHandler(
   // The tap pointer block outlives compositions; it must read the panel state of the moment.
   val currentAnyPanelShown by rememberUpdatedState(anyPanelShown)
   val currentAllowGesturesInPanels by rememberUpdatedState(allowGesturesInPanels)
+  val currentExternalPanelShown by rememberUpdatedState(externalPanelShown)
+  val currentOnDismissExternalPanel by rememberUpdatedState(onDismissExternalPanel)
   // Subtitle tuning leaves the uncovered video seekable, so the change can be checked against other lines
   // (mpvRx 0a53cf61). A tap still closes the panel unless the preference allows gestures in panels.
   val subtitlePanelShown = panelShown == Panels.SubtitleDelay || panelShown == Panels.SubtitleSettings
@@ -372,15 +374,16 @@ fun GestureHandler(
   val multiTapContinueWindow = TapClassifier.MULTI_TAP_CONTINUE_WINDOW_MS
 
   fun performSingleTap(region: String) {
+    // With a panel up and gestures in panels off, any tap (center single-tap action included) only closes it.
+    if (currentAnyPanelShown && !currentAllowGesturesInPanels) {
+      if (viewModel.panelShown.value != Panels.None) viewModel.panelShown.update { Panels.None }
+      if (currentExternalPanelShown) currentOnDismissExternalPanel()
+      // The controls stay hidden behind it.
+      if (!areControlsLocked) return
+    }
     if (useSingleTapForCenter && region == "center") {
       viewModel.handleCenterSingleTap()
     } else {
-      if (currentAnyPanelShown && !currentAllowGesturesInPanels) {
-        if (panelShown != Panels.None) viewModel.panelShown.update { Panels.None }
-        if (externalPanelShown) onDismissExternalPanel()
-        // The tap only closed the panel; the controls stay hidden behind it.
-        if (!areControlsLocked) return
-      }
       if (areControlsLocked) {
         viewModel.showControls()
       } else if (controlsShown) {
@@ -845,7 +848,7 @@ fun GestureHandler(
                             viewModel.sheetShown.update { Sheets.Playlist }
                             viewModel.hideControls()
                             viewModel.panelShown.update { Panels.None }
-                            if (externalPanelShown) onDismissExternalPanel()
+                            if (currentExternalPanelShown) currentOnDismissExternalPanel()
                           } else {
                             return@forEach
                           }

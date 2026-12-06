@@ -324,10 +324,13 @@ class FileSystemBrowserViewModel(
   }
 
   /**
-   * Delete folders (and their contents)
-   * Based on Fossify's deleteFiles() logic with folder support
+   * Delete folders (and their contents). Walks whole trees on slow storage, so it runs on IO, never on
+   * the caller's thread.
    */
-  fun deleteFolders(folders: List<FileSystemItem.Folder>): Pair<Int, Int> {
+  suspend fun deleteFolders(folders: List<FileSystemItem.Folder>): Pair<Int, Int> =
+    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { deleteFoldersBlocking(folders) }
+
+  private fun deleteFoldersBlocking(folders: List<FileSystemItem.Folder>): Pair<Int, Int> {
     var successCount = 0
     var failureCount = 0
     val deleteAll = browserPreferences.deleteFolderAllContents.get()

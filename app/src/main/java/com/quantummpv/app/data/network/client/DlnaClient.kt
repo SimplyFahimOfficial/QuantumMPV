@@ -63,11 +63,12 @@ class DlnaClient(
   // A failed request drops it, so the next one looks the route up again: a factory bound to a LAN that
   // went away cannot reach its replacement.
   @Volatile private var routedHttp: okhttp3.OkHttpClient? = null
+  private val routedPool by lazy { okhttp3.ConnectionPool() }
   private val http: okhttp3.OkHttpClient
     get() =
       routedHttp ?: (
         localRoute(connection.host)?.let { factory ->
-          sharedHttp.newBuilder().socketFactory(factory).connectionPool(okhttp3.ConnectionPool()).build()
+          sharedHttp.newBuilder().socketFactory(factory).connectionPool(routedPool).build()
         } ?: sharedHttp
       ).also { routedHttp = it }
 
@@ -114,7 +115,8 @@ class DlnaClient(
       } catch (cancelled: CancellationException) {
         throw cancelled
       } catch (error: Exception) {
-        if (error is IOException) routedHttp = null
+        // Only a socket-level failure says the route may be gone; an HTTP error or timeout does not.
+        if (error is java.net.SocketException) routedHttp = null
         device = null
         Result.failure(error)
       }
@@ -191,7 +193,8 @@ class DlnaClient(
       } catch (cancelled: CancellationException) {
         throw cancelled
       } catch (error: Exception) {
-        if (error is IOException) routedHttp = null
+        // Only a socket-level failure says the route may be gone; an HTTP error or timeout does not.
+        if (error is java.net.SocketException) routedHttp = null
         Result.failure(error)
       }
     }
@@ -213,7 +216,8 @@ class DlnaClient(
       } catch (cancelled: CancellationException) {
         throw cancelled
       } catch (error: Exception) {
-        if (error is IOException) routedHttp = null
+        // Only a socket-level failure says the route may be gone; an HTTP error or timeout does not.
+        if (error is java.net.SocketException) routedHttp = null
         Result.failure(error)
       }
     }
@@ -254,7 +258,8 @@ class DlnaClient(
       } catch (cancelled: CancellationException) {
         throw cancelled
       } catch (error: Exception) {
-        if (error is IOException) routedHttp = null
+        // Only a socket-level failure says the route may be gone; an HTTP error or timeout does not.
+        if (error is java.net.SocketException) routedHttp = null
         Result.failure(error)
       }
     }
@@ -406,7 +411,8 @@ class DlnaClient(
       } catch (cancelled: CancellationException) {
         throw cancelled
       } catch (error: Exception) {
-        if (error is IOException) routedHttp = null
+        // Only a socket-level failure says the route may be gone; an HTTP error or timeout does not.
+        if (error is java.net.SocketException) routedHttp = null
         Result.failure(error)
       }
     }
