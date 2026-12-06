@@ -25,6 +25,7 @@ import com.quantummpv.app.ui.browser.videolist.VideoWithPlaybackInfo
 import com.quantummpv.app.ui.browser.videolist.buildVideoWithPlaybackInfo
 import com.quantummpv.app.ui.browser.videolist.videoPlaybackIdentifiers
 import com.quantummpv.app.ui.player.PlaybackIdentity
+import com.quantummpv.app.utils.media.MediaLibraryEvents
 import com.quantummpv.app.utils.media.MetadataRetrieval
 import com.quantummpv.app.utils.media.PlaybackStateEvents
 import kotlinx.coroutines.Dispatchers
@@ -58,6 +59,10 @@ class MediaLibraryViewModel(
 
   init {
     loadData()
+    // A file found missing when opening it (MediaUtils.startPlayer) refreshes the list.
+    viewModelScope.launch(Dispatchers.IO) {
+      MediaLibraryEvents.changes.collectLatest { loadData() }
+    }
     viewModelScope.launch(Dispatchers.IO) {
       PlaybackStateEvents.changes.collectLatest { mediaIdentifier ->
         if (_videos.value.isNotEmpty()) updatePlaybackInfo(mediaIdentifier)

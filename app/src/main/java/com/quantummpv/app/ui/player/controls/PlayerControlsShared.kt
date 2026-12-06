@@ -98,8 +98,11 @@ import com.quantummpv.app.ui.theme.controlColor as defaultControlColor
 /** Scrolls a title longer than its pill; static when the user reduces motion. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun Modifier.playerTitleMarquee(): Modifier =
-  if (AppMotion.shouldReduceMotion()) this else basicMarquee(iterations = Int.MAX_VALUE)
+internal fun Modifier.playerTitleMarquee(): Modifier {
+  // Both the app-wide motion policy and the player's own "Reduce player animation" (on by default) apply.
+  val playerReduceMotion by koinInject<PlayerPreferences>().reduceMotion.collectAsState()
+  return if (AppMotion.shouldReduceMotion() || playerReduceMotion) this else basicMarquee(iterations = Int.MAX_VALUE)
+}
 
 @Composable
 fun renderPlayerButton(

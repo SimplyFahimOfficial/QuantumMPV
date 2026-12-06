@@ -184,8 +184,8 @@ internal fun ConnectionEditorSheet(
               text = { Text(selectedProtocol.displayName) },
               onClick = {
                 protocol = selectedProtocol
-                port = selectedProtocol.defaultPort.toString()
                 if (selectedProtocol != NetworkProtocol.WEBDAV && selectedProtocol != NetworkProtocol.DLNA) useHttps = false
+                port = if (useHttps) "443" else selectedProtocol.defaultPort.toString()
                 protocolMenuExpanded = false
               },
             )

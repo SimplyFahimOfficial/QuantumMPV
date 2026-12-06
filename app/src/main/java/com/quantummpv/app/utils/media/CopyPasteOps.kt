@@ -739,6 +739,8 @@ object CopyPasteOps {
       videos.sumOf { video ->
         val source = File(video.path)
         when {
+          // A direct operation skips a source that is gone, so it needs no space.
+          canUseDirectFileOperations() && !source.exists() -> 0L
           source.parent == destinationPath -> 0L
           renameDevice != null && deviceId(source) == renameDevice -> 0L
           else -> video.size.coerceAtLeast(0L)
