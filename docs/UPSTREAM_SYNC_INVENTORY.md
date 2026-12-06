@@ -221,10 +221,11 @@ Upstream pinned at `origin/master` `12363acd` (2026-12-05), tag v3.3.0 `a877dd40
 
 | Area | Done in Phase 2 |
 | --- | --- |
-| Networking | FTP listing without globbing (2722632b, 6b4a01f4 partly); SFTP channel cap, cancellation-safe opens, per-session slots (c3708c23); SMB shared opens; DLNA/UPnP browsing and playback with host-pinned URLs and bounded XML (be027ffb, 24459317); opt-in SSDP scan (e92e9780). |
+| Networking | FTP listing without globbing (2722632b, 6b4a01f4 partly); SFTP channel cap, cancellation-safe opens, per-session slots (c3708c23); SMB shared opens; DLNA/UPnP browsing and playback with redirects off, host-pinned URLs and bounded XML (be027ffb, 24459317); opt-in SSDP scan limited to the answering host (e92e9780), which declares the normal permission ACCESS_NETWORK_STATE. |
+| Privacy | No automatic notification or microphone prompts (18334573). |
 | Library | Free-space check before copy/move (039aaa46); no crash opening a deleted video (81f2ba6f, first half); 32-bit metadata probe without libmediainfo (9c9c089f); MediaStore thumbnail batches serialized (f812d1c2). |
 | Player interface | Title marquee honouring reduced motion (90e855dd). |
-| Music | Full-colour Matroska artwork (f75d2653, partly). |
+| Music | Matroska artwork decodes in full colour on first display (f75d2653, partly). |
 
 Not done in Phase 2, and recorded as "Deferred (not ported in Phase 2)" row by row: the in-app music player and
 layout switching, lyrics providers and visualizers, floating lyrics (needs the overlay permission), Android TV
