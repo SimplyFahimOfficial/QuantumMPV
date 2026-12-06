@@ -1512,7 +1512,11 @@ class PlayerActivity :
         }.distinctUntilChanged().collect { isAudioOnly ->
           val leftAudioLayout = wasAudioLayout && !isAudioOnly
           wasAudioLayout = isAudioOnly
-          if (leftAudioLayout) hideSystemBarsForPlayback()
+          if (leftAudioLayout) {
+            hideSystemBarsForPlayback()
+            // The music layout cleared the video's remembered brightness; give it back.
+            applyPlaybackBrightnessPolicy(isAudio = false)
+          }
           if (::pipHelper.isInitialized) pipHelper.updatePictureInPictureParams()
           if (isAudioOnly) {
             applyPlaybackBrightnessPolicy(isAudio = true)
