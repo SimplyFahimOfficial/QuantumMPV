@@ -100,6 +100,16 @@ class NetworkStreamingProxy private constructor() :
     contentLength: Long,
   ) : Response(status, mimeType, ByteArrayInputStream(ByteArray(0)), contentLength)
 
+  /** HEAD for a stream of unknown length: NanoHTTPD would otherwise send "Content-Length: -1". */
+  private class UnknownLengthHeadResponse(
+    mimeType: String,
+  ) : Response(Response.Status.OK, mimeType, ByteArrayInputStream(ByteArray(0)), 0L) {
+    override fun sendContentLengthHeaderIfNotAlreadyPresent(
+      pw: java.io.PrintWriter,
+      defaultSize: Long,
+    ): Long = 0L
+  }
+
   private val repository by inject<NetworkRepository>()
   private val random = SecureRandom()
   private val proxyJob = SupervisorJob()
@@ -261,7 +271,7 @@ class NetworkStreamingProxy private constructor() :
     path: NetworkPath,
   ): Response {
     val mimeType = mimeTypeFor(streamInfo, path)
-    if (headOnly) return newChunkedResponse(Response.Status.OK, mimeType, ByteArrayInputStream(ByteArray(0)))
+    if (headOnly) return UnknownLengthHeadResponse(mimeType)
     val inputStream = getStream(streamInfo, path, 0L) ?: return upstreamFailure(headOnly)
     return newChunkedResponse(Response.Status.OK, mimeType, inputStream)
   }
@@ -445,8 +455,11 @@ class NetworkStreamingProxy private constructor() :
 
   private fun rangeNotSatisfiable(fileSize: Long): Response =
     emptyResponse(Response.Status.RANGE_NOT_SATISFIABLE, "application/octet-stream").apply {
-      addHeader("Content-Range", if (fileSize < 0L) "bytes */*" else "bytes */$fileSize")
-      if (fileSize >= 0L) addHeader("Accept-Ranges", "bytes")
+      // An unknown length has no valid "bytes */length" form, so the header is left out.
+      if (fileSize >= 0L) {
+        addHeader("Content-Range", "bytes */$fileSize")
+        addHeader("Accept-Ranges", "bytes")
+      }
     }
 
   private fun notFound(headOnly: Boolean): Response =

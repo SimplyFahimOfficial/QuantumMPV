@@ -59,6 +59,7 @@ internal class DlnaServerDiscovery(
     const val SCAN_LIMIT_MS = 10_000L
     const val MAX_FETCHES = 32
     const val MAX_FETCHES_PER_SENDER = 4
+    const val MAX_ATTEMPTS_PER_LOCATION = 2
     const val MAX_SERVERS = 100
     const val DESCRIPTION_WORKERS = 4
     private val ipLiteral = Regex("[0-9.]+|.*:.*")
@@ -79,8 +80,11 @@ internal class DlnaServerDiscovery(
       return runCatching { resolve(host) }.getOrDefault(emptyList()).any { it == sender }
     }
 
-    /** The description path as advertised, trailing slash included: /desc/ and /desc are different documents. */
-    fun descriptionPath(location: HttpUrl): String = "/" + location.pathSegments.joinToString("/")
+    /**
+     * The description path exactly as advertised: trailing slash kept (/desc/ and /desc are different
+     * documents) and escapes such as %2F left encoded so they stay inside their segment.
+     */
+    fun descriptionPath(location: HttpUrl): String = location.encodedPath
   }
 
   private val manager = context.applicationContext.getSystemService(ConnectivityManager::class.java)
@@ -142,8 +146,11 @@ internal class DlnaServerDiscovery(
           val target = InetAddress.getByName("239.255.255.250")
           val end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(LISTEN_MS)
           var nextSearch = 0L
-          // Every admitted location counts, successful or not, so no device can queue unbounded work.
-          val admitted = ConcurrentHashMap.newKeySet<String>()
+          // Every attempt counts against the limits, successful or not, so no device can queue unbounded
+          // work; a location that failed may be tried once more if it answers again.
+          var fetches = 0
+          val attempts = HashMap<String, Int>()
+          val pending = ConcurrentHashMap.newKeySet<String>()
           val perSender = HashMap<InetAddress, Int>()
           val workers = Semaphore(DESCRIPTION_WORKERS)
           while (currentCoroutineContext().isActive && System.nanoTime() < end && seen.size < MAX_SERVERS) {
@@ -166,12 +173,16 @@ internal class DlnaServerDiscovery(
               location.password.isNotEmpty() ||
               location.query != null ||
               location.fragment != null ||
-              admitted.size >= MAX_FETCHES ||
+              fetches >= MAX_FETCHES ||
               (perSender[sender] ?: 0) >= MAX_FETCHES_PER_SENDER ||
-              !admitted.add(key)
+              (attempts[key] ?: 0) >= MAX_ATTEMPTS_PER_LOCATION ||
+              key in seen ||
+              !pending.add(key)
             ) {
               continue
             }
+            fetches++
+            attempts[key] = (attempts[key] ?: 0) + 1
             perSender[sender] = (perSender[sender] ?: 0) + 1
             // Descriptions are fetched beside the receive loop so a slow device cannot eat the scan window.
             launch(Dispatchers.IO) {
@@ -181,6 +192,7 @@ internal class DlnaServerDiscovery(
                     runInterruptible { describe(networkHttp, location, sender, resolve) }
                   }.getOrNull()
                 }
+              pending.remove(key)
               if (suggestion != null && seen.add(key) && isActive) onServer(suggestion)
             }
           }

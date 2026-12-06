@@ -71,7 +71,8 @@ class DlnaClient(
             .removeSuffix("]"),
         ).port(connection.port)
     // Keeps a trailing slash: /description/ and /description are different documents.
-    builder.addPathSegments(connection.path.trim().trimStart('/'))
+    // Encoded form, so an escaped "/" stays inside its segment; anything unescaped is encoded here.
+    builder.addEncodedPathSegments(connection.path.trim().trimStart('/'))
     return builder.build()
   }
 

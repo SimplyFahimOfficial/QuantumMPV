@@ -181,7 +181,12 @@ internal object DlnaXml {
           if (protocol.isNotBlank() && !protocol.startsWith("http-get:", true)) return@resource null
           val url = base.resolve(res.textContent.trim())?.takeIf { it.sameServer(base) } ?: return@resource null
           // A playlist or HLS manifest names further URLs that would resolve against the opaque object path.
-          if (url.encodedPath.endsWith(".m3u8", true) || protocol.contains("mpegurl", true)) return@resource null
+          if (url.encodedPath.endsWith(".m3u8", true) ||
+            url.encodedPath.endsWith(".m3u", true) ||
+            protocol.contains("mpegurl", true)
+          ) {
+            return@resource null
+          }
           val mime =
             protocol
               .split(':')

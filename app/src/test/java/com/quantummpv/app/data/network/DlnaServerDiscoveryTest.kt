@@ -31,5 +31,6 @@ class DlnaServerDiscoveryTest {
     assertEquals("/desc/", DlnaServerDiscovery.descriptionPath("http://192.168.1.5:8200/desc/".toHttpUrl()))
     assertEquals("/rootDesc.xml", DlnaServerDiscovery.descriptionPath("http://192.168.1.5:8200/rootDesc.xml".toHttpUrl()))
     assertEquals("/", DlnaServerDiscovery.descriptionPath("http://192.168.1.5:8200/".toHttpUrl()))
+    assertEquals("/a%2Fb/desc.xml", DlnaServerDiscovery.descriptionPath("http://192.168.1.5:8200/a%2Fb/desc.xml".toHttpUrl()))
   }
 }
