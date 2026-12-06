@@ -21,12 +21,12 @@ How this list was made:
 
 | Status | Commits |
 | --- | --- |
-| Already implemented | 29 |
+| Already implemented | 30 |
 | Imported | 4 |
-| Adapted | 89 |
+| Adapted | 91 |
 | Intentionally different | 79 |
 | Rejected | 20 |
-| Deferred (not ported in Phase 2) | 146 |
+| Deferred (not ported in Phase 2) | 143 |
 | Total | 367 |
 
 | Commit | Date | Area | Subject | Status | Note |
@@ -99,7 +99,7 @@ How this list was made:
 | `a8675ce4` | 2026-10-30 | Playback engine | perf(player): streamline native startup and script cache reuse | Intentionally different | QuantumMPV's start never blocks on runBlocking, and user scripts are keyed by activeUserScriptsKey (PlaybackSession.userScriptsNeedReload) instead of upstream's mirrored helper modules. |
 | `dd068066` | 2026-10-31 | Library and files | fix(pickers): prevent duplicate keys in external subtitle browsing | Already implemented | Part ported earlier (UPSTREAM_3_0_SYNC_REVIEW.md); the picker remainder is file-browser UI for Prompt 2. |
 | `79e898ab` | 2026-11-01 | Player UI | fix(player): retain layout alignment and settings accessibility indicators | Deferred (not ported in Phase 2) | Interface work; depends on the Prompt 2 UI port reviewed against Quiet Geometry and Liquid Glass. (Classified from the file list and a QuantumMPV search.) |
-| `cf6a3dfe` | 2026-11-01 | Player UI | fix(audio): always use dual-pane music player layout on tablet landscape | Deferred (not ported in Phase 2) | QuantumMPV's music player has no dual-pane tablet layout to make unconditional. |
+| `cf6a3dfe` | 2026-11-01 | Player UI | fix(audio): always use dual-pane music player layout on tablet landscape | Already implemented | QuantumMPV already uses the dual-pane music layout in every tablet landscape case. |
 | `cb245dc2` | 2026-11-01 | Player UI | fix(lyrics): apply liquid glass to translate sheet like other player sheets | Deferred (not ported in Phase 2) | Lyrics and artwork; depends on the Prompt 2 privacy review of new third-party providers. (Classified from the file list and a QuantumMPV search.) |
 | `0ecf0def` | 2026-11-01 | Player UI | fix(player): restore persistent HUD playback progress line | Already implemented | QuantumMPV's PersistentStatusHud already draws the playback progress line from precisePosition. |
 | `59b71cf5` | 2026-11-01 | Playback engine | feat(player): restore informative controls and refine adaptive player layout | Deferred (not ported in Phase 2) | Interface work; depends on the Prompt 2 UI port reviewed against Quiet Geometry and Liquid Glass. (Classified from the file list and a QuantumMPV search.) |
@@ -333,7 +333,7 @@ How this list was made:
 | `8dfad6d2` | 2026-11-27 | Player UI | feat(icons): add MoonStars icon and update PlaylistSheet to use it | Deferred (not ported in Phase 2) | Not playback engine work; depends on the Prompt 2 interface port (reviewed against Quiet Geometry and Liquid Glass). (Classified from the file list and a QuantumMPV search.) |
 | `e52ebfd2` | 2026-11-27 | Playback engine | style: format all Kotlin sources with ktlint | Rejected | 650 files, formatting only |
 | `d4c4edee` | 2026-11-27 | Playback engine | fix(subtitles): keep window scaling independent of margins | Adapted | This PR: mpv.conf ownership of sub-use-margins no longer locks the window-scaling switch. |
-| `5f9584b6` | 2026-11-27 | Player UI | feat(preferences): add dual-pane layout option for tablet audio player (fixes #1028) | Deferred (not ported in Phase 2) | Not playback engine work; depends on the Prompt 2 in-app music player port. Music player UI (Classified from the file list and a QuantumMPV search.) |
+| `5f9584b6` | 2026-11-27 | Player UI | feat(preferences): add dual-pane layout option for tablet audio player (fixes #1028) | Adapted | Phase 2: "Dual-pane music player on tablets" setting (on by default, as before; searchable). Translations and TV settings policy are not ported. |
 | `65b004bb` | 2026-11-27 | Settings | fix(preferences): set default hdrScreenOutput to false | Already implemented | hdr_screen_output defaults to false (DecoderPreferences). |
 | `ad0c1563` | 2026-11-27 | Playback engine | refactor(hdr): streamline HDR mode handling and improve renderer compatibility | Adapted | Renderer fallback in branch commit 2b12e866; this PR re-resolves the HDR mode when mpv.conf sets vo or gpu-api. |
 | `b72bdd6f` | 2026-11-27 | Network and media servers | fix(ui): address UI issues from #717 | Deferred (not ported in Phase 2) | Interface work; depends on the Prompt 2 UI port reviewed against Quiet Geometry and Liquid Glass. (Classified from the file list and a QuantumMPV search.) |
@@ -356,7 +356,7 @@ How this list was made:
 | `d9f3370f` | 2026-12-01 | Playback engine | refactor: optimize screenshot overlay handling and improve PNG compression logic | Deferred (not ported in Phase 2) | Not playback engine work; depends on the Prompt 2 interface port (reviewed against Quiet Geometry and Liquid Glass). Overlay UI. ScreenshotSaver has a 1-line change, not read (Classified from the file list and a QuantumMPV search.) |
 | `5417e4df` | 2026-12-01 | Library and files | feat: Enhance media scanning options and improve performance | Deferred (not ported in Phase 2) | Library, metadata or file-browser work; depends on the Prompt 2 library/indexer port. (Classified from the file list and a QuantumMPV search.) |
 | `df5d3caa` | 2026-12-02 | Library and files | Add folder icons and implement FolderEmblem for media organization | Deferred (not ported in Phase 2) | Interface work; depends on the Prompt 2 UI port reviewed against Quiet Geometry and Liquid Glass. (Classified from the file list and a QuantumMPV search.) |
-| `f66e6a43` | 2026-12-02 | Playback engine | fix(player): adapt audio system bars to theme and keep sought chapter highlight (#717) | Deferred (not ported in Phase 2) | Not playback engine work; depends on the Prompt 2 interface port (reviewed against Quiet Geometry and Liquid Glass). UI. PlayerViewModel +46 lines not read (Classified from the file list and a QuantumMPV search.) |
+| `f66e6a43` | 2026-12-02 | Playback engine | fix(player): adapt audio system bars to theme and keep sought chapter highlight (#717) | Adapted | Phase 2: the system bars and video surface follow the layout on screen, so a video switched to the music player gets music-player bars and stops drawing behind it, and switching back hides the bars again. The light-bar theming and the chapter-highlight parts are not ported. |
 | `d875d695` | 2026-12-02 | Playback engine | fix(player): keep Video-to-Audio playback active in background (#1064) | Adapted | Phase 2: a video switched to the music player follows the audio background-playback setting and tells the notification it is audio. Upstream's reopen-from-notification handling depends on its in-app music sheet, which QuantumMPV does not have. |
 | `0bf19eb8` | 2026-12-02 | Playback engine | fix(tv): speed up MediaCodec exit teardown and allow D-pad focus to reach subtitle actions (#1063) | Adapted | Earlier commit on this branch. QuantumMPV PlaybackSession.kt:532 `unbindSurface(owner, teardown)`, :581-594 `teardownScope`/`stopAsync`, MPVView.kt:67 `isExiting`, PlayerActivity.kt:1781,1812 |
 | `1ab3ef3d` | 2026-12-02 | Playback engine | fix(lifecycle): reduce background CPU usage and ignore cached process kills (#1061) | Adapted | Branch commit e235d159 stops the visualizer and capture off screen. Suspending the paused position poll: Rejected, QuantumMPV has no app-foreground signal, the poll is 1 Hz when paused, and the mini player reads the position. |
