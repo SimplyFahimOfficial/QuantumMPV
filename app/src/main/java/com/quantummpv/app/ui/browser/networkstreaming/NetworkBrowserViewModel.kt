@@ -296,7 +296,7 @@ class NetworkBrowserViewModel(
           NetworkProtocol.SMB -> "smb"
           NetworkProtocol.FTP -> "ftp"
           NetworkProtocol.SFTP -> "sftp"
-          NetworkProtocol.WEBDAV -> if (connection.useHttps) "https" else "http"
+          NetworkProtocol.WEBDAV, NetworkProtocol.DLNA -> if (connection.useHttps) "https" else "http"
         }
       if (!uri.scheme.equals(expectedScheme, ignoreCase = true) ||
         !uri.host.equals(connection.host.trim('[', ']'), ignoreCase = true) ||
