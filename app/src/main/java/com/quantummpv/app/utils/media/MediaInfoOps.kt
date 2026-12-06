@@ -10,8 +10,11 @@
 package com.quantummpv.app.utils.media
 
 import android.content.Context
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Process
 import android.util.LruCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -346,6 +349,9 @@ object MediaInfoOps {
 
       val result =
         runCatching {
+          // Background scans must not hand untrusted files to libmediainfo on 32-bit: its AAC/MP4
+          // parser can SIGSEGV there (mpvRx 9c9c089f). The framework parsers cover the browser chips.
+          if (!Process.is64Bit()) return@runCatching platformMetadata(context, uri)
           val contentResolver = context.contentResolver
           val pfd =
             contentResolver.openFileDescriptor(uri, "r")
@@ -483,6 +489,7 @@ object MediaInfoOps {
 
       val descriptor =
         runCatching {
+          if (!Process.is64Bit()) return@runCatching platformVideoCodec(context, uri)
           val pfd = context.contentResolver.openFileDescriptor(uri, "r")
             ?: return@runCatching VideoCodecDescriptor("UNKNOWN", "")
           val fd = pfd.detachFd()
@@ -504,6 +511,38 @@ object MediaInfoOps {
       }
       descriptor
     }
+
+  /** Framework-only probe: size, duration, resolution and frame rate without native MediaInfo. */
+  private fun platformMetadata(
+    context: Context,
+    uri: Uri,
+  ): VideoMetadata {
+    val base = extractRetrieverMetadata(context, uri) ?: VideoMetadata(0L, 0L, 0, 0, 0f, false)
+    val size = runCatching { context.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } }.getOrNull() ?: 0L
+    val codec = platformVideoCodec(context, uri)
+    return base.copy(
+      sizeBytes = size.coerceAtLeast(0L),
+      videoCodec = codec.label.takeIf { codec.mimeType.isNotBlank() }.orEmpty(),
+      videoCodecMimeType = codec.mimeType,
+    )
+  }
+
+  private fun platformVideoCodec(
+    context: Context,
+    uri: Uri,
+  ): VideoCodecDescriptor =
+    runCatching {
+      val extractor = MediaExtractor()
+      try {
+        extractor.setDataSource(context, uri, null)
+        (0 until extractor.trackCount)
+          .map { extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME).orEmpty().lowercase() }
+          .firstOrNull { it.startsWith("video/") }
+          ?.let { VideoCodecSupportInspector.descriptor(it, it) }
+      } finally {
+        extractor.release()
+      }
+    }.getOrNull() ?: VideoCodecDescriptor("UNKNOWN", "")
 
   private fun extractRetrieverMetadata(
     context: Context,
