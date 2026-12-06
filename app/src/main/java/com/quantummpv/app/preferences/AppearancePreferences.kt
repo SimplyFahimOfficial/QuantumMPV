@@ -135,6 +135,9 @@ class AppearancePreferences(
   // mpvRx 3.0.2. 0.55 keeps today's translucent buttons, 0 hides the fill and 1 makes it solid.
   val playerButtonsBackgroundOpacity = preferenceStore.getFloat("player_buttons_background_opacity", 0.55f)
   val showUnplayedOldVideoLabel = preferenceStore.getBoolean("show_unplayed_old_video_label", true)
+
+  /** A Recently added shelf on the profile (mpvRx 037fc1ab). Off by default: it scans the whole library. */
+  val showRecentlyAddedShelf = preferenceStore.getBoolean("show_recently_added_shelf", false)
   val unplayedOldVideoDays = preferenceStore.getInt("unplayed_old_video_days", 7)
   val showNetworkThumbnails = preferenceStore.getBoolean("show_network_thumbnails", false)
   val seekbarStyle = preferenceStore.getEnum("seekbar_style", SeekbarStyle.Thick)

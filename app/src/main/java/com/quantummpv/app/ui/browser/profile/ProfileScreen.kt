@@ -118,7 +118,19 @@ object ProfileScreen : Screen {
     val recentShelf = remember(recentItems) { recentItems.take(SHELF_LIMIT) }
     val recentVideos =
       remember(recentShelf) { recentShelf.filterIsInstance<RecentlyPlayedItem.VideoItem>().map { it.video } }
-    val playbackInfo = rememberSwipePlaybackInfo(recentVideos)
+    // Opt-in: the library view model scans every video, so it only exists while the shelf is on.
+    val showRecentlyAdded by appearancePreferences.showRecentlyAddedShelf.collectAsState()
+    val recentlyAddedViewModel =
+      if (showRecentlyAdded) {
+        viewModel<com.quantummpv.app.ui.browser.medialibrary.MediaLibraryViewModel>(
+          factory = com.quantummpv.app.ui.browser.medialibrary.MediaLibraryViewModel.factory(application),
+        )
+      } else {
+        null
+      }
+    val libraryVideos = recentlyAddedViewModel?.videos?.collectAsState()?.value.orEmpty()
+    val recentlyAdded = remember(libraryVideos) { newestVideos(libraryVideos, SHELF_LIMIT) }
+    val playbackInfo = rememberSwipePlaybackInfo(remember(recentVideos, recentlyAdded) { (recentVideos + recentlyAdded).distinctBy { it.path } })
     val greyWatched by org.koin.compose
       .koinInject<com.quantummpv.app.preferences.BrowserPreferences>()
       .grayscaleWatchedThumbnails
@@ -254,6 +266,37 @@ object ProfileScreen : Screen {
           }
         }
 
+        if (showRecentlyAdded) {
+          item(key = "recently_added_header") {
+            SectionHeader(title = stringResource(R.string.profile_recently_added), count = recentlyAdded.size, onViewAll = null)
+          }
+          item(key = "recently_added_shelf") {
+            if (recentlyAdded.isEmpty()) {
+              ShelfEmptyCard(
+                icon = Icons.RoundedFilled.Movie,
+                title = stringResource(R.string.ui_no_videos_found),
+                message = stringResource(R.string.profile_recently_added_empty),
+              )
+            } else {
+              LazyRow(
+                contentPadding = PaddingValues(horizontal = horizontalShelfPadding),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+              ) {
+                items(recentlyAdded, key = { "added_${it.path}" }) { video ->
+                  val info = playbackInfo[video.path]
+                  RecentVideoCard(
+                    video = video,
+                    progress = info?.progressPercentage?.takeUnless { info.isWatched },
+                    greyed = greyWatched && info?.isWatched == true,
+                    onClick = { MediaUtils.playFile(video, context) },
+                    onLongClick = {},
+                  )
+                }
+              }
+            }
+          }
+        }
+
         item(key = "playlists_header") {
           SectionHeader(
             title = stringResource(R.string.ui_playlists),
@@ -367,3 +410,15 @@ object ProfileScreen : Screen {
     }
   }
 }
+
+/** The newest [limit] videos by date added, path breaking ties so the order is stable. */
+internal fun newestVideos(
+  videos: List<com.quantummpv.app.domain.media.model.Video>,
+  limit: Int,
+): List<com.quantummpv.app.domain.media.model.Video> =
+  videos
+    .asSequence()
+    .filterNot { it.isAudio }
+    .sortedWith(compareByDescending<com.quantummpv.app.domain.media.model.Video> { it.dateAdded }.thenBy { it.path })
+    .take(limit)
+    .toList()
