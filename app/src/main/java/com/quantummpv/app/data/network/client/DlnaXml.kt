@@ -14,6 +14,7 @@ import javax.xml.parsers.DocumentBuilderFactory
 import javax.xml.parsers.ParserConfigurationException
 
 internal data class DlnaDevice(
+  val name: String,
   val serviceType: String,
   val controlUrl: HttpUrl,
   val baseUrl: HttpUrl,
@@ -114,7 +115,7 @@ internal object DlnaXml {
     val control =
       service.text("controlURL")?.let(base::resolve)?.takeIf { it.sameServer(location) }
         ?: throw IOException("DLNA control URL is invalid")
-    return DlnaDevice(type, control, base)
+    return DlnaDevice(root.text("friendlyName").orEmpty(), type, control, base)
   }
 
   fun browseRequest(
