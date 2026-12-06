@@ -3481,8 +3481,12 @@ class PlayerActivity :
   }
 
   private fun isBackgroundPlaybackEnabled(): Boolean =
-    if (isCurrentPlaybackAudio()) audioPreferences.audioBackgroundPlayback.get()
+    if (isAudioBackgroundPlayback()) audioPreferences.audioBackgroundPlayback.get()
     else audioPreferences.backgroundPlayback.get()
+
+  /** A video the user moved to the music player keeps playing like music (mpvRx d875d695). */
+  private fun isAudioBackgroundPlayback(): Boolean =
+    isCurrentPlaybackAudio() || (viewModelHostAttached && viewModel.playerPresentation.value == true)
 
   private fun isCurrentPlaybackAudio(): Boolean =
     when (currentDeclaredMediaKind()) {
@@ -7184,7 +7188,7 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
         putExtra("media_artist", artist)
         putExtra("media_uri", currentDurableMediaUri())
         putExtra("media_identifier", currentNotificationMediaIdentifier())
-        putExtra("audio_background_playback", isCurrentPlaybackAudio())
+        putExtra("audio_background_playback", isAudioBackgroundPlayback())
       }
 
     try {
@@ -7744,7 +7748,7 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
       identifier = notificationIdentifier,
     )
     // Mirror playlist state into the service so the notification tap-intent can restore it
-    service.setPlaylistInfo(isAudio = isCurrentPlaybackAudio())
+    service.setPlaylistInfo(isAudio = isAudioBackgroundPlayback())
     service.setChapters(viewModel.chapters.value.map { ChapterNode(time = it.start, title = it.name) })
 
     if (!updateThumbnail || thumbnailKey.isBlank()) return

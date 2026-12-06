@@ -344,37 +344,22 @@ class FileSystemBrowserViewModel(
           return@forEach
         }
 
-        if (deleteAll) {
-          if (dir.deleteRecursively()) {
-            successCount++
-            Log.d(TAG, "Successfully deleted folder (all contents): ${folder.path}")
+        // Never follows a symbolic link, so a link inside the folder cannot empty the folder it points to.
+        val outcome =
+          if (deleteAll) {
+            com.quantummpv.app.utils.storage.FolderDeletion.deleteAll(dir)
           } else {
-            failureCount++
-            Log.w(TAG, "Failed to delete folder: ${folder.path}")
-          }
-        } else {
-          var deletedAny = false
-          dir.listFiles()?.forEach { file ->
-            if (file.isFile) {
+            com.quantummpv.app.utils.storage.FolderDeletion.deleteMatching(dir) { file ->
               val ext = file.extension.lowercase()
-              val isVideo = ext in FileTypeUtils.VIDEO_EXTENSIONS
-              val isAudio = includeAudio && ext in FileTypeUtils.AUDIO_EXTENSIONS
-              if (isVideo || isAudio) {
-                if (file.delete()) deletedAny = true
-              }
+              ext in FileTypeUtils.VIDEO_EXTENSIONS || (includeAudio && ext in FileTypeUtils.AUDIO_EXTENSIONS)
             }
           }
-          // Remove empty subdirectories
-          dir.listFiles()?.forEach { file ->
-            if (file.isDirectory) file.delete()
-          }
-          if (deletedAny) {
-            successCount++
-            Log.d(TAG, "Deleted media files from folder: ${folder.path}")
-          } else {
-            failureCount++
-            Log.w(TAG, "No media files found in folder: ${folder.path}")
-          }
+        if (outcome.deletedAny && outcome.complete) {
+          successCount++
+          Log.d(TAG, "Deleted folder ${if (deleteAll) "contents" else "media"}: ${folder.path}")
+        } else {
+          failureCount++
+          Log.w(TAG, "Folder deletion incomplete: ${folder.path} (deletedAny=${outcome.deletedAny})")
         }
       } catch (e: Exception) {
         Log.e(TAG, "Exception deleting folder: ${folder.path}", e)
