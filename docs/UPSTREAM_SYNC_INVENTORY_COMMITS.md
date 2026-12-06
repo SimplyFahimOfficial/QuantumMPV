@@ -23,10 +23,10 @@ How this list was made:
 | --- | --- |
 | Already implemented | 32 |
 | Imported | 4 |
-| Adapted | 91 |
+| Adapted | 93 |
 | Intentionally different | 98 |
 | Rejected | 20 |
-| Deferred (not ported in Phase 2) | 122 |
+| Deferred (not ported in Phase 2) | 120 |
 | Total | 367 |
 
 | Commit | Date | Area | Subject | Status | Note |
@@ -206,7 +206,7 @@ How this list was made:
 | `0258efb7` | 2026-11-17 | Playback engine | Implement YouTube authentication recovery and cookie management | Deferred (not ported in Phase 2) | Not playback engine work; depends on the Prompt 2 lyrics and artwork port (privacy review of new providers). yt-dlp/network; depends on YtdlpCookies.kt, YouTubeAuthenticationRecovery.kt, `MPVLib.LogObserver` on `ytdl_hook`; none in Q |
 | `b556889c` | 2026-11-17 | Library and files | feat: Add Profile Layout Preferences and Reorderable Tabs | Deferred (not ported in Phase 2) | Interface work; depends on the Prompt 2 UI port reviewed against Quiet Geometry and Liquid Glass. (Classified from the file list and a QuantumMPV search.) |
 | `2ed22153` | 2026-11-17 | Library and files | fix(ui): refine navigation backdrop logic for Liquid Glass and Haze sources | Intentionally different | Upstream navigation backdrop source choice; QuantumMPV keeps its own Liquid Glass navigation backdrop. |
-| `037fc1ab` | 2026-11-17 | Library and files | feat(profile): add recently added videos shelf and localization support | Deferred (not ported in Phase 2) | Interface work; depends on the Prompt 2 UI port reviewed against Quiet Geometry and Liquid Glass. (Classified from the file list and a QuantumMPV search.) |
+| `037fc1ab` | 2026-11-17 | Library and files | feat(profile): add recently added videos shelf and localization support | Adapted | Phase 2: "Recently added on profile" (Appearance, off by default because it scans the library) shows the 15 newest videos in a profile shelf, greyed when watched like the other shelves. QuantumMPV has no profile section ordering, so the shelf sits after Recents. Test: `RecentlyAddedShelfTest`, `Phase2DefaultsTest`. |
 | `c6e67ec7` | 2026-11-17 | Library and files | fix(profile): restore missing progress indicator import | Intentionally different | Restores an import in upstream's profile screen; not applicable. |
 | `20ea1c84` | 2026-11-17 | Player UI | Update media collection description for clarity in strings.xml | Deferred (not ported in Phase 2) | Not playback engine work; depends on the Prompt 2 lyrics and artwork port (privacy review of new providers). (Classified from the file list and a QuantumMPV search.) |
 | `0f40d11e` | 2026-11-18 | Library and files | Refactor code structure for improved readability and maintainability | Deferred (not ported in Phase 2) | Interface work; depends on the Prompt 2 UI port reviewed against Quiet Geometry and Liquid Glass. (Classified from the file list and a QuantumMPV search.) |
@@ -284,7 +284,7 @@ How this list was made:
 | `9a7591a1` | 2026-11-24 | Player UI | feat(player): enhance PlayerSheet and PlayerSettingsPanel with improved dismissal handling and exit an... | Deferred (not ported in Phase 2) | Not playback engine work; depends on the Prompt 2 interface port (reviewed against Quiet Geometry and Liquid Glass). (Classified from the file list and a QuantumMPV search.) |
 | `da656013` | 2026-11-24 | Settings | feat(preferences): add watched threshold preference and localization support | Already implemented | QuantumMPV has watched_threshold (BrowserPreferences); the slider UI is Prompt 2. |
 | `00ef73c7` | 2026-11-24 | Playback engine | fix(player): keep swipe and seekbar scrubbing smooth | Adapted | This PR: serialized, generation-guarded seeks; swipe seeking needs a duration. The chip is still republished per move because it carries its own text. Stable property flow identity was imported in branch commit e235d159. |
-| `43b872c0` | 2026-11-24 | Library and files | fix(browser): show the real subtitle format in the subtitle chip | Deferred (not ported in Phase 2) | Library, metadata or file-browser work; depends on the Prompt 2 library/indexer port. (Classified from the file list and a QuantumMPV search.) |
+| `43b872c0` | 2026-11-24 | Library and files | fix(browser): show the real subtitle format in the subtitle chip | Deferred (not ported in Phase 2) | The subtitle-chip fix is in upstream's Media3 `ContainerMetadataProbe`, which QuantumMPV does not have; QuantumMPV labels subtitles from MediaInfo on 64-bit and the framework probe on 32-bit. |
 | `d909e459` | 2026-11-24 | Library and files | fix(browser): mark watched items on the home shelves | Adapted | Phase 2: watched items on the profile Recents shelf use the grey thumbnail setting. QuantumMPV has no Recently added shelf. |
 | `92d004d9` | 2026-11-24 | Player UI | fix(audio): disable previous and next at the ends of the queue | Adapted | Phase 2: music-player previous/next use `PlaybackQueueReducer.hasPrevious/hasNext`, so they disable at the queue ends and still wrap under Repeat All. |
 | `1fccb345` | 2026-11-24 | Playback engine | feat(player): enhance seeking behavior for media end and improve playback state management | Adapted | This PR: a seekbar or swipe release at the end seeks to 100% exactly, and the EOF check reads mpv's position. Autoload after the start: Already implemented. |
@@ -310,7 +310,7 @@ How this list was made:
 | `56a7deff` | 2026-11-25 | Playback engine | fix(audio): give mpvRx audio focus whenever it plays | Adapted | Earlier commit on this branch. QuantumMPV AudioFocusPolicy.kt:12-18, MediaPlaybackService.kt:172 `reclaimAudioFocusForPlay`, :846 `takeAudioOwnership(reclaim)`, PlayerActivity.kt:4126 `ensureAudioFocusWhilePlaying` |
 | `25ba8b66` | 2026-11-25 | Playback engine | fix(playback): update background playback behavior and documentation | Intentionally different | Mostly MoreSheet/README; QuantumMPV has its own bg options |
 | `0571a576` | 2026-11-25 | Playback engine | fix(player): keep the demuxer cache across Surface loss and background playback | Adapted | This PR: after 1.5 s without a Surface the kept track decodes keyframes in software; restored before vo on reattach. The delay keeps mini player, PiP and rotation hand-offs from switching decoders twice. |
-| `a1a9bd46` | 2026-11-25 | Player UI | fix(player): keep the bottom controls on a stable safe-area inset | Deferred (not ported in Phase 2) | Not playback engine work; depends on the Prompt 2 interface port (reviewed against Quiet Geometry and Liquid Glass). PlayerControls UI, Quiet Geometry (Classified from the file list and a QuantumMPV search.) |
+| `a1a9bd46` | 2026-11-25 | Player UI | fix(player): keep the bottom controls on a stable safe-area inset | Adapted | Phase 2: with the system navigation bar shown, its space stays reserved while it auto-hides, so the bottom cluster no longer jumps. With the bar turned off (QuantumMPV default) nothing is reserved, unlike upstream, which always reserves it. |
 | `6f680e1f` | 2026-11-25 | Playback engine | fix(player): keep YouTube Ambient on while a statistics page is open | Already implemented | No `statisticsPage == 0` Ambient gate in QuantumMPV (grep empty). QuantumMPV has a user `ambientOpacity` |
 | `61b6045b` | 2026-11-25 | Library and files | feat(thumbnails)!: always use every core and no size limit | Rejected | Thumbnails on every core with no size limit; costs battery and heat. QuantumMPV keeps its limits. |
 | `509aebce` | 2026-11-25 | Playback engine | feat(player): switches for what Back does with a video | Intentionally different | Back-action switches interact with QuantumMPV's mini player and pipOnHomeGestureOnly; QuantumMPV keeps its Back behaviour. |
