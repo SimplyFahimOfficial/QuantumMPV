@@ -248,6 +248,8 @@ class DlnaClient(
                 .header("Accept-Encoding", "identity")
                 .build()
             http.newCall(request).execute().use { response ->
+              // An error is a failed probe, not a stream of unknown length.
+              if (!response.isSuccessful) throw IOException("DLNA size probe failed with HTTP ${response.code}")
               val range = contentRange.matchEntire(response.header("Content-Range").orEmpty())
               range?.groupValues?.get(3)?.toLongOrNull()
                 ?: if (response.code == 200) response.header("Content-Length")?.toLongOrNull() else null

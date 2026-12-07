@@ -322,15 +322,11 @@ class PlayerActivity :
   }
 
   /**
-   * Whether the item playing now is audio, judged from that item alone: unlike [isCurrentMediaKnownAudio]
-   * it never falls back to the launch intent, which describes the file the session started with.
+   * Whether the item playing now is declared audio. Unlike [isCurrentMediaKnownAudio] it never falls back
+   * to the launch intent, which describes the file the session started with.
    */
   private fun isCurrentItemAudio(): Boolean =
-    when (PlaybackSession.state.value.currentItem?.declaredMediaKind()) {
-      DeclaredPlaybackMediaKind.AUDIO -> true
-      DeclaredPlaybackMediaKind.VIDEO -> false
-      else -> sequenceOf(fileName, currentPlayableUri).filterNotNull().any { it.fileExtension() in FileTypeUtils.AUDIO_EXTENSIONS }
-    }
+    PlaybackSession.state.value.currentItem?.declaredMediaKind() == DeclaredPlaybackMediaKind.AUDIO
 
   // ==================== State Management ====================
 
