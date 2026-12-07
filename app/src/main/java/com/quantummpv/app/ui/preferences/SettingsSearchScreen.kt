@@ -129,6 +129,10 @@ object SettingsSearchScreen : Screen {
       searchHistoryPref.set("")
     }
 
+    // Only the player settings panel scopes search, and only it shows pinned settings.
+    val favoritesPref = org.koin.compose.koinInject<com.quantummpv.app.preferences.PlayerPreferences>().playerSettingsFavorites
+    val favorites by favoritesPref.collectAsState()
+
     Scaffold(
       topBar = {
         TopAppBar(
@@ -365,6 +369,23 @@ object SettingsSearchScreen : Screen {
               SearchResultItem(
                 modifier = appItemMotion(),
                 result = result,
+                trailing =
+                  if (searchScope == null) {
+                    null
+                  } else {
+                    {
+                      val key = result.preference.favoriteKey(resources::getResourceEntryName)
+                      val pinned = key in favorites
+                      IconButton(onClick = { favoritesPref.set(if (pinned) favorites - key else favorites + key) }) {
+                        Icon(
+                          if (pinned) Icons.RoundedFilled.Favorite else Icons.RoundedFilled.FavoriteBorder,
+                          contentDescription =
+                            stringResource(if (pinned) R.string.player_settings_unpin else R.string.player_settings_pin),
+                          tint = if (pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                      }
+                    }
+                  },
                 onClick = {
                   keyboardController?.hide()
                   val currentQuery = searchQuery.trim()
@@ -400,6 +421,7 @@ private fun SearchResultItem(
   result: SettingsSearchResult,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
+  trailing: (@Composable () -> Unit)? = null,
 ) {
   val preference = result.preference
   val titleText =
@@ -502,6 +524,7 @@ private fun SearchResultItem(
           )
         }
       }
+      trailing?.invoke()
     }
   }
 }

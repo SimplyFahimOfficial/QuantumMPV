@@ -28,15 +28,20 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.rememberNavBackStack
 import com.quantummpv.app.R
+import com.quantummpv.app.preferences.PlayerPreferences
+import com.quantummpv.app.preferences.preference.collectAsState
 import com.quantummpv.app.presentation.Screen
 import com.quantummpv.app.ui.icons.AppIcon
 import com.quantummpv.app.ui.icons.Icon
@@ -49,6 +54,8 @@ import com.quantummpv.app.ui.preferences.PlayerControlsPreferencesScreen
 import com.quantummpv.app.ui.preferences.PlayerPreferencesScreen
 import com.quantummpv.app.ui.preferences.PreferenceCard
 import com.quantummpv.app.ui.preferences.PreferenceDivider
+import com.quantummpv.app.ui.preferences.SearchablePreferences
+import com.quantummpv.app.ui.preferences.SettingsSearchNavigation
 import com.quantummpv.app.ui.preferences.SettingsSearchScreen
 import com.quantummpv.app.ui.preferences.SubtitlesPreferencesScreen
 import com.quantummpv.app.ui.utils.LocalBackStack
@@ -58,6 +65,7 @@ import com.quantummpv.app.ui.utils.navigateTo
 import kotlinx.serialization.Serializable
 import me.zhanghai.compose.preference.Preference
 import me.zhanghai.compose.preference.ProvidePreferenceLocals
+import org.koin.compose.koinInject
 
 /**
  * Player settings opened over the video, which keeps playing (mpvRx 26df448a). The drawer hosts
@@ -132,6 +140,13 @@ internal val playerSettingsScreens: Set<Screen> = playerSettingsEntries.map { it
 @Composable
 private fun PlayerSettingsHome(onDismissRequest: () -> Unit) {
   val backStack = LocalBackStack.current
+  val resources = LocalResources.current
+  val favoritesPref = koinInject<PlayerPreferences>().playerSettingsFavorites
+  val favoriteKeys by favoritesPref.collectAsState()
+  val favorites =
+    remember(favoriteKeys, resources) {
+      SearchablePreferences.favorites(favoriteKeys, resources::getResourceEntryName).filter { it.screen in playerSettingsScreens }
+    }
   Scaffold(
     containerColor = Color.Transparent,
     topBar = {
@@ -153,6 +168,36 @@ private fun PlayerSettingsHome(onDismissRequest: () -> Unit) {
   ) { padding ->
     ProvidePreferenceLocals {
       LazyColumn(Modifier.fillMaxSize().padding(padding)) {
+        item {
+          Text(
+            text = stringResource(R.string.player_settings_favorites),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+          )
+          if (favorites.isEmpty()) {
+            Text(
+              text = stringResource(R.string.player_settings_pin_hint),
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.padding(horizontal = 24.dp),
+            )
+          } else {
+            PreferenceCard {
+              favorites.forEachIndexed { index, preference ->
+                if (index > 0) PreferenceDivider()
+                Preference(
+                  title = { Text(preference.titleRes?.let { stringResource(it) } ?: preference.title.orEmpty()) },
+                  icon = { Icon(Icons.RoundedFilled.Favorite, contentDescription = null) },
+                  onClick = {
+                    SettingsSearchNavigation.open(preference)
+                    backStack.navigateTo(preference.screen)
+                  },
+                )
+              }
+            }
+          }
+        }
         item {
           PreferenceCard {
             playerSettingsEntries.forEachIndexed { index, entry ->

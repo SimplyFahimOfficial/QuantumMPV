@@ -254,6 +254,10 @@ object SettingsSearchNavigation {
 val SearchablePreference.searchTargetKey: String
   get() = (targetRes ?: titleRes)?.let { "res:$it" } ?: "text:${title.orEmpty()}"
 
+/** Saved key of a pinned setting: resource entry names, because resource ids change between builds. */
+fun SearchablePreference.favoriteKey(entryName: (Int) -> String): String =
+  screen.javaClass.name + "|" + ((targetRes ?: titleRes)?.let(entryName) ?: title.orEmpty())
+
 /** Scrolls to one concrete preference row and briefly highlights only that row. */
 fun Modifier.settingsSearchTarget(
   key: String,

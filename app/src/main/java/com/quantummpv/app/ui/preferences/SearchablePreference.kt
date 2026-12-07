@@ -1971,6 +1971,11 @@ object SearchablePreferences {
       ),
     )
 
+  fun favorites(
+    keys: Set<String>,
+    entryName: (Int) -> String,
+  ): List<SearchablePreference> = if (keys.isEmpty()) emptyList() else staticPreferences.filter { it.favoriteKey(entryName) in keys }.distinctBy { it.favoriteKey(entryName) }
+
   fun positionOnScreen(preference: SearchablePreference): Pair<Int, Int> {
     val screenPreferences = staticPreferences.filter { it.screen == preference.screen }
     if (screenPreferences.isEmpty()) return 0 to 1
