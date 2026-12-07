@@ -3011,4 +3011,7 @@
   <string name="profile_recently_added_empty">New videos on this device appear here.</string>
   <string name="pref_main_page_swipes_title">Swipe between pages</string>
   <string name="pref_main_page_swipes_summary">Swipe sideways to move between the main pages. When off, use the navigation bar.</string>
+  <string name="player_settings_title">Player settings</string>
+  <string name="player_settings_search">Search settings</string>
+  <string name="player_settings_note">Changes apply now where the player supports it; options read at startup apply to the next file.</string>
 </resources>

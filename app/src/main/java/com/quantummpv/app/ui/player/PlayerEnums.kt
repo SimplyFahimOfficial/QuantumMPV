@@ -175,6 +175,9 @@ enum class Panels {
   VideoFilters,
   LuaScripts,
   HdrScreenOutput,
+
+  /** QuantumMPV's settings pages over the playing video (mpvRx 26df448a). */
+  PlayerSettings,
 }
 
 sealed class PlayerUpdates {
