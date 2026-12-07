@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -134,28 +135,10 @@ class VideoListViewModel(
   private val _videosWereDeletedOrMoved = MutableStateFlow(false)
   val videosWereDeletedOrMoved: StateFlow<Boolean> = _videosWereDeletedOrMoved.asStateFlow()
 
+  // Follows both the listing and history, so the marker appears once the folder has loaded (mpvRx 49b7cb50).
   val lastPlayedInFolderPath: StateFlow<String?> =
-    recentlyPlayedRepository
-      .observeRecentlyPlayed(limit = 100)
-      .map { recentlyPlayedList ->
-        val folderPath =
-          _videos.value
-            .firstOrNull()
-            ?.path
-            ?.let { File(it).parent }
-        if (folderPath != null) {
-          recentlyPlayedList
-            .firstOrNull { entity ->
-              try {
-                File(entity.filePath).parent == folderPath
-              } catch (_: Exception) {
-                false
-              }
-            }?.filePath
-        } else {
-          null
-        }
-      }.distinctUntilChanged()
+    combine(_videos, recentlyPlayedRepository.observeRecentlyPlayed(limit = 100), ::lastPlayedInFolder)
+      .distinctUntilChanged()
       .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
   // Track previous video count to detect if folder became empty
@@ -498,4 +481,13 @@ class VideoListViewModel(
         VideoListViewModel(application, bucketId, includeAudio) as T
     }
   }
+}
+
+/** The most recent history entry in the listed folder, or null before the folder has loaded. */
+internal fun lastPlayedInFolder(
+  videos: List<Video>,
+  history: List<com.quantummpv.app.database.entities.RecentlyPlayedEntity>,
+): String? {
+  val folderPath = videos.firstOrNull()?.path?.let { File(it).parent } ?: return null
+  return history.firstOrNull { File(it.filePath).parent == folderPath }?.filePath
 }
