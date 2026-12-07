@@ -676,6 +676,36 @@ object AudioPreferencesScreen : Screen {
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
               )
 
+              val floatingContext = androidx.compose.ui.platform.LocalContext.current
+              val floatingLyrics by preferences.floatingLyricsEnabled.collectAsState()
+              SwitchPreference(
+                modifier = Modifier.settingsSearchTarget(R.string.pref_floating_lyrics),
+                value = floatingLyrics,
+                onValueChange = { on ->
+                  preferences.floatingLyricsEnabled.set(on)
+                  // The grant is made in system settings; without it the overlay simply stays hidden.
+                  if (on && !android.provider.Settings.canDrawOverlays(floatingContext)) {
+                    runCatching {
+                      floatingContext.startActivity(
+                        android.content
+                          .Intent(
+                            android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            android.net.Uri.parse("package:${floatingContext.packageName}"),
+                          ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                      )
+                    }
+                  }
+                },
+                title = { Text(stringResource(R.string.pref_floating_lyrics)) },
+                summary = {
+                  Text(
+                    stringResource(R.string.pref_floating_lyrics_summary),
+                    color = MaterialTheme.colorScheme.outline,
+                  )
+                },
+              )
+
+              PreferenceDivider()
               val lyricsMoreSources by preferences.lyricsMoreSources.collectAsState()
               SwitchPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_lyrics_more_sources),

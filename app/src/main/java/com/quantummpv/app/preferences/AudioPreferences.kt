@@ -68,6 +68,9 @@ class AudioPreferences(
     },
   )
 
+  /** One lyric line over other apps while music plays in the background. Off by default; needs "Display over other apps". */
+  val floatingLyricsEnabled = preferenceStore.getBoolean("floating_lyrics_enabled", false)
+
   /** LRC.red and Better Lyrics after LRCLIB finds nothing. Off by default: each lookup sends the title and artist there. */
   val lyricsMoreSources = preferenceStore.getBoolean("lyrics_more_sources", false)
   val lyricsAutoTranslate = preferenceStore.getBoolean("lyrics_auto_translate", false)

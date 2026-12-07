@@ -3028,6 +3028,8 @@
   <string name="player_settings_pin">Add to Favorites</string>
   <string name="player_settings_unpin">Remove from Favorites</string>
   <string name="player_audio_effects_active">Audio effects on</string>
+  <string name="pref_floating_lyrics">Floating lyrics</string>
+  <string name="pref_floating_lyrics_summary">Show the current lyric line over other apps while music plays in the background. Needs Display over other apps in system settings. Hidden when the screen is off, the app is open or the device is hot.</string>
   <string name="pref_lyrics_more_sources">More lyrics sources</string>
   <string name="pref_lyrics_more_sources_summary">When LRCLIB has nothing, ask LRC.red and Better Lyrics. Each lookup sends the title and artist to those services.</string>
   <string name="pref_format_badges_title">Format badges</string>

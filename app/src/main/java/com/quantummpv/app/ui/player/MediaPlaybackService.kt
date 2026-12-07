@@ -63,6 +63,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
@@ -232,6 +233,7 @@ class MediaPlaybackService :
   private val playerPreferences: PlayerPreferences by inject()
   private val advancedPreferences: AdvancedPreferences by inject()
   private val audioPreferences: AudioPreferences by inject()
+  private val lyricsRepository: com.quantummpv.app.repository.lyrics.LyricsRepository by inject()
   private val browserPreferences: BrowserPreferences by inject()
   private val gesturePreferences: GesturePreferences by inject()
   private val playlistRepository: PlaylistRepository by inject()
@@ -515,6 +517,17 @@ class MediaPlaybackService :
 
     serviceScope.launch {
       PlaybackSession.queue.collect(::syncQueueState)
+    }
+
+    // Opt-in, and it draws only with Android's "Display over other apps" grant (mpvRx 888486a3, reduced).
+    serviceScope.launch {
+      audioPreferences.floatingLyricsEnabled.changes().distinctUntilChanged().collectLatest { wanted ->
+        if (wanted && !com.quantummpv.app.utils.device.DeviceFormFactor.isTelevision(this@MediaPlaybackService)) {
+          com.quantummpv.app.ui.player.floating
+            .FloatingLyrics(this@MediaPlaybackService, lyricsRepository, { activityForeground }, { usesAudioBackgroundPlayback })
+            .run()
+        }
+      }
     }
 
     serviceScope.launch {
