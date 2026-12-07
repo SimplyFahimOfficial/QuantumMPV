@@ -13,7 +13,6 @@ package com.quantummpv.app.presentation.components
 
 import android.annotation.SuppressLint
 import android.content.res.Configuration.ORIENTATION_LANDSCAPE
-import android.content.res.Configuration.ORIENTATION_PORTRAIT
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animate
@@ -99,21 +98,18 @@ fun PlayerSheet(
   val scope = rememberCoroutineScope()
   val density = LocalDensity.current
   val latestOnDismissRequest by rememberUpdatedState(onDismissRequest)
-  val maxWidth =
-    customMaxWidth
-      ?: if (LocalConfiguration.current.orientation == ORIENTATION_LANDSCAPE) {
-        640.dp
-      } else {
-        420.dp
-      }
+  val configuration = LocalConfiguration.current
   val isImeVisible = WindowInsets.ime.getBottom(density) > 0
-  val maxHeight =
-    customMaxHeight ?: when {
-      isImeVisible -> LocalConfiguration.current.screenHeightDp.dp
-      LocalConfiguration.current.orientation == ORIENTATION_PORTRAIT ->
-        LocalConfiguration.current.screenHeightDp.dp * .90f
-      else -> LocalConfiguration.current.screenHeightDp.dp
-    }
+  val (sheetMaxWidth, sheetMaxHeight) =
+    playerSheetMaxSize(
+      landscape = configuration.orientation == ORIENTATION_LANDSCAPE,
+      tablet = configuration.smallestScreenWidthDp >= 600,
+      television = com.quantummpv.app.utils.device.DeviceFormFactor.isTelevision(androidx.compose.ui.platform.LocalContext.current),
+      imeVisible = isImeVisible,
+      screenHeight = configuration.screenHeightDp.dp,
+    )
+  val maxWidth = customMaxWidth ?: sheetMaxWidth
+  val maxHeight = customMaxHeight ?: sheetMaxHeight
 
   val screenHeightPx =
     with(density) {
@@ -392,4 +388,30 @@ private fun SheetDragHandle() {
           .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), CircleShape),
     )
   }
+}
+
+/**
+ * Sheet size limits (mpvRx 4528aadf, 4e64b677): tablets get wider sheets, and a phone or tablet in
+ * landscape keeps the top 15% of the picture in view. The keyboard and TV still get the full height.
+ */
+internal fun playerSheetMaxSize(
+  landscape: Boolean,
+  tablet: Boolean,
+  television: Boolean,
+  imeVisible: Boolean,
+  screenHeight: Dp,
+): Pair<Dp, Dp> {
+  val width =
+    when {
+      tablet -> if (landscape) 720.dp else 560.dp
+      landscape -> 640.dp
+      else -> 420.dp
+    }
+  val height =
+    when {
+      imeVisible || television -> screenHeight
+      landscape -> screenHeight * 0.85f
+      else -> screenHeight * 0.90f
+    }
+  return width to height
 }
