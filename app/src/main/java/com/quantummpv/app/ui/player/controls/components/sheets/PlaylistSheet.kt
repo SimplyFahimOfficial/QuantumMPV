@@ -117,6 +117,8 @@ fun PlaylistItem.toVideo(): Video {
   )
 }
 
+// Immutable, so queue rows with unchanged items skip recomposition when the queue is republished.
+@androidx.compose.runtime.Immutable
 data class PlaylistItem(
   val uri: Uri,
   val title: String,

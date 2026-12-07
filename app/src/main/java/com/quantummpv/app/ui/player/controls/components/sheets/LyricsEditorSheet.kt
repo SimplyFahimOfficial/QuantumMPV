@@ -139,7 +139,7 @@ fun LyricsEditorSheet(
   val playbackReady = playback.phase in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND)
   val canTime = sameTrack && playbackReady && rawPosition.isFinite() && !editState.isSaving
   val positionMs by rememberSmoothedPositionMs(
-    rawPositionMs = if (rawPosition.isFinite()) (rawPosition * 1000.0).roundToLong().coerceAtLeast(0) else 0,
+    rawPositionMs = { if (rawPosition.isFinite()) (rawPosition * 1000.0).roundToLong().coerceAtLeast(0) else 0 },
     isPlaying = paused == false && playbackReady,
     speed = speed ?: 1f,
   )
