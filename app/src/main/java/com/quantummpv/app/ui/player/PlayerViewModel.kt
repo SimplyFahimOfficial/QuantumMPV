@@ -1625,6 +1625,16 @@ val isBrightnessSliderShown = MutableStateFlow(false)
   val isVolumeSliderShown = MutableStateFlow(false)
   val volumeSliderTimestamp = MutableStateFlow(0L)
   val brightnessSliderTimestamp = MutableStateFlow(0L)
+
+  /** Hides volume/brightness feedback early (mpvRx 75f85d71). False when none was on screen, so the tap acts as usual. */
+  fun dismissAdjustmentOverlays(): Boolean {
+    val visible =
+      (isVolumeSliderShown.value && playerPreferences.showVolumeGestureOverlay.get()) ||
+        (isBrightnessSliderShown.value && playerPreferences.showBrightnessGestureOverlay.get())
+    isVolumeSliderShown.value = false
+    isBrightnessSliderShown.value = false
+    return visible
+  }
   val currentBrightness =
     MutableStateFlow(
       runCatching {

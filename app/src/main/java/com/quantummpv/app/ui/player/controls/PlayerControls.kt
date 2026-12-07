@@ -574,7 +574,11 @@ fun PlayerControls(
   }
   val isBrightnessSliderShown by viewModel.isBrightnessSliderShown.collectAsState()
   val isVolumeSliderShown by viewModel.isVolumeSliderShown.collectAsState()
-  val areSlidersShown = isBrightnessSliderShown || isVolumeSliderShown
+  val showVolumeGestureOverlay by playerPreferences.showVolumeGestureOverlay.collectAsState()
+  val showBrightnessGestureOverlay by playerPreferences.showBrightnessGestureOverlay.collectAsState()
+  // A feedback overlay the user turned off must not hide the controls either (mpvRx 75f85d71).
+  val areSlidersShown =
+    (isBrightnessSliderShown && showBrightnessGestureOverlay) || (isVolumeSliderShown && showVolumeGestureOverlay)
 
   LaunchedEffect(
     controlsShown,
@@ -742,8 +746,6 @@ fun PlayerControls(
           val mpvVolume by PlaybackSession.propInt["volume"].collectAsState()
           val swapVolumeAndBrightness by playerPreferences.swapVolumeAndBrightness.collectAsState()
           // Overlay visibility — Group 1
-          val showVolumeGestureOverlay by playerPreferences.showVolumeGestureOverlay.collectAsState()
-          val showBrightnessGestureOverlay by playerPreferences.showBrightnessGestureOverlay.collectAsState()
           val reduceMotion = playerReduceMotion || motionPolicy.shouldReduceAnimations
           val selectedControlsAnimStyle by playerPreferences.controlsAnimStyle.collectAsState()
           val controlsAnimStyle =
@@ -858,7 +860,11 @@ fun PlayerControls(
                 exitMs,
               ) { if (swapVolumeAndBrightness) -it else it },
             modifier =
-              Modifier.constrainAs(brightnessSlider) {
+              Modifier
+                .clickable {
+                  viewModel.dismissAdjustmentOverlays()
+                  viewModel.showControls()
+                }.constrainAs(brightnessSlider) {
                 if (swapVolumeAndBrightness) {
                   start.linkTo(parent.start, if (isPortrait) spacing.large else spacing.extraLarge)
                 } else {
@@ -884,7 +890,11 @@ fun PlayerControls(
                 exitMs,
               ) { if (swapVolumeAndBrightness) it else -it },
             modifier =
-              Modifier.constrainAs(volumeSlider) {
+              Modifier
+                .clickable {
+                  viewModel.dismissAdjustmentOverlays()
+                  viewModel.showControls()
+                }.constrainAs(volumeSlider) {
                 if (swapVolumeAndBrightness) {
                   end.linkTo(parent.end, if (isPortrait) spacing.large else spacing.extraLarge)
                 } else {

@@ -529,6 +529,18 @@ fun GestureHandler(
                   !wasOwnedByAnotherGesture &&
                   !gestureClaimedForPointer
                 ) {
+                  // A tap while volume/brightness feedback is up only clears it and shows the controls (mpvRx 75f85d71).
+                  if (viewModel.dismissAdjustmentOverlays()) {
+                    tapCount = 0
+                    isDoubleTapSeeking = false
+                    lastSeekRegion = null
+                    lastTapRegion = null
+                    pendingSingleTapRegion = null
+                    pendingSingleTapPosition = null
+                    viewModel.showControls()
+                    pointer.consume()
+                    break
+                  }
                   val timeSinceLastTap = downTime - lastTapTime
                   val positionChange =
                     sqrt(
