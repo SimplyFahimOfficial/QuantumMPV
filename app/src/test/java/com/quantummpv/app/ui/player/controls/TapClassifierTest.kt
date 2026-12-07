@@ -77,4 +77,12 @@ class TapClassifierTest {
     assertTrue(TapClassifier.withinSlop(dx = 3f, dy = 4f, slopPx = 6f))
     assertFalse(TapClassifier.withinSlop(dx = 6f, dy = 8f, slopPx = 10f))
   }
+
+  @Test
+  fun theCenterSingleTapBandIsTheMiddleThirtyPercent() {
+    org.junit.Assert.assertFalse(TapClassifier.inCenterBand(340f, 1000f))
+    org.junit.Assert.assertTrue(TapClassifier.inCenterBand(350f, 1000f))
+    org.junit.Assert.assertTrue(TapClassifier.inCenterBand(649f, 1000f))
+    org.junit.Assert.assertFalse(TapClassifier.inCenterBand(650f, 1000f))
+  }
 }

@@ -32,6 +32,14 @@ internal object TapClassifier {
   /** Drags that start this close to a side edge belong to the system back gesture, not to seeking. */
   val SideEdgeDeadZone = 24.dp
 
+  /** A center single-tap action ignores this fraction at the top and at the bottom of the surface. */
+  const val CENTER_SINGLE_TAP_EDGE_FRACTION = 0.35f
+
+  fun inCenterBand(
+    y: Float,
+    height: Float,
+  ): Boolean = y >= height * CENTER_SINGLE_TAP_EDGE_FRACTION && y < height * (1f - CENTER_SINGLE_TAP_EDGE_FRACTION)
+
   /** Swipe-up for the playlist only starts in this lower fraction of the surface. */
   const val SWIPE_UP_BAND_FRACTION = 0.4f
 

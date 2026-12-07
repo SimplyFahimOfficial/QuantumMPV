@@ -373,7 +373,13 @@ fun GestureHandler(
   val doubleTapTimeout = TapClassifier.DOUBLE_TAP_TIMEOUT_MS
   val multiTapContinueWindow = TapClassifier.MULTI_TAP_CONTINUE_WINDOW_MS
 
-  fun performSingleTap(region: String) {
+  // Height of the tap area, so a center single-tap action can be kept to its middle band.
+  var tapAreaHeightPx by remember { mutableStateOf(0f) }
+
+  fun performSingleTap(
+    region: String,
+    y: Float? = null,
+  ) {
     // With a panel up and gestures in panels off, any tap (center single-tap action included) only closes it.
     if (currentAnyPanelShown && !currentAllowGesturesInPanels) {
       if (viewModel.panelShown.value != Panels.None) viewModel.panelShown.update { Panels.None }
@@ -381,7 +387,10 @@ fun GestureHandler(
       // The controls stay hidden behind it.
       if (!areControlsLocked) return
     }
-    if (useSingleTapForCenter && region == "center") {
+    // The center single-tap action uses only the middle 30% of the height; taps above or below it toggle
+    // the controls, so the controls stay reachable from the center (mpvRx cbaae405).
+    val inCenterBand = y == null || tapAreaHeightPx <= 0f || TapClassifier.inCenterBand(y, tapAreaHeightPx)
+    if (useSingleTapForCenter && region == "center" && inCenterBand) {
       viewModel.handleCenterSingleTap()
     } else {
       if (areControlsLocked) {
@@ -415,7 +424,7 @@ fun GestureHandler(
       delay(doubleTapTimeout)
       // Timeout occurred, execute single tap action only if not double-tap seeking and not triggered by long press
       if (tapCount == 1 && pendingSingleTapRegion != null && !isDoubleTapSeeking && !longPressTriggeredDuringTouch) {
-        performSingleTap(pendingSingleTapRegion!!)
+        performSingleTap(pendingSingleTapRegion!!, pendingSingleTapPosition?.y)
         pendingSingleTapRegion = null
         pendingSingleTapPosition = null
       }
@@ -477,6 +486,7 @@ fun GestureHandler(
             }
 
             // Calculate regions
+            tapAreaHeightPx = size.height.toFloat()
             val seekAreaFraction = doubleTapSeekAreaWidth / 100f
             val leftBoundary = size.width * seekAreaFraction
             val rightBoundary = size.width * (1f - seekAreaFraction)
@@ -551,7 +561,7 @@ fun GestureHandler(
                     // Valid double-tap (or single-tap side) detected
                     if (!isDoubleTap) {
                       // A tap still waiting in another region gets its own action first.
-                      pendingSingleTapRegion?.takeIf { it != region }?.let(::performSingleTap)
+                      pendingSingleTapRegion?.takeIf { it != region }?.let { performSingleTap(it, pendingSingleTapPosition?.y) }
                     }
                     // An immediate side action is not a double-tap sequence, so a center tap right after it counts.
                     tapCount = if (isDoubleTap) 2 else 0
@@ -636,7 +646,7 @@ fun GestureHandler(
                     pendingSingleTapPosition = null
                     wasConsumedByTapGesture = true
                     pointer.consume()
-                    if (!isDoubleTapSeeking) performSingleTap(region)
+                    if (!isDoubleTapSeeking) performSingleTap(region, downPosition.y)
                   } else if (tapCount == 0 || timeSinceLastTap >= doubleTapTimeout) {
                     // Single tap or timed out - start new tap sequence
                     tapCount = 1
