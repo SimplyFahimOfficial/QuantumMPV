@@ -1153,6 +1153,14 @@ fun AudioPlayerControls(
               modifier = Modifier.size(26.dp),
             )
           }
+          ReactiveIconButton(onClick = { onOpenSheet(Sheets.AudioOutput) }) {
+            Icon(
+              imageVector = Icons.RoundedFilled.MediaOutput,
+              contentDescription = stringResource(R.string.pref_audio_output_title),
+              tint = MaterialTheme.colorScheme.onSurface,
+              modifier = Modifier.size(26.dp),
+            )
+          }
           ReactiveIconButton(onClick = { onOpenSheet(Sheets.AudioProperties) }) {
             Icon(
               imageVector = Icons.RoundedFilled.Info,

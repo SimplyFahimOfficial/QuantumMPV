@@ -375,6 +375,7 @@ fun PlayerSheets(
         onAddAudioTrack = { showAudioFilePicker = true },
         onOpenDelayPanel = { onOpenPanel(Panels.AudioDelay) },
         onOpenEqualizerSheet = { onShowSheet(Sheets.Equalizer) },
+        onOpenAudioOutputSheet = { onShowSheet(Sheets.AudioOutput) },
         delayControlEnabled = "audio-delay" !in configOwnedOptions,
         equalizerControlEnabled = "af" !in configOwnedOptions,
         audioChannelsEnabled = "audio-channels" !in configOwnedOptions,
@@ -585,6 +586,10 @@ fun PlayerSheets(
         onVolumeBoostChanged = viewModel::setEqualizerVolumeBoost,
         onDismissRequest = onDismissRequest,
       )
+    }
+
+    Sheets.AudioOutput -> {
+      com.quantummpv.app.ui.player.controls.components.sheets.AudioOutputSheet(onDismissRequest)
     }
 
     Sheets.AudioProperties -> {

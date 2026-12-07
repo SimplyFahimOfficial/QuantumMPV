@@ -158,6 +158,7 @@ enum class Sheets {
   FrameNavigation,
   Equalizer,
   AudioProperties,
+  AudioOutput,
   VisualizerStyle,
   Lyrics,
   LyricsEditor,

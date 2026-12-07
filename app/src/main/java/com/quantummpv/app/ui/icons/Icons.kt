@@ -135,6 +135,7 @@ object Icons {
     val Grain by lazy(LazyThreadSafetyMode.NONE) { AppIcon(MaterialSymbols.RoundedFilled.Grain) }
     val GridView by lazy(LazyThreadSafetyMode.NONE) { AppIcon(MaterialSymbols.RoundedFilled.Grid_view) }
     val Headset by lazy(LazyThreadSafetyMode.NONE) { AppIcon(MaterialSymbols.RoundedFilled.Headphones) }
+    val MediaOutput by lazy(LazyThreadSafetyMode.NONE) { AppIcon(MaterialSymbols.RoundedFilled.Media_output) }
     val HdrOff by lazy(LazyThreadSafetyMode.NONE) { AppIcon(MaterialSymbols.RoundedFilled.Hdr_off) }
     val HdrOn by lazy(LazyThreadSafetyMode.NONE) { AppIcon(MaterialSymbols.RoundedFilled.Hdr_on) }
     val History by lazy(LazyThreadSafetyMode.NONE) { AppIcon(MaterialSymbols.RoundedFilled.History_2) }
@@ -372,6 +373,7 @@ object Icons {
     val Grain get() = Shared.Grain
     val GridView get() = Shared.GridView
     val Headset get() = Shared.Headset
+    val MediaOutput get() = Shared.MediaOutput
     val HdrOff get() = Shared.HdrOff
     val HdrOn get() = Shared.HdrOn
     val History get() = Shared.History
