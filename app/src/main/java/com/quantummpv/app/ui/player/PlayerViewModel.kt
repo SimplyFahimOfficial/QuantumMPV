@@ -71,6 +71,7 @@ import com.quantummpv.app.ui.player.anime4k.applyAnime4KShaderChain
 import com.quantummpv.app.ui.player.anime4k.applyAnime4KStabilityOptions
 import com.quantummpv.app.ui.player.anime4k.clearAnime4KShaders
 import com.quantummpv.app.ui.player.anime4k.selectRuntimeStableAnime4K
+import com.quantummpv.app.ui.player.controls.components.offer
 import com.quantummpv.app.ui.player.controls.components.sheets.EQ_MAX_DB
 import com.quantummpv.app.ui.player.controls.components.sheets.EQ_MIN_DB
 import com.quantummpv.app.ui.player.controls.components.sheets.EqualizerPreset
@@ -7385,8 +7386,11 @@ val isBrightnessSliderShown = MutableStateFlow(false)
 
   // ==================== Utility ====================
 
+  /** Messages for [com.quantummpv.app.ui.player.controls.components.PlayerToastHost]. */
+  val playerToast = MutableStateFlow<com.quantummpv.app.ui.player.controls.components.PlayerToast?>(null)
+
   fun showToast(message: String) {
-    Toast.makeText(appContext, message, Toast.LENGTH_SHORT).show()
+    if (!playerToast.offer(message)) Toast.makeText(appContext, message, Toast.LENGTH_SHORT).show()
   }
 
   override fun onCleared() {

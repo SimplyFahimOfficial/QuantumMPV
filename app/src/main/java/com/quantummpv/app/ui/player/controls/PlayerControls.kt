@@ -2317,6 +2317,10 @@ is PlayerUpdates.FrameInfo -> {
       durationSeconds = seekbarDuration,
       playbackSpeed = playbackSpeed ?: 1f,
     )
+    com.quantummpv.app.ui.player.controls.components.PlayerToastHost(
+      toasts = viewModel.playerToast,
+      reduceMotion = playerReduceMotion || motionPolicy.shouldReduceAnimations,
+    )
   }
 }
 
