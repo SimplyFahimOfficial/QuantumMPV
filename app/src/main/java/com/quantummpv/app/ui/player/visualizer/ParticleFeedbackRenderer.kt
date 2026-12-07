@@ -39,8 +39,7 @@ internal class ParticleFeedbackRenderer(
     const val SIM_SIZE = 384
     const val NUM_PARTICLES = SIM_SIZE * SIM_SIZE
     const val TRAIL_SCALE = 0.65f
-    const val MIPMAP_INTERVAL_FRAMES = 2L
-    const val DECAY = 0.880f
+    const val DECAY = 0.880f // Retention per 1/60 second, not per display frame (mpvRx 51a0df5a).
     const val DIFFUSE = 0.004f
     const val BRIGHT = 0.008f
     const val EXPOSURE = 0.45f
@@ -178,6 +177,9 @@ internal class ParticleFeedbackRenderer(
       GlUtils.readAssetText(context, "shaders/visualizer/particle/particle_comp_fragment.glsl"),
     )
 
+    // Names from a retired EGL context must never be deleted in the new one, where they may be the sim textures.
+    trailTex.fill(0)
+    trailFbo.fill(0)
     cacheUniforms()
     createDummyVao()
     createSimPingPong()
@@ -210,6 +212,7 @@ internal class ParticleFeedbackRenderer(
     previousFrameNanos = nowNanos
     elapsedSeconds += dtSeconds
     frameCounter++
+    val (decay, emission, diffusion) = trailStep(dtSeconds, Cfg.DECAY, Cfg.DIFFUSE)
 
     updateAudioAnalysis(dtSeconds, elapsedSeconds)
     val aspect = viewportWidth.toFloat() / viewportHeight.toFloat()
@@ -248,8 +251,8 @@ internal class ParticleFeedbackRenderer(
     GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, trailTex[trailSrc])
     GLES30.glUniform1i(uDecayTrail, 0)
     GLES30.glUniform2f(uDecayTexel, 1f / trailWidth, 1f / trailHeight)
-    GLES30.glUniform1f(uDecayFactor, Cfg.DECAY)
-    GLES30.glUniform1f(uDecayDiff, Cfg.DIFFUSE)
+    GLES30.glUniform1f(uDecayFactor, decay)
+    GLES30.glUniform1f(uDecayDiff, diffusion)
     GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
 
     // 3. Additive Points into Trail FBO
@@ -270,18 +273,17 @@ internal class ParticleFeedbackRenderer(
     GLES30.glUniform1f(uPtsMid, midSmoothed)
     GLES30.glUniform1f(uPtsHigh, highSmoothed)
     GLES30.glUniform1f(uPtsFlux, fluxSmoothed)
-    GLES30.glUniform1f(uPtsBright, Cfg.BRIGHT)
+    GLES30.glUniform1f(uPtsBright, Cfg.BRIGHT * emission)
     GLES30.glDrawArrays(GLES30.GL_POINTS, 0, Cfg.NUM_PARTICLES)
     GLES30.glDisable(GLES30.GL_BLEND)
     trailSrc = nextTrail
 
-    // 4. Generate bloom mip levels every other frame. The base trail is still updated every frame.
+    // 4. Bloom mip levels, every frame: every other frame only ever refreshed one of the two
+    // alternating trails, so bloom flickered between fresh and stale data (mpvRx 51a0df5a).
     GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
     GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
     GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, trailTex[trailSrc])
-    if (frameCounter % Cfg.MIPMAP_INTERVAL_FRAMES == 0L) {
-      GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
-    }
+    GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
 
     // 5. Composite Pass to Screen with Dynamic Colors & Theme Adaptation
     val primaryRgb = requestedPalette.primaryRgb()
@@ -498,4 +500,18 @@ internal class ParticleFeedbackRenderer(
     uCompPrimaryColor = GLES30.glGetUniformLocation(pComp, "uPrimaryColor")
     uCompSecondaryColor = GLES30.glGetUniformLocation(pComp, "uSecondaryColor")
   }
+}
+
+/**
+ * Decay, emission scale and diffusion for one frame of [dtSeconds], from per-1/60 s values (mpvRx 51a0df5a).
+ * Trails then last as long at 90 or 120 Hz as at 60 Hz, and emission tracks what decay removes, so brightness holds.
+ */
+internal fun trailStep(
+  dtSeconds: Float,
+  decayPer60: Float,
+  diffusePer60: Float,
+): Triple<Float, Float, Float> {
+  val frameScale = dtSeconds * 60f
+  val decay = decayPer60.pow(frameScale)
+  return Triple(decay, (1f - decay) / (1f - decayPer60), (1f - (1f - 4f * diffusePer60).pow(frameScale)) * 0.25f)
 }
