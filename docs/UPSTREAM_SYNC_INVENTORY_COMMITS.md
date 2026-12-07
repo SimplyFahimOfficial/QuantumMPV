@@ -21,12 +21,12 @@ How this list was made:
 
 | Status | Commits |
 | --- | --- |
-| Already implemented | 32 |
+| Already implemented | 33 |
 | Imported | 4 |
-| Adapted | 99 |
-| Intentionally different | 98 |
+| Adapted | 103 |
+| Intentionally different | 99 |
 | Rejected | 20 |
-| Deferred (not ported in Phase 2) | 114 |
+| Deferred (not ported in Phase 2) | 108 |
 | Total | 367 |
 
 | Commit | Date | Area | Subject | Status | Note |
@@ -71,10 +71,10 @@ How this list was made:
 | `f28627bf` | 2026-10-28 | Player UI | fix(player): tighten control spacing and add above-seekbar playback | Adapted | Phase 2: portrait play/pause can sit above the seekbar (new choice in the existing position setting; default unchanged). Spacing and glyph-shadow changes are not ported. |
 | `657e5506` | 2026-10-28 | Player UI | fix(player): slightly enlarge control buttons and icons | Intentionally different | Upstream enlarges control buttons; QuantumMPV keeps its control sizes and geometry. |
 | `dabd1f44` | 2026-10-28 | Player UI | fix(player): honor seekbar and playback layout combinations | Deferred (not ported in Phase 2) | Not playback engine work; depends on the Prompt 2 interface port (reviewed against Quiet Geometry and Liquid Glass). |
-| `26df448a` | 2026-10-28 | Playback engine | feat(player): add a live settings drawer on the left | Deferred (not ported in Phase 2) | In-player settings drawer (about 2,900 changed lines) hosting the full settings pages inside the player with startup-only gating. Needs an embedded settings host and a device to verify; not started. |
+| `26df448a` | 2026-10-28 | Playback engine | feat(player): add a live settings drawer on the left | Adapted | Phase 2: "Player settings" in the More sheet opens a panel over the playing video that hosts QuantumMPV's own settings pages (Player, Player Layout, Gestures, Subtitles, Audio, Decoder, and settings search) on a back stack of its own, so mpv.conf ownership notices and search behave as in Settings. Back walks the stack, then closes the panel. Portrait: lower 72% of the screen; landscape: a right-hand drawer, like QuantumMPV's other panels. Options read at startup apply to the next file, as the panel says; upstream's per-option startup gating and favourites are not ported. The toast-positioning half of this commit is not ported. |
 | `722b54f1` | 2026-10-28 | Player UI | Refactor player controls preferences and layout preview | Deferred (not ported in Phase 2) | Not playback engine work; depends on the Prompt 2 interface port (reviewed against Quiet Geometry and Liquid Glass). |
 | `f42c35cb` | 2026-10-28 | Playback engine | feat(player): enhance network streaming and playback settings | Deferred (not ported in Phase 2) | Not playback engine work; depends on the Prompt 2 networking port. `NetworkSourceReference.fileSize` is the SMB proxy; gesture blocking needs the drawer |
-| `dbdfcdf6` | 2026-10-28 | Player UI | fix(player): keep settings expanded and remove redundant UI hints | Deferred (not ported in Phase 2) | Follow-up to the in-player settings drawer (26df448a). |
+| `dbdfcdf6` | 2026-10-28 | Player UI | fix(player): keep settings expanded and remove redundant UI hints | Intentionally different | Tweaks the collapsible sections and hints of upstream's own drawer; QuantumMPV's settings panel hosts the regular settings pages, which have neither. |
 | `9506a5ff` | 2026-10-28 | Playback engine | feat(player): enhance seek functionality with network scrubbing and improved previews | Adapted | This PR: previews and release seeks are serialized and generation/epoch guarded. Upstream's network-only preview path was removed again in 741f09bb. |
 | `8c02fd94` | 2026-10-28 | Playback engine | feat(player): implement debanding options and enhance settings UI with content insets | Already implemented | QuantumMPV `VideoSettingsDebandCard.kt:91-120`, `MPVView.kt:433` apply the same `deband`/`@deband:gradfun=radius=12` |
 | `bff998cf` | 2026-10-28 | Player UI | fix(player): adjust button color based on background visibility in controls | Already implemented | QuantumMPV wraps the unlock button in `PlayerButtonTheme(hideBackground)`, which already picks the content colour. |
@@ -102,7 +102,7 @@ How this list was made:
 | `cf6a3dfe` | 2026-11-01 | Player UI | fix(audio): always use dual-pane music player layout on tablet landscape | Already implemented | QuantumMPV already uses the dual-pane music layout in every tablet landscape case. |
 | `cb245dc2` | 2026-11-01 | Player UI | fix(lyrics): apply liquid glass to translate sheet like other player sheets | Intentionally different | Upstream restyling of its own surfaces; QuantumMPV keeps Quiet Geometry and its Liquid Glass treatment, so the look is not copied. |
 | `0ecf0def` | 2026-11-01 | Player UI | fix(player): restore persistent HUD playback progress line | Already implemented | QuantumMPV's PersistentStatusHud already draws the playback progress line from precisePosition. |
-| `59b71cf5` | 2026-11-01 | Playback engine | feat(player): restore informative controls and refine adaptive player layout | Deferred (not ported in Phase 2) | Interface work; depends on the Prompt 2 UI port reviewed against Quiet Geometry and Liquid Glass. (Classified from the file list and a QuantumMPV search.) |
+| `59b71cf5` | 2026-11-01 | Playback engine | feat(player): restore informative controls and refine adaptive player layout | Adapted | Phase 2: the seekbar snaps to restored positions, seeks and new files (jumps over 2 s) instead of springing across. Test: `SeekbarJumpTest`. The landscape control placement, subtitle windowing and HUD inset parts are not ported. |
 | `e7f90092` | 2026-11-01 | Player UI | fix(lyrics): glass-friendly translate sheet without the scrim | Deferred (not ported in Phase 2) | Lyrics and artwork; depends on the Prompt 2 privacy review of new third-party providers. (Classified from the file list and a QuantumMPV search.) |
 | `15129301` | 2026-11-01 | Player UI | fix(playlist): match frosted glass material of other player sheets | Intentionally different | Upstream restyling of its own surfaces; QuantumMPV keeps Quiet Geometry and its Liquid Glass treatment, so the look is not copied. |
 | `6aed0fd3` | 2026-11-01 | Network and media servers | fix(jellyfin): drop tonal card backgrounds and unclip title/rating corners | Intentionally different | Removes the tonal card behind Jellyfin cards; QuantumMPV keeps its card treatment. |
@@ -129,7 +129,7 @@ How this list was made:
 | `532ccfdc` | 2026-11-03 | Library and files | ZIP: show thumbnails for stored entries | Deferred (not ported in Phase 2) | Fix to upstream's ZIP playlist browsing, which QuantumMPV does not have; needs that feature first. |
 | `c9c8da42` | 2026-11-03 | Player UI | Player: keep the skip chip in step with the controls | Intentionally different | QuantumMPV positions its own skip chip (PlayerControls). |
 | `a99b58a2` | 2026-11-03 | Settings | App icon: centre logo tiles vertically | Intentionally different | Upstream release, CI, branding or update-channel work. QuantumMPV keeps its own identity, channels, updater and APK verification. |
-| `15002a65` | 2026-11-03 | Player UI | Player settings panel: match the other panels | Deferred (not ported in Phase 2) | Follow-up to the in-player settings drawer (26df448a); QuantumMPV has no `PlayerSettingsPanel`. |
+| `15002a65` | 2026-11-03 | Player UI | Player settings panel: match the other panels | Already implemented | The Phase 2 player settings panel uses the same `panelCardsColors` surface as QuantumMPV's other panels. |
 | `63bc254c` | 2026-11-03 | Player UI | Playlist sheet: round thumbnails with the connected corners | Intentionally different | Upstream restyling of its own surfaces; QuantumMPV keeps Quiet Geometry and its Liquid Glass treatment, so the look is not copied. |
 | `f090f932` | 2026-11-03 | Player UI | fix(ui): deduplicate copy feedback and enlarge player titles | Deferred (not ported in Phase 2) | Interface work; depends on the Prompt 2 UI port reviewed against Quiet Geometry and Liquid Glass. (Classified from the file list and a QuantumMPV search.) |
 | `a8f31f6e` | 2026-11-03 | Player UI | revert(player): remove two-finger speed swipe | Intentionally different | QuantumMPV keeps the two-finger speed swipe; upstream gave no technical reason for removing it. |
@@ -250,10 +250,10 @@ How this list was made:
 | `34e4029d` | 2026-11-22 | Player UI | Add playback media format badges and artwork license | Deferred (not ported in Phase 2) | Not playback engine work; depends on the Prompt 2 library and browser port. (Classified from the file list and a QuantumMPV search.) |
 | `d2b8fe67` | 2026-11-22 | Build and CI | Keep README badges evenly spaced on narrow screens | Intentionally different | Upstream release, CI, branding or update-channel work. QuantumMPV keeps its own identity, channels, updater and APK verification. |
 | `09049009` | 2026-11-22 | Player UI | feat: Enhance media information handling and UI components | Deferred (not ported in Phase 2) | Not playback engine work; depends on the Prompt 2 library and browser port. (Classified from the file list and a QuantumMPV search.) |
-| `4528aadf` | 2026-11-22 | Player UI | Make bottom sheets and player panels responsive | Deferred (not ported in Phase 2) | Not playback engine work; depends on the Prompt 2 interface port (reviewed against Quiet Geometry and Liquid Glass). UI (ResponsiveBottomSheet) (Classified from the file list and a QuantumMPV search.) |
+| `4528aadf` | 2026-11-22 | Player UI | Make bottom sheets and player panels responsive | Adapted | Phase 2: `playerSheetMaxSize` gives tablets wider player sheets (720/560 dp). Library overlays and the compact panel headers are not ported. Test: `PlayerSheetSizeTest`. |
 | `594edbff` | 2026-11-22 | Player UI | feat: Enhance subtitle format handling and add new badges | Deferred (not ported in Phase 2) | Not playback engine work; depends on the Prompt 2 library and browser port. (Classified from the file list and a QuantumMPV search.) |
 | `c6bfdbc6` | 2026-11-22 | Player UI | fix: Improve subtitle format badge visibility and hide them in player | Deferred (not ported in Phase 2) | Follow-up to upstream's playback format badges (34e4029d), not in QuantumMPV. |
-| `4e64b677` | 2026-11-22 | Player UI | fix: Cap landscape sheets and make badge colors optional | Deferred (not ported in Phase 2) | Not playback engine work; depends on the Prompt 2 interface port (reviewed against Quiet Geometry and Liquid Glass). (Classified from the file list and a QuantumMPV search.) |
+| `4e64b677` | 2026-11-22 | Player UI | fix: Cap landscape sheets and make badge colors optional | Adapted | Phase 2: landscape player sheets stop at 85% of the screen height (not on TV, not with the keyboard up). Format badge colours belong to the badges port (34e4029d), which is not done. |
 | `19851bc3` | 2026-11-22 | Playback engine | fix(player): default HLS to highest quality and expose quality picker for live streams | Adapted | Earlier commit on this branch. QuantumMPV HLS edition quality (branch commit e235d159); upstream `PlayerNodes.kt:EditionQualityNode` |
 | `84e48ebd` | 2026-11-22 | Player UI | fix(ui): refine sheet sizing, padding and format badges | Deferred (not ported in Phase 2) | Not playback engine work; depends on the Prompt 2 interface port (reviewed against Quiet Geometry and Liquid Glass). (Classified from the file list and a QuantumMPV search.) |
 | `a39b0993` | 2026-11-23 | Library and files | refactor(media): remove thumbnail tab and associated logic | Deferred (not ported in Phase 2) | Library, metadata or file-browser work; depends on the Prompt 2 library/indexer port. (Classified from the file list and a QuantumMPV search.) |
