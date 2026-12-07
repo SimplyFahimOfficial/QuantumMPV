@@ -6214,6 +6214,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
         tvgLogo = item.artworkUri.orEmpty(),
         networkConnectionId = item.networkSource?.connectionId,
         networkPath = item.networkSource?.relativePath.orEmpty(),
+        queueEntryId = item.queueEntryId,
       )
     }
   }

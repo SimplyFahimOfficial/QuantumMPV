@@ -2305,10 +2305,10 @@ private fun UpNextPlaylistContent(
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         // A queue can contain the same URI more than once.
-        items(displayPlaylist.size, key = { index -> displayPlaylist[index].index }) { index ->
+        items(displayPlaylist.size, key = { index -> displayPlaylist[index].queueEntryId }) { index ->
           val item = displayPlaylist[index]
           if (showDragHandle) {
-            ReorderableItem(reorderableLazyListState, key = item.index) { isDragging ->
+            ReorderableItem(reorderableLazyListState, key = item.queueEntryId) { isDragging ->
               val isDraggingPrev = remember { mutableStateOf(false) }
               LaunchedEffect(isDragging) {
                 if (isDraggingPrev.value && !isDragging) {
