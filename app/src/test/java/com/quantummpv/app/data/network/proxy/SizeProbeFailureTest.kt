@@ -1,5 +1,6 @@
 package com.quantummpv.app.data.network.proxy
 
+import com.quantummpv.app.data.network.client.DlnaProbeHttpException
 import kotlinx.coroutines.CancellationException
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -21,8 +22,16 @@ class SizeProbeFailureTest {
   }
 
   @Test
+  fun aBusyServerIsRetried() {
+    listOf(408, 429, 500, 502, 503, 504).forEach { assertTrue("$it", isTransientProbeFailure(DlnaProbeHttpException(it))) }
+  }
+
+  @Test
   fun aRejectionIsRemembered() {
-    assertFalse(isTransientProbeFailure(IOException("DLNA size probe failed with HTTP 501")))
+    assertFalse(isTransientProbeFailure(DlnaProbeHttpException(501)))
+    assertFalse(isTransientProbeFailure(DlnaProbeHttpException(404)))
+    assertFalse(isTransientProbeFailure(DlnaProbeHttpException(403)))
+    assertFalse(isTransientProbeFailure(IOException("other")))
     assertFalse(isTransientProbeFailure(null))
   }
 }

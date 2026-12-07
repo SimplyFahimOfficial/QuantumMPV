@@ -535,4 +535,8 @@ internal fun isTransientProbeFailure(error: Throwable?): Boolean =
     error is java.net.SocketException ||
     error is java.net.UnknownHostException ||
     error is InterruptedException ||
-    error is kotlinx.coroutines.CancellationException
+    error is kotlinx.coroutines.CancellationException ||
+    (error is com.quantummpv.app.data.network.client.DlnaProbeHttpException && isBusyHttpStatus(error.code))
+
+/** 408, 425, 429 and server errors other than 501/505 are a busy or restarting server, not a refusal to answer. */
+private fun isBusyHttpStatus(code: Int): Boolean = code == 408 || code == 425 || code == 429 || (code in 500..599 && code != 501 && code != 505)
