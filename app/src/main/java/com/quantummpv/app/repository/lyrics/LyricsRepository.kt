@@ -7,8 +7,10 @@ package com.quantummpv.app.repository.lyrics
 import android.content.Context
 import android.util.Log
 import android.util.LruCache
+import com.quantummpv.app.data.lyrics.ExtraLyricsProviders
 import com.quantummpv.app.data.lyrics.LrcLibApiService
 import com.quantummpv.app.data.lyrics.LrcLibResponse
+import com.quantummpv.app.data.lyrics.TrackRef
 import com.quantummpv.app.domain.lyrics.Lyrics
 import com.quantummpv.app.domain.lyrics.LyricsSourceType
 import com.quantummpv.app.utils.media.EmbeddedLyricsExtractor
@@ -32,6 +34,8 @@ data class LyricsResult(
 class LyricsRepository(
   private val context: Context,
   private val lrcLibApiService: LrcLibApiService,
+  private val extraProviders: ExtraLyricsProviders,
+  private val audioPreferences: com.quantummpv.app.preferences.AudioPreferences,
 ) {
   companion object {
     private const val TAG = "LyricsRepository"
@@ -268,6 +272,15 @@ class LyricsRepository(
       throw cancellation
     } catch (e: Exception) {
       Log.w(TAG, "Failed to fetch online lyrics: ${e.message}")
+    }
+
+    // Only with "More lyrics sources" on: each lookup sends the title and artist to those services.
+    if (audioPreferences.lyricsMoreSources.get()) {
+      val refs = mutableListOf(TrackRef(primaryTitle, validMetadataArtist))
+      firstSeg.split(HYPHEN_DELIMITER_REGEX, limit = 2).takeIf { it.size == 2 }?.let { (a, b) ->
+        refs += TrackRef(superCleanTitle(b), superCleanTitle(a))
+      }
+      extraProviders.fetch(refs, durationSeconds)?.let { return@withContext it }
     }
 
     null

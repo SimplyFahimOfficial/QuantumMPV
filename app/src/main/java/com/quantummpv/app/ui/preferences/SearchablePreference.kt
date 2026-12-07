@@ -1655,6 +1655,7 @@ object SearchablePreferences {
         anchorItemIndex = 5,
         SearchEntrySpec(R.string.pref_audio_drc_title, listOf("audio", "dynamic range", "compression", "drc", "loudness")),
         SearchEntrySpec(R.string.pref_audio_spatial_title, listOf("audio", "spatial", "stereo", "widen", "surround", "headphones")),
+        SearchEntrySpec(R.string.pref_lyrics_more_sources, listOf("lyrics", "sources", "providers", "online", "privacy", "better lyrics", "lrc")),
         SearchEntrySpec(R.string.pref_lyrics_auto_translate, listOf("lyrics", "translation", "automatic", "language")),
         SearchEntrySpec(R.string.pref_lyrics_target_language, listOf("lyrics", "translation", "target", "language")),
         SearchEntrySpec(R.string.pref_lyrics_display_mode, listOf("lyrics", "translation", "display", "style")),

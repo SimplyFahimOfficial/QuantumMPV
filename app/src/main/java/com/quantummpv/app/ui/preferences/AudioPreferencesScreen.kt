@@ -676,6 +676,21 @@ object AudioPreferencesScreen : Screen {
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
               )
 
+              val lyricsMoreSources by preferences.lyricsMoreSources.collectAsState()
+              SwitchPreference(
+                modifier = Modifier.settingsSearchTarget(R.string.pref_lyrics_more_sources),
+                value = lyricsMoreSources,
+                onValueChange = { preferences.lyricsMoreSources.set(it) },
+                title = { Text(stringResource(R.string.pref_lyrics_more_sources)) },
+                summary = {
+                  Text(
+                    stringResource(R.string.pref_lyrics_more_sources_summary),
+                    color = MaterialTheme.colorScheme.outline,
+                  )
+                },
+              )
+
+              PreferenceDivider()
               val lyricsAutoTranslate by preferences.lyricsAutoTranslate.collectAsState()
               SwitchPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_lyrics_auto_translate),

@@ -68,6 +68,8 @@ class AudioPreferences(
     },
   )
 
+  /** LRC.red and Better Lyrics after LRCLIB finds nothing. Off by default: each lookup sends the title and artist there. */
+  val lyricsMoreSources = preferenceStore.getBoolean("lyrics_more_sources", false)
   val lyricsAutoTranslate = preferenceStore.getBoolean("lyrics_auto_translate", false)
   val lyricsTargetLanguage = preferenceStore.getString("lyrics_target_language", "en")
   val lyricsTranslationDisplayMode = preferenceStore.getEnum("lyrics_translation_display_mode", LyricsTranslationDisplayMode.DualLine)
