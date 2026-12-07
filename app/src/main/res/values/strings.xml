@@ -3028,6 +3028,8 @@
   <string name="player_settings_pin">Add to Favorites</string>
   <string name="player_settings_unpin">Remove from Favorites</string>
   <string name="player_audio_effects_active">Audio effects on</string>
+  <string name="pref_online_cover_art">Online cover art</string>
+  <string name="pref_online_cover_art_summary">Fetch a cover from Apple\'s iTunes Search for tracks that have none. Each lookup sends the title, artist and album to Apple; results are cached for a week.</string>
   <string name="pref_floating_lyrics">Floating lyrics</string>
   <string name="pref_floating_lyrics_summary">Show the current lyric line over other apps while music plays in the background. Needs Display over other apps in system settings. Hidden when the screen is off, the app is open or the device is hot.</string>
   <string name="pref_lyrics_more_sources">More lyrics sources</string>

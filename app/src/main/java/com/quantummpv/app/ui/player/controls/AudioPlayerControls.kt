@@ -744,7 +744,13 @@ fun AudioPlayerControls(
       pathOrUri = mediaPath?.takeIf { it.isNotBlank() } ?: currentMediaSource,
       artworkUri = currentArtworkUri,
     )
-  val albumArtBitmap = currentAudioPresentation?.artwork
+  // Asked only once the file's own artwork is known to be missing, and only when the user turned it on.
+  val onlineCover =
+    rememberOnlineCover(
+      key = currentItem?.stableId,
+      missing = currentAudioPresentation != null && currentAudioPresentation.artwork == null,
+    )
+  val albumArtBitmap = currentAudioPresentation?.artwork ?: onlineCover
 
   fun cleanSongTitle(
     title: String,
@@ -2612,4 +2618,22 @@ private fun String.stripAudioExtension(): String {
   if (dotIndex <= 0) return this
   val ext = substring(dotIndex + 1)
   return if (ext.length in 2..5 && ext.none { it.isWhitespace() }) substring(0, dotIndex) else this
+}
+
+/** A cover from [com.quantummpv.app.data.artwork.OnlineCoverArt] for a track without one, when "Online cover art" is on. */
+@Composable
+private fun rememberOnlineCover(
+  key: String?,
+  missing: Boolean,
+): Bitmap? {
+  val enabled by koinInject<AudioPreferences>().onlineCoverArt.collectAsState()
+  val coverArt = koinInject<com.quantummpv.app.data.artwork.OnlineCoverArt>()
+  var cover by remember(key) { mutableStateOf<Bitmap?>(null) }
+  LaunchedEffect(key, missing, enabled) {
+    if (!enabled || !missing || key == null) return@LaunchedEffect
+    val title = PlaybackSession.getPropertyString("metadata/by-key/Title") ?: return@LaunchedEffect
+    val artist = PlaybackSession.getPropertyString("metadata/by-key/Artist") ?: PlaybackSession.getPropertyString("metadata/by-key/album_artist") ?: return@LaunchedEffect
+    cover = coverArt.cover(title, artist, PlaybackSession.getPropertyString("metadata/by-key/Album"), maxDimension = 1280)
+  }
+  return cover.takeIf { enabled }
 }

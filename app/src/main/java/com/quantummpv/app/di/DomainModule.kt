@@ -94,6 +94,7 @@ val domainModule =
     single { com.quantummpv.app.data.lyrics.LrcLibApiService(get()) }
     single { com.quantummpv.app.data.lyrics.LyricsTranslationService(get()) }
     single { com.quantummpv.app.data.lyrics.ExtraLyricsProviders() }
+    single { com.quantummpv.app.data.artwork.OnlineCoverArt(androidContext()) }
     single { com.quantummpv.app.repository.lyrics.LyricsRepository(androidContext(), get(), get(), get()) }
     single { TorrentStreamingEngine(androidContext()) }
     single { com.quantummpv.app.repository.SeerrRepository(get(), get(), get()) }

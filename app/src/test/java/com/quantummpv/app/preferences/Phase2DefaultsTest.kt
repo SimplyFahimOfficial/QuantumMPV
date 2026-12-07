@@ -32,6 +32,7 @@ class Phase2DefaultsTest {
     assertFalse(AppearancePreferences(store).showMediaFormatBadges.get())
     assertFalse(AudioPreferences(store).lyricsMoreSources.get())
     assertFalse(AudioPreferences(store).floatingLyricsEnabled.get())
+    assertFalse(AudioPreferences(store).onlineCoverArt.get())
     assertFalse(BrowserPreferences(store, org.robolectric.RuntimeEnvironment.getApplication()).grayscaleWatchedThumbnails.get())
     assertFalse(GesturePreferences(store).useSingleTapForLeft.get())
     assertFalse(GesturePreferences(store).useSingleTapForRight.get())

@@ -68,6 +68,9 @@ class AudioPreferences(
     },
   )
 
+  /** A cover from Apple's iTunes Search for tracks with none. Off by default: each lookup sends the title, artist and album there. */
+  val onlineCoverArt = preferenceStore.getBoolean("online_cover_art", false)
+
   /** One lyric line over other apps while music plays in the background. Off by default; needs "Display over other apps". */
   val floatingLyricsEnabled = preferenceStore.getBoolean("floating_lyrics_enabled", false)
 

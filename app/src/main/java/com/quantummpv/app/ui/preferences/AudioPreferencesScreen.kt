@@ -676,6 +676,21 @@ object AudioPreferencesScreen : Screen {
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
               )
 
+              val onlineCoverArt by preferences.onlineCoverArt.collectAsState()
+              SwitchPreference(
+                modifier = Modifier.settingsSearchTarget(R.string.pref_online_cover_art),
+                value = onlineCoverArt,
+                onValueChange = { preferences.onlineCoverArt.set(it) },
+                title = { Text(stringResource(R.string.pref_online_cover_art)) },
+                summary = {
+                  Text(
+                    stringResource(R.string.pref_online_cover_art_summary),
+                    color = MaterialTheme.colorScheme.outline,
+                  )
+                },
+              )
+
+              PreferenceDivider()
               val floatingContext = androidx.compose.ui.platform.LocalContext.current
               val floatingLyrics by preferences.floatingLyricsEnabled.collectAsState()
               SwitchPreference(
