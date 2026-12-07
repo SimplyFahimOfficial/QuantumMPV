@@ -85,6 +85,7 @@ class NetworkStreamingProxy private constructor() :
   ) {
     // Cache sizes for the primary media and sibling resources (HLS segments, keys, maps, etc.).
     // A seek can otherwise issue repeated serialized size probes before every range request.
+    val failedSizeProbes: MutableSet<NetworkPath> = ConcurrentHashMap.newKeySet()
     val knownSizes = ConcurrentHashMap<NetworkPath, Long>().apply {
       if (fileSize >= 0L) put(primaryPath, fileSize)
     }
@@ -286,11 +287,16 @@ class NetworkStreamingProxy private constructor() :
     path: NetworkPath,
   ): Long? {
     streamInfo.knownSizes[path]?.let { return it }
+    // A server that rejected the probe once is not asked again for every range of the same stream.
+    if (path in streamInfo.failedSizeProbes) return null
 
     val discovered =
       awaitProxyIo {
         withConnectedClient(streamInfo) { client -> client.getFileSize(path.value) }
-      }.getOrNull() ?: return null
+      }.getOrNull() ?: run {
+        streamInfo.failedSizeProbes += path
+        return null
+      }
 
     if (discovered >= 0L) {
       streamInfo.knownSizes.putIfAbsent(path, discovered)

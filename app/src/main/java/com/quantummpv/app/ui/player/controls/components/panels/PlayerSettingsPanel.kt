@@ -85,7 +85,11 @@ fun PlayerSettingsPanel(onDismissRequest: () -> Unit) {
       shape = MaterialTheme.shapes.extraLarge,
       color = panelCardsColors().containerColor,
     ) {
-      CompositionLocalProvider(LocalBackStack provides backStack) {
+      // Search inside the panel only offers the pages the panel hosts.
+      CompositionLocalProvider(
+        LocalBackStack provides backStack,
+        com.quantummpv.app.ui.utils.LocalSettingsSearchScope provides playerSettingsScreens,
+      ) {
         ScreenNavDisplay(backStack = backStack, modifier = Modifier.fillMaxSize()) { screen ->
           CompositionLocalProvider(LocalShowSettingsBackArrow provides (screen != PlayerSettingsHomeScreen)) {
             if (screen == PlayerSettingsHomeScreen) PlayerSettingsHome(onDismissRequest) else screen.Content()
@@ -121,6 +125,8 @@ private val playerSettingsEntries =
     PlayerSettingsEntry(R.string.pref_audio, Icons.RoundedFilled.Audiotrack, AudioPreferencesScreen),
     PlayerSettingsEntry(R.string.pref_decoder, Icons.RoundedFilled.DeveloperBoard, DecoderPreferencesScreen),
   )
+
+internal val playerSettingsScreens: Set<Screen> = playerSettingsEntries.map { it.screen }.toSet()
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
