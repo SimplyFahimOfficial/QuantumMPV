@@ -290,11 +290,11 @@ class NetworkStreamingProxy private constructor() :
     // A server that rejected the probe once is not asked again for every range of the same stream.
     if (path in streamInfo.failedSizeProbes) return null
 
+    val probe = awaitProxyIo { withConnectedClient(streamInfo) { client -> client.getFileSize(path.value) } }
     val discovered =
-      awaitProxyIo {
-        withConnectedClient(streamInfo) { client -> client.getFileSize(path.value) }
-      }.getOrNull() ?: run {
-        streamInfo.failedSizeProbes += path
+      probe.getOrNull() ?: run {
+        // Only a definite answer is remembered; a stalled or cancelled probe may succeed on the next range.
+        if (!isTransientProbeFailure(probe.exceptionOrNull())) streamInfo.failedSizeProbes += path
         return null
       }
 
@@ -347,7 +347,7 @@ class NetworkStreamingProxy private constructor() :
     return try {
       if (!latch.await(PROXY_OPERATION_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
         discardLateResult()
-        Result.failure(IOException("Upstream proxy operation timed out"))
+        Result.failure(java.io.InterruptedIOException("Upstream proxy operation timed out"))
       } else {
         result.get() ?: Result.failure(IOException("Upstream proxy operation produced no result"))
       }
@@ -525,3 +525,7 @@ class NetworkStreamingProxy private constructor() :
     }
   }
 }
+
+/** Timeouts (the proxy's own and socket ones), interruption and cancellation say nothing about the server's answer. */
+internal fun isTransientProbeFailure(error: Throwable?): Boolean =
+  error is java.io.InterruptedIOException || error is InterruptedException || error is kotlinx.coroutines.CancellationException
