@@ -26,6 +26,7 @@ internal class ParticleFeedbackRenderer(
   private val sourceAudio: AudioFeatures,
   palette: VisualizerPalette,
   reducedMotion: Boolean,
+  private val interaction: VisualizerInteraction,
 ) : GLSurfaceView.Renderer {
   private val audioSmoother = AudioReactiveSmoother()
 
@@ -96,6 +97,8 @@ internal class ParticleFeedbackRenderer(
   private var uSimMid = -1
   private var uSimHighMid = -1
   private var uSimHigh = -1
+  private var uSimPointer = -1
+  private var uPtsTreble = -1
   private var uSimBeat = -1
   private var uSimEnergy = -1
   private var uSimFlux = -1
@@ -215,6 +218,7 @@ internal class ParticleFeedbackRenderer(
     val (decay, emission, diffusion) = trailStep(dtSeconds, Cfg.DECAY, Cfg.DIFFUSE)
 
     updateAudioAnalysis(dtSeconds, elapsedSeconds)
+    interaction.advance(dtSeconds)
     val aspect = viewportWidth.toFloat() / viewportHeight.toFloat()
 
     GLES30.glBindVertexArray(dummyVao)
@@ -236,6 +240,8 @@ internal class ParticleFeedbackRenderer(
     GLES30.glUniform1f(uSimMid, midSmoothed)
     GLES30.glUniform1f(uSimHighMid, highMidSmoothed)
     GLES30.glUniform1f(uSimHigh, highSmoothed)
+    // Reduced motion: the particles keep drifting with the music but no longer chase a finger.
+    GLES30.glUniform3f(uSimPointer, interaction.x * aspect, interaction.y, if (reducedMotionEnabled) 0f else interaction.strength)
     GLES30.glUniform1f(uSimBeat, beatSmoothed)
     GLES30.glUniform1f(uSimEnergy, energySmoothed)
     GLES30.glUniform1f(uSimFlux, fluxSmoothed)
@@ -273,6 +279,7 @@ internal class ParticleFeedbackRenderer(
     GLES30.glUniform1f(uPtsMid, midSmoothed)
     GLES30.glUniform1f(uPtsHigh, highSmoothed)
     GLES30.glUniform1f(uPtsFlux, fluxSmoothed)
+    GLES30.glUniform1f(uPtsTreble, highSmoothed)
     GLES30.glUniform1f(uPtsBright, Cfg.BRIGHT * emission)
     GLES30.glDrawArrays(GLES30.GL_POINTS, 0, Cfg.NUM_PARTICLES)
     GLES30.glDisable(GLES30.GL_BLEND)
@@ -463,7 +470,10 @@ internal class ParticleFeedbackRenderer(
     uSimLowMid = GLES30.glGetUniformLocation(pSim, "uLowMid")
     uSimMid = GLES30.glGetUniformLocation(pSim, "uMid")
     uSimHighMid = GLES30.glGetUniformLocation(pSim, "uHighMid")
-    uSimHigh = GLES30.glGetUniformLocation(pSim, "uHigh")
+    // The shaders name this uniform uTreble; asking for uHigh found nothing, so treble never reached them.
+    uSimHigh = GLES30.glGetUniformLocation(pSim, "uTreble")
+    uSimPointer = GLES30.glGetUniformLocation(pSim, "uPointer")
+    uPtsTreble = GLES30.glGetUniformLocation(pPts, "uTreble")
     uSimBeat = GLES30.glGetUniformLocation(pSim, "uBeat")
     uSimEnergy = GLES30.glGetUniformLocation(pSim, "uEnergy")
     uSimFlux = GLES30.glGetUniformLocation(pSim, "uFlux")
