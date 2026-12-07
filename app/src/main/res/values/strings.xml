@@ -3006,7 +3006,7 @@
   <string name="player_switch_to_video">Switch to video player</string>
   <string name="ui_hidden_folder">Hidden folder</string>
   <string name="pref_appearance_recently_added_shelf_title">Recently added on profile</string>
-  <string name="pref_appearance_recently_added_shelf_summary">Show the newest videos in a shelf on the profile. Scans the library when the profile opens.</string>
+  <string name="pref_appearance_recently_added_shelf_summary">Show the newest videos in a shelf on the profile.</string>
   <string name="profile_recently_added">Recently added</string>
   <string name="profile_recently_added_empty">New videos on this device appear here.</string>
   <string name="pref_main_page_swipes_title">Swipe between pages</string>

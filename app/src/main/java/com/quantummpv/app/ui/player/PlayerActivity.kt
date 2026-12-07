@@ -321,6 +321,17 @@ class PlayerActivity :
     return isKnownAudioLaunch(intent)
   }
 
+  /**
+   * Whether the item playing now is audio, judged from that item alone: unlike [isCurrentMediaKnownAudio]
+   * it never falls back to the launch intent, which describes the file the session started with.
+   */
+  private fun isCurrentItemAudio(): Boolean =
+    when (PlaybackSession.state.value.currentItem?.declaredMediaKind()) {
+      DeclaredPlaybackMediaKind.AUDIO -> true
+      DeclaredPlaybackMediaKind.VIDEO -> false
+      else -> sequenceOf(fileName, currentPlayableUri).filterNotNull().any { it.fileExtension() in FileTypeUtils.AUDIO_EXTENSIONS }
+    }
+
   // ==================== State Management ====================
 
   /**
@@ -1513,7 +1524,7 @@ class PlayerActivity :
         }.distinctUntilChanged().collect { (_, isAudioOnly) ->
           // Leaving the music layout for video media (a switch or the next item of a mixed queue) restores
           // video bars and brightness; an audio file, still loading or switched to the video layout, does not.
-          val leftAudioLayout = wasAudioLayout && !isAudioOnly && !isCurrentMediaKnownAudio()
+          val leftAudioLayout = wasAudioLayout && !isAudioOnly && !isCurrentItemAudio()
           wasAudioLayout = isAudioOnly
           if (leftAudioLayout) {
             hideSystemBarsForPlayback()

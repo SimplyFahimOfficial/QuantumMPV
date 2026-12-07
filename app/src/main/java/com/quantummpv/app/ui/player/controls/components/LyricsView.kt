@@ -382,11 +382,15 @@ fun LyricsView(
                     // while drawing, so neighbouring lines do not recompose every frame (mpvRx a483ba92).
                     .graphicsLayer {
                       val blurPx = lineBlur.toPx()
-                      if (blurPx > 0f) {
-                        renderEffect = androidx.compose.ui.graphics.BlurEffect(blurPx, blurPx, androidx.compose.ui.graphics.TileMode.Clamp)
-                        shape = RoundedCornerShape(8.dp)
-                        clip = true
-                      }
+                      // Set or cleared every time, so the layer always matches the current radius.
+                      renderEffect =
+                        if (blurPx > 0f) {
+                          androidx.compose.ui.graphics.BlurEffect(blurPx, blurPx, androidx.compose.ui.graphics.TileMode.Clamp)
+                        } else {
+                          null
+                        }
+                      shape = LyricLineShape
+                      clip = blurPx > 0f
                     }
                     .graphicsLayer {
                       alpha = lineAlpha
@@ -776,3 +780,5 @@ private fun AnimatedLyricWord(
     )
   }
 }
+
+private val LyricLineShape = RoundedCornerShape(8.dp)

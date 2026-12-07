@@ -1098,11 +1098,11 @@ object CopyPasteOps {
     currentFileProgress: Float,
     bytesProcessed: Long,
     totalBytes: Long,
+    now: Long = System.nanoTime(),
   ) {
     // Copies report every 8 KB buffer; publishing each one recomposed the observing screens every frame.
     // At most every 50 ms, and a new or finished file shows at once (mpvRx 5a4780cd).
     val published = _operationProgress.value
-    val now = System.nanoTime()
     if (currentFileIndex == published.currentFileIndex &&
       (currentFileProgress < 1f || published.currentFileProgress >= 1f) &&
       now - lastProgressPublishNanos < PROGRESS_PUBLISH_INTERVAL_NANOS
