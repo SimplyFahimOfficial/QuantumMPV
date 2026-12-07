@@ -268,6 +268,9 @@ enum class PortraitPlaybackControlsPosition(
 ) {
   Center("Center of screen"),
   BelowSeekbar("Between seekbar and controls"),
+
+  /** Mirrors [BelowSeekbar]: play/pause sits just above the seekbar (mpvRx f28627bf). */
+  AboveSeekbar("Above seekbar"),
 }
 
 @Composable

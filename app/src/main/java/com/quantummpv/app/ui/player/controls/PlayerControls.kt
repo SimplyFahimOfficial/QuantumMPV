@@ -1502,6 +1502,8 @@ is PlayerUpdates.FrameInfo -> {
                 end.linkTo(parent.absoluteRight)
                 if (isPortrait && portraitPlaybackControlsPosition == PortraitPlaybackControlsPosition.BelowSeekbar) {
                   bottom.linkTo(bottomRightControls.top, spacing.small)
+                } else if (isPortrait && portraitPlaybackControlsPosition == PortraitPlaybackControlsPosition.AboveSeekbar) {
+                  bottom.linkTo(seekbar.top, spacing.small)
                 } else {
                   top.linkTo(parent.top)
                   bottom.linkTo(parent.bottom)
@@ -1574,6 +1576,8 @@ is PlayerUpdates.FrameInfo -> {
                 end.linkTo(parent.absoluteRight)
                 if (isPortrait && portraitPlaybackControlsPosition == PortraitPlaybackControlsPosition.BelowSeekbar) {
                   bottom.linkTo(bottomRightControls.top, spacing.small)
+                } else if (isPortrait && portraitPlaybackControlsPosition == PortraitPlaybackControlsPosition.AboveSeekbar) {
+                  bottom.linkTo(seekbar.top, spacing.small)
                 } else {
                   top.linkTo(parent.top)
                   bottom.linkTo(parent.bottom)
