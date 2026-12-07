@@ -600,6 +600,20 @@ object AppearancePreferencesScreen : Screen {
 
               PreferenceDivider()
 
+              val gesturePreferences = koinInject<com.quantummpv.app.preferences.GesturePreferences>()
+              val mainPageSwipes by gesturePreferences.mainPageSwipesEnabled.collectAsState()
+              SwitchPreference(
+                modifier = Modifier.settingsSearchTarget(R.string.pref_main_page_swipes_title),
+                value = mainPageSwipes,
+                onValueChange = { gesturePreferences.mainPageSwipesEnabled.set(it) },
+                title = { Text(text = stringResource(R.string.pref_main_page_swipes_title)) },
+                summary = {
+                  Text(text = stringResource(R.string.pref_main_page_swipes_summary), color = MaterialTheme.colorScheme.outline)
+                },
+              )
+
+              PreferenceDivider()
+
               val autoScrollToLastPlayed by browserPreferences.autoScrollToLastPlayed.collectAsState()
               SwitchPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_appearance_auto_scroll_title),

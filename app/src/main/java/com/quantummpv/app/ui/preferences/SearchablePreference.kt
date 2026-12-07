@@ -139,6 +139,24 @@ object SearchablePreferences {
       )
       add(
         SearchablePreference(
+          titleRes = R.string.pref_main_page_swipes_title,
+          summaryRes = R.string.pref_main_page_swipes_summary,
+          keywords = listOf("swipe", "pages", "tabs", "navigation"),
+          category = "Appearance",
+          screen = AppearancePreferencesScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
+          titleRes = R.string.pref_appearance_recently_added_shelf_title,
+          summaryRes = R.string.pref_appearance_recently_added_shelf_summary,
+          keywords = listOf("recently added", "new", "profile", "shelf"),
+          category = "Appearance",
+          screen = AppearancePreferencesScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
           titleRes = R.string.pref_appearance_auto_scroll_title,
           summaryRes = R.string.pref_appearance_auto_scroll_summary,
           keywords = listOf("scroll", "auto", "last played", "resume", "position"),

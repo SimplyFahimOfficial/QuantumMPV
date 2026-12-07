@@ -32,5 +32,7 @@ class Phase2DefaultsTest {
     assertFalse(BrowserPreferences(store, org.robolectric.RuntimeEnvironment.getApplication()).grayscaleWatchedThumbnails.get())
     assertFalse(GesturePreferences(store).useSingleTapForLeft.get())
     assertFalse(GesturePreferences(store).useSingleTapForRight.get())
+    // Kept as before: page swipes stay on.
+    org.junit.Assert.assertTrue(GesturePreferences(store).mainPageSwipesEnabled.get())
   }
 }
