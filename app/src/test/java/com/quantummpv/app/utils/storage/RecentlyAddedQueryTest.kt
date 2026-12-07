@@ -75,7 +75,7 @@ class RecentlyAddedQueryTest {
     val videos =
       runBlocking { VideoScanUtils.getRecentlyAddedVideos(RuntimeEnvironment.getApplication(), 3, MediaScanOptions()) }
     assertEquals(shown.take(3).map { it.name }, videos.map { it.displayName })
-    assertEquals("${MediaStore.Video.Media.DATE_ADDED} DESC", FakeMediaStore.sortOrder)
+    assertEquals("${MediaStore.Video.Media.DATE_ADDED} DESC, ${MediaStore.Video.Media._ID} DESC", FakeMediaStore.sortOrder)
     assertEquals(null, FakeMediaStore.selection)
   }
 }

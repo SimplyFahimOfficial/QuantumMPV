@@ -144,7 +144,7 @@ object VideoScanUtils : KoinComponent {
     val selection = normalizedFolderKey?.let { "LOWER(${MediaStore.Video.Media.DATA}) LIKE ?" }
     val selectionArgs = normalizedFolderKey?.let { arrayOf("$it/%") }
     val sortOrder =
-      if (normalizedFolderPath == null) "${MediaStore.Video.Media.DATE_ADDED} DESC" else "${MediaStore.Video.Media.DISPLAY_NAME} ASC"
+      if (normalizedFolderPath == null) "${MediaStore.Video.Media.DATE_ADDED} DESC, ${MediaStore.Video.Media._ID} DESC" else "${MediaStore.Video.Media.DISPLAY_NAME} ASC"
 
     try {
       context.contentResolver
