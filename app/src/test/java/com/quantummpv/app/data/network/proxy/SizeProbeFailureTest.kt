@@ -15,6 +15,9 @@ class SizeProbeFailureTest {
     assertTrue(isTransientProbeFailure(SocketTimeoutException()))
     assertTrue(isTransientProbeFailure(CancellationException()))
     assertTrue(isTransientProbeFailure(InterruptedException()))
+    assertTrue(isTransientProbeFailure(java.net.ConnectException()))
+    assertTrue(isTransientProbeFailure(java.net.SocketException("Connection reset")))
+    assertTrue(isTransientProbeFailure(java.net.UnknownHostException()))
   }
 
   @Test

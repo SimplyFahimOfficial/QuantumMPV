@@ -12,6 +12,7 @@ class PlaybackFormatBadgesTest {
     )
   }
 
+  // mpv reports colormatrix "dolbyvision" while it applies Dolby Vision metadata; without it a PQ stream reads as HDR10.
   @Test
   fun dolbyVisionWinsOverPq() {
     assertEquals(listOf("Dolby Vision"), playbackFormatBadges(null, null, null, "pq", "dolbyvision", null, null))

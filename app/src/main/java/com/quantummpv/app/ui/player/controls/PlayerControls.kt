@@ -475,6 +475,10 @@ fun PlayerControls(
         viewModel = viewModel,
         onDismissRequest = { onOpenPanel(Panels.None) },
       )
+      com.quantummpv.app.ui.player.controls.components.PlayerToastHost(
+        toasts = viewModel.playerToast,
+        reduceMotion = playerReduceMotion || motionPolicy.shouldReduceAnimations,
+      )
     }
     return
   }

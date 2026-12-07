@@ -526,6 +526,13 @@ class NetworkStreamingProxy private constructor() :
   }
 }
 
-/** Timeouts (the proxy's own and socket ones), interruption and cancellation say nothing about the server's answer. */
+/**
+ * Timeouts (the proxy's own and socket ones), a dropping network (socket errors, failed lookups), interruption and
+ * cancellation say nothing about the server's answer.
+ */
 internal fun isTransientProbeFailure(error: Throwable?): Boolean =
-  error is java.io.InterruptedIOException || error is InterruptedException || error is kotlinx.coroutines.CancellationException
+  error is java.io.InterruptedIOException ||
+    error is java.net.SocketException ||
+    error is java.net.UnknownHostException ||
+    error is InterruptedException ||
+    error is kotlinx.coroutines.CancellationException
