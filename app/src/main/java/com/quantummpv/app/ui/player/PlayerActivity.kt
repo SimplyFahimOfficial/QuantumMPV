@@ -1502,15 +1502,18 @@ class PlayerActivity :
       ?: (viewModel.isAudioOnly.value || isKnownAudioLaunch(intent) || isCurrentMediaKnownAudio())
 
   private fun setupAudioPlayerViewObserver() {
+    // Kept across stops, so a switch made while the player was in the background is still seen.
+    var wasAudioLayout = false
     lifecycleScope.launch {
       repeatOnLifecycle(Lifecycle.State.STARTED) {
-        var wasAudioLayout = false
         // A layout switch moves the surface and system bars too: a video in the music player stops
         // drawing behind it, and going back to the video layout hides the bars again.
         combine(viewModel.isAudioOnly, viewModel.playerPresentation) { audioOnly, presentation ->
-          presentation ?: audioOnly
-        }.distinctUntilChanged().collect { isAudioOnly ->
-          val leftAudioLayout = wasAudioLayout && !isAudioOnly
+          presentation to (presentation ?: audioOnly)
+        }.distinctUntilChanged().collect { (presentation, isAudioOnly) ->
+          // Only the user's switch to the video layout restores video bars and brightness; an undeclared
+          // audio file that is not yet known as audio while it loads must not.
+          val leftAudioLayout = wasAudioLayout && !isAudioOnly && presentation == false
           wasAudioLayout = isAudioOnly
           if (leftAudioLayout) {
             hideSystemBarsForPlayback()

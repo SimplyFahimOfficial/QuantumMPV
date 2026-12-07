@@ -557,6 +557,12 @@ object MediaFileRepository : KoinComponent {
       getVideosForBuckets(context, bucketIds, includeAudioOverride)
     }
 
+  /** The newest [limit] indexed videos, honouring the hidden-folder settings, without a library scan. */
+  suspend fun getRecentlyAddedVideos(
+    context: Context,
+    limit: Int,
+  ): List<Video> = com.quantummpv.app.utils.storage.VideoScanUtils.getRecentlyAddedVideos(context, limit, currentScanOptions())
+
   // =============================================================================
   // FILE SYSTEM BROWSING (Tree View)
   // =============================================================================

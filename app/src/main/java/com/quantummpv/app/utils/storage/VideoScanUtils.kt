@@ -102,13 +102,27 @@ object VideoScanUtils : KoinComponent {
     }
 
   /**
-   * Scan videos from MediaStore
+   * The [limit] most recently added videos MediaStore knows, read from an index sorted by date added,
+   * so a small shelf never scans the whole library (mpvRx 037fc1ab). Hidden folders stay hidden.
    */
+  suspend fun getRecentlyAddedVideos(
+    context: Context,
+    limit: Int,
+    options: MediaScanOptions,
+  ): List<Video> =
+    withContext(Dispatchers.IO) {
+      val videosMap = LinkedHashMap<String, Video>()
+      scanVideosFromMediaStore(context, null, videosMap, NoMediaPathFilter(options), limit)
+      videosMap.values.toList()
+    }
+
+  /** Scan videos from MediaStore: one folder's direct children, or the newest [limit] of the whole index. */
   private fun scanVideosFromMediaStore(
     context: Context,
-    folderPath: String,
+    folderPath: String?,
     videosMap: MutableMap<String, Video>,
     noMediaPathFilter: NoMediaPathFilter,
+    limit: Int = Int.MAX_VALUE,
   ) {
     val projection =
       arrayOf(
@@ -124,10 +138,13 @@ object VideoScanUtils : KoinComponent {
         MediaStore.Video.Media.HEIGHT,
       )
 
-    val normalizedFolderPath = normalizeStoragePath(folderPath) ?: return
-    val normalizedFolderKey = storagePathKey(normalizedFolderPath) ?: return
-    val selection = "LOWER(${MediaStore.Video.Media.DATA}) LIKE ?"
-    val selectionArgs = arrayOf("$normalizedFolderKey/%")
+    // A null folder reads the whole index, newest first, until [limit] videos are found.
+    val normalizedFolderPath = folderPath?.let { normalizeStoragePath(it) ?: return }
+    val normalizedFolderKey = normalizedFolderPath?.let { storagePathKey(it) ?: return }
+    val selection = normalizedFolderKey?.let { "LOWER(${MediaStore.Video.Media.DATA}) LIKE ?" }
+    val selectionArgs = normalizedFolderKey?.let { arrayOf("$it/%") }
+    val sortOrder =
+      if (normalizedFolderPath == null) "${MediaStore.Video.Media.DATE_ADDED} DESC" else "${MediaStore.Video.Media.DISPLAY_NAME} ASC"
 
     try {
       context.contentResolver
@@ -136,7 +153,7 @@ object VideoScanUtils : KoinComponent {
           projection,
           selection,
           selectionArgs,
-          "${MediaStore.Video.Media.DISPLAY_NAME} ASC",
+          sortOrder,
         )?.use { cursor ->
           val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
           val nameColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME)
@@ -149,13 +166,14 @@ object VideoScanUtils : KoinComponent {
           val widthColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.WIDTH)
           val heightColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.HEIGHT)
 
-          while (cursor.moveToNext()) {
-            val path = cursor.getString(dataColumn)
+          while (videosMap.size < limit && cursor.moveToNext()) {
+            val path = cursor.getString(dataColumn) ?: continue
             val file = File(path)
             val normalizedPath = normalizeStoragePath(path) ?: continue
 
             // Only direct children
-            if (!areEquivalentStoragePaths(file.parent, normalizedFolderPath)) continue
+            if (normalizedFolderPath != null && !areEquivalentStoragePaths(file.parent, normalizedFolderPath)) continue
+            val bucketPath = normalizedFolderPath ?: normalizeStoragePath(file.parent ?: continue) ?: continue
             if (!file.exists()) continue
             if (!FileTypeUtils.isVideoFile(file)) continue
             if (noMediaPathFilter.shouldExcludeDirectory(file.parentFile)) continue
@@ -192,8 +210,8 @@ object VideoScanUtils : KoinComponent {
                 dateModified = dateModified,
                 dateAdded = dateAdded,
                 mimeType = mimeType,
-                bucketId = normalizedFolderPath,
-                bucketDisplayName = leafStorageName(normalizedFolderPath),
+                bucketId = bucketPath,
+                bucketDisplayName = leafStorageName(bucketPath),
                 width = width,
                 height = height,
                 fps = 0f,

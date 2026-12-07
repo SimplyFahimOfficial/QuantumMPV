@@ -11,8 +11,10 @@ package com.quantummpv.app.ui.browser.profile
 
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -26,10 +28,12 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -118,18 +122,19 @@ object ProfileScreen : Screen {
     val recentShelf = remember(recentItems) { recentItems.take(SHELF_LIMIT) }
     val recentVideos =
       remember(recentShelf) { recentShelf.filterIsInstance<RecentlyPlayedItem.VideoItem>().map { it.video } }
-    // Opt-in: the library view model scans every video, so it only exists while the shelf is on.
+    // Opt-in. Reads only the newest entries of the MediaStore index, and again when the library changes.
+    // Null while the first read runs, so the empty card is not shown before there is an answer.
     val showRecentlyAdded by appearancePreferences.showRecentlyAddedShelf.collectAsState()
-    val recentlyAddedViewModel =
-      if (showRecentlyAdded) {
-        viewModel<com.quantummpv.app.ui.browser.medialibrary.MediaLibraryViewModel>(
-          factory = com.quantummpv.app.ui.browser.medialibrary.MediaLibraryViewModel.factory(application),
-        )
-      } else {
-        null
+    val recentlyAddedOrNull by produceState<List<com.quantummpv.app.domain.media.model.Video>?>(null, showRecentlyAdded) {
+      if (!showRecentlyAdded) return@produceState
+      suspend fun load() {
+        value = runCatching { com.quantummpv.app.repository.MediaFileRepository.getRecentlyAddedVideos(context, SHELF_LIMIT) }
+          .getOrDefault(emptyList())
       }
-    val libraryVideos = recentlyAddedViewModel?.videos?.collectAsState()?.value.orEmpty()
-    val recentlyAdded = remember(libraryVideos) { newestVideos(libraryVideos, SHELF_LIMIT) }
+      load()
+      com.quantummpv.app.utils.media.MediaLibraryEvents.changes.collect { load() }
+    }
+    val recentlyAdded = recentlyAddedOrNull.orEmpty()
     val playbackInfo = rememberSwipePlaybackInfo(remember(recentVideos, recentlyAdded) { (recentVideos + recentlyAdded).distinctBy { it.path } })
     val greyWatched by org.koin.compose
       .koinInject<com.quantummpv.app.preferences.BrowserPreferences>()
@@ -271,7 +276,11 @@ object ProfileScreen : Screen {
             SectionHeader(title = stringResource(R.string.profile_recently_added), count = recentlyAdded.size, onViewAll = null)
           }
           item(key = "recently_added_shelf") {
-            if (recentlyAdded.isEmpty()) {
+            if (recentlyAddedOrNull == null) {
+              Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                androidx.compose.material3.CircularProgressIndicator()
+              }
+            } else if (recentlyAdded.isEmpty()) {
               ShelfEmptyCard(
                 icon = Icons.RoundedFilled.Movie,
                 title = stringResource(R.string.ui_no_videos_found),
@@ -410,15 +419,3 @@ object ProfileScreen : Screen {
     }
   }
 }
-
-/** The newest [limit] videos by date added, path breaking ties so the order is stable. */
-internal fun newestVideos(
-  videos: List<com.quantummpv.app.domain.media.model.Video>,
-  limit: Int,
-): List<com.quantummpv.app.domain.media.model.Video> =
-  videos
-    .asSequence()
-    .filterNot { it.isAudio }
-    .sortedWith(compareByDescending<com.quantummpv.app.domain.media.model.Video> { it.dateAdded }.thenBy { it.path })
-    .take(limit)
-    .toList()
