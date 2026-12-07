@@ -212,7 +212,11 @@ class NetworkStreamingProxy private constructor() :
     path: NetworkPath,
     rangeHeader: String,
   ): Response {
-    val fileSize = getFileSize(streamInfo, path) ?: return upstreamFailure(headOnly)
+    // A failed size probe still serves a GET from the start unseekable, as a plain GET does; the stream open
+    // itself fails if the resource is really gone. HEAD and other offsets need a known answer.
+    val fileSize =
+      getFileSize(streamInfo, path)
+        ?: if (!headOnly && HttpByteRange.startsAtZero(rangeHeader)) -1L else return upstreamFailure(headOnly)
     // Unknown length (a DLNA live channel): no seeking, so only "bytes=0-" is served, as the whole stream.
     if (fileSize < 0L) {
       return if (HttpByteRange.startsAtZero(rangeHeader)) unknownLengthResponse(headOnly, streamInfo, path) else rangeNotSatisfiable(-1L)
