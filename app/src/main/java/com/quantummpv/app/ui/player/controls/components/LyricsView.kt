@@ -102,6 +102,8 @@ fun LyricsView(
   showTitleHeader: Boolean = false,
   isLyricsFullscreen: Boolean = false,
   onTap: (() -> Unit)? = null,
+  // A player sheet over the music player (mpvRx e7f90092); without it, a dialog, e.g. when lyrics are already in a sheet.
+  onOpenTranslateSheet: (() -> Unit)? = null,
 ) {
   val audioPreferences = koinInject<AudioPreferences>()
   val translationDisplayMode by audioPreferences.lyricsTranslationDisplayMode.collectAsState()
@@ -552,7 +554,7 @@ fun LyricsView(
         ) {
           // Medium size Translate button (Square with rounded corners)
           Surface(
-            onClick = { showTranslateDialog = true },
+            onClick = { onOpenTranslateSheet?.invoke() ?: run { showTranslateDialog = true } },
             shape = RoundedCornerShape(12.dp),
             color = if (state.isTranslationActive) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
             modifier = Modifier.size(40.dp),

@@ -162,6 +162,7 @@ enum class Sheets {
   VisualizerStyle,
   Lyrics,
   LyricsEditor,
+  LyricsTranslate,
   Scopes,
   AudiobookRewind,
   AudiobookSleepTimer,

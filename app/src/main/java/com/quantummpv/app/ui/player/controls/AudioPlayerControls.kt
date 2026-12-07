@@ -1266,6 +1266,7 @@ fun AudioPlayerControls(
             modifier = Modifier.fillMaxSize(),
             isLyricsFullscreen = isLyricsFullscreen,
             onTap = resetInactivityTimer,
+            onOpenTranslateSheet = { onOpenSheet(Sheets.LyricsTranslate) },
           )
         } else {
           AnimatedContent(

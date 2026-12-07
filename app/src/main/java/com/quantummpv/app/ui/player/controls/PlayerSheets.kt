@@ -610,6 +610,10 @@ fun PlayerSheets(
       )
     }
 
+    Sheets.LyricsTranslate -> {
+      com.quantummpv.app.ui.player.controls.components.sheets.LyricsTranslateSheet(viewModel, onDismissRequest)
+    }
+
     Sheets.Lyrics -> {
       com.quantummpv.app.ui.player.controls.components.sheets.LyricsSheet(
         viewModel = viewModel,
