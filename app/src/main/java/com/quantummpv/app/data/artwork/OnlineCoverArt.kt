@@ -67,11 +67,12 @@ class OnlineCoverArt(
           return@withContext null
         }
       directory.mkdirs()
+      // Misses count toward the bound too, so a library Apple knows nothing about cannot grow the cache.
+      trim()
       if (bytes == null) {
         miss.writeBytes(ByteArray(0))
         return@withContext null
       }
-      trim()
       file.writeBytes(bytes)
       decode(file, maxDimension)
     }
@@ -115,7 +116,8 @@ class OnlineCoverArt(
     limit: Long,
   ): ByteArray? {
     val source = body.source()
-    if (body.contentLength() > limit || source.request(limit + 1)) return null
+    // Over the cap is an anomaly to retry later, like an HTTP error, not a definite "no cover".
+    if (body.contentLength() > limit || source.request(limit + 1)) throw java.io.IOException("Response over $limit bytes")
     return source.readByteArray()
   }
 
