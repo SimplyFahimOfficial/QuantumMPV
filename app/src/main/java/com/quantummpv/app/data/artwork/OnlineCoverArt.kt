@@ -89,7 +89,8 @@ class OnlineCoverArt(
         .build()
     val body =
       http.newCall(Request.Builder().url(url).header("User-Agent", "QuantumMPV").build()).awaitResponse().use { response ->
-        if (!response.isSuccessful) return null
+        // An error is a failed request, not "no cover": cover() then asks again next time instead of caching a miss.
+        if (!response.isSuccessful) throw java.io.IOException("iTunes Search HTTP ${response.code}")
         readCapped(response.body, MAX_JSON_BYTES)
       } ?: return null
     val results = json.decodeFromString<Search>(String(body)).results.orEmpty()
@@ -102,7 +103,11 @@ class OnlineCoverArt(
 
   private suspend fun download(url: String): ByteArray? =
     http.newCall(Request.Builder().url(url).header("User-Agent", "QuantumMPV").build()).awaitResponse().use { response ->
-      if (!response.isSuccessful) null else readCapped(response.body, MAX_IMAGE_BYTES)
+      when {
+        response.isSuccessful -> readCapped(response.body, MAX_IMAGE_BYTES)
+        response.code == 404 || response.code == 403 -> null
+        else -> throw java.io.IOException("Cover download HTTP ${response.code}")
+      }
     }
 
   private fun readCapped(
