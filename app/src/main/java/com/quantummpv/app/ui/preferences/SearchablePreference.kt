@@ -308,6 +308,15 @@ object SearchablePreferences {
       )
       add(
         SearchablePreference(
+          titleRes = R.string.pref_format_badges_title,
+          summaryRes = R.string.pref_format_badges_summary,
+          keywords = listOf("format", "badges", "resolution", "codec", "hdr", "dolby", "4k", "channels"),
+          category = "Appearance",
+          screen = PlayerControlsPreferencesScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
           titleRes = R.string.pref_appearance_hide_player_buttons_background_title,
           summaryRes = R.string.pref_appearance_hide_player_buttons_background_summary,
           keywords = listOf("hide", "background", "buttons", "transparent", "player"),

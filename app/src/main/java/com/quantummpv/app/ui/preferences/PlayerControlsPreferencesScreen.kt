@@ -409,6 +409,17 @@ object PlayerControlsPreferencesScreen : Screen {
 
               PreferenceDivider()
 
+              val showFormatBadges by appearancePrefs.showMediaFormatBadges.collectAsState()
+              SwitchPreference(
+                modifier = Modifier.settingsSearchTarget(R.string.pref_format_badges_title),
+                value = showFormatBadges,
+                onValueChange = { appearancePrefs.showMediaFormatBadges.set(it) },
+                title = { Text(text = stringResource(R.string.pref_format_badges_title)) },
+                summary = { Text(text = stringResource(R.string.pref_format_badges_summary)) },
+              )
+
+              PreferenceDivider()
+
               SwitchPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_appearance_hide_player_buttons_background_title),
                 value = hidePlayerButtonsBackground,

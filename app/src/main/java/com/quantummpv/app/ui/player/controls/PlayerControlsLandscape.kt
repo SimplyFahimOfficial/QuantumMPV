@@ -157,6 +157,10 @@ fun TopLeftPlayerControlsLandscape(
         }
       }
 
+      com.quantummpv.app.ui.player.controls.components.PlaybackFormatBadgeRow(
+        modifier = Modifier.padding(start = MaterialTheme.spacing.medium, top = 6.dp),
+      )
+
       val syncplayManager = org.koin.compose.koinInject<com.quantummpv.app.domain.syncplay.SyncplayManager>()
       val syncplayState by syncplayManager.state.collectAsState()
 

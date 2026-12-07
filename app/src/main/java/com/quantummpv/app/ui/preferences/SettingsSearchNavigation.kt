@@ -86,6 +86,7 @@ private val settingsSearchListAnchors: Map<Screen, List<SettingsSearchListAnchor
         SettingsSearchListAnchor(titleRes = R.string.pref_layout_restore_classic, itemIndex = 4),
         SettingsSearchListAnchor(titleRes = R.string.pref_persistent_status_title, itemIndex = 6),
         SettingsSearchListAnchor(titleRes = R.string.pref_player_buttons_opacity, itemIndex = 10),
+        SettingsSearchListAnchor(titleRes = R.string.pref_format_badges_title, itemIndex = 10),
         SettingsSearchListAnchor(titleRes = R.string.pref_appearance_hide_player_buttons_background_title, itemIndex = 10),
         SettingsSearchListAnchor(
           titleRes = R.string.pref_appearance_force_dark_player_buttons_background_title,

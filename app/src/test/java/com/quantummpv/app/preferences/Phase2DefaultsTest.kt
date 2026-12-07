@@ -29,6 +29,7 @@ class Phase2DefaultsTest {
         org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences("phase2_defaults", 0).also { it.edit().clear().commit() },
       )
     assertFalse(AppearancePreferences(store).showRecentlyAddedShelf.get())
+    assertFalse(AppearancePreferences(store).showMediaFormatBadges.get())
     assertFalse(BrowserPreferences(store, org.robolectric.RuntimeEnvironment.getApplication()).grayscaleWatchedThumbnails.get())
     assertFalse(GesturePreferences(store).useSingleTapForLeft.get())
     assertFalse(GesturePreferences(store).useSingleTapForRight.get())

@@ -3023,4 +3023,6 @@
   <string name="player_settings_title">Player settings</string>
   <string name="player_settings_search">Search settings</string>
   <string name="player_settings_note">Changes apply now where the player supports it; options read at startup apply to the next file.</string>
+  <string name="pref_format_badges_title">Format badges</string>
+  <string name="pref_format_badges_summary">Show resolution, codec, HDR and audio labels below the title.</string>
 </resources>

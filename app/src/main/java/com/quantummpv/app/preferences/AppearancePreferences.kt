@@ -138,6 +138,9 @@ class AppearancePreferences(
 
   /** A Recently added shelf on the profile (mpvRx 037fc1ab). Off by default: it scans the whole library. */
   val showRecentlyAddedShelf = preferenceStore.getBoolean("show_recently_added_shelf", false)
+
+  /** Resolution, codec, HDR and audio labels below the player title (mpvRx 34e4029d). Off by default. */
+  val showMediaFormatBadges = preferenceStore.getBoolean("show_media_format_badges", false)
   val unplayedOldVideoDays = preferenceStore.getInt("unplayed_old_video_days", 7)
   val showNetworkThumbnails = preferenceStore.getBoolean("show_network_thumbnails", false)
   val seekbarStyle = preferenceStore.getEnum("seekbar_style", SeekbarStyle.Thick)
