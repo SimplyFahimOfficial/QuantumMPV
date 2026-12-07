@@ -56,6 +56,8 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -724,12 +726,25 @@ fun renderPlayerButton(
 
       PlayerButton.AUDIO_TRACK -> {
         val outputConfigOwned = isMpvOptionOwnedByConfig("audio-delay")
+        // Highlighted while any audio filter runs: normalization, DRC, spatial audio, EQ, AutoEq or mpv.conf's own
+        // (mpvRx 366f17cf). The app's default chain is empty.
+        val audioFilters by PlaybackSession.propString["af"].collectAsState()
+        val effectsActive = !audioFilters.isNullOrBlank()
+        val effectsLabel = stringResource(R.string.player_audio_effects_active)
         ControlsButton(
           Icons.RoundedFilled.Audiotrack,
           onClick = { onOpenSheet(Sheets.AudioTracks) },
           onLongClick = { if (!outputConfigOwned) onOpenPanel(Panels.AudioDelay) },
-          color = if (hideBackground) controlColor else MaterialTheme.colorScheme.onSurface,
-          modifier = Modifier.size(buttonSize),
+          color =
+            when {
+              effectsActive -> MaterialTheme.colorScheme.primary
+              hideBackground -> controlColor
+              else -> MaterialTheme.colorScheme.onSurface
+            },
+          modifier =
+            Modifier
+              .size(buttonSize)
+              .semantics { if (effectsActive) stateDescription = effectsLabel },
         )
       }
 

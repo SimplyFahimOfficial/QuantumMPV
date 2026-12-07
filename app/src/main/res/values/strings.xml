@@ -3027,6 +3027,7 @@
   <string name="player_settings_pin_hint">Search, then tap the heart beside a setting to pin it here.</string>
   <string name="player_settings_pin">Add to Favorites</string>
   <string name="player_settings_unpin">Remove from Favorites</string>
+  <string name="player_audio_effects_active">Audio effects on</string>
   <string name="pref_format_badges_title">Format badges</string>
   <string name="pref_format_badges_summary">Show resolution, codec, HDR and audio labels below the title.</string>
 </resources>
