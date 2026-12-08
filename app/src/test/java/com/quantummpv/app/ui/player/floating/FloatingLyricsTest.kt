@@ -46,11 +46,12 @@ class FloatingLyricsTest {
   }
 
   @Test
-  fun thePlayersSyncCorrectionAppliesToItsOwnItemOnly() {
-    LyricsSyncOffset.set("song", 1_500)
+  fun thePlayersSyncCorrectionAppliesOnlyToTheLoadItWasSetIn() {
+    LyricsSyncOffset.set(generation = 7, offsetMs = 1_500)
     // +1.5 s: at 3.6 s the corrected position reaches the "" gap at 5 s, so nothing shows.
-    assertNull(floatingLine(lyrics, 3_600, LyricsSyncOffset.forItem("song")))
-    assertEquals("one", floatingLine(lyrics, 3_600, LyricsSyncOffset.forItem("other")))
-    LyricsSyncOffset.set(null, 0)
+    assertNull(floatingLine(lyrics, 3_600, LyricsSyncOffset.forGeneration(7)))
+    // Reloading the same file is a new generation and starts uncorrected.
+    assertEquals("one", floatingLine(lyrics, 3_600, LyricsSyncOffset.forGeneration(8)))
+    LyricsSyncOffset.set(0, 0)
   }
 }

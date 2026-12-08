@@ -49,20 +49,26 @@ internal fun overlayAlpha(maximumObscuringOpacity: Float?): Float =
 private const val DEFAULT_MAX_OBSCURING_OPACITY = 0.8f
 
 /**
- * The lyrics sync correction the user set in the player, for the item it was set on. Process-wide, so the overlay
- * in the playback service follows it after the player screen is gone. Not saved: a new item starts at zero.
+ * The lyrics sync correction the user set in the player, for the playback generation (one load of one file) it was
+ * set in. Process-wide, so the overlay in the playback service follows it after the player screen is gone. A new
+ * load, even of the same file, starts at zero, as the player's own lyrics do.
  */
 internal object LyricsSyncOffset {
-  @Volatile private var current: Pair<String, Int>? = null
+  private data class Entry(
+    val generation: Long,
+    val offsetMs: Int,
+  )
+
+  @Volatile private var current: Entry? = null
 
   fun set(
-    itemId: String?,
+    generation: Long,
     offsetMs: Int,
   ) {
-    current = itemId?.let { it to offsetMs }
+    current = Entry(generation, offsetMs)
   }
 
-  fun forItem(itemId: String): Int = current?.takeIf { it.first == itemId }?.second ?: 0
+  fun forGeneration(generation: Long): Int = current?.takeIf { it.generation == generation }?.offsetMs ?: 0
 }
 
 /** Hot enough that a lyrics overlay is not worth a wakeup: the device is already throttling. */
@@ -121,7 +127,7 @@ internal class FloatingLyrics(
               }
           }
           val position = ((PlaybackSession.getPropertyDouble("time-pos") ?: 0.0) * 1000).toLong()
-          floatingLine(lyrics, position, LyricsSyncOffset.forItem(item.stableId))?.let(::show) ?: hide()
+          floatingLine(lyrics, position, LyricsSyncOffset.forGeneration(PlaybackSession.state.value.generation))?.let(::show) ?: hide()
           delay(TICK_MS)
         }
       }
