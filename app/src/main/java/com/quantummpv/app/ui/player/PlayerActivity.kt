@@ -121,6 +121,7 @@ import com.quantummpv.app.ui.player.ytdlp.YtdlpManager
 import com.quantummpv.app.ui.player.ytdlp.YtdlpOptionsBuilder
 import com.quantummpv.app.ui.theme.MpvrxTheme
 import com.quantummpv.app.ui.torrent.TorrentSelectionActivity
+import com.quantummpv.app.ui.utils.startForResultOrToast
 import com.quantummpv.app.utils.device.DeviceFormFactor
 import com.quantummpv.app.utils.device.VulkanCapabilities
 import com.quantummpv.app.utils.history.RecentlyPlayedOps
@@ -653,6 +654,13 @@ class PlayerActivity :
         }
       }
     }
+
+  @Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
+  override fun startActivityForResult(
+    intent: Intent,
+    requestCode: Int,
+    options: Bundle?,
+  ) = startForResultOrToast(intent) { super.startActivityForResult(it, requestCode, options) }
 
   override fun onCreate(savedInstanceState: Bundle?) {
     // Must run before anything reads the launch intent: the player is exported.

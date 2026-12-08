@@ -86,6 +86,7 @@ import com.quantummpv.app.ui.utils.LocalBackStack
 import com.quantummpv.app.ui.utils.LocalSharedTransitionScope
 import com.quantummpv.app.ui.utils.ScreenNavDisplay
 import com.quantummpv.app.ui.utils.popSafely
+import com.quantummpv.app.ui.utils.startForResultOrToast
 import com.quantummpv.app.utils.device.DeviceFormFactor
 import com.quantummpv.app.utils.device.VulkanCapabilities
 import com.quantummpv.app.utils.media.fileExtension
@@ -122,6 +123,13 @@ class MainActivity : AppCompatActivity() {
     ) { result ->
       PermissionUtils.handleMediaAccessResult(result.resultCode)
     }
+
+  @Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
+  override fun startActivityForResult(
+    intent: Intent,
+    requestCode: Int,
+    options: Bundle?,
+  ) = startForResultOrToast(intent) { super.startActivityForResult(it, requestCode, options) }
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
