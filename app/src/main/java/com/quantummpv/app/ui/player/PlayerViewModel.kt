@@ -1127,7 +1127,16 @@ class PlayerViewModel : ViewModel(),
 
     val duration = PlaybackSession.getPropertyDouble("duration")?.toInt() ?: 0
     val request = LyricsLoadRequest(path, title, artist, duration)
-    if (!forceRefresh && request == lastLyricsLoadRequest) return
+    if (!forceRefresh && request == lastLyricsLoadRequest) {
+      // The same file loaded again is a new generation: the player follows the shared offset, which starts at zero
+      // for it, so the player and floating lyrics never disagree.
+      val offset = com.quantummpv.app.ui.player.floating.LyricsSyncOffset.forGeneration(PlaybackSession.state.value.generation)
+      if (offset != lyricsUiState.value.syncOffsetMs) {
+        lyricsUiState.value = lyricsUiState.value.copy(syncOffsetMs = offset)
+        updateLyricsActiveLine()
+      }
+      return
+    }
     lastLyricsLoadRequest = request
 
     lyricsUiState.value = lyricsUiState.value.copy(isLoading = true, errorMessage = null, syncOffsetMs = 0)
