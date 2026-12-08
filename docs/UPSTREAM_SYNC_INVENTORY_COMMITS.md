@@ -23,10 +23,10 @@ How this list was made:
 | --- | --- |
 | Already implemented | 34 |
 | Imported | 4 |
-| Adapted | 122 |
+| Adapted | 124 |
 | Intentionally different | 105 |
 | Rejected | 20 |
-| Deferred (not ported in Phase 2) | 82 |
+| Deferred (not ported in Phase 2) | 80 |
 | Total | 367 |
 
 | Commit | Date | Area | Subject | Status | Note |
@@ -131,7 +131,7 @@ How this list was made:
 | `a99b58a2` | 2026-11-03 | Settings | App icon: centre logo tiles vertically | Intentionally different | Upstream release, CI, branding or update-channel work. QuantumMPV keeps its own identity, channels, updater and APK verification. |
 | `15002a65` | 2026-11-03 | Player UI | Player settings panel: match the other panels | Already implemented | The Phase 2 player settings panel uses the same `panelCardsColors` surface as QuantumMPV's other panels. |
 | `63bc254c` | 2026-11-03 | Player UI | Playlist sheet: round thumbnails with the connected corners | Intentionally different | Upstream restyling of its own surfaces; QuantumMPV keeps Quiet Geometry and its Liquid Glass treatment, so the look is not copied. |
-| `f090f932` | 2026-11-03 | Player UI | fix(ui): deduplicate copy feedback and enlarge player titles | Deferred (not ported in Phase 2) | Interface work; depends on the Prompt 2 UI port reviewed against Quiet Geometry and Liquid Glass. (Classified from the file list and a QuantumMPV search.) |
+| `f090f932` | 2026-11-03 | Player UI | fix(ui): deduplicate copy feedback and enlarge player titles | Adapted | Phase 2, copy part: SafeClipboard toasts only on Android 12 and lower or when the text was cut short, because Android 13+ confirms every copy itself; Media Info, the codec report, mpv help and the magnet link no longer show two confirmations, and the codec-report callback returns Unit (SafeClipboardConfirmationTest). The larger player titles are not ported; QuantumMPV keeps its title style. |
 | `a8f31f6e` | 2026-11-03 | Player UI | revert(player): remove two-finger speed swipe | Intentionally different | QuantumMPV keeps the two-finger speed swipe; upstream gave no technical reason for removing it. |
 | `1a590cfd` | 2026-11-04 | Player UI | fix(player): restore full center playlist swipe area | Deferred (not ported in Phase 2) | Interface work; depends on the Prompt 2 UI port reviewed against Quiet Geometry and Liquid Glass. (Classified from the file list and a QuantumMPV search.) |
 | `16780b31` | 2026-11-04 | Library and files | fix(playlists): restore ZIP thumbnails and wire sort/view controls | Intentionally different | ZIP playlists are not in QuantumMPV; its ZIP archives open as folders in the file browser, which already has sort and view controls. |
@@ -230,7 +230,7 @@ How this list was made:
 | `38263c7a` | 2026-11-18 | Playback engine | Fix saved manual audio restore rejecting the pick when its id is 1 | Adapted | Earlier commit on this branch. branch 81bf0d0b |
 | `134b8e4d` | 2026-11-18 | Playback engine | Only let a manual pick close the correction gate for its own load | Adapted | Earlier commit on this branch. QuantumMPV PlayerActivity.kt:4576 `hasMarkForGeneration(..., loadGeneration)` |
 | `b9edf984` | 2026-11-19 | Playback engine | fix(player): renderer readiness is Surface bound + wid applied, not current-vo | Already implemented | QuantumMPV `PlaybackSession.bindSurface` (~L391-437) never gates on `current-vo` (grep finds none): sets `vo`/`force-window`, then restores the track and sets `vid=auto` right away. upstream `PlaybackSession.kt` |
-| `c2f14860` | 2026-11-19 | Network and media servers | feat(jellyfin): implement AFinity-style dynamic home discovery and popular studios | Deferred (not ported in Phase 2) | AFinity-style Jellyfin home: a 495-line view model change plus people and studio rows that add a request per row on each home load. QuantumMPV's Jellyfin home already builds per-library Latest rows and recommendations; replacing it needs a real server to tune load and ordering. Not judged unsafe. |
+| `c2f14860` | 2026-11-19 | Network and media servers | feat(jellyfin): implement AFinity-style dynamic home discovery and popular studios | Adapted | Phase 2, studio part: the Jellyfin home screen gains a Studios row (one /Studios request per home load, studios without a picture left out), and a studio opens its movies and series across all libraries through StudioIds instead of a parent folder (JellyfinStudiosTest). The AFinity-style rework of the rest of the home (people rows, dynamic discovery, its 495-line view model change) is not ported; QuantumMPV's per-library rows and recommendations stay. |
 | `9ff79362` | 2026-11-17 | Playback engine | Gate Dolby Vision direct output on a real DV decoder | Adapted | Earlier commit on this branch. QuantumMPV `DolbyVisionDirect.kt:hasDolbyVisionDecoder` (L42-52) |
 | `800794c8` | 2026-11-20 | Player UI | refactor(MiniPlayer): replace FilledTonalIconButton with IconButton and update tint color refactor(Pla... | Deferred (not ported in Phase 2) | Not playback engine work; depends on the Prompt 2 interface port (reviewed against Quiet Geometry and Liquid Glass). UI only (MiniPlayer, PlayerSheetTransition) (Classified from the file list and a QuantumMPV search.) |
 | `6e400969` | 2026-11-20 | Theme and app UI | feat(OutlinedNumericChooser): add validation message for invalid numeric input in multiple languages | Adapted | Phase 2: the `Float` overload of `OutlinedNumericChooser` accepts locale separators, Unicode minus, bidi marks and non-ASCII digits, flags invalid text, keeps an edit while focused, and labels its buttons. The `Int` overload is unchanged. Test: `NumericInputTest`. |
@@ -294,7 +294,7 @@ How this list was made:
 | `2ab65372` | 2026-11-25 | Playback engine | revert(subtitles): drop the missing-font downloader | Already implemented | QuantumMPV has no `SubtitleFontFallback`/`MpvFontConfig`/`domain/fonts`. Upstream also adds a `fonts.conf` existence check to `syncBundledAssetsIfNeeded`, not checked in Q |
 | `38b2adbe` | 2026-11-25 | Build and CI | build(deps): update mpvlib to 1.1.8.9 | Imported | This PR: mpvlib 1.1.8.9 for standard, noVulkan and FongMi, verified by native-artifacts checks. |
 | `b5c50aaf` | 2026-11-25 | Resources and translations | chore(i18n): remove 41 unused strings | Intentionally different | Removes upstream's unused strings; QuantumMPV keeps its own string set. |
-| `ff30beaf` | 2026-11-25 | Resources and translations | chore(widget): remove unused media widget resources | Intentionally different | Removes upstream widget resources; QuantumMPV has no media widget. |
+| `ff30beaf` | 2026-11-25 | Resources and translations | chore(widget): remove unused media widget resources | Intentionally different | Removes resources from upstream's widget. QuantumMPV's widget (added in Phase 2, see the summary inventory) is its own small RemoteViews layout without those resources. |
 | `e7b661e1` | 2026-11-25 | Resources and translations | chore(assets): remove unused bundled images | Intentionally different | Upstream release, CI, branding or update-channel work. QuantumMPV keeps its own identity, channels, updater and APK verification. |
 | `52d407df` | 2026-11-25 | Player UI | refactor(ytdlp): drop the unreachable format preferences | Intentionally different | QuantumMPV reads those prefs in `ui/player/controls/components/panels/YtdlpPanel.kt` and `ytdlp/YtdlpOptions.kt`, so they are reachable in Q |
 | `5d07fe5c` | 2026-11-25 | Build and CI | build: remove the commented-out oniguruma dependency | Intentionally different | Upstream release, CI, branding or update-channel work. QuantumMPV keeps its own identity, channels, updater and APK verification. |
