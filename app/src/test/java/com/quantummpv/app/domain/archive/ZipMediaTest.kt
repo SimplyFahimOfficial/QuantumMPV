@@ -49,6 +49,17 @@ class ZipMediaTest {
   }
 
   @Test
+  fun historyRebuildsAnEntryWhileItsZipExists() {
+    val archive = zip("b/movie.mkv")
+    val uri = ZipMedia.playbackUri(archive, "b/movie.mkv")
+    assertEquals(uri, ZipMedia.historyVideo(uri)?.path)
+    assertNull(ZipMedia.historyVideo(ZipMedia.playbackUri(archive, "../x.mkv")))
+    assertNull(ZipMedia.historyVideo("archive://nope"))
+    archive.delete()
+    assertNull(ZipMedia.historyVideo(uri))
+  }
+
+  @Test
   fun anUnreadableArchiveListsNothing() {
     val broken = File(folder.root, "broken.zip").apply { writeText("not a zip") }
     assertEquals(emptyList<Any>(), ZipMedia.entries(broken, includeAudio = true))

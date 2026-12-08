@@ -71,7 +71,13 @@ internal fun playedFraction(
   durationMs: Long,
   state: PlaybackStateEntity,
 ): Float? {
-  val totalSeconds = if (durationMs > 0) durationMs / 1000L else state.lastPosition.toLong() + state.timeRemaining.toLong()
+  // A state saved without a known length records no time left; it says nothing about how much was played.
+  val totalSeconds =
+    when {
+      durationMs > 0 -> durationMs / 1000L
+      state.timeRemaining > 0 -> state.lastPosition.toLong() + state.timeRemaining.toLong()
+      else -> 0L
+    }
   if (totalSeconds <= 0L) return null
   return ((totalSeconds - state.timeRemaining.toLong()).toFloat() / totalSeconds.toFloat()).coerceIn(0f, 1f)
 }

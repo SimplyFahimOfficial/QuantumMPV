@@ -65,6 +65,20 @@ object ZipMedia {
   fun isPlaybackUri(value: String): Boolean = value.startsWith("archive://")
 
   /**
+   * The entry a saved [playbackUri] names, for rebuilding history: null when the URI is malformed or unsafe, or the ZIP
+   * is gone. Only the ZIP's existence is checked; nothing is opened.
+   */
+  fun historyVideo(uri: String): Video? {
+    if (!isPlaybackUri(uri)) return null
+    val rest = uri.removePrefix("archive://")
+    val split = rest.indexOf("|/").takeIf { it > 0 } ?: return null
+    val archive = File(rest.substring(0, split).replace("%7C", "|").replace("%25", "%"))
+    val entry = safeEntryName(rest.substring(split + 2)) ?: return null
+    if (!archive.isFile || !isZip(archive)) return null
+    return video(archive, entry, size = 0L, time = archive.lastModified())
+  }
+
+  /**
    * Reads the end-of-central-directory record (and the ZIP64 one when present) and accepts the archive only when it
    * declares at most [MAX_CENTRAL_DIRECTORY_ENTRIES] entries in at most [MAX_CENTRAL_DIRECTORY_BYTES]. No record means
    * a malformed or truncated file, which is refused without opening it.

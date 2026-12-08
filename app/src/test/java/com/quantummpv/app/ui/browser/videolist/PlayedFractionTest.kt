@@ -26,5 +26,7 @@ class PlayedFractionTest {
     assertEquals(0.25f, playedFraction(durationMs = 0, state = state(position = 30, remaining = 90))!!, 0.001f)
     assertEquals(0.5f, playedFraction(durationMs = 200_000, state = state(position = 0, remaining = 100))!!, 0.001f)
     assertNull(playedFraction(durationMs = 0, state = state(position = 0, remaining = 0)))
+    // Saved without a known length: a position alone does not mean it was played to the end.
+    assertNull(playedFraction(durationMs = 0, state = state(position = 600, remaining = 0)))
   }
 }
