@@ -90,7 +90,20 @@ object YtdlpSettingsScreen : Screen {
         else -> stringResource(R.string.ui_switch_to_stable)
       }
     // Imported only on request, through the system picker; nothing reads browser cookies on its own.
-    var hasCookies by remember { mutableStateOf(com.quantummpv.app.ui.player.ytdlp.YtdlpCookies.imported(context) != null) }
+    // Read off the main thread: the jar is re-validated on every read. A file whose cookies all expired can still be removed.
+    var hasCookies by remember { mutableStateOf(false) }
+    var hasCookieFile by remember { mutableStateOf(false) }
+
+    suspend fun refreshCookies() {
+      val (valid, present) =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+          (com.quantummpv.app.ui.player.ytdlp.YtdlpCookies.imported(context) != null) to
+            com.quantummpv.app.ui.player.ytdlp.YtdlpCookies.managedFile(context).exists()
+        }
+      hasCookies = valid
+      hasCookieFile = present
+    }
+    LaunchedEffect(Unit) { refreshCookies() }
     var cookieMessage by remember { mutableStateOf<String?>(null) }
     val importedText = stringResource(R.string.ytdlp_cookies_imported)
     val invalidText = stringResource(R.string.ytdlp_cookies_invalid)
@@ -104,7 +117,7 @@ object YtdlpSettingsScreen : Screen {
                 com.quantummpv.app.ui.player.ytdlp.YtdlpCookies.import(context, uri)
               }
             }.fold({ count -> importedText.format(count) }, { invalidText })
-          hasCookies = com.quantummpv.app.ui.player.ytdlp.YtdlpCookies.imported(context) != null
+          refreshCookies()
         }
       }
     var confirmNightly by remember { mutableStateOf(false) }
@@ -220,7 +233,14 @@ object YtdlpSettingsScreen : Screen {
               verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
               Text(
-                text = cookieMessage ?: stringResource(if (hasCookies) R.string.ytdlp_cookies_present else R.string.ytdlp_cookies_summary),
+                text =
+                  cookieMessage ?: stringResource(
+                    when {
+                      hasCookies -> R.string.ytdlp_cookies_present
+                      hasCookieFile -> R.string.ytdlp_cookies_expired
+                      else -> R.string.ytdlp_cookies_summary
+                    },
+                  ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
@@ -233,11 +253,15 @@ object YtdlpSettingsScreen : Screen {
                 ) { Text(stringResource(R.string.ytdlp_cookies_import)) }
                 OutlinedButton(
                   onClick = {
-                    runCatching { com.quantummpv.app.ui.player.ytdlp.YtdlpCookies.clear(context) }
-                    hasCookies = com.quantummpv.app.ui.player.ytdlp.YtdlpCookies.imported(context) != null
-                    cookieMessage = null
+                    scope.launch {
+                      kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        runCatching { com.quantummpv.app.ui.player.ytdlp.YtdlpCookies.clear(context) }
+                      }
+                      cookieMessage = null
+                      refreshCookies()
+                    }
                   },
-                  enabled = hasCookies,
+                  enabled = hasCookieFile,
                   modifier = Modifier.weight(1f),
                   shape = RoundedCornerShape(12.dp),
                 ) { Text(stringResource(R.string.ytdlp_cookies_remove)) }

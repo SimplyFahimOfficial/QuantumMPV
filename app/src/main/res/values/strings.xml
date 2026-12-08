@@ -3050,6 +3050,7 @@
   <string name="ytdlp_cookies_present">YouTube cookies are imported and used for YouTube playback and downloads.</string>
   <string name="ytdlp_cookies_imported">Imported %1$d YouTube cookies.</string>
   <string name="ytdlp_cookies_invalid">That file is not a valid cookies.txt with unexpired youtube.com cookies.</string>
+  <string name="ytdlp_cookies_expired">The imported YouTube cookies have expired and are no longer used. Remove them or import a fresh export.</string>
   <string name="ytdlp_cookies_import">Import</string>
   <string name="ytdlp_cookies_remove">Remove</string>
   <string name="pref_format_badges_title">Format badges</string>
