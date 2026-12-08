@@ -35,9 +35,10 @@ import kotlinx.coroutines.launch
 internal fun floatingLine(
   lyrics: Lyrics?,
   positionMs: Long,
+  offsetMs: Int = 0,
 ): String? {
   val synced = lyrics?.synced?.takeIf { it.isNotEmpty() } ?: return null
-  val index = LyricsUtils.getActiveLineIndex(synced, positionMs, 0)
+  val index = LyricsUtils.getActiveLineIndex(synced, positionMs, offsetMs)
   return synced.getOrNull(index)?.line?.trim()?.takeIf { it.isNotEmpty() }
 }
 
@@ -46,6 +47,23 @@ internal fun overlayAlpha(maximumObscuringOpacity: Float?): Float =
   (maximumObscuringOpacity ?: DEFAULT_MAX_OBSCURING_OPACITY).coerceIn(0f, DEFAULT_MAX_OBSCURING_OPACITY)
 
 private const val DEFAULT_MAX_OBSCURING_OPACITY = 0.8f
+
+/**
+ * The lyrics sync correction the user set in the player, for the item it was set on. Process-wide, so the overlay
+ * in the playback service follows it after the player screen is gone. Not saved: a new item starts at zero.
+ */
+internal object LyricsSyncOffset {
+  @Volatile private var current: Pair<String, Int>? = null
+
+  fun set(
+    itemId: String?,
+    offsetMs: Int,
+  ) {
+    current = itemId?.let { it to offsetMs }
+  }
+
+  fun forItem(itemId: String): Int = current?.takeIf { it.first == itemId }?.second ?: 0
+}
 
 /** Hot enough that a lyrics overlay is not worth a wakeup: the device is already throttling. */
 internal fun isThermallyConstrained(status: Int): Boolean = status >= PowerManager.THERMAL_STATUS_MODERATE
@@ -103,7 +121,7 @@ internal class FloatingLyrics(
               }
           }
           val position = ((PlaybackSession.getPropertyDouble("time-pos") ?: 0.0) * 1000).toLong()
-          floatingLine(lyrics, position)?.let(::show) ?: hide()
+          floatingLine(lyrics, position, LyricsSyncOffset.forItem(item.stableId))?.let(::show) ?: hide()
           delay(TICK_MS)
         }
       }

@@ -1268,11 +1268,16 @@ class PlayerViewModel : ViewModel(),
   fun adjustLyricsSyncOffset(deltaMs: Int) {
     val newOffset = lyricsUiState.value.syncOffsetMs + deltaMs
     lyricsUiState.value = lyricsUiState.value.copy(syncOffsetMs = newOffset)
+    // Floating lyrics run in the playback service and follow the same correction.
+    com.quantummpv.app.ui.player.floating.LyricsSyncOffset
+      .set(PlaybackSession.state.value.currentItem?.stableId, newOffset)
     updateLyricsActiveLine()
   }
 
   fun resetLyricsSyncOffset() {
     lyricsUiState.value = lyricsUiState.value.copy(syncOffsetMs = 0)
+    com.quantummpv.app.ui.player.floating.LyricsSyncOffset
+      .set(PlaybackSession.state.value.currentItem?.stableId, 0)
     updateLyricsActiveLine()
   }
 

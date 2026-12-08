@@ -44,4 +44,13 @@ class FloatingLyricsTest {
     assertEquals(0.5f, overlayAlpha(0.5f), 0f)
     assertEquals(0.8f, overlayAlpha(1f), 0f)
   }
+
+  @Test
+  fun thePlayersSyncCorrectionAppliesToItsOwnItemOnly() {
+    LyricsSyncOffset.set("song", 1_500)
+    // +1.5 s: at 3.6 s the corrected position reaches the "" gap at 5 s, so nothing shows.
+    assertNull(floatingLine(lyrics, 3_600, LyricsSyncOffset.forItem("song")))
+    assertEquals("one", floatingLine(lyrics, 3_600, LyricsSyncOffset.forItem("other")))
+    LyricsSyncOffset.set(null, 0)
+  }
 }
