@@ -596,14 +596,7 @@ class FileSystemBrowserViewModel(
           PlaybackIdentity.forUri("file://${video.path}"),
         )
       val playbackState = playbackIdentifiers.firstNotNullOfOrNull { playbackStates[it] }
-      val progressValue =
-        if (playbackState != null && video.duration > 0) {
-          val durationSeconds = video.duration / 1000
-          val watched = durationSeconds - playbackState.timeRemaining.toLong()
-          (watched.toFloat() / durationSeconds.toFloat()).coerceIn(0f, 1f)
-        } else {
-          0f
-        }
+      val progressValue = playbackState?.let { com.quantummpv.app.ui.browser.videolist.playedFraction(video.duration, it) } ?: 0f
       val isWatched =
         playbackState?.hasBeenWatched == true ||
           (watchedThreshold > 0 && progressValue >= watchedThreshold / 100f)

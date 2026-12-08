@@ -63,6 +63,19 @@ internal fun videoPlaybackIdentifiers(video: Video): Set<String> =
     PlaybackIdentity.forUri("file://${video.path}"),
   )
 
+/**
+ * How much of the video was played, or null without a known length. A ZIP entry is never probed, so its length comes
+ * from the saved position plus the time left (mpvRx 3912b3a5).
+ */
+internal fun playedFraction(
+  durationMs: Long,
+  state: PlaybackStateEntity,
+): Float? {
+  val totalSeconds = if (durationMs > 0) durationMs / 1000L else state.lastPosition.toLong() + state.timeRemaining.toLong()
+  if (totalSeconds <= 0L) return null
+  return ((totalSeconds - state.timeRemaining.toLong()).toFloat() / totalSeconds.toFloat()).coerceIn(0f, 1f)
+}
+
 internal fun buildVideoWithPlaybackInfo(
   video: Video,
   playbackState: PlaybackStateEntity?,
@@ -70,14 +83,7 @@ internal fun buildVideoWithPlaybackInfo(
   newLabelDays: Int,
   watchedThreshold: Int,
 ): VideoWithPlaybackInfo {
-  val durationSeconds = video.duration / 1000L
-  val progressValue =
-    if (playbackState != null && durationSeconds > 0L) {
-      val watchedSeconds = durationSeconds - playbackState.timeRemaining.toLong()
-      (watchedSeconds.toFloat() / durationSeconds.toFloat()).coerceIn(0f, 1f)
-    } else {
-      null
-    }
+  val progressValue = playbackState?.let { playedFraction(video.duration, it) }
   val isWatched =
     playbackState?.hasBeenWatched == true ||
       (watchedThreshold > 0 && progressValue != null && progressValue >= watchedThreshold / 100f)
