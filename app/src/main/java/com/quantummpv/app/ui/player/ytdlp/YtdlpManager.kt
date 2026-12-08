@@ -239,6 +239,7 @@ object YtdlpManager {
                 preferences.cookiesFile.get().takeIf(String::isNotBlank)
                   ?.let(::File)
                   ?.takeIf(File::isFile)
+                  ?: YtdlpCookies.imported(context)
                   ?: AndroidCookieJar.playbackCookieFile(context).takeIf(File::isFile)
               cookiesFile?.let { file ->
                 add("--cookies")
@@ -477,7 +478,7 @@ object YtdlpManager {
       storedSettings.copy(
         cookiesFile =
           storedSettings.cookiesFile.ifBlank {
-            AndroidCookieJar.playbackCookieFile(context).absolutePath
+            (YtdlpCookies.imported(context) ?: AndroidCookieJar.playbackCookieFile(context)).absolutePath
           },
         javascriptRuntime = "quickjs:$quickJsPath",
       )

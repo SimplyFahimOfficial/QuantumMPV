@@ -89,6 +89,24 @@ object YtdlpSettingsScreen : Screen {
         installationInfo?.channel == YtdlpReleaseChannel.STABLE -> stringResource(R.string.ui_update_stable)
         else -> stringResource(R.string.ui_switch_to_stable)
       }
+    // Imported only on request, through the system picker; nothing reads browser cookies on its own.
+    var hasCookies by remember { mutableStateOf(com.quantummpv.app.ui.player.ytdlp.YtdlpCookies.imported(context) != null) }
+    var cookieMessage by remember { mutableStateOf<String?>(null) }
+    val importedText = stringResource(R.string.ytdlp_cookies_imported)
+    val invalidText = stringResource(R.string.ytdlp_cookies_invalid)
+    val cookiePicker =
+      androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+          cookieMessage =
+            runCatching {
+              kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.quantummpv.app.ui.player.ytdlp.YtdlpCookies.import(context, uri)
+              }
+            }.fold({ count -> importedText.format(count) }, { invalidText })
+          hasCookies = com.quantummpv.app.ui.player.ytdlp.YtdlpCookies.imported(context) != null
+        }
+      }
     var confirmNightly by remember { mutableStateOf(false) }
     if (confirmNightly) {
       YtdlpNightlyConfirmDialog(
@@ -187,6 +205,42 @@ object YtdlpSettingsScreen : Screen {
                 Icon(Icons.RoundedFilled.Update, null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(nightlyActionLabel)
+              }
+            }
+          }
+
+          PreferenceSectionHeader(
+            title = stringResource(R.string.ytdlp_cookies_title),
+            modifier = Modifier.settingsSearchTarget(R.string.ytdlp_cookies_title),
+          )
+
+          PreferenceCard {
+            Column(
+              modifier = Modifier.fillMaxWidth().padding(16.dp),
+              verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              Text(
+                text = cookieMessage ?: stringResource(if (hasCookies) R.string.ytdlp_cookies_present else R.string.ytdlp_cookies_summary),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+              Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                  onClick = { cookiePicker.launch(arrayOf("text/plain", "application/octet-stream", "*/*")) },
+                  enabled = !isRunning,
+                  modifier = Modifier.weight(1f),
+                  shape = RoundedCornerShape(12.dp),
+                ) { Text(stringResource(R.string.ytdlp_cookies_import)) }
+                OutlinedButton(
+                  onClick = {
+                    runCatching { com.quantummpv.app.ui.player.ytdlp.YtdlpCookies.clear(context) }
+                    hasCookies = com.quantummpv.app.ui.player.ytdlp.YtdlpCookies.imported(context) != null
+                    cookieMessage = null
+                  },
+                  enabled = hasCookies,
+                  modifier = Modifier.weight(1f),
+                  shape = RoundedCornerShape(12.dp),
+                ) { Text(stringResource(R.string.ytdlp_cookies_remove)) }
               }
             }
           }

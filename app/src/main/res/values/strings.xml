@@ -3045,6 +3045,13 @@
   <string name="pref_confirm_back_to_exit_title">Confirm before leaving playback</string>
   <string name="pref_confirm_back_to_exit_summary">Press Back twice to leave the player. On Android TV, also to leave the app.</string>
   <string name="toast_press_back_again_to_exit">Press Back again to leave</string>
+  <string name="ytdlp_cookies_title">YouTube cookies</string>
+  <string name="ytdlp_cookies_summary">For videos that need a signed-in session. Import a cookies.txt export; only youtube.com cookies are kept, stored on this device and excluded from backups.</string>
+  <string name="ytdlp_cookies_present">YouTube cookies are imported and used for YouTube playback and downloads.</string>
+  <string name="ytdlp_cookies_imported">Imported %1$d YouTube cookies.</string>
+  <string name="ytdlp_cookies_invalid">That file is not a valid cookies.txt with unexpired youtube.com cookies.</string>
+  <string name="ytdlp_cookies_import">Import</string>
+  <string name="ytdlp_cookies_remove">Remove</string>
   <string name="pref_format_badges_title">Format badges</string>
   <string name="pref_format_badges_summary">Show resolution, codec, HDR and audio labels below the title.</string>
 </resources>

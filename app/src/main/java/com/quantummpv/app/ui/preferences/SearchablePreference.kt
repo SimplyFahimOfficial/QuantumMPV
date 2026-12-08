@@ -1283,6 +1283,15 @@ object SearchablePreferences {
       )
       add(
         SearchablePreference(
+          titleRes = R.string.ytdlp_cookies_title,
+          summaryRes = R.string.ytdlp_cookies_summary,
+          keywords = listOf("youtube", "cookies", "sign in", "age", "bot", "login", "yt-dlp"),
+          category = "Network",
+          screen = YtdlpSettingsScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
           titleRes = R.string.pref_advanced_enable_recently_played_title,
           summaryRes = R.string.pref_advanced_enable_recently_played_summary,
           keywords = listOf("recently", "played", "history", "enable", "track"),
