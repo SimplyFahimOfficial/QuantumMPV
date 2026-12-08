@@ -46,6 +46,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -154,8 +155,12 @@ fun PlayerSheet(
     }
   }
   val scrimInteractionSource = remember { MutableInteractionSource() }
-  // A closing sheet's fading scrim must not swallow the player's taps and gestures (mpvRx 9a7591a1).
-  val scrimBlocksTouches = !(wasOpened && anchoredDraggableState.targetValue == 1)
+  // The scrim takes taps exactly while the sheet is on screen, so a closing sheet hands the player back
+  // when it is out of sight, the same moment as the hand-back below (mpvRx 9a7591a1). Derived, so the
+  // per-frame offset only recomposes when the answer flips.
+  val scrimBlocksTouches by remember {
+    derivedStateOf { !sheetOffscreen(anchoredDraggableState.offset, sheetHeightPx) }
+  }
   Box(
     modifier =
       Modifier
