@@ -10,6 +10,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.widget.RemoteViews
 import com.quantummpv.app.MainActivity
 import com.quantummpv.app.R
@@ -21,13 +22,31 @@ internal data class MediaWidgetState(
   val title: String,
   val subtitle: String,
   val paused: Boolean,
+  /** The service's own artwork; [MediaWidget.publish] keeps a small copy, so the service may recycle this one. */
+  val artwork: Bitmap? = null,
+  /** Opens the player on the current item; the app is opened instead when null. */
+  val open: PendingIntent? = null,
 )
 
+/** At most [ARTWORK_PX] on its longer side and never the caller's bitmap; RemoteViews parcel the whole bitmap. */
+internal fun widgetArtwork(source: Bitmap): Bitmap? =
+  runCatching {
+    if (source.isRecycled || source.width <= 0 || source.height <= 0) return null
+    val scale = minOf(1f, ARTWORK_PX.toFloat() / maxOf(source.width, source.height))
+    if (scale == 1f) {
+      source.copy(Bitmap.Config.ARGB_8888, false)
+    } else {
+      Bitmap.createScaledBitmap(source, (source.width * scale).toInt().coerceAtLeast(1), (source.height * scale).toInt().coerceAtLeast(1), true)
+    }
+  }.getOrNull()
+
+private const val ARTWORK_PX = 192
+
 /**
- * A small playback widget: title, artist and previous / play-pause / next (mpvRx MediaPlayerWidget, reduced). The
- * playback service pushes its state; the widget never polls, so it costs nothing while idle. Buttons reuse the
- * notification's own service actions. With nothing playing a tap opens the app. No artwork, to keep the
- * RemoteViews small. shortcut: no artwork or seek bar; add them if users ask.
+ * A small playback widget: artwork, title, artist and previous / play-pause / next (mpvRx MediaPlayerWidget, reduced).
+ * The playback service pushes its state; the widget never polls, so it costs nothing while idle. Buttons reuse the
+ * notification's own service actions, and a tap opens the player. With nothing playing a tap opens the app. The
+ * artwork is a 192 px copy made once per new cover. shortcut: no seek bar; add one if users ask.
  */
 class MediaWidgetProvider : AppWidgetProvider() {
   override fun onUpdate(
@@ -45,17 +64,24 @@ internal object MediaWidget {
   @Volatile var last: MediaWidgetState? = null
     private set
 
+  // The service bitmap [last]'s artwork was made from, so an unchanged cover is not copied again.
+  private var lastSource: Bitmap? = null
+
   /** Called by the playback service on every state change; does nothing when the state is unchanged or no widget exists. */
   fun publish(
     context: Context,
     state: MediaWidgetState?,
   ) {
-    if (state == last) return
-    last = state
+    val source = state?.artwork
+    val artwork = if (source != null && source === lastSource) last?.artwork else source?.let(::widgetArtwork)
+    lastSource = source
+    val stored = state?.copy(artwork = artwork)
+    if (stored == last) return
+    last = stored
     val manager = AppWidgetManager.getInstance(context) ?: return
     val ids = runCatching { manager.getAppWidgetIds(ComponentName(context, MediaWidgetProvider::class.java)) }.getOrNull()
     if (ids == null || ids.isEmpty()) return
-    render(context, manager, ids, state)
+    render(context, manager, ids, stored)
   }
 
   fun render(
@@ -72,7 +98,10 @@ internal object MediaWidget {
         Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
       )
-    views.setOnClickPendingIntent(R.id.widget_root, openApp)
+    views.setOnClickPendingIntent(R.id.widget_root, state?.open ?: openApp)
+    val artwork = state?.artwork?.takeUnless { it.isRecycled }
+    if (artwork != null) views.setImageViewBitmap(R.id.widget_artwork, artwork)
+    views.setViewVisibility(R.id.widget_artwork, if (artwork != null) android.view.View.VISIBLE else android.view.View.GONE)
     // RemoteViews have no AppCompat tint; ImageView's color filter is remotable.
     listOf(R.id.widget_previous, R.id.widget_play_pause, R.id.widget_next).forEach { views.setInt(it, "setColorFilter", WHITE) }
     views.setTextViewText(R.id.widget_title, state?.title?.ifBlank { null } ?: context.getString(R.string.widget_nothing_playing))

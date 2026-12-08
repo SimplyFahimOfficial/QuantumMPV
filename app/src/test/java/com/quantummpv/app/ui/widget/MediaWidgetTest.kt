@@ -23,4 +23,21 @@ class MediaWidgetTest {
     MediaWidget.publish(context, null)
     assertNull(MediaWidget.last)
   }
+
+  @Test
+  fun artworkIsASmallOwnCopyMadeOncePerCover() {
+    val context = RuntimeEnvironment.getApplication()
+    val cover = android.graphics.Bitmap.createBitmap(1000, 500, android.graphics.Bitmap.Config.ARGB_8888)
+    MediaWidget.publish(context, MediaWidgetState("Song", "Artist", paused = false, artwork = cover))
+    val copy = MediaWidget.last!!.artwork!!
+    assertEquals(192 to 96, copy.width to copy.height)
+    org.junit.Assert.assertNotSame(cover, copy)
+    MediaWidget.publish(context, MediaWidgetState("Song", "Artist", paused = true, artwork = cover))
+    org.junit.Assert.assertSame(copy, MediaWidget.last!!.artwork)
+    cover.recycle()
+    org.junit.Assert.assertFalse(copy.isRecycled)
+    val small = android.graphics.Bitmap.createBitmap(10, 10, android.graphics.Bitmap.Config.ARGB_8888)
+    org.junit.Assert.assertNotSame(small, widgetArtwork(small))
+    MediaWidget.publish(context, null)
+  }
 }
