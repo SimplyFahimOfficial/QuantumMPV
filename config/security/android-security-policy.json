@@ -12,6 +12,7 @@
     ".ui.mediainfo.MediaInfoActivityAlias": "SEND/VIEW entry point for MediaInfoActivity.",
     "androidx.mediarouter.media.MediaTransferReceiver": "AndroidX MediaRouter library component required for Cast output switching.",
     "androidx.media.session.MediaButtonReceiver": "AndroidX media button receiver (MEDIA_BUTTON).",
+    ".ui.widget.MediaWidgetProvider": "Home-screen playback widget (APPWIDGET_UPDATE, sent only by the system). It reads no extras; its buttons are immutable PendingIntents to the non-exported playback service.",
     ".utils.media.MediaScanReceiver": "Listens for system media-scanner broadcasts; the only effect is a library refresh."
   },
   "permissions": {

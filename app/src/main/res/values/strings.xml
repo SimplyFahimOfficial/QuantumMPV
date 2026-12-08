@@ -3053,6 +3053,13 @@
   <string name="ytdlp_cookies_expired">The imported YouTube cookies have expired and are no longer used. Remove them or import a fresh export.</string>
   <string name="ytdlp_cookies_import">Import</string>
   <string name="ytdlp_cookies_remove">Remove</string>
+  <string name="widget_label">QuantumMPV playback</string>
+  <string name="widget_description">Title and previous, play or pause, next for what plays in the background.</string>
+  <string name="widget_nothing_playing">Nothing playing</string>
+  <string name="widget_play">Play</string>
+  <string name="widget_pause">Pause</string>
+  <string name="widget_previous">Previous</string>
+  <string name="widget_next">Next</string>
   <string name="pref_format_badges_title">Format badges</string>
   <string name="pref_format_badges_summary">Show resolution, codec, HDR and audio labels below the title.</string>
 </resources>

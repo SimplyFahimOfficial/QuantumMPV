@@ -1293,6 +1293,10 @@ class MediaPlaybackService :
   }
 
   private fun updateNotification() {
+    com.quantummpv.app.ui.widget.MediaWidget.publish(
+      this,
+      com.quantummpv.app.ui.widget.MediaWidgetState(mediaTitle, mediaArtist, paused),
+    )
     if (!notificationsEnabled()) {
       stopForegroundNotification()
       stopSelf()
@@ -1987,6 +1991,7 @@ class MediaPlaybackService :
       }
     try {
       Log.d(TAG, "Service destroyed")
+      com.quantummpv.app.ui.widget.MediaWidget.publish(this, null)
 
       releaseMpvAccessBeforeShutdown()
       foregroundReady = false
