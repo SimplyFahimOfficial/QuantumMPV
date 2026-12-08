@@ -427,6 +427,31 @@ object YtdlpManager {
     }
   }
 
+  private fun resolvedOptions(
+    context: Context,
+    ytdlPreferences: YtdlPreferences,
+    subtitlesPreferences: SubtitlesPreferences,
+  ) = YtdlpOptionSettings.fromPreferences(ytdlPreferences, subtitlesPreferences).let { stored ->
+    YtdlpOptionsBuilder.build(
+      stored.copy(
+        cookiesFile =
+          stored.cookiesFile.ifBlank {
+            (YtdlpCookies.imported(context) ?: AndroidCookieJar.playbackCookieFile(context)).absolutePath
+          },
+        javascriptRuntime = "quickjs:" + File(context.applicationInfo.nativeLibraryDir, "libqjs.so").absolutePath,
+      ),
+    )
+  }
+
+  /** Re-applies yt-dlp's options, so cookies imported during playback reach the next load (mpv.conf ownership still wins). */
+  fun applyRawOptions(
+    context: Context,
+    ytdlPreferences: YtdlPreferences,
+    subtitlesPreferences: SubtitlesPreferences,
+  ) {
+    PlaybackSession.setOptionString("ytdl-raw-options", resolvedOptions(context, ytdlPreferences, subtitlesPreferences).rawOptions)
+  }
+
   fun setupMpvOptions(
     context: Context,
     ytdlPreferences: YtdlPreferences,
@@ -473,16 +498,7 @@ object YtdlpManager {
       Log.w(TAG, "QuickJS runtime not found at $quickJsPath. Full YouTube extraction may be unavailable.")
     }
 
-    val storedSettings = YtdlpOptionSettings.fromPreferences(ytdlPreferences, subtitlesPreferences)
-    val settings =
-      storedSettings.copy(
-        cookiesFile =
-          storedSettings.cookiesFile.ifBlank {
-            (YtdlpCookies.imported(context) ?: AndroidCookieJar.playbackCookieFile(context)).absolutePath
-          },
-        javascriptRuntime = "quickjs:$quickJsPath",
-      )
-    val resolvedOptions = YtdlpOptionsBuilder.build(settings)
+    val resolvedOptions = resolvedOptions(context, ytdlPreferences, subtitlesPreferences)
     val customUserAgent = ytdlPreferences.customUserAgent.get().trim()
     val ua = customUserAgent.ifBlank { YtdlpOptionsBuilder.DEFAULT_USER_AGENT }
     // Keep mpv's delay-loaded all-format path enabled for every audio preference. Disabling it for

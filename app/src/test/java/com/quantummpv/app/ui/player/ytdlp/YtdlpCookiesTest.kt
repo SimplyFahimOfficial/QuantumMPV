@@ -1,7 +1,9 @@
 package com.quantummpv.app.ui.player.ytdlp
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class YtdlpCookiesTest {
@@ -36,6 +38,22 @@ class YtdlpCookiesTest {
     assertThrows(InvalidYtdlpCookiesException::class.java) {
       YtdlpCookies.youTubeCookies("# Netscape HTTP Cookie File\n.google.com\tTRUE\t/\tTRUE\t0\tA\tb\n", now)
     }
+  }
+
+  @Test
+  fun signInRefusalsAreRecognisedOnlyForYouTubeAddresses() {
+    assertTrue(YtdlpCookies.isAuthenticationError("ERROR: [youtube] abc: Sign in to confirm you're not a bot. Use --cookies"))
+    assertTrue(YtdlpCookies.isAuthenticationError("ERROR: [youtube] abc: Sign in to confirm your age"))
+    assertTrue(YtdlpCookies.isAuthenticationError("WARNING: The provided YouTube account cookies are no longer valid"))
+    assertFalse(YtdlpCookies.isAuthenticationError("ERROR: [youtube] abc: Video unavailable"))
+    assertFalse(YtdlpCookies.isAuthenticationError("Sign in to your account"))
+
+    assertTrue(YtdlpCookies.isYouTubeSource("https://www.youtube.com/watch?v=x"))
+    assertTrue(YtdlpCookies.isYouTubeSource("https://youtu.be/x"))
+    assertTrue(YtdlpCookies.isYouTubeSource("https://m.youtube.com./watch?v=x"))
+    assertFalse(YtdlpCookies.isYouTubeSource("https://notyoutube.com/watch?v=x"))
+    assertFalse(YtdlpCookies.isYouTubeSource("https://youtube.com.evil.example/x"))
+    assertFalse(YtdlpCookies.isYouTubeSource("file:///sdcard/youtube.com.mp4"))
   }
 }
 
@@ -73,4 +91,5 @@ class YtdlpCookiesImportedTest {
     YtdlpCookies.clear(context)
     org.junit.Assert.assertFalse(YtdlpCookies.present(context))
   }
+
 }

@@ -1143,6 +1143,10 @@ class PlayerActivity :
             )
           }
           val playbackError by viewModel.playbackError.collectAsState()
+          val cookiePicker =
+            androidx.activity.compose.rememberLauncherForActivityResult(
+              androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+            ) { uri -> uri?.let(::importCookiesAndRetry) }
           playbackError?.let { error ->
             Box(Modifier.fillMaxSize().background(PlaybackErrorScrim))
             PlaybackErrorCard(
@@ -1150,6 +1154,10 @@ class PlayerActivity :
               onRetry = { retryPlaybackAfterError(softwareDecoding = false) },
               onSoftwareDecoding = { retryPlaybackAfterError(softwareDecoding = true) },
               onOpenExternally = ::openFailedMediaExternally,
+              onImportCookies = {
+                runCatching { cookiePicker.launch(arrayOf("text/plain", "application/octet-stream", "*/*")) }
+                  .onFailure { Toast.makeText(this@PlayerActivity, R.string.no_app_for_action, Toast.LENGTH_SHORT).show() }
+              },
               onClose = {
                 viewModel.clearPlaybackError()
                 finish()
@@ -6199,7 +6207,9 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
     playbackLoadWatchdogJob = null
     pendingMediaLoadRecovery = null
 
-    if (request.attempt >= MAX_PLAYBACK_LOAD_RETRIES || isFinishing || isDestroyed || player.isExiting) {
+    // A second yt-dlp run cannot pass YouTube's sign-in check; the error card offers cookies instead.
+    val signInRequired = PlaybackSession.state.value.let { it.generation == request.generation && it.youtubeAuthenticationRequired }
+    if (signInRequired || request.attempt >= MAX_PLAYBACK_LOAD_RETRIES || isFinishing || isDestroyed || player.isExiting) {
       finishPlaybackLoadFailure(request, error)
       return
     }
@@ -6279,7 +6289,27 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
       sourceUri = item.originalUri,
       localFileMissing = localPath != null && !File(localPath).exists(),
       hardwareDecodingActive = hwdec.isNotBlank() && hwdec != "no",
+      youtubeSignInRequired = PlaybackSession.state.value.youtubeAuthenticationRequired,
     )
+  }
+
+  /** Imports a cookies.txt picked from the sign-in error card, re-applies yt-dlp's options and reopens the video. */
+  private fun importCookiesAndRetry(uri: Uri) {
+    lifecycleScope.launch {
+      val kept =
+        withContext(Dispatchers.IO) {
+          runCatching { com.quantummpv.app.ui.player.ytdlp.YtdlpCookies.import(this@PlayerActivity, uri) }
+            .onFailure { Log.w(TAG, "YouTube cookie import from the error card failed: ${it.javaClass.simpleName}") }
+            .getOrNull()
+        }
+      if (kept == null) {
+        Toast.makeText(this@PlayerActivity, R.string.ytdlp_cookies_invalid, Toast.LENGTH_LONG).show()
+        return@launch
+      }
+      Toast.makeText(this@PlayerActivity, getString(R.string.ytdlp_cookies_imported, kept), Toast.LENGTH_SHORT).show()
+      withContext(Dispatchers.IO) { YtdlpManager.applyRawOptions(this@PlayerActivity, ytdlPreferences, subtitlesPreferences) }
+      retryPlaybackAfterError(softwareDecoding = false)
+    }
   }
 
   /**

@@ -68,6 +68,24 @@ internal object YtdlpCookies {
     if (left.isNotEmpty()) throw IOException("${left.size} cookie file(s) could not be deleted")
   }
 
+  /** An http(s) YouTube address, the only kind the imported cookies can help. */
+  fun isYouTubeSource(source: String): Boolean {
+    val uri = runCatching { java.net.URI(source.trim()) }.getOrNull() ?: return false
+    if (uri.scheme?.lowercase(Locale.ROOT) !in setOf("http", "https")) return false
+    val host = uri.host?.lowercase(Locale.ROOT)?.removeSuffix(".") ?: return false
+    return host == "youtu.be" || host == "youtube.com" || host.endsWith(".youtube.com") ||
+      host == "youtube-nocookie.com" || host.endsWith(".youtube-nocookie.com")
+  }
+
+  /** yt-dlp's wording when YouTube wants a signed-in session, or the given cookies failed (mpvRx 0258efb7). */
+  fun isAuthenticationError(message: String): Boolean {
+    val text = message.lowercase(Locale.ROOT)
+    val signIn = "sign in" in text && listOf("not a bot", "confirm your age", "verify your age", "private video").any { it in text }
+    return signIn ||
+      listOf("login required", "cookies are no longer valid", "cookies have expired", "failed to load cookies", "could not load cookies")
+        .any { it in text }
+  }
+
   /** The valid, unexpired youtube.com cookie lines of a Netscape export; throws when there are none or a line is malformed. */
   internal fun youTubeCookies(
     content: String,

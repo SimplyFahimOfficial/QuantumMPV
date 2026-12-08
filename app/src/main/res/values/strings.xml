@@ -3055,6 +3055,9 @@
   <string name="jellyfin_cast_and_crew">Cast and crew</string>
   <string name="ytdlp_cookies_import">Import</string>
   <string name="ytdlp_cookies_remove">Remove</string>
+  <string name="ytdlp_auth_required_title">YouTube wants you to sign in</string>
+  <string name="ytdlp_auth_required_message">YouTube refused this video without a signed-in session. Import a fresh cookies.txt exported from a browser where you are signed in to YouTube; only its youtube.com cookies are kept on this device.</string>
+  <string name="ytdlp_cookies_import_retry">Import cookies and retry</string>
   <string name="ytdlp_cookies_remove_failed">The cookies could not be fully removed. Try again, or clear the app\'s storage in system settings.</string>
   <string name="widget_label">QuantumMPV playback</string>
   <string name="widget_description">Title and previous, play or pause, next for what plays in the background.</string>

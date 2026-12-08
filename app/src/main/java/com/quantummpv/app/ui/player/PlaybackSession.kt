@@ -28,6 +28,7 @@ import com.quantummpv.app.preferences.AdvancedPreferences
 import com.quantummpv.app.preferences.AudioPreferences
 import com.quantummpv.app.preferences.DecoderPreferences
 import com.quantummpv.app.preferences.MpvConfigOverridePolicy
+import com.quantummpv.app.ui.player.ytdlp.YtdlpCookies
 import com.quantummpv.app.utils.media.HttpUtils
 import `is`.xyz.mpv.MPVLib
 import `is`.xyz.mpv.MPVNode
@@ -55,6 +56,8 @@ data class PlaybackSessionState(
   val paused: Boolean = true,
   val currentItem: PlaybackItem? = null,
   val error: String? = null,
+  /** yt-dlp refused this YouTube load until the user signs in (mpvRx 0258efb7); the error card offers cookies. */
+  val youtubeAuthenticationRequired: Boolean = false,
 )
 
 data class PlaybackPositionRestoreOverride(
@@ -110,7 +113,7 @@ class PlaybackProperty<T> internal constructor(
  * attachment changes instead of competing create/destroy cycles.
  */
 @Suppress("TooManyFunctions")
-object PlaybackSession : MPVLib.EventObserver {
+object PlaybackSession : MPVLib.EventObserver, MPVLib.LogObserver {
   private const val TAG = "PlaybackSession"
   private const val SEEK_AUDIO_RESTORE_DELAY_MS = 60L
   private const val SEEK_AUDIO_FALLBACK_RESTORE_MS = 750L
@@ -432,6 +435,7 @@ object PlaybackSession : MPVLib.EventObserver {
           MPVLib.setOptionString("force-window", "no")
           MPVLib.setOptionString("idle", "yes")
           MPVLib.addObserver(this)
+          MPVLib.addLogObserver(this)
           reobserveTrackedProperties()
           observeProperties()
           initialized = true
@@ -441,6 +445,7 @@ object PlaybackSession : MPVLib.EventObserver {
           true
         } catch (error: Throwable) {
           runCatching { MPVLib.removeObserver(this) }
+    runCatching { MPVLib.removeLogObserver(this) }
           runCatching { MPVLib.destroy() }
           initialized = false
           nativeCoreReady = false
@@ -985,6 +990,7 @@ object PlaybackSession : MPVLib.EventObserver {
     attachedOsdOwner = null
     appliedDolbyVisionOutput = null
     runCatching { MPVLib.removeObserver(this) }
+    runCatching { MPVLib.removeLogObserver(this) }
     runCatching { MPVLib.destroy() }
       .onFailure { error -> Log.e(TAG, "Failed to destroy libmpv", error) }
     releaseActiveNetworkStreamLocked()
@@ -1257,6 +1263,7 @@ object PlaybackSession : MPVLib.EventObserver {
           paused = holdForPositionRestore || desiredPaused,
           currentItem = resolvedItem,
           error = null,
+          youtubeAuthenticationRequired = false,
         )
       }
       clearTimelinePropertiesLocked()
@@ -1873,6 +1880,26 @@ object PlaybackSession : MPVLib.EventObserver {
 
   override fun event(eventId: Int, data: MPVNode) = dispatchNativeEvent { handleEvent(eventId, data) }
 
+  /** yt-dlp's sign-in refusal reaches mpv only as a log line; it marks the current YouTube load (mpvRx 0258efb7). */
+  override fun logMessage(
+    prefix: String,
+    level: Int,
+    text: String,
+  ) {
+    if (prefix != "ytdl_hook" || level > MPVLib.MpvLogLevel.MPV_LOG_LEVEL_ERROR || !YtdlpCookies.isAuthenticationError(text)) return
+    val generation = _state.value.generation
+    dispatchNativeEvent {
+      updateState {
+        val youtube = it.currentItem?.let { item -> sequenceOf(item.originalUri, item.playableUri).any(YtdlpCookies::isYouTubeSource) } == true
+        if (it.generation == generation && youtube && it.phase in setOf(PlaybackPhase.LOADING, PlaybackPhase.ERROR)) {
+          it.copy(youtubeAuthenticationRequired = true)
+        } else {
+          it
+        }
+      }
+    }
+  }
+
   private fun handleEvent(
     eventId: Int,
     data: MPVNode,
@@ -1941,6 +1968,7 @@ object PlaybackSession : MPVLib.EventObserver {
                 activeGeneration = it.generation,
                 paused = appliedPaused,
                 error = null,
+                youtubeAuthenticationRequired = false,
               )
             }
             propBoolean.emit("pause", appliedPaused)
