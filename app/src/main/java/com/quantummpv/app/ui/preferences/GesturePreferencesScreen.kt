@@ -484,6 +484,22 @@ object GesturePreferencesScreen : Screen {
 
               PreferenceDivider()
 
+              val confirmBackToExit by preferences.confirmBackToExit.collectAsState()
+              SwitchPreference(
+                modifier = Modifier.settingsSearchTarget(R.string.pref_confirm_back_to_exit_title),
+                value = confirmBackToExit,
+                onValueChange = { preferences.confirmBackToExit.set(it) },
+                title = { Text(text = stringResource(id = R.string.pref_confirm_back_to_exit_title)) },
+                summary = {
+                  Text(
+                    text = stringResource(id = R.string.pref_confirm_back_to_exit_summary),
+                    color = MaterialTheme.colorScheme.outline,
+                  )
+                },
+              )
+
+              PreferenceDivider()
+
               val useSingleTapForCenter by preferences.useSingleTapForCenter.collectAsState()
               SwitchPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_gesture_use_single_tap_for_center_title),

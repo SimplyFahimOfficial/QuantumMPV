@@ -39,6 +39,7 @@ class Phase2DefaultsTest {
     assertFalse(parseProfileLayout("").first { it.section == ProfileSection.CONTINUE_WATCHING }.visible)
     assertFalse(GesturePreferences(store).useSingleTapForLeft.get())
     assertFalse(GesturePreferences(store).useSingleTapForRight.get())
+    assertFalse(GesturePreferences(store).confirmBackToExit.get())
     // Kept as before: page swipes stay on.
     org.junit.Assert.assertTrue(GesturePreferences(store).mainPageSwipesEnabled.get())
   }

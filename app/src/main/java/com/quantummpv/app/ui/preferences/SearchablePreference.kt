@@ -729,6 +729,15 @@ object SearchablePreferences {
       )
       add(
         SearchablePreference(
+          titleRes = R.string.pref_confirm_back_to_exit_title,
+          summaryRes = R.string.pref_confirm_back_to_exit_summary,
+          keywords = listOf("back", "confirm", "exit", "leave", "twice", "tv", "remote"),
+          category = "Gestures",
+          screen = GesturePreferencesScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
           titleRes = R.string.pref_gesture_use_single_tap_for_center_title,
           summaryRes = R.string.pref_gesture_use_single_tap_for_center_summary,
           keywords = listOf("single", "tap", "center", "play", "pause"),

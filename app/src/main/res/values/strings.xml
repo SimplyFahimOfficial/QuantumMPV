@@ -3042,6 +3042,9 @@
   <string name="clip_include_subtitles">Include subtitles in video</string>
   <string name="image_viewer_unreadable">This picture can\'t be shown.</string>
   <string name="no_app_for_action">No app on this device can do that.</string>
+  <string name="pref_confirm_back_to_exit_title">Confirm before leaving playback</string>
+  <string name="pref_confirm_back_to_exit_summary">Press Back twice to leave the player. On Android TV, also to leave the app.</string>
+  <string name="toast_press_back_again_to_exit">Press Back again to leave</string>
   <string name="pref_format_badges_title">Format badges</string>
   <string name="pref_format_badges_summary">Show resolution, codec, HDR and audio labels below the title.</string>
 </resources>

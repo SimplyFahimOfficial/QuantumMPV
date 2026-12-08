@@ -274,6 +274,7 @@ class PlayerActivity :
    * Gesture preferences, used to advertise the same seek step the double-tap gesture uses.
    */
   private val gesturePreferences: GesturePreferences by inject()
+  private val backToExit = com.quantummpv.app.ui.utils.BackToExit()
 
   /**
    * Preferences for browser settings.
@@ -1025,6 +1026,11 @@ class PlayerActivity :
 
     if (isTelevision && viewModel.controlsShown.value) {
       viewModel.hideControls()
+      return
+    }
+
+    if (gesturePreferences.confirmBackToExit.get() && !backToExit.press()) {
+      Toast.makeText(this, R.string.toast_press_back_again_to_exit, Toast.LENGTH_SHORT).show()
       return
     }
 

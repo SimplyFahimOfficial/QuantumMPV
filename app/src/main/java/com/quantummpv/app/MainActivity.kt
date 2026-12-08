@@ -136,6 +136,26 @@ class MainActivity : AppCompatActivity() {
 
     if (DeviceFormFactor.isTelevision(this)) {
       requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+      // Registered before setContent, so it only sees Back when nothing on screen wants it, i.e. Android would
+      // leave the app. A remote's Back is easy to press once too often (mpvRx 599ee8e5).
+      val gestures = org.koin.java.KoinJavaComponent.get<com.quantummpv.app.preferences.GesturePreferences>(
+        com.quantummpv.app.preferences.GesturePreferences::class.java,
+      )
+      val backToExit = com.quantummpv.app.ui.utils.BackToExit()
+      onBackPressedDispatcher.addCallback(
+        this,
+        object : androidx.activity.OnBackPressedCallback(true) {
+          override fun handleOnBackPressed() {
+            if (gestures.confirmBackToExit.get() && !backToExit.press()) {
+              android.widget.Toast.makeText(this@MainActivity, R.string.toast_press_back_again_to_exit, android.widget.Toast.LENGTH_SHORT).show()
+              return
+            }
+            isEnabled = false
+            onBackPressedDispatcher.onBackPressed()
+            isEnabled = true
+          }
+        },
+      )
     }
 
     pipHelper = MPVPipHelper(

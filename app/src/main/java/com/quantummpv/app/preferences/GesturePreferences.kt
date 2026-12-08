@@ -30,6 +30,9 @@ class GesturePreferences(
   val useSingleTapForCenter = preferenceStore.getBoolean("use_single_tap_for_center", false)
   val useSingleTapForRight = preferenceStore.getBoolean("use_single_tap_for_right", false)
 
+  /** Back must be pressed twice to leave playback, and on TV to leave the app (mpvRx 599ee8e5). Off by default. */
+  val confirmBackToExit = preferenceStore.getBoolean("confirm_back_to_exit", false)
+
   // Classic tap timing: every single tap waits for a possible double tap, even where double tap does nothing.
   val waitForDoubleTapEverywhere = preferenceStore.getBoolean("wait_for_double_tap_everywhere", false)
   val mediaPreviousGesture = preferenceStore.getEnum("media_previous_gesture", SingleActionGesture.Seek)
