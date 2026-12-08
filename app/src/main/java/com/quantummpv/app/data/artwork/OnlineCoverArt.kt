@@ -202,7 +202,8 @@ internal class CoverCache(
       trim()
       val target = File(directory, if (bytes == null) "$name.miss" else "$name.jpg")
       // Written beside and renamed, so a full volume never leaves a truncated cover that later reads as a hit.
-      val partial = File(directory, "$name.part")
+      // Unique per write, so a concurrent store's trim cannot take this one away before the rename.
+      val partial = File(directory, "$name.${System.nanoTime()}.part")
       partial.writeBytes(bytes ?: ByteArray(0))
       if (!partial.renameTo(target)) {
         partial.delete()
@@ -215,12 +216,20 @@ internal class CoverCache(
   /** Drops expired entries and leftovers, then the oldest until one more file fits under [maxFiles]. */
   private fun trim() {
     val files = directory.listFiles()?.toMutableList() ?: return
-    files.removeAll { file -> (file.name.endsWith(".part") || !fresh(file)).also { if (it) file.delete() } }
+    // A partial is a leftover only once it is older than any write could take.
+    files.removeAll { file ->
+      val stale = if (file.name.endsWith(".part")) now() - file.lastModified() > PARTIAL_TTL_MS else !fresh(file)
+      (stale || file.name.endsWith(".part")).also { if (stale) file.delete() }
+    }
     files.sortBy { it.lastModified() }
     files.take((files.size - maxFiles + 1).coerceAtLeast(0)).forEach { it.delete() }
   }
 
   private fun fresh(file: File): Boolean = now() - file.lastModified() < ttlMs
+
+  private companion object {
+    const val PARTIAL_TTL_MS = 60_000L
+  }
 }
 
 /** The 1200 px cover for an iTunes `artworkUrl100`, only if it is HTTPS on Apple's image host. */

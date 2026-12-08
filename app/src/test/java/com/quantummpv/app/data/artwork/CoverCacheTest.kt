@@ -57,6 +57,19 @@ class CoverCacheTest {
   }
 
   @Test
+  fun anotherWritersPartialSurvivesButAnAbandonedOneIsCleared() {
+    val directory = File(folder.root, "covers").apply { mkdirs() }
+    val writing = File(directory, "x.1.part").apply { writeBytes(byteArrayOf(1)) }
+    writing.setLastModified(clock)
+    val abandoned = File(directory, "y.2.part").apply { writeBytes(byteArrayOf(1)) }
+    abandoned.setLastModified(clock - 10 * 60_000)
+    cache().store("a", byteArrayOf(1))
+    assertTrue(writing.exists())
+    assertTrue(!abandoned.exists())
+    assertEquals(listOf("a.jpg", "x.1.part"), directory.listFiles().orEmpty().map { it.name }.sorted())
+  }
+
+  @Test
   fun anUnwritableCacheIsAMissNotACrash() {
     // A file where the directory should be: mkdirs fails, as on a full or read-only volume.
     val blocked = folder.newFile("covers")
