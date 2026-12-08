@@ -53,6 +53,7 @@ import com.quantummpv.app.preferences.AppearancePreferences
 import com.quantummpv.app.preferences.PlayerButton
 import com.quantummpv.app.preferences.PlayerClockFormat
 import com.quantummpv.app.preferences.PlayerPreferences
+import com.quantummpv.app.preferences.LandscapePlaybackControlsPosition
 import com.quantummpv.app.preferences.PortraitPlaybackControlsPosition
 import com.quantummpv.app.preferences.SeekbarStyle
 import com.quantummpv.app.preferences.preference.collectAsState
@@ -363,6 +364,8 @@ object PlayerControlsPreferencesScreen : Screen {
             val buttonsBackgroundOpacity = PlayerButtonAlpha.level(storedButtonsBackgroundOpacity)
             val portraitPlaybackControlsPosition by
               appearancePrefs.portraitPlaybackControlsPosition.collectAsState()
+            val landscapePlaybackControlsPosition by
+              appearancePrefs.landscapePlaybackControlsPosition.collectAsState()
             val playerTimeToDisappear by playerPrefs.playerTimeToDisappear.collectAsState()
             val clockFormat by playerPrefs.clockFormat.collectAsState()
             val predefinedTimeValues = listOf(500, 1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500, 5000)
@@ -385,6 +388,18 @@ object PlayerControlsPreferencesScreen : Screen {
                   )
                 },
                 summary = { Text(portraitPlaybackControlsPosition.displayName) },
+              )
+
+              PreferenceDivider()
+
+              ListPreference(
+                modifier = Modifier.settingsSearchTarget(R.string.ui_landscape_playback_buttons),
+                value = landscapePlaybackControlsPosition,
+                onValueChange = { appearancePrefs.landscapePlaybackControlsPosition.set(it) },
+                values = LandscapePlaybackControlsPosition.entries,
+                valueToText = { AnnotatedString(it.displayName) },
+                title = { Text(stringResource(R.string.ui_landscape_playback_buttons)) },
+                summary = { Text(landscapePlaybackControlsPosition.displayName) },
               )
 
               PreferenceDivider()

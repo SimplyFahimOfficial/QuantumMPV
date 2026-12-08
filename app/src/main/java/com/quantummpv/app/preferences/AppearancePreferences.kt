@@ -149,6 +149,10 @@ class AppearancePreferences(
   val seekbarStyle = preferenceStore.getEnum("seekbar_style", SeekbarStyle.Thick)
   val portraitPlaybackControlsPosition =
     preferenceStore.getEnum("portrait_playback_controls_position", PortraitPlaybackControlsPosition.Center)
+
+  /** Landscape transport: centred on the video, as before, or in the bottom button row (mpvRx 59b71cf5). */
+  val landscapePlaybackControlsPosition =
+    preferenceStore.getEnum("landscape_playback_controls_position", LandscapePlaybackControlsPosition.Center)
   val showMusicTab = preferenceStore.getBoolean("show_music_tab", true)
 
   // Recents and Playlists live in the Profile hub (ported from mpvRx 3.x) instead of their own tabs.
@@ -277,6 +281,15 @@ enum class PortraitPlaybackControlsPosition(
 
   /** Mirrors [BelowSeekbar]: play/pause sits just above the seekbar (mpvRx f28627bf). */
   AboveSeekbar("Above seekbar"),
+}
+
+enum class LandscapePlaybackControlsPosition(
+  val displayName: String,
+) {
+  Center("Center of screen"),
+
+  /** Between the left and right button rows, just above the seekbar, so the picture stays clear. */
+  WithButtons("With button row"),
 }
 
 @Composable

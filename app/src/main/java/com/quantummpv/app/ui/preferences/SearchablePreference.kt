@@ -1559,6 +1559,7 @@ object SearchablePreferences {
         screen = PlayerControlsPreferencesScreen,
         anchorItemIndex = 10,
         SearchEntrySpec(R.string.ui_portrait_playback_buttons, listOf("portrait", "playback", "buttons", "position")),
+        SearchEntrySpec(R.string.ui_landscape_playback_buttons, listOf("landscape", "playback", "buttons", "position", "row")),
         SearchEntrySpec(R.string.ui_time_network_clock, listOf("clock", "time", "network", "format", "12 hour", "24 hour")),
       )
 

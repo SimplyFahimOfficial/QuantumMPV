@@ -125,6 +125,7 @@ import com.quantummpv.app.preferences.AppearancePreferences
 import com.quantummpv.app.preferences.AudioPreferences
 import com.quantummpv.app.preferences.PlayerButton
 import com.quantummpv.app.preferences.PlayerPreferences
+import com.quantummpv.app.preferences.LandscapePlaybackControlsPosition
 import com.quantummpv.app.preferences.PortraitPlaybackControlsPosition
 import com.quantummpv.app.preferences.allPlayerButtons
 import com.quantummpv.app.preferences.preference.collectAsState
@@ -246,6 +247,8 @@ fun PlayerControls(
   val buttonsBackgroundOpacity by appearancePreferences.playerButtonsBackgroundOpacity.collectAsState()
   val portraitPlaybackControlsPosition by
     appearancePreferences.portraitPlaybackControlsPosition.collectAsState()
+  val landscapePlaybackControlsPosition by
+    appearancePreferences.landscapePlaybackControlsPosition.collectAsState()
   val playerPreferences = koinInject<PlayerPreferences>()
   val motionPolicy = rememberMotionPolicy()
   val playerReduceMotion by playerPreferences.reduceMotion.collectAsState()
@@ -486,6 +489,7 @@ fun PlayerControls(
   val playerActivity = LocalActivity.current as PlayerActivity
   val configuration = LocalConfiguration.current
   val isPortrait = remember(configuration.orientation) { configuration.orientation == ORIENTATION_PORTRAIT }
+  val transportInLandscapeRow = !isPortrait && landscapePlaybackControlsPosition == LandscapePlaybackControlsPosition.WithButtons
   val aspect by viewModel.videoAspect.collectAsState()
   val currentZoom by viewModel.videoZoom.collectAsState()
   val rawMediaTitle by PlaybackSession.propString["media-title"].collectAsState()
@@ -1534,6 +1538,8 @@ is PlayerUpdates.FrameInfo -> {
                   } else {
                     bottom.linkTo(seekbar.top, spacing.small)
                   }
+                } else if (transportInLandscapeRow) {
+                  bottom.linkTo(seekbar.top, bottomControlsToSeekbarSpacing)
                 } else {
                   top.linkTo(parent.top)
                   bottom.linkTo(parent.bottom)
@@ -1613,6 +1619,8 @@ is PlayerUpdates.FrameInfo -> {
                   } else {
                     bottom.linkTo(seekbar.top, spacing.small)
                   }
+                } else if (transportInLandscapeRow) {
+                  bottom.linkTo(seekbar.top, bottomControlsToSeekbarSpacing)
                 } else {
                   top.linkTo(parent.top)
                   bottom.linkTo(parent.bottom)
@@ -2063,6 +2071,12 @@ is PlayerUpdates.FrameInfo -> {
                   } else {
                     bottom.linkTo(seekbar.top, bottomControlsToSeekbarSpacing)
                     end.linkTo(parent.end, spacing.large)
+                    if (transportInLandscapeRow) {
+                      // Kept to the right of the transport; shrinks instead of covering it.
+                      start.linkTo(playerPauseButton.end, spacing.small)
+                      horizontalBias = 1f
+                      width = Dimension.preferredWrapContent
+                    }
                   }
                 }.onGloballyPositioned { coordinates ->
                   bottomRightControlsTopPx = coordinates.positionInParent().y.roundToInt()
@@ -2129,7 +2143,7 @@ is PlayerUpdates.FrameInfo -> {
                   bottom.linkTo(seekbar.top, bottomControlsToSeekbarSpacing)
                   start.linkTo(parent.start, spacing.large)
                   width = Dimension.fillToConstraints
-                  end.linkTo(bottomRightControls.start, spacing.small)
+                  end.linkTo(if (transportInLandscapeRow) playerPauseButton.start else bottomRightControls.start, spacing.small)
                 },
           ) {
             BottomLeftPlayerControlsLandscape(

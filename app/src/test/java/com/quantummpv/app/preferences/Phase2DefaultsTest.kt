@@ -30,6 +30,7 @@ class Phase2DefaultsTest {
       )
     assertFalse(AppearancePreferences(store).showRecentlyAddedShelf.get())
     assertFalse(AppearancePreferences(store).showMediaFormatBadges.get())
+    org.junit.Assert.assertEquals(LandscapePlaybackControlsPosition.Center, AppearancePreferences(store).landscapePlaybackControlsPosition.get())
     assertFalse(AudioPreferences(store).lyricsMoreSources.get())
     assertFalse(AudioPreferences(store).floatingLyricsEnabled.get())
     assertFalse(AudioPreferences(store).onlineCoverArt.get())
