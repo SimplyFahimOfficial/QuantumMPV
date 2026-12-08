@@ -179,6 +179,7 @@ class TorrentStreamingEngine(
 
   @Volatile
   private var closed = false
+  private val retainedMetadata = RetainedTorrentMetadata(File(appContext.cacheDir, "torrent_metadata"))
 
   /**
    * Resolves and validates torrent metadata without downloading a media file.
@@ -343,11 +344,14 @@ class TorrentStreamingEngine(
       startedSession.start(SessionParams(settings))
       ensureCurrent(startGeneration)
 
+      val magnet = normalized.startsWith("magnet:?", ignoreCase = true)
+      val retained = if (magnet) retainedPayload(normalized) else null
       val torrent =
-        if (normalized.startsWith("magnet:?", ignoreCase = true)) {
-          prepareMagnet(startedSession, cacheDir, normalized, requestedFileIndex, startGeneration)
-        } else {
-          prepareMetadata(startedSession, cacheDir, normalized, requestedFileIndex, startGeneration)
+        when {
+          retained != null ->
+            prepareMetadata(startedSession, cacheDir, normalized, requestedFileIndex ?: parseMagnet(normalized)?.fileIdx, startGeneration, retained)
+          magnet -> prepareMagnet(startedSession, cacheDir, normalized, requestedFileIndex, startGeneration)
+          else -> prepareMetadata(startedSession, cacheDir, normalized, requestedFileIndex, startGeneration)
         }
       handle = torrent.handle
 
@@ -480,9 +484,10 @@ class TorrentStreamingEngine(
     source: String,
     requestedFileIndex: Int?,
     startGeneration: Long,
+    retained: ByteArray? = null,
   ): PreparedTorrent {
     _state.value = TorrentStreamingState.Connecting("Reading torrent metadata...")
-    val payload = readMetadata(source)
+    val payload = retained ?: readMetadata(source)
     val endpoints = runCatching { extractTorrentMetadataEndpoints(payload) }.getOrElse {
       throw streamError("The selected file contains invalid torrent metadata.")
     }
@@ -511,8 +516,20 @@ class TorrentStreamingEngine(
           displayName = safeDisplayName(info.name(), hashHex),
           webSeeds = endpoints.webSeeds,
         )
+      if (retained == null) {
+        runCatching { retainedMetadata.remember(durableSource, payload) }
+          .onFailure { Log.w(TAG, "Torrent metadata could not be kept for reopening (${it::class.java.simpleName})") }
+      }
       PreparedTorrent(handle, info, requestedFileIndex, durableSource, hashHex)
     }
+  }
+
+  /** Metadata kept when this magnet's .torrent was opened, used only while it still hashes to the magnet's info hash. */
+  private fun retainedPayload(magnet: String): ByteArray? {
+    val hash = parseMagnet(magnet)?.infoHash ?: return null
+    val payload = retainedMetadata.read(magnetWithoutFileSelection(magnet)) ?: return null
+    val matches = runCatching { TorrentInfo(payload).let { it.isValid && it.infoHash().toHex().equals(hash, ignoreCase = true) } }.getOrDefault(false)
+    return payload.takeIf { matches }
   }
 
   private suspend fun <T> monitorTorrentErrors(
