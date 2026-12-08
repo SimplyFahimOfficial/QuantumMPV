@@ -36,4 +36,12 @@ class FloatingLyricsTest {
     assertTrue(isThermallyConstrained(PowerManager.THERMAL_STATUS_MODERATE))
     assertTrue(isThermallyConstrained(PowerManager.THERMAL_STATUS_CRITICAL))
   }
+
+  @Test
+  fun theOverlayStaysWithinTheTouchThroughOpacity() {
+    assertEquals(0.8f, overlayAlpha(null), 0f)
+    assertEquals(0.8f, overlayAlpha(0.8f), 0f)
+    assertEquals(0.5f, overlayAlpha(0.5f), 0f)
+    assertEquals(0.8f, overlayAlpha(1f), 0f)
+  }
 }

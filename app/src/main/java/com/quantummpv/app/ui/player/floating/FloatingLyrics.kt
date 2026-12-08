@@ -12,6 +12,7 @@ package com.quantummpv.app.ui.player.floating
 import android.content.Context
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
+import android.hardware.input.InputManager
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
@@ -39,6 +40,12 @@ internal fun floatingLine(
   val index = LyricsUtils.getActiveLineIndex(synced, positionMs, 0)
   return synced.getOrNull(index)?.line?.trim()?.takeIf { it.isNotEmpty() }
 }
+
+/** The window opacity Android 12+ still lets touches through: the system's limit, 0.8 when it is unknown. */
+internal fun overlayAlpha(maximumObscuringOpacity: Float?): Float =
+  (maximumObscuringOpacity ?: DEFAULT_MAX_OBSCURING_OPACITY).coerceIn(0f, DEFAULT_MAX_OBSCURING_OPACITY)
+
+private const val DEFAULT_MAX_OBSCURING_OPACITY = 0.8f
 
 /** Hot enough that a lyrics overlay is not worth a wakeup: the device is already throttling. */
 internal fun isThermallyConstrained(status: Int): Boolean = status >= PowerManager.THERMAL_STATUS_MODERATE
@@ -122,7 +129,7 @@ internal class FloatingLyrics(
         maxLines = 2
         gravity = Gravity.CENTER
         setPadding((16 * density).toInt(), (8 * density).toInt(), (16 * density).toInt(), (8 * density).toInt())
-        background = GradientDrawable().apply { setColor(0xCC202020.toInt()); cornerRadius = 20 * density }
+        background = GradientDrawable().apply { setColor(0xF0202020.toInt()); cornerRadius = 20 * density }
         // Decoration for sighted users; the lyrics are in the app for screen readers.
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
       }
@@ -138,6 +145,11 @@ internal class FloatingLyrics(
       ).apply {
         gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
         y = (96 * density).toInt()
+        // Android 12+ blocks touches under another app's overlay unless the window is at most this opaque, even with
+        // FLAG_NOT_TOUCHABLE; staying within the system's limit keeps every tap reaching the app below.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+          alpha = overlayAlpha(context.getSystemService(InputManager::class.java)?.maximumObscuringOpacityForTouch)
+        }
         // Keep clear of the screen edges so a long line wraps instead of running off.
         width = (context.resources.displayMetrics.widthPixels * 0.9f).toInt()
       }
