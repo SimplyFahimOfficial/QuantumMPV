@@ -164,7 +164,11 @@ class NetworkStreamingProxy private constructor() :
 
     streamsByToken[token] = streamInfo
     tokenByRegistration.put(streamId, token)?.let { previousToken ->
-      streamsByToken.remove(previousToken)?.let(::closeAsync)
+      // Like unregisterStream: a range request still in flight on the replaced stream must not reconnect it.
+      streamsByToken.remove(previousToken)?.let { replaced ->
+        replaced.closed = true
+        closeAsync(replaced)
+      }
     }
 
     val route = "/$token${path.value}"
