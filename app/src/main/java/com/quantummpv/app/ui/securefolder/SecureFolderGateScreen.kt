@@ -261,7 +261,12 @@ data object SecureFolderGateScreen : Screen {
       ) { result ->
         val flow = pendingScreenLock
         pendingScreenLock = null
-        if (result.resultCode != Activity.RESULT_OK || !gateIsCurrent() || !screenLockProven()) return@rememberLauncherForActivityResult
+        if (result.resultCode != Activity.RESULT_OK || !gateIsCurrent()) return@rememberLauncherForActivityResult
+        // Confirmed, but the keystore refuses the key (a lock change invalidated it mid-flow): say so, a retry recreates it.
+        if (!screenLockProven()) {
+          Toast.makeText(context, R.string.secure_folder_screen_lock_failed, Toast.LENGTH_SHORT).show()
+          return@rememberLauncherForActivityResult
+        }
         when (flow) {
           SCREEN_LOCK_UNLOCK -> backstack.replaceTop(SecureFolderScreen)
           SCREEN_LOCK_RECOVER -> viewModel.recoveredWithScreenLock()
@@ -274,12 +279,13 @@ data object SecureFolderGateScreen : Screen {
       subtitle: String,
     ) {
       keyboardController?.hide()
-      // The key must exist before the user authenticates; a lock screen that cannot hold one offers nothing.
-      if (!prepareScreenLockKey()) return
+      // The key must exist before the user authenticates. Every way this can fail says so instead of doing nothing.
       @Suppress("DEPRECATION")
-      val intent = keyguardManager?.createConfirmDeviceCredentialIntent(title, subtitle) ?: return
-      pendingScreenLock = flow
-      runCatching { screenLockLauncher.launch(intent) }.onFailure { pendingScreenLock = null }
+      val intent =
+        if (prepareScreenLockKey()) runCatching { keyguardManager?.createConfirmDeviceCredentialIntent(title, subtitle) }.getOrNull() else null
+      val launched = intent != null && runCatching { screenLockLauncher.launch(intent) }.isSuccess
+      pendingScreenLock = flow.takeIf { launched }
+      if (!launched) Toast.makeText(context, R.string.secure_folder_screen_lock_failed, Toast.LENGTH_SHORT).show()
     }
 
     // Say why a prompt closed, except when the user closed it.

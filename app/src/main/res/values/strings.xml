@@ -2200,6 +2200,7 @@
   <string name="secure_folder_answer_optional_hint">Leave empty to recover a forgotten PIN with your device screen lock only.</string>
   <string name="secure_folder_not_backed_up">Hidden files and this PIN stay on this device. They are not included in backups or phone-to-phone transfers, and uninstalling the app deletes them.</string>
   <string name="secure_folder_error_incorrect_pin">Incorrect PIN</string>
+  <string name="secure_folder_screen_lock_failed">The screen lock could not be checked. Try again, or enter your PIN.</string>
   <string name="secure_folder_error_pin_min_digits">PIN must be 4 digits</string>
   <string name="secure_folder_error_pins_dont_match">PINs don\'t match</string>
   <string name="secure_folder_error_answer_question">Please answer the security question</string>
