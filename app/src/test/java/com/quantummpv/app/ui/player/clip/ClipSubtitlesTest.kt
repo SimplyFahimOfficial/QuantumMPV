@@ -18,6 +18,21 @@ class ClipSubtitlesTest {
     val vtt = "WEBVTT\n\n00:05.250 --> 00:06.000 line:90%\nShort\n\n00:07.000 --> 00:06.000\nBackwards\n\n00:08.000 --> 00:09.000\n\n"
     assertEquals(listOf(ClipCue(5250, 6000, "Short")), parseTextCues(vtt))
   }
+
+  @Test
+  fun aDocumentPickedSubtitleIsFoundThroughItsDocumentAndDisplayName() {
+    val documents = mapOf("fd://42" to "content://docs/document/msf%3A7")
+    val names = mapOf("content://docs/document/msf%3A7" to "Movie.en.SRT")
+
+    assertEquals(
+      ClipSubtitleSource("content://docs/document/msf%3A7", "Movie.en.SRT"),
+      clipSubtitleSource("fd://42", documents::get, names::get),
+    )
+    assertEquals(ClipSubtitleSource("/sdcard/a.vtt", "a.vtt"), clipSubtitleSource("/sdcard/a.vtt", documents::get, names::get))
+    assertEquals(null, clipSubtitleSource("fd://9", documents::get, names::get))
+    assertEquals(null, clipSubtitleSource("/sdcard/a.ass", documents::get, names::get))
+    assertEquals(null, clipSubtitleSource(null, documents::get, names::get))
+  }
 }
 
 class CueIndexTest {
@@ -32,4 +47,5 @@ class CueIndexTest {
     }
     assertEquals("", CueIndex(emptyList()).at(5))
   }
+
 }

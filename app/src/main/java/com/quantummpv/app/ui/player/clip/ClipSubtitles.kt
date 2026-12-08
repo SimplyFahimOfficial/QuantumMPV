@@ -104,18 +104,37 @@ internal class CueIndex(
   }
 }
 
+/** An external subtitle Clip can burn in: where it is read from (a path or a document URI) and its file name. */
+data class ClipSubtitleSource(
+  val source: String,
+  val name: String,
+)
+
 /**
- * The selected external SRT or WebVTT subtitle, read from [source] (a path or content URI). Embedded and image-based
- * subtitles, and files over 4 MB, give null; the clip is then exported without subtitles.
+ * The selected external subtitle as Clip sees it, or null unless it is SRT or WebVTT. A document picked through the
+ * system picker reaches mpv as a one-shot `fd://` path; [documentUri] maps it back to the document, whose
+ * [displayName] gives the format, because a document URI usually carries no file extension.
  */
+internal fun clipSubtitleSource(
+  mpvPath: String?,
+  documentUri: (String) -> String?,
+  displayName: (String) -> String?,
+): ClipSubtitleSource? {
+  val path = mpvPath?.takeIf { it.isNotBlank() } ?: return null
+  val source = documentUri(path) ?: path
+  val name = (if (source.startsWith("content://")) displayName(source) else null) ?: source.substringAfterLast('/').substringBefore('?')
+  val lower = name.lowercase()
+  return ClipSubtitleSource(source, name).takeIf { lower.endsWith(".srt") || lower.endsWith(".vtt") }
+}
+
+/** The cues of [subtitle], or null when it cannot be read, is over 4 MB or holds none; the export then fails. */
 internal fun loadClipCues(
   context: Context,
-  source: String,
+  subtitle: ClipSubtitleSource,
   delayMs: Long,
 ): List<ClipCue>? =
   runCatching {
-    val name = source.substringAfterLast('/').substringBefore('?').lowercase()
-    if (!name.endsWith(".srt") && !name.endsWith(".vtt")) return null
+    val source = subtitle.source
     val bytes =
       if (source.startsWith("content://")) {
         // Okio's bounded read; InputStream.readNBytes needs Android 13.

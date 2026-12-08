@@ -51,8 +51,8 @@ data class ClipRequest(
   val startSeconds: Double,
   val endSeconds: Double,
   val crop: ClipCrop? = null,
-  /** Burns in the selected external SRT/WebVTT subtitle, when there is one (mpvRx 01f2c499). */
-  val includeSubtitles: Boolean = false,
+  /** The external SRT/WebVTT subtitle to burn in, or null for none (mpvRx 01f2c499). */
+  val subtitle: ClipSubtitleSource? = null,
 )
 
 sealed interface ClipExportState {
@@ -112,19 +112,20 @@ object ClipExportManager {
       }
 
     val appContext = context.applicationContext
-    // Read while the request still refers to the playing item: the selected external text subtitle and its delay.
-    val subtitleSource =
-      if (request.includeSubtitles && PlaybackSession.getPropertyBoolean("current-tracks/sub/external") == true) {
-        PlaybackSession.getPropertyString("current-tracks/sub/external-filename")
-      } else {
-        null
-      }
+    // Read while the request still refers to the playing item.
     val subtitleDelayMs = ((PlaybackSession.getPropertyDouble("sub-delay") ?: 0.0) * 1000).toLong()
     lateinit var job: Job
     job = scope.launch(start = CoroutineStart.LAZY) {
       var resolvedSource: ResolvedSource? = null
       var temporaryOutput: File? = null
       try {
+        // A subtitle the user asked for must be in the clip; one that cannot be read fails the export instead.
+        val subtitle = request.subtitle
+        val cues = subtitle?.let { loadClipCues(appContext, it, subtitleDelayMs) }
+        if (subtitle != null && cues == null) {
+          _state.value = ClipExportState.Error(appContext.getString(com.quantummpv.app.R.string.clip_subtitles_unreadable, subtitle.name))
+          return@launch
+        }
         resolvedSource = resolveSource(appContext, request.item)
         temporaryOutput = createTemporaryOutput(appContext)
 
@@ -139,7 +140,7 @@ object ClipExportManager {
             cropFrameWidth = cropFrameSize?.first ?: 0,
             cropFrameHeight = cropFrameSize?.second ?: 0,
             headers = request.item.headers,
-            subtitles = subtitleSource?.let { loadClipCues(appContext, it, subtitleDelayMs) },
+            subtitles = cues,
             onProgress = { progress ->
               val current = _state.value as? ClipExportState.Exporting
               _state.value =

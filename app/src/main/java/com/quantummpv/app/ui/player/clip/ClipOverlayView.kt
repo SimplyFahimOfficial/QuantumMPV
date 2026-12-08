@@ -99,14 +99,6 @@ import com.quantummpv.app.ui.icons.Icon as AppIcon
 
 private const val MIN_CLIP_SECONDS = 0.05
 
-/** An external SRT or WebVTT subtitle is selected, the only kind Clip can burn in. */
-private fun burnableSubtitleSelected(): Boolean =
-  PlaybackSession.getPropertyBoolean("current-tracks/sub/external") == true &&
-    PlaybackSession.getPropertyString("current-tracks/sub/external-filename")
-      ?.substringBefore('?')
-      ?.lowercase()
-      ?.let { it.endsWith(".srt") || it.endsWith(".vtt") } == true
-
 private data class ClipPanelState(
   val clipDuration: String? = null,
   val startSeconds: Float = 0f,
@@ -226,6 +218,28 @@ class ClipOverlayView
       },
       onSave = ::saveOrCancelExport,
     )
+  }
+
+  // The last resolved subtitle path, so a document's display name is queried once, not on every panel update.
+  private var subtitleLookup: Pair<String?, ClipSubtitleSource?> = null to null
+
+  /** The selected external SRT or WebVTT subtitle, the only kind Clip can burn in, document-backed ones included. */
+  private fun selectedSubtitle(): ClipSubtitleSource? {
+    val path =
+      PlaybackSession.getPropertyString("current-tracks/sub/external-filename")
+        ?.takeIf { PlaybackSession.getPropertyBoolean("current-tracks/sub/external") == true }
+    if (subtitleLookup.first != path) {
+      subtitleLookup =
+        path to
+        clipSubtitleSource(path, { playerViewModel()?.subtitleSourceFor(it) }) { uri ->
+          runCatching {
+            context.contentResolver
+              .query(android.net.Uri.parse(uri), arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+              ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+          }.getOrNull()
+        }
+    }
+    return subtitleLookup.second
   }
 
   private fun playerViewModel(): PlayerViewModel? {
@@ -357,7 +371,7 @@ class ClipOverlayView
           startSeconds = active.startSeconds,
           endSeconds = end,
           crop = active.crop,
-          includeSubtitles = active.includeSubtitles,
+          subtitle = selectedSubtitle()?.takeIf { active.includeSubtitles },
         ),
       )
     if (!accepted) toast(R.string.clip_export_busy)
@@ -548,7 +562,7 @@ class ClipOverlayView
         endSeconds = active.endSeconds?.toFloat(),
         durationSeconds = duration,
         crop = active.crop,
-        subtitlesAvailable = burnableSubtitleSelected(),
+        subtitlesAvailable = selectedSubtitle() != null,
         includeSubtitles = active.includeSubtitles,
         canSave =
           active.endSeconds?.let { it > active.startSeconds + MIN_CLIP_SECONDS } == true &&
