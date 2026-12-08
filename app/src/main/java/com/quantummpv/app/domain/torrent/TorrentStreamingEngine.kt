@@ -326,8 +326,11 @@ class TorrentStreamingEngine(
   ): Long =
     withContext(Dispatchers.IO) {
       val hash = parseMagnet(source)?.infoHash ?: throw streamError("Invalid torrent download source.")
+      if (isCancelled()) throw streamError("Download cancelled.")
+      // shortcut: a Cancel during the metadata exchange is seen once it ends (at most 90 s); interrupt it if users wait.
       val prepared = createPreparedSession(source, fileIndex, generation.get())
       try {
+        if (isCancelled()) throw streamError("Download cancelled.")
         if (!prepared.infoHash.equals(hash, ignoreCase = true)) throw streamError("Torrent metadata changed.")
         val selected =
           prepared.playableFiles.firstOrNull { it.index == fileIndex && it.size > 0 }

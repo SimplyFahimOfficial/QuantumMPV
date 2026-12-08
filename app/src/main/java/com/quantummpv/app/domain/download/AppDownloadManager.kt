@@ -147,17 +147,22 @@ class AppDownloadManager(
           ),
         )
         DirectDownloadService.start(context)
-      }.onFailure { error ->
-        Log.e(TAG, "Failed to enqueue download for $url", error)
-        mainHandler.post {
-          Toast
-            .makeText(
-              context,
-              context.getString(R.string.downloads_failed) + ": " + (error.message ?: error.javaClass.simpleName),
-              Toast.LENGTH_LONG,
-            ).show()
-        }
-      }
+      }.onFailure { error -> reportEnqueueFailure(url, error) }
+    }
+  }
+
+  private fun reportEnqueueFailure(
+    url: String,
+    error: Throwable,
+  ) {
+    Log.e(TAG, "Failed to enqueue download for $url", error)
+    mainHandler.post {
+      Toast
+        .makeText(
+          context,
+          context.getString(R.string.downloads_failed) + ": " + (error.message ?: error.javaClass.simpleName),
+          Toast.LENGTH_LONG,
+        ).show()
     }
   }
 
@@ -175,7 +180,21 @@ class AppDownloadManager(
   ) {
     val key = torrentDownloadKey(source, fileIndex) ?: return
     scope.launch {
-      torrentEnqueueLock.withLock {
+      // The database read and name allocation can throw too; report them like any other enqueue failure.
+      runCatching { enqueueTorrentLocked(source, key, filePath, title) }.onFailure {
+        if (it is kotlinx.coroutines.CancellationException) throw it
+        reportEnqueueFailure(key, it)
+      }
+    }
+  }
+
+  private suspend fun enqueueTorrentLocked(
+    source: String,
+    key: String,
+    filePath: String,
+    title: String,
+  ) {
+    torrentEnqueueLock.withLock {
         val rows = dao.getAll()
         val existing = rows.filter { it.source == DownloadSources.TORRENT && it.sourceUrl == key }.map(::AppDownload)
         if (existing.any { it.isActive || it.isPlayable }) return@withLock
@@ -184,7 +203,6 @@ class AppDownloadManager(
         }
         insertQueued(source, directory, fileName, DownloadMetadata(source = DownloadSources.TORRENT, title = title, sourceUrl = key))
       }
-    }
   }
 
   /** Runs queued rows sequentially until the queue drains. Called from the service. */
