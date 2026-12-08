@@ -25,6 +25,19 @@ class ImageViewerTest {
   }
 
   @Test
+  fun exifRotationsAndMirrorsGetATransformAndNormalGetsNone() {
+    assertEquals(null, exifMatrix(android.media.ExifInterface.ORIENTATION_NORMAL))
+    assertEquals(null, exifMatrix(android.media.ExifInterface.ORIENTATION_UNDEFINED))
+    val points = floatArrayOf(1f, 0f)
+    requireNotNull(exifMatrix(android.media.ExifInterface.ORIENTATION_ROTATE_90)).mapPoints(points)
+    assertEquals(0f, points[0], 1e-4f)
+    assertEquals(1f, points[1], 1e-4f)
+    val mirrored = floatArrayOf(1f, 0f)
+    requireNotNull(exifMatrix(android.media.ExifInterface.ORIENTATION_FLIP_HORIZONTAL)).mapPoints(mirrored)
+    assertEquals(-1f, mirrored[0], 1e-4f)
+  }
+
+  @Test
   fun onlyPicturesInTheFolderItselfAreListedAsImages() {
     File(folder.root, "a.JPG").writeText("x")
     File(folder.root, "b.png").writeText("x")

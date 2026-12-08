@@ -6,6 +6,8 @@ package com.quantummpv.app.ui.imageviewer
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -134,8 +136,37 @@ internal fun decodeImage(
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(file.path, bounds)
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-    BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight, maxSide) })
+    val bitmap =
+      BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight, maxSide) })
+        ?: return null
+    // Camera photos record their rotation and mirroring in EXIF; BitmapFactory ignores it.
+    val orientation =
+      runCatching { ExifInterface(file.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL) }
+        .getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+    val matrix = exifMatrix(orientation) ?: return bitmap
+    Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true).also { if (it !== bitmap) bitmap.recycle() }
   }.getOrNull()
+
+/** The transform that shows an image the way its EXIF [orientation] says, or null when none is needed. */
+internal fun exifMatrix(orientation: Int): Matrix? =
+  Matrix().apply {
+    when (orientation) {
+      ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> postScale(-1f, 1f)
+      ExifInterface.ORIENTATION_ROTATE_180 -> postRotate(180f)
+      ExifInterface.ORIENTATION_FLIP_VERTICAL -> postScale(1f, -1f)
+      ExifInterface.ORIENTATION_TRANSPOSE -> {
+        postRotate(90f)
+        postScale(-1f, 1f)
+      }
+      ExifInterface.ORIENTATION_ROTATE_90 -> postRotate(90f)
+      ExifInterface.ORIENTATION_TRANSVERSE -> {
+        postRotate(270f)
+        postScale(-1f, 1f)
+      }
+      ExifInterface.ORIENTATION_ROTATE_270 -> postRotate(270f)
+      else -> return null
+    }
+  }
 
 internal fun sampleSize(
   width: Int,
