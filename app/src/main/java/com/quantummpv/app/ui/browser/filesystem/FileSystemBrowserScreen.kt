@@ -400,13 +400,16 @@ fun FileSystemBrowserScreen(path: String? = null) {
         suspend fun transfer(
           files: List<com.quantummpv.app.domain.media.model.Video>,
           target: android.net.Uri,
-        ) = when (op) {
-          is CopyPasteOps.OperationType.Copy -> CopyPasteOps.copyFilesToTreeUri(context, files, target)
-          is CopyPasteOps.OperationType.Move -> CopyPasteOps.moveFilesToTreeUri(context, files, target)
-          else -> Unit
+        ) = CopyPasteOps.runBatch {
+          when (op) {
+            is CopyPasteOps.OperationType.Copy -> CopyPasteOps.copyFilesToTreeUri(context, files, target)
+            is CopyPasteOps.OperationType.Move -> CopyPasteOps.moveFilesToTreeUri(context, files, target)
+            else -> Result.success(Unit)
+          }
         }
+        CopyPasteOps.beginTransfer()
         val loose = selectedVideos + selectedArchiveFiles
-        if (loose.isNotEmpty()) transfer(loose, uri)
+        if (loose.isNotEmpty() && !transfer(loose, uri)) return@launch
         for (folder in selectedFolders) {
           val contents = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { transferContents(File(folder.path)) }
           for ((relative, files) in contents) {
@@ -414,7 +417,7 @@ fun FileSystemBrowserScreen(path: String? = null) {
               kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 CopyPasteOps.treeSubfolder(context, uri, transferFolderNames(folder.name, relative))
               } ?: return@launch
-            transfer(files, target)
+            if (!transfer(files, target)) return@launch
           }
         }
       }
@@ -1110,6 +1113,7 @@ fun FileSystemBrowserScreen(path: String? = null) {
           android.widget.Toast.makeText(context, R.string.file_op_into_itself, android.widget.Toast.LENGTH_SHORT).show()
         } else if (op != null) {
           coroutineScope.launch {
+            CopyPasteOps.beginTransfer()
             when (op) {
               is CopyPasteOps.OperationType.Move -> {
                 val needFallback = mutableListOf<FileSystemItem.Folder>()
@@ -1120,7 +1124,9 @@ fun FileSystemBrowserScreen(path: String? = null) {
 
                 if (selectedVideos.isNotEmpty() || selectedArchiveFiles.isNotEmpty()) {
                   progressDialogOpen.value = true
-                  CopyPasteOps.moveFiles(context, selectedVideos + selectedArchiveFiles, destinationPath)
+                  if (!CopyPasteOps.runBatch { CopyPasteOps.moveFiles(context, selectedVideos + selectedArchiveFiles, destinationPath) }) {
+                    return@launch
+                  }
                 }
 
                 if (needFallback.isNotEmpty()) {
@@ -1129,7 +1135,7 @@ fun FileSystemBrowserScreen(path: String? = null) {
                     val contents = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { transferContents(File(folder.path)) }
                     for ((relative, files) in contents) {
                       val subDest = File(File(destinationPath, folder.name), relative).also { it.mkdirs() }.absolutePath
-                      CopyPasteOps.moveFiles(context, files, subDest)
+                      if (!CopyPasteOps.runBatch { CopyPasteOps.moveFiles(context, files, subDest) }) return@launch
                     }
                   }
                 }
@@ -1144,7 +1150,9 @@ fun FileSystemBrowserScreen(path: String? = null) {
               is CopyPasteOps.OperationType.Copy -> {
                 if (selectedVideos.isNotEmpty() || selectedArchiveFiles.isNotEmpty()) {
                   progressDialogOpen.value = true
-                  CopyPasteOps.copyFiles(context, selectedVideos + selectedArchiveFiles, destinationPath)
+                  if (!CopyPasteOps.runBatch { CopyPasteOps.copyFiles(context, selectedVideos + selectedArchiveFiles, destinationPath) }) {
+                    return@launch
+                  }
                 }
 
                 if (selectedFolders.isNotEmpty()) {
@@ -1153,7 +1161,7 @@ fun FileSystemBrowserScreen(path: String? = null) {
                     val contents = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { transferContents(File(folder.path)) }
                     for ((relative, files) in contents) {
                       val subDest = File(File(destinationPath, folder.name), relative).also { it.mkdirs() }.absolutePath
-                      CopyPasteOps.copyFiles(context, files, subDest)
+                      if (!CopyPasteOps.runBatch { CopyPasteOps.copyFiles(context, files, subDest) }) return@launch
                     }
                   }
                 }

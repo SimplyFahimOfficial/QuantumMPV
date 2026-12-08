@@ -117,7 +117,22 @@ object CopyPasteOps {
    */
   fun cancelOperation() {
     isCancelled.set(true)
+    transferCancelled = true
   }
+
+  // Each batch's resetOperation() clears isCancelled, so a folder transfer keeps its own cancel across batches.
+  @Volatile private var transferCancelled = false
+
+  /** Starts a folder transfer made of several batches (one per folder level); see [runBatch]. */
+  fun beginTransfer() {
+    transferCancelled = false
+  }
+
+  /**
+   * One batch of the transfer started by [beginTransfer]. False when it was cancelled before or during the batch, or
+   * failed, so the caller stops: a later batch must neither undo the cancel nor replace the error with a success.
+   */
+  suspend fun runBatch(batch: suspend () -> Result<Unit>): Boolean = !transferCancelled && batch().isSuccess && !transferCancelled
 
   /**
    * Reset the cancellation flag and progress

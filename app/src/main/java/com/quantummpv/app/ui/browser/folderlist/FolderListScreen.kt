@@ -909,6 +909,7 @@ object FolderListScreen : Screen {
         val op = operationType.value
         if (op != null) {
           coroutineScope.launch {
+            CopyPasteOps.beginTransfer()
             val selectedFolders = selectionManager.getSelectedItems()
             if (selectedFolders.isNotEmpty()) {
               when (op) {
@@ -929,7 +930,7 @@ object FolderListScreen : Screen {
                         )
                       if (videos.isNotEmpty()) {
                         val subDest = File(destinationPath, folder.name).also { it.mkdirs() }.absolutePath
-                        CopyPasteOps.moveFiles(context, videos, subDest)
+                        if (!CopyPasteOps.runBatch { CopyPasteOps.moveFiles(context, videos, subDest) }) return@launch
                       }
                     }
                   } else {
@@ -948,7 +949,7 @@ object FolderListScreen : Screen {
                       )
                     if (videos.isNotEmpty()) {
                       val subDest = File(destinationPath, folder.name).also { it.mkdirs() }.absolutePath
-                      CopyPasteOps.copyFiles(context, videos, subDest)
+                      if (!CopyPasteOps.runBatch { CopyPasteOps.copyFiles(context, videos, subDest) }) return@launch
                     }
                   }
                 }

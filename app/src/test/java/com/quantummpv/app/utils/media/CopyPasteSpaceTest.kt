@@ -12,3 +12,24 @@ class CopyPasteSpaceTest {
     assertFalse(CopyPasteOps.SpaceRequirement(101, 100).fits)
   }
 }
+
+@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
+@org.robolectric.annotation.Config(manifest = org.robolectric.annotation.Config.NONE, sdk = [34])
+class TransferBatchTest {
+  @Test
+  fun aFailedOrCancelledBatchStopsTheFolderTransfer() =
+    kotlinx.coroutines.runBlocking {
+      var ran = 0
+      CopyPasteOps.beginTransfer()
+      assertTrue(CopyPasteOps.runBatch { ran++; Result.success(Unit) })
+      assertFalse(CopyPasteOps.runBatch { ran++; Result.failure(java.io.IOException("disk full")) })
+      // A cancel between batches survives the next batch's resetOperation(), so nothing more runs.
+      CopyPasteOps.cancelOperation()
+      CopyPasteOps.resetOperation()
+      assertFalse(CopyPasteOps.runBatch { ran++; Result.success(Unit) })
+      org.junit.Assert.assertEquals(2, ran)
+
+      CopyPasteOps.beginTransfer()
+      assertTrue(CopyPasteOps.runBatch { Result.success(Unit) })
+    }
+}
