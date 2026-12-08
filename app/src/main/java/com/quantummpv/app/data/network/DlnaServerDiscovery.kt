@@ -82,9 +82,10 @@ internal class DlnaServerDiscovery(
 
     /**
      * The description path exactly as advertised: trailing slash kept (/desc/ and /desc are different
-     * documents) and escapes such as %2F left encoded so they stay inside their segment.
+     * documents) and escapes such as %2F left encoded so they stay inside their segment. A query
+     * (`/description.xml?device=1`) is kept too: some servers serve several devices from one path.
      */
-    fun descriptionPath(location: HttpUrl): String = location.encodedPath
+    fun descriptionPath(location: HttpUrl): String = location.encodedPath + (location.encodedQuery?.let { "?$it" } ?: "")
   }
 
   private val manager = context.applicationContext.getSystemService(ConnectivityManager::class.java)

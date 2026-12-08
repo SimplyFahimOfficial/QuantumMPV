@@ -85,5 +85,10 @@ class DlnaClientRedirectTest {
     assertEquals("/a%2Fb/desc.xml", url("/a%2Fb/desc.xml"))
     assertEquals("/desc/", url("/desc/"))
     assertEquals("/100%25/x.xml", url("/100%/x.xml"))
+    val withQuery =
+      DlnaClient(NetworkConnection(name = "t", protocol = NetworkProtocol.DLNA, host = "nas", port = 8200, path = "/description.xml?device=1&x=%2F"))
+        .descriptionUrl()
+    assertEquals("/description.xml", withQuery.encodedPath)
+    assertEquals("device=1&x=%2F", withQuery.encodedQuery)
   }
 }

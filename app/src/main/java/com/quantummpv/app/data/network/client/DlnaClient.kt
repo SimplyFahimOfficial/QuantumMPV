@@ -89,7 +89,10 @@ class DlnaClient(
     // Keeps a trailing slash: /description/ and /description are different documents.
     // Taken as already encoded, so a discovered "%2F" stays inside its segment. OkHttp still encodes
     // characters a URL cannot hold (space, brackets); a typed "%" that starts no escape is encoded here.
-    builder.addEncodedPathSegments(connection.path.trim().trimStart('/').replace(strayPercent, "%25"))
+    // A saved "?query" is the description's query, not part of the last segment.
+    val (path, query) = connection.path.trim().trimStart('/').split('?', limit = 2).let { it[0] to it.getOrNull(1) }
+    builder.addEncodedPathSegments(path.replace(strayPercent, "%25"))
+    query?.takeIf { it.isNotEmpty() }?.let { builder.encodedQuery(it.replace(strayPercent, "%25")) }
     return builder.build()
   }
 
