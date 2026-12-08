@@ -148,6 +148,26 @@ class AppDownloadManager(
     }
   }
 
+  /**
+   * Queues one file of a torrent (mpvRx ef78e6a5), into Torrents/ under the download folder. [source] is the magnet the
+   * picker resolved; a file already queued or downloaded is not queued twice.
+   */
+  fun enqueueTorrent(
+    source: String,
+    fileIndex: Int,
+    fileName: String,
+    title: String,
+  ) {
+    val key = torrentDownloadKey(source, fileIndex) ?: return
+    if (downloads.value.any { it.entity.source == DownloadSources.TORRENT && it.entity.sourceUrl == key && (it.isActive || it.isPlayable) }) return
+    enqueueVideo(
+      url = source,
+      directory = File(locations.root(), "Torrents"),
+      fileName = DownloadLocations.sanitizeName(fileName),
+      meta = DownloadMetadata(source = DownloadSources.TORRENT, title = title, sourceUrl = key),
+    )
+  }
+
   /** Runs queued rows sequentially until the queue drains. Called from the service. */
   suspend fun drainQueue(onUpdate: (ActiveSnapshot) -> Unit) {
     while (true) {
@@ -182,6 +202,7 @@ class AppDownloadManager(
     val result =
       runCatching {
         if (!directory.exists()) directory.mkdirs()
+        if (entity.source == DownloadSources.TORRENT) return@runCatching downloadTorrent(entity, partFile, finalFile, onUpdate)
         var resumeFrom = if (partFile.isFile) partFile.length() else 0L
 
         val requestBuilder = Request.Builder().url(entity.url).get()
@@ -283,6 +304,32 @@ class AppDownloadManager(
         }
       }
     cancelledIds.remove(id)
+  }
+
+  /** A torrent row: its own short-lived engine, never the playback one, and no resume (the swarm is asked again). */
+  private suspend fun downloadTorrent(
+    entity: DownloadItemEntity,
+    partFile: File,
+    finalFile: File,
+    onUpdate: (ActiveSnapshot) -> Unit,
+  ): Long {
+    val fileIndex = torrentFileIndex(entity.sourceUrl) ?: error("Invalid torrent download")
+    val engine = com.quantummpv.app.domain.torrent.TorrentStreamingEngine(context)
+    try {
+      val total =
+        engine.downloadFile(entity.url, fileIndex, partFile) { done, size, speed ->
+          if (entity.id in cancelledIds) throw CancelledDownloadException()
+          val progress = if (size > 0) ((done * 100) / size).toInt().coerceIn(0, 100) else 0
+          val snapshot = ActiveSnapshot(entity.id, entity.title.ifBlank { entity.fileName }, progress, done, size, speed)
+          _activeSnapshot.value = snapshot
+          onUpdate(snapshot)
+          dao.findById(entity.id)?.let { dao.update(it.copy(progress = progress, totalBytes = size)) }
+        }
+      check(partFile.renameTo(finalFile)) { "Could not finalize file in download folder" }
+      return total
+    } finally {
+      engine.shutdown()
+    }
   }
 
   /**
@@ -403,6 +450,23 @@ class AppDownloadManager(
       val ext = path.substringAfterLast('.', "").lowercase()
       return if (ext in SUBTITLE_EXTENSIONS) ext else "srt"
     }
+
+    /** `torrent:<info hash>:<file index>`, the identity of one torrent file in the registry; null for a non-torrent source. */
+    fun torrentDownloadKey(
+      source: String,
+      fileIndex: Int,
+    ): String? =
+      com.quantummpv.app.domain.torrent
+        .canonicalInfoHash(source)
+        ?.takeIf { fileIndex >= 0 }
+        ?.let { "torrent:${it.lowercase()}:$fileIndex" }
+
+    fun torrentFileIndex(key: String?): Int? =
+      key
+        ?.takeIf { it.startsWith("torrent:") }
+        ?.substringAfterLast(':')
+        ?.toIntOrNull()
+        ?.takeIf { it >= 0 }
 
     /** Headers are stored one per line as `name: value` in the registry row. */
     fun encodeHeaders(headers: Map<String, String>): String? =
