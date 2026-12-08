@@ -17,6 +17,8 @@ import androidx.media3.common.util.Size
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.StaticOverlaySettings
 import androidx.media3.effect.TextOverlay
+import okio.buffer
+import okio.source
 import java.io.File
 
 /** One subtitle line set, shown from [startMs] until [endMs]. */
@@ -81,11 +83,13 @@ internal fun loadClipCues(
     if (!name.endsWith(".srt") && !name.endsWith(".vtt")) return null
     val bytes =
       if (source.startsWith("content://")) {
-        context.contentResolver.openInputStream(Uri.parse(source))?.use { it.readNBytes((MAX_SUBTITLE_BYTES + 1).toInt()) }
+        // Okio's bounded read; InputStream.readNBytes needs Android 13.
+        context.contentResolver.openInputStream(Uri.parse(source))?.source()?.buffer()?.use { input ->
+          if (input.request(MAX_SUBTITLE_BYTES + 1)) return null else input.readByteArray()
+        }
       } else {
         File(source.removePrefix("file://")).takeIf { it.isFile && it.length() <= MAX_SUBTITLE_BYTES }?.readBytes()
       } ?: return null
-    if (bytes.size > MAX_SUBTITLE_BYTES) return null
     parseTextCues(String(bytes), delayMs).takeIf { it.isNotEmpty() }
   }.getOrNull()
 
