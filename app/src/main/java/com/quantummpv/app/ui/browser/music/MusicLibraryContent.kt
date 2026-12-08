@@ -141,6 +141,7 @@ import com.quantummpv.app.ui.utils.NavigationPager
 import com.quantummpv.app.ui.utils.navigateTo
 import com.quantummpv.app.ui.utils.rememberTabNavigation
 import com.quantummpv.app.utils.media.MediaUtils
+import com.quantummpv.app.utils.memory.trimFor
 import com.quantummpv.app.utils.permission.PermissionUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -1431,6 +1432,8 @@ fun MusicLibraryContent(
 
 private const val ALBUM_ART_MAX_EDGE = 1024
 private const val ALBUM_ART_CACHE_BYTES = 24 * 1024 * 1024
+
+internal fun trimAlbumArtCache(level: Int) = albumArtCache.trimFor(level)
 
 // Rows scrolled back into view reuse the decoded cover instead of decoding it again.
 private val albumArtCache =

@@ -395,6 +395,13 @@ class App :
     outState: Bundle,
   ) = Unit
 
+  override fun onTrimMemory(level: Int) {
+    super.onTrimMemory(level)
+    // Bitmap caches owned by objects; ThumbnailRepository registers its own callback.
+    com.quantummpv.app.presentation.components.RemoteImageLoader.trimMemory(level)
+    com.quantummpv.app.ui.browser.music.trimAlbumArtCache(level)
+  }
+
   override fun onActivityPreDestroyed(activity: Activity) {
     if (activity is PlayerActivity) PlaybackPerformanceTrace.begin("ON_DESTROY")
   }

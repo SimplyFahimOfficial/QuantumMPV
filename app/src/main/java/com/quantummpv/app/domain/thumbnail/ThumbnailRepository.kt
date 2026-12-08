@@ -28,6 +28,7 @@ import com.quantummpv.app.preferences.ThumbnailGenerator
 import com.quantummpv.app.preferences.ThumbnailMode
 import com.quantummpv.app.repository.NetworkRepository
 import com.quantummpv.app.ui.player.resolveLocalPath
+import com.quantummpv.app.utils.memory.trimFor
 import `is`.xyz.mpv.FastThumbnails
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -126,6 +127,16 @@ class ThumbnailRepository(
           value: Bitmap,
         ): Int = value.byteCount / 1024
       }
+    context.applicationContext.registerComponentCallbacks(
+      object : android.content.ComponentCallbacks2 {
+        override fun onTrimMemory(level: Int) = memoryCache.trimFor(level)
+
+        override fun onConfigurationChanged(newConfig: android.content.res.Configuration) = Unit
+
+        @Deprecated("Deprecated in Java")
+        override fun onLowMemory() = memoryCache.evictAll()
+      },
+    )
   }
 
   suspend fun getThumbnail(
