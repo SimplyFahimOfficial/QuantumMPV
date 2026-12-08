@@ -28,7 +28,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -75,6 +74,7 @@ import com.quantummpv.app.utils.media.LyricsUtils
 import kotlinx.coroutines.flow.update
 import kotlin.math.roundToLong
 import com.quantummpv.app.presentation.components.AppDropdownMenu as DropdownMenu
+import com.quantummpv.app.presentation.components.AppDropdownMenuItem as DropdownMenuItem
 
 /** Opens the lyric editor for the track that is playing. */
 @Composable
@@ -196,8 +196,11 @@ fun LyricsEditorSheet(
               Icon(Icons.RoundedFilled.MoreVert, contentDescription = stringResource(R.string.lyrics_editor_options))
             }
             DropdownMenu(expanded = optionsExpanded, onDismissRequest = { optionsExpanded = false }) {
+              val optionCount = if (target.hasSavedEdits) 3 else 2
               DropdownMenuItem(
                 text = { Text(stringResource(R.string.lyrics_editor_paste)) },
+                index = 0,
+                itemCount = optionCount,
                 onClick = {
                   optionsExpanded = false
                   pasteDialog = true
@@ -205,6 +208,8 @@ fun LyricsEditorSheet(
               )
               DropdownMenuItem(
                 text = { Text(stringResource(R.string.lyrics_editor_clear_times)) },
+                index = 1,
+                itemCount = optionCount,
                 enabled = draft.lines.any { it.timeMs != null },
                 onClick = {
                   optionsExpanded = false
@@ -216,6 +221,8 @@ fun LyricsEditorSheet(
                   text = {
                     Text(stringResource(R.string.lyrics_editor_restore_title), color = MaterialTheme.colorScheme.error)
                   },
+                  index = 2,
+                  itemCount = optionCount,
                   onClick = {
                     optionsExpanded = false
                     restorePrompt = true
@@ -326,6 +333,8 @@ fun LyricsEditorSheet(
                   DropdownMenu(expanded = lineMenu, onDismissRequest = { lineMenu = false }) {
                     DropdownMenuItem(
                       text = { Text(stringResource(R.string.lyrics_editor_edit_time)) },
+                      index = 0,
+                      itemCount = 4,
                       onClick = {
                         lineMenu = false
                         timeIndex = index
@@ -335,6 +344,8 @@ fun LyricsEditorSheet(
                     )
                     DropdownMenuItem(
                       text = { Text(stringResource(R.string.lyrics_editor_remove_time)) },
+                      index = 1,
+                      itemCount = 4,
                       enabled = line.timeMs != null,
                       onClick = {
                         lineMenu = false
@@ -344,6 +355,8 @@ fun LyricsEditorSheet(
                     )
                     DropdownMenuItem(
                       text = { Text(stringResource(R.string.lyrics_editor_insert_line)) },
+                      index = 2,
+                      itemCount = 4,
                       onClick = {
                         lineMenu = false
                         viewModel.lyricsEditDraft.update { it.insertAfter(index) }
@@ -353,6 +366,8 @@ fun LyricsEditorSheet(
                     )
                     DropdownMenuItem(
                       text = { Text(stringResource(R.string.lyrics_editor_delete_line), color = MaterialTheme.colorScheme.error) },
+                      index = 3,
+                      itemCount = 4,
                       onClick = {
                         lineMenu = false
                         val updated = viewModel.lyricsEditDraft.value.delete(index)
