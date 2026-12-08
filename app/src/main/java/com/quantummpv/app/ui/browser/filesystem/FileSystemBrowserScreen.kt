@@ -250,7 +250,8 @@ fun FileSystemBrowserScreen(path: String? = null) {
   // Animation duration for responsive slide animations
   val animationDuration = 200
 
-  val videos = items.filterIsInstance<FileSystemItem.VideoFile>().map { it.video }
+  // Pictures open in the image viewer; they are never queued for the player.
+  val videos = items.filterIsInstance<FileSystemItem.VideoFile>().map { it.video }.filterNot(com.quantummpv.app.domain.media.LocalImages::isImage)
 
   val selectionManager =
     rememberSelectionManager(
@@ -819,6 +820,14 @@ fun FileSystemBrowserScreen(path: String? = null) {
                   val video = videoFile.video
                   if (isInSelectionMode) {
                     selectionManager.toggle(videoFile)
+                  } else if (com.quantummpv.app.domain.media.LocalImages.isImage(video)) {
+                    val images =
+                      items
+                        .filterIsInstance<FileSystemItem.VideoFile>()
+                        .map { it.video }
+                        .filter(com.quantummpv.app.domain.media.LocalImages::isImage)
+                        .map { it.path }
+                    backstack.navigateTo(com.quantummpv.app.ui.imageviewer.ImageViewerScreen(images, images.indexOf(video.path)))
                   } else {
                     // If playlist mode is enabled, play all videos in current folder starting from clicked one
                     if (playlistMode) {

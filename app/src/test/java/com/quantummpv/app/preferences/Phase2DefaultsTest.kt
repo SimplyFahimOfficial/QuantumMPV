@@ -35,6 +35,7 @@ class Phase2DefaultsTest {
     assertFalse(AudioPreferences(store).onlineCoverArt.get())
     assertFalse(BrowserPreferences(store, org.robolectric.RuntimeEnvironment.getApplication()).grayscaleWatchedThumbnails.get())
     assertFalse(BrowserPreferences(store, org.robolectric.RuntimeEnvironment.getApplication()).showZipArchives.get())
+    assertFalse(BrowserPreferences(store, org.robolectric.RuntimeEnvironment.getApplication()).showImages.get())
     assertFalse(parseProfileLayout("").first { it.section == ProfileSection.CONTINUE_WATCHING }.visible)
     assertFalse(GesturePreferences(store).useSingleTapForLeft.get())
     assertFalse(GesturePreferences(store).useSingleTapForRight.get())

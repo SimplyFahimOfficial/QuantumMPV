@@ -129,6 +129,9 @@ class BrowserPreferences(
 
   /** ZIP files open like folders in the file browser and their media plays in place. Off by default. */
   val showZipArchives = preferenceStore.getBoolean("show_zip_archives", false)
+
+  /** Pictures in a folder are listed and open in the image viewer. Off by default. */
+  val showImages = preferenceStore.getBoolean("show_images_in_browser", false)
   val centerGridTitles = preferenceStore.getBoolean("center_grid_titles", true)
   val mediaLayoutMode = preferenceStore.getEnum("media_layout_mode", MediaLayoutMode.LIST)
   val folderViewFolderLayoutMode = preferenceStore.getEnum("folder_view_folder_layout_mode", MediaLayoutMode.LIST)

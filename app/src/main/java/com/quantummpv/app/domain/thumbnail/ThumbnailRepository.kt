@@ -143,6 +143,13 @@ class ThumbnailRepository(
       }
       // ZIP entries are never inflated for a thumbnail; they keep the placeholder.
       if (com.quantummpv.app.domain.archive.ZipMedia.isPlaybackUri(video.path)) return@withContext null
+      // A picture is its own thumbnail: decoded small, kept in memory only.
+      if (com.quantummpv.app.domain.media.LocalImages.isImage(video)) {
+        synchronized(memoryCache) { memoryCache.get(key) }?.let { return@withContext it }
+        return@withContext com.quantummpv.app.ui.imageviewer
+          .decodeImage(java.io.File(video.path), maxOf(widthPx, heightPx))
+          ?.also { synchronized(memoryCache) { memoryCache.put(key, it) } }
+      }
 
       synchronized(memoryCache) {
         memoryCache.get(key)

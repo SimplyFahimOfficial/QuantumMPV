@@ -660,6 +660,12 @@ object MediaFileRepository : KoinComponent {
           )
         }
 
+        if (browserPreferences.showImages.get()) {
+          com.quantummpv.app.domain.media.LocalImages.inFolder(directory).forEach { image ->
+            items.add(FileSystemItem.VideoFile(image.displayName, image.path, image.dateModified * 1000, image))
+          }
+        }
+
         if (browserPreferences.showZipArchives.get()) {
           directory
             .listFiles { file -> com.quantummpv.app.domain.archive.ZipMedia.isZip(file) && !file.isHidden }

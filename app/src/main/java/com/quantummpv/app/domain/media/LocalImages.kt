@@ -1,0 +1,47 @@
+/*
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+package com.quantummpv.app.domain.media
+
+import android.net.Uri
+import com.quantummpv.app.domain.media.model.Video
+import com.quantummpv.app.utils.FormatUtils
+import java.io.File
+import java.util.Locale
+
+/** Pictures directly in a folder, as file browser items for the image viewer. They never reach the player. */
+object LocalImages {
+  private val EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif", "avif")
+  private const val MAX_IMAGES = 2_000
+
+  fun isImage(video: Video): Boolean = video.mimeType.startsWith("image/")
+
+  fun inFolder(folder: File): List<Video> =
+    folder
+      .listFiles { file -> file.isFile && !file.isHidden && file.extension.lowercase(Locale.ROOT) in EXTENSIONS }
+      .orEmpty()
+      .take(MAX_IMAGES)
+      .map { file ->
+        Video(
+          id = file.absolutePath.hashCode().toLong(),
+          title = file.nameWithoutExtension,
+          displayName = file.name,
+          path = file.absolutePath,
+          uri = Uri.fromFile(file),
+          duration = 0L,
+          durationFormatted = "",
+          size = file.length(),
+          sizeFormatted = FormatUtils.formatFileSize(file.length()),
+          dateModified = file.lastModified() / 1000,
+          dateAdded = file.lastModified() / 1000,
+          mimeType = "image/" + file.extension.lowercase(Locale.ROOT),
+          bucketId = folder.absolutePath,
+          bucketDisplayName = folder.name,
+          width = 0,
+          height = 0,
+          fps = 0f,
+          resolution = "",
+        )
+      }
+}

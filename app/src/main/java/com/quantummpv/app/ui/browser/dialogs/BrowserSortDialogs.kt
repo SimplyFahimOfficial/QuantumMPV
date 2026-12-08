@@ -653,6 +653,7 @@ fun FileSystemSortDialog(
   val showProgressBar by browserPreferences.showProgressBar.collectAsState()
   val grayscaleWatched by browserPreferences.grayscaleWatchedThumbnails.collectAsState()
   val showZipArchives by browserPreferences.showZipArchives.collectAsState()
+  val showImages by browserPreferences.showImages.collectAsState()
   val showSubtitleIndicator by browserPreferences.showSubtitleIndicator.collectAsState()
   val showExtensionField by browserPreferences.showExtensionField.collectAsState()
   val showDurationField by browserPreferences.showDurationField.collectAsState()
@@ -908,6 +909,13 @@ fun FileSystemSortDialog(
             label = "ZIP Archives",
             checked = showZipArchives,
             onCheckedChange = { browserPreferences.showZipArchives.set(it) },
+          ),
+        )
+        add(
+          VisibilityToggle(
+            label = "Images",
+            checked = showImages,
+            onCheckedChange = { browserPreferences.showImages.set(it) },
           ),
         )
         if (mediaLayoutMode == MediaLayoutMode.GRID) {
