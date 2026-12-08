@@ -26,6 +26,10 @@ internal data class MediaWidgetState(
   val artwork: Bitmap? = null,
   /** Opens the player on the current item; the app is opened instead when null. */
   val open: PendingIntent? = null,
+  /** Previous and next exist in the queue (Repeat All wraps), as in the music player (mpvRx 92d004d9). */
+  val hasPrevious: Boolean = true,
+  val hasNext: Boolean = true,
+  val favorite: Boolean = false,
 )
 
 /** At most [ARTWORK_PX] on its longer side and never the caller's bitmap; RemoteViews parcel the whole bitmap. */
@@ -43,7 +47,8 @@ internal fun widgetArtwork(source: Bitmap): Bitmap? =
 private const val ARTWORK_PX = 192
 
 /**
- * A small playback widget: artwork, title, artist and previous / play-pause / next (mpvRx MediaPlayerWidget, reduced).
+ * A small playback widget: artwork, title, artist, previous / play-pause / next and a favourite heart
+ * (mpvRx MediaPlayerWidget, reduced). Previous and next dim at the queue ends.
  * The playback service pushes its state; the widget never polls, so it costs nothing while idle. Buttons reuse the
  * notification's own service actions, and a tap opens the player. With nothing playing a tap opens the app. The
  * artwork is a 192 px copy made once per new cover. shortcut: no seek bar; add one if users ask.
@@ -103,7 +108,7 @@ internal object MediaWidget {
     if (artwork != null) views.setImageViewBitmap(R.id.widget_artwork, artwork)
     views.setViewVisibility(R.id.widget_artwork, if (artwork != null) android.view.View.VISIBLE else android.view.View.GONE)
     // RemoteViews have no AppCompat tint; ImageView's color filter is remotable.
-    listOf(R.id.widget_previous, R.id.widget_play_pause, R.id.widget_next).forEach { views.setInt(it, "setColorFilter", WHITE) }
+    listOf(R.id.widget_previous, R.id.widget_play_pause, R.id.widget_next, R.id.widget_favorite).forEach { views.setInt(it, "setColorFilter", WHITE) }
     views.setTextViewText(R.id.widget_title, state?.title?.ifBlank { null } ?: context.getString(R.string.widget_nothing_playing))
     views.setTextViewText(R.id.widget_subtitle, state?.subtitle.orEmpty())
     views.setImageViewResource(R.id.widget_play_pause, if (state?.paused != false) Icons.Platform.Play else Icons.Platform.Pause)
@@ -111,12 +116,27 @@ internal object MediaWidget {
       R.id.widget_play_pause,
       context.getString(if (state?.paused != false) R.string.widget_play else R.string.widget_pause),
     )
+    views.setImageViewResource(R.id.widget_favorite, if (state?.favorite == true) Icons.Platform.Favorite else Icons.Platform.FavoriteBorder)
+    views.setContentDescription(
+      R.id.widget_favorite,
+      context.getString(if (state?.favorite == true) R.string.notification_saved_to_favorites else R.string.notification_add_to_favorites),
+    )
     if (state == null) {
       listOf(R.id.widget_previous, R.id.widget_play_pause, R.id.widget_next).forEach { views.setOnClickPendingIntent(it, openApp) }
+      views.setViewVisibility(R.id.widget_favorite, android.view.View.GONE)
     } else {
-      views.setOnClickPendingIntent(R.id.widget_previous, transport(context, MediaPlaybackService.ACTION_NOTIFICATION_PREVIOUS, 2002))
+      views.setViewVisibility(R.id.widget_favorite, android.view.View.VISIBLE)
       views.setOnClickPendingIntent(R.id.widget_play_pause, transport(context, MediaPlaybackService.ACTION_NOTIFICATION_PLAY_PAUSE, 2003))
-      views.setOnClickPendingIntent(R.id.widget_next, transport(context, MediaPlaybackService.ACTION_NOTIFICATION_NEXT, 2004))
+      views.setOnClickPendingIntent(R.id.widget_favorite, transport(context, MediaPlaybackService.ACTION_NOTIFICATION_FAVORITE, 2005))
+      listOf(
+        Triple(R.id.widget_previous, state.hasPrevious, transport(context, MediaPlaybackService.ACTION_NOTIFICATION_PREVIOUS, 2002)),
+        Triple(R.id.widget_next, state.hasNext, transport(context, MediaPlaybackService.ACTION_NOTIFICATION_NEXT, 2004)),
+      ).forEach { (id, available, action) ->
+        // An unavailable control is dimmed (38%, Material's disabled level) and does nothing.
+        views.setInt(id, "setImageAlpha", if (available) 255 else 97)
+        views.setBoolean(id, "setEnabled", available)
+        views.setOnClickPendingIntent(id, action.takeIf { available })
+      }
     }
     runCatching { manager.updateAppWidget(ids, views) }
   }

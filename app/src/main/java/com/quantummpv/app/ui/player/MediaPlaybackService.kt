@@ -1295,7 +1295,16 @@ class MediaPlaybackService :
   private fun updateNotification() {
     com.quantummpv.app.ui.widget.MediaWidget.publish(
       this,
-      com.quantummpv.app.ui.widget.MediaWidgetState(mediaTitle, mediaArtist, paused, thumbnail, buildContentIntent()),
+      com.quantummpv.app.ui.widget.MediaWidgetState(
+        mediaTitle,
+        mediaArtist,
+        paused,
+        thumbnail,
+        buildContentIntent(),
+        hasPrevious = PlaybackSession.hasPrevious(),
+        hasNext = PlaybackSession.hasNext(),
+        favorite = isCurrentFavorite,
+      ),
     )
     if (!notificationsEnabled()) {
       stopForegroundNotification()

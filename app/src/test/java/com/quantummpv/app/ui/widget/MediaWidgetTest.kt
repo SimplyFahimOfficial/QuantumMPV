@@ -20,6 +20,9 @@ class MediaWidgetTest {
     assertEquals(state, MediaWidget.last)
     MediaWidget.publish(context, state.copy())
     assertEquals(state, MediaWidget.last)
+    // Reaching the queue end or (un)favouriting is a change the widget must redraw for.
+    MediaWidget.publish(context, state.copy(hasNext = false, favorite = true))
+    assertEquals(state.copy(hasNext = false, favorite = true), MediaWidget.last)
     MediaWidget.publish(context, null)
     assertNull(MediaWidget.last)
   }
