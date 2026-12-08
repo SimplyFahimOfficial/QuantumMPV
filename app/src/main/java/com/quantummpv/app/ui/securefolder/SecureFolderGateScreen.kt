@@ -194,6 +194,20 @@ data object SecureFolderGateScreen : Screen {
     val isBiometricAvailable = canAuthenticateBiometric || canAuthenticateDeviceCredential
     val isBiometricEnabled = viewModel.isBiometricEnabled()
 
+    // Say why a prompt closed, except when the user closed it.
+    fun reportAuthError(
+      errorCode: Int,
+      errString: CharSequence,
+    ) {
+      if (backstack.lastOrNull() == SecureFolderGateScreen &&
+        errorCode != BiometricPrompt.ERROR_USER_CANCELED &&
+        errorCode != BiometricPrompt.ERROR_NEGATIVE_BUTTON &&
+        errorCode != BiometricPrompt.ERROR_CANCELED
+      ) {
+        android.widget.Toast.makeText(context, errString, android.widget.Toast.LENGTH_SHORT).show()
+      }
+    }
+
     fun showBiometricPrompt() {
       val fragmentActivity = context as? FragmentActivity ?: return
       // The PIN field's soft keyboard may still have a pending show request queued (it auto-focuses
@@ -215,14 +229,7 @@ data object SecureFolderGateScreen : Screen {
         }
         override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
           super.onAuthenticationError(errorCode, errString)
-          // Say why the prompt closed, except when the user closed it.
-          if (backstack.lastOrNull() == SecureFolderGateScreen &&
-            errorCode != BiometricPrompt.ERROR_USER_CANCELED &&
-            errorCode != BiometricPrompt.ERROR_NEGATIVE_BUTTON &&
-            errorCode != BiometricPrompt.ERROR_CANCELED
-          ) {
-            android.widget.Toast.makeText(context, errString, android.widget.Toast.LENGTH_SHORT).show()
-          }
+          reportAuthError(errorCode, errString)
         }
         override fun onAuthenticationFailed() {
           super.onAuthenticationFailed()
@@ -291,6 +298,14 @@ data object SecureFolderGateScreen : Screen {
             }.onSuccess {
               if (backstack.lastOrNull() == SecureFolderGateScreen) viewModel.recoveredWithScreenLock()
             }
+          }
+
+          override fun onAuthenticationError(
+            errorCode: Int,
+            errString: CharSequence,
+          ) {
+            super.onAuthenticationError(errorCode, errString)
+            reportAuthError(errorCode, errString)
           }
         }
       val authenticators =

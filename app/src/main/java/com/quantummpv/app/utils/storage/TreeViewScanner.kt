@@ -348,7 +348,8 @@ object TreeViewScanner {
         val data = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATA)
         while (cursor.moveToNext()) {
           val file = File(cursor.getString(data) ?: continue)
-          if (!options.isBrowsableExtra(file) || noMediaPathFilter.shouldExcludeDirectory(file.parentFile)) continue
+          val parent = file.parentFile ?: continue
+          if (!options.isBrowsableExtra(file) || FileFilterUtils.shouldSkipFolder(parent, options, noMediaPathFilter)) continue
           val folderPath = normalizeStoragePath(file.parent) ?: continue
           val folderKey = storagePathKey(folderPath) ?: continue
           folders.getOrPut(folderKey) { FolderNode(path = folderPath, name = leafStorageName(folderPath)) }.directExtraCount++

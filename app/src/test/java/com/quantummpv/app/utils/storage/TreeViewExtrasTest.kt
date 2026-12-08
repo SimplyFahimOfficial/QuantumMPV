@@ -7,6 +7,7 @@ import com.quantummpv.app.database.entities.DirectoryScanEntity
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -42,7 +43,22 @@ class TreeViewExtrasTest {
     TreeViewScanner.clearCache()
     assertTrue(folders(MediaScanOptions()).isEmpty())
     TreeViewScanner.clearCache()
-    assertEquals(1, folders(MediaScanOptions(includeImages = true, includeZipArchives = true)).size)
+    val extras = MediaScanOptions(includeImages = true, includeZipArchives = true)
+    assertEquals(1, folders(extras).size)
+    TreeViewScanner.clearCache()
+    val trip =
+      runBlocking {
+        TreeViewScanner.getFoldersInDirectory(RuntimeEnvironment.getApplication(), File(root, "Pictures/2024/trip").absolutePath, extras, forceFileSystemCheck = true)
+      }
+    assertEquals(listOf("day1", "day2"), trip.map { it.name }.sorted())
+  }
+
+  @Test
+  fun hiddenPicturesAndZipsAreNotBrowsableExtras() {
+    val extras = MediaScanOptions(includeImages = true, includeZipArchives = true)
+    assertTrue(extras.isBrowsableExtra(File("/s/a.zip")))
+    assertFalse(extras.isBrowsableExtra(File("/s/.b.zip")))
+    assertFalse(extras.isBrowsableExtra(File("/s/.c.jpg")))
   }
 
   @Test

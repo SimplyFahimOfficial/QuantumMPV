@@ -404,6 +404,7 @@ class WebDavClient(
     // playback (upstream saw ANRs), so an ISO needs real byte ranges past its start (mpvRx 24ff86b5).
     if (response.code == 200 && offset > 0L && isDiscImage(path.value)) {
       response.close()
+      android.util.Log.w("WebDavClient", "Range-ignoring server rejected for a disc image")
       throw IOException("WebDAV ISO playback requires server support for HTTP byte ranges")
     }
 

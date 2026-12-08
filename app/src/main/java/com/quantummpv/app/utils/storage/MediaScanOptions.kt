@@ -26,7 +26,7 @@ data class MediaScanOptions(
   fun isBrowsableExtra(file: File): Boolean {
     val ext = file.extension.lowercase(java.util.Locale.ROOT)
     return (includeImages && !file.isHidden && ext in com.quantummpv.app.domain.media.LocalImages.EXTENSIONS) ||
-      (includeZipArchives && ext == "zip")
+      (includeZipArchives && !file.isHidden && ext == "zip")
   }
 
   /** The file browser tree's cache key: [cacheKey] plus the extras. The persisted scan index keeps [cacheKey]. */

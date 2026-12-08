@@ -1110,7 +1110,7 @@ fun FileSystemBrowserScreen(path: String? = null) {
                 if (needFallback.isNotEmpty()) {
                   progressDialogOpen.value = true
                   for (folder in needFallback) {
-                    val videos = collectVideosRecursively(context, folder.path)
+                    val videos = collectVideosRecursively(context, folder.path, forPlayback = false)
                     if (videos.isNotEmpty()) {
                       val subDest = File(destinationPath, folder.name).also { it.mkdirs() }.absolutePath
                       CopyPasteOps.moveFiles(context, videos, subDest)
@@ -1134,7 +1134,7 @@ fun FileSystemBrowserScreen(path: String? = null) {
                 if (selectedFolders.isNotEmpty()) {
                   progressDialogOpen.value = true
                   for (folder in selectedFolders) {
-                    val videos = collectVideosRecursively(context, folder.path)
+                    val videos = collectVideosRecursively(context, folder.path, forPlayback = false)
                     if (videos.isNotEmpty()) {
                       val subDest = File(destinationPath, folder.name).also { it.mkdirs() }.absolutePath
                       CopyPasteOps.copyFiles(context, videos, subDest)
@@ -1243,11 +1243,13 @@ private fun fileSystemSelectionId(item: FileSystemItem): String =
   }
 
 /**
- * Recursively collects all videos from a folder and its subfolders
+ * Recursively collects all videos from a folder and its subfolders. For playback, pictures are dropped and ZIPs are
+ * opened; for copy and move ([forPlayback] false), pictures are kept and a nested ZIP is one file.
  */
 private suspend fun collectVideosRecursively(
   context: Context,
   folderPath: String,
+  forPlayback: Boolean = true,
 ): List<com.quantummpv.app.domain.media.model.Video> {
   val videos = mutableListOf<com.quantummpv.app.domain.media.model.Video>()
 
@@ -1258,15 +1260,16 @@ private suspend fun collectVideosRecursively(
         .scanDirectory(context, folderPath, showAllFileTypes = false)
         .getOrNull() ?: emptyList()
 
-    // Add videos from current folder; pictures are never queued for the player.
     items.filterIsInstance<FileSystemItem.VideoFile>().forEach { videoFile ->
-      if (!com.quantummpv.app.domain.media.LocalImages.isImage(videoFile.video)) videos.add(videoFile.video)
+      if (!forPlayback || !com.quantummpv.app.domain.media.LocalImages.isImage(videoFile.video)) videos.add(videoFile.video)
     }
 
-    // Recursively scan subfolders
     items.filterIsInstance<FileSystemItem.Folder>().forEach { folder ->
-      val subVideos = collectVideosRecursively(context, folder.path)
-      videos.addAll(subVideos)
+      if (!forPlayback && com.quantummpv.app.domain.archive.ZipMedia.isZip(File(folder.path))) {
+        videos.add(com.quantummpv.app.domain.media.plainFileVideo(File(folder.path), "application/zip"))
+      } else {
+        videos.addAll(collectVideosRecursively(context, folder.path, forPlayback))
+      }
     }
   } catch (e: Exception) {
     Log.e("FileSystemBrowserScreen", "Error collecting videos from $folderPath", e)

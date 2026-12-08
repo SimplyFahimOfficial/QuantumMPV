@@ -106,6 +106,9 @@ internal class FloatingLyrics(
               PlaybackSession.getPropertyBoolean("pause") == false &&
               !(Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && isThermallyConstrained(power.currentThermalStatus))
           if (!active || item == null) {
+            // Lyrics are edited in the app, while this is inactive; reloading on return (a repository cache hit
+            // unless edited) brings saved edits to the overlay.
+            key = null
             hide()
             delay(IDLE_MS)
             continue
