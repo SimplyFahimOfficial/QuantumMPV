@@ -141,6 +141,8 @@ class ThumbnailRepository(
       if (isNetworkUrl(video.path) && !isNetworkThumbnailAllowed(video.path)) {
         return@withContext null
       }
+      // ZIP entries are never inflated for a thumbnail; they keep the placeholder.
+      if (com.quantummpv.app.domain.archive.ZipMedia.isPlaybackUri(video.path)) return@withContext null
 
       synchronized(memoryCache) {
         memoryCache.get(key)

@@ -610,6 +610,12 @@ object MediaFileRepository : KoinComponent {
       try {
         val directory = File(path)
 
+        // An opened ZIP lists its media, played in place by mpv; nothing is extracted.
+        if (browserPreferences.showZipArchives.get() && com.quantummpv.app.domain.archive.ZipMedia.isZip(directory)) {
+          val entries = com.quantummpv.app.domain.archive.ZipMedia.entries(directory, browserPreferences.includeAudioBrowser.get())
+          return@withContext Result.success(entries.map { FileSystemItem.VideoFile(it.displayName, it.path, it.dateModified * 1000, it) })
+        }
+
         // Validation checks
         if (!directory.exists()) {
           return@withContext Result.failure(Exception("Directory does not exist: $path"))
@@ -652,6 +658,12 @@ object MediaFileRepository : KoinComponent {
               newCount = folderData.newCount,
             ),
           )
+        }
+
+        if (browserPreferences.showZipArchives.get()) {
+          directory
+            .listFiles { file -> com.quantummpv.app.domain.archive.ZipMedia.isZip(file) && !file.isHidden }
+            ?.forEach { zip -> items.add(FileSystemItem.Folder(name = zip.name, path = zip.absolutePath, lastModified = zip.lastModified(), totalSize = zip.length())) }
         }
 
         // Get videos in current directory

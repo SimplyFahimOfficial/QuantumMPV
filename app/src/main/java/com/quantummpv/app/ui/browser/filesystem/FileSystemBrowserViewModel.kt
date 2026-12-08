@@ -341,7 +341,8 @@ class FileSystemBrowserViewModel(
     folders.forEach { folder ->
       try {
         val dir = File(folder.path)
-        if (!dir.exists()) {
+        // A ZIP shown as a folder is a file; folder deletion never touches it.
+        if (!dir.isDirectory) {
           failureCount++
           Log.w(TAG, "Folder does not exist: ${folder.path}")
           return@forEach
@@ -411,6 +412,7 @@ class FileSystemBrowserViewModel(
     folder: FileSystemItem.Folder,
     newName: String,
   ): Boolean {
+    if (!File(folder.path).isDirectory) return false
     val ok = StorageOps.renameFolder(getApplication(), folder.path, newName)
     if (ok) {
       setItemsWereDeletedOrMoved()
