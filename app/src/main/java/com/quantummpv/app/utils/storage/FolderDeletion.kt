@@ -18,6 +18,9 @@ internal object FolderDeletion {
     val complete: Boolean,
   )
 
+  /** True for a symbolic link, whatever it points to. Folder copy and move use the same rule as deletion. */
+  fun isLink(file: File): Boolean = Files.isSymbolicLink(file.toPath())
+
   /** Removes [root] and everything under it. */
   fun deleteAll(root: File): Outcome = walk(root, deletes = null)
 
@@ -31,7 +34,7 @@ internal object FolderDeletion {
     root: File,
     deletes: ((File) -> Boolean)?,
   ): Outcome {
-    if (!root.isDirectory || Files.isSymbolicLink(root.toPath())) return Outcome(deletedAny = false, complete = false)
+    if (!root.isDirectory || isLink(root)) return Outcome(deletedAny = false, complete = false)
     var deletedAny = false
     var complete = true
 
@@ -42,12 +45,12 @@ internal object FolderDeletion {
       .walkBottomUp()
       .onEnter { directory ->
         // A link to a folder is not entered; in delete-all mode the link itself goes.
-        val link = directory != root && Files.isSymbolicLink(directory.toPath())
+        val link = directory != root && isLink(directory)
         if (link && deletes == null) remove(directory)
         !link
       }.onFail { _, _ -> complete = false }
       .forEach { file ->
-        val link = Files.isSymbolicLink(file.toPath())
+        val link = isLink(file)
         when {
           deletes == null -> remove(file)
           link || file.isFile -> if (!link && deletes(file)) remove(file)

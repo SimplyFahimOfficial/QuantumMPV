@@ -375,6 +375,36 @@ object CopyPasteOps {
       }
     }
 
+  /**
+   * The folder [names] below the picked [treeUri], each created where missing, for rebuilding a copied folder.
+   * A name that is empty, `.`, `..` or holds a slash, or a same-named file in the way, fails the operation.
+   */
+  fun treeSubfolder(
+    context: Context,
+    treeUri: Uri,
+    names: List<String>,
+  ): Uri? {
+    var folder = DocumentFile.fromTreeUri(context, treeUri)
+    for (name in names) {
+      val parent = folder ?: break
+      val invalid = name.isEmpty() || name == "." || name == ".." || '/' in name
+      val existing = if (invalid) null else parent.findFile(name)
+      folder =
+        when {
+          invalid -> null
+          existing == null -> parent.createDirectory(name)
+          existing.isDirectory -> existing
+          else -> null
+        }
+    }
+    if (folder == null) {
+      val message = "Could not create folder ${names.joinToString("/")} in the destination"
+      Log.w(TAG, message)
+      _operationProgress.value = FileOperationProgress(error = message)
+    }
+    return folder?.uri
+  }
+
   // ============================================================================
   // Private Helper - Directory Operations
   // ============================================================================

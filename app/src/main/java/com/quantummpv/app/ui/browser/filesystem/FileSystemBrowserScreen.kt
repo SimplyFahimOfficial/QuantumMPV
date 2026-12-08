@@ -394,13 +394,27 @@ fun FileSystemBrowserScreen(path: String? = null) {
       }
 
       progressDialogOpen.value = true
+      val op = operationType.value
       coroutineScope.launch {
-        val videosToTransfer = selectedPlayableVideos()
-        if (videosToTransfer.isNotEmpty()) {
-          when (operationType.value) {
-            is CopyPasteOps.OperationType.Copy -> CopyPasteOps.copyFilesToTreeUri(context, videosToTransfer, uri)
-            is CopyPasteOps.OperationType.Move -> CopyPasteOps.moveFilesToTreeUri(context, videosToTransfer, uri)
-            else -> {}
+        // Same contents as a direct copy: loose files and ZIPs as files, folders rebuilt below the picked folder.
+        suspend fun transfer(
+          files: List<com.quantummpv.app.domain.media.model.Video>,
+          target: android.net.Uri,
+        ) = when (op) {
+          is CopyPasteOps.OperationType.Copy -> CopyPasteOps.copyFilesToTreeUri(context, files, target)
+          is CopyPasteOps.OperationType.Move -> CopyPasteOps.moveFilesToTreeUri(context, files, target)
+          else -> Unit
+        }
+        val loose = selectedVideos + selectedArchiveFiles
+        if (loose.isNotEmpty()) transfer(loose, uri)
+        for (folder in selectedFolders) {
+          val contents = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { transferContents(File(folder.path)) }
+          for ((relative, files) in contents) {
+            val target =
+              kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                CopyPasteOps.treeSubfolder(context, uri, transferFolderNames(folder.name, relative))
+              } ?: return@launch
+            transfer(files, target)
           }
         }
       }
@@ -1092,7 +1106,9 @@ fun FileSystemBrowserScreen(path: String? = null) {
       onFolderSelected = { destinationPath ->
         folderPickerOpen.value = false
         val op = operationType.value
-        if (op != null) {
+        if (op != null && selectedFolders.any { isTransferIntoItself(File(destinationPath), File(it.path)) }) {
+          android.widget.Toast.makeText(context, R.string.file_op_into_itself, android.widget.Toast.LENGTH_SHORT).show()
+        } else if (op != null) {
           coroutineScope.launch {
             when (op) {
               is CopyPasteOps.OperationType.Move -> {
@@ -1274,19 +1290,28 @@ private suspend fun collectVideosRecursively(
  * The media, pictures and ZIPs under [root], grouped by their folder relative to it, for folder copy and move. Unlike
  * playback this ignores what the browser shows (a hidden-pictures setting must not drop pictures from a copy), keeps
  * nested folders, and carries a ZIP as one file. Hidden files and folders are skipped, as before.
+ *
+ * Like folder deletion it never follows a symbolic link: a linked root gives nothing, a linked folder is not entered and
+ * a linked file is not carried, and anything whose real path is outside [root] is dropped.
  */
-internal fun transferContents(root: File): Map<String, List<com.quantummpv.app.domain.media.model.Video>> =
-  root
+internal fun transferContents(root: File): Map<String, List<com.quantummpv.app.domain.media.model.Video>> {
+  val isLink = com.quantummpv.app.utils.storage.FolderDeletion::isLink
+  if (!root.isDirectory || isLink(root)) return emptyMap()
+  val base = runCatching { root.canonicalFile }.getOrNull() ?: return emptyMap()
+  return root
     .walkTopDown()
-    .onEnter { it == root || !it.isHidden }
-    .filter { file ->
+    .onEnter { it == root || (!it.isHidden && !isLink(it)) }
+    .mapNotNull { file ->
       val ext = file.extension.lowercase(java.util.Locale.ROOT)
-      file.isFile && !file.isHidden &&
-        (
-          ext == "zip" || ext in com.quantummpv.app.domain.media.LocalImages.EXTENSIONS ||
-            ext in com.quantummpv.app.utils.storage.FileTypeUtils.VIDEO_EXTENSIONS ||
-            ext in com.quantummpv.app.utils.storage.FileTypeUtils.AUDIO_EXTENSIONS
-        )
+      val carried =
+        file.isFile && !file.isHidden && !isLink(file) &&
+          (
+            ext == "zip" || ext in com.quantummpv.app.domain.media.LocalImages.EXTENSIONS ||
+              ext in com.quantummpv.app.utils.storage.FileTypeUtils.VIDEO_EXTENSIONS ||
+              ext in com.quantummpv.app.utils.storage.FileTypeUtils.AUDIO_EXTENSIONS
+          )
+      // Paths stay as the browser shows them (history keys on them); only the containment check uses real paths.
+      file.takeIf { carried && runCatching { isWithin(it.canonicalFile.parentFile!!, base) }.getOrDefault(false) }
     }.groupBy(
       { it.parentFile!!.relativeTo(root).path },
       { file ->
@@ -1297,6 +1322,24 @@ internal fun transferContents(root: File): Map<String, List<com.quantummpv.app.d
         )
       },
     )
+}
+
+private fun isWithin(
+  file: File,
+  folder: File,
+): Boolean = generateSequence(file) { it.parentFile }.any { it == folder }
+
+/** True when [destination] is [source] or inside it, where a folder copy or move would write into what it reads. */
+internal fun isTransferIntoItself(
+  destination: File,
+  source: File,
+): Boolean = runCatching { isWithin(destination.canonicalFile, source.canonicalFile) }.getOrDefault(true)
+
+/** The folders to create below a destination for one [transferContents] group: the selected folder, then the group path. */
+internal fun transferFolderNames(
+  folderName: String,
+  relative: String,
+): List<String> = listOf(folderName) + relative.split(File.separatorChar).filter { it.isNotEmpty() }
 
 /**
  * Plays a list of videos as a playlist
