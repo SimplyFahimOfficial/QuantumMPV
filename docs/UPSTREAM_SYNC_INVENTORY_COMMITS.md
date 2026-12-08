@@ -23,10 +23,10 @@ How this list was made:
 | --- | --- |
 | Already implemented | 34 |
 | Imported | 4 |
-| Adapted | 121 |
+| Adapted | 122 |
 | Intentionally different | 105 |
 | Rejected | 20 |
-| Deferred (not ported in Phase 2) | 83 |
+| Deferred (not ported in Phase 2) | 82 |
 | Total | 367 |
 
 | Commit | Date | Area | Subject | Status | Note |
@@ -63,7 +63,7 @@ How this list was made:
 | `8f0bbc1b` | 2026-10-27 | Player UI | Revert "feat(player): refine seek waves and directional feedback" | Rejected | Revert of 81ad33ed; the pair is net zero. |
 | `0bca8327` | 2026-10-27 | Playback engine | fix(player): improve shared music metadata and audio playback defaults | Intentionally different | QuantumMPV `AudioPreferences.kt:39` (`false`), `PlayerPreferences.kt:136` (`true`) |
 | `5324f9c4` | 2026-10-27 | Build and CI | chore(repo): remove Trail setup and Dependabot automation | Rejected | Removes Dependabot, which QuantumMPV relies on for security updates. |
-| `ea893f8b` | 2026-10-27 | Playback engine | feat(secure-folder): add biometric authentication and update shortcuts in Secure Folder | Deferred (not ported in Phase 2) | Not playback engine work; depends on the Prompt 2 library and browser port. |
+| `ea893f8b` | 2026-10-27 | Playback engine | feat(secure-folder): add biometric authentication and update shortcuts in Secure Folder | Adapted | Phase 2: a biometric or screen-lock unlock that completes after the user has left the gate no longer replaces whatever screen is on top, and prompt errors other than the user closing it are shown. QuantumMPV's unlock stays CryptoObject-bound (stronger than upstream's), so the prompt rework itself is not needed. The shortcut and Play Store manifest changes do not apply. |
 | `5e873724` | 2026-10-27 | Library and files | fix(ui): refine liquid glass effects and improve toast appearance | Intentionally different | Upstream restyling of its own surfaces; QuantumMPV keeps Quiet Geometry and its Liquid Glass treatment, so the look is not copied. |
 | `24b30b25` | 2026-10-27 | Play Store build | refactor(ui): Play Store Secure Folder: storage operations now use URI-based copies and Android’s dele... | Intentionally different | Play Store flavor. QuantumMPV has no scoped-storage flavor. |
 | `dbae6784` | 2026-10-27 | Settings | fix(settings): remove redundant hidden folder scan header row | Intentionally different | Edits upstream's hidden-scan settings card, which QuantumMPV's folder settings do not have. |
@@ -89,7 +89,7 @@ How this list was made:
 | `155fd0b9` | 2026-10-29 | Playback engine | fix(player): acknowledge foreground service starts before playback setup | Already implemented | QuantumMPV `MediaPlaybackService.onStartCommand` ~584 calls `startForegroundNotification()` before any branch |
 | `46c656f7` | 2026-10-29 | Playback engine | fix(player): remove background-hiding option and bump to 3.0.2.1 | Deferred (not ported in Phase 2) | Not playback engine work; depends on the Prompt 2 interface port (reviewed against Quiet Geometry and Liquid Glass). |
 | `5a4d3a21` | 2026-10-30 | Settings | Integrate opt-in Measure diagnostics with test crash and CI secret injection | Rejected | Third-party Measure telemetry SDK; conflicts with PRIVACY.md. Upstream removed it again in 8cca98f9. |
-| `24ff86b5` | 2026-10-30 | Playback engine | fix: prevent ISO WebDAV ANRs and optimize disc ranges; bump Gradle 9.8.2 (#928 #929 #926) | Adapted | This PR: hasNext/hasPrevious no longer take the native lock. The ISO WebDAV range work depends on the Prompt 2 networking port. |
+| `24ff86b5` | 2026-10-30 | Playback engine | fix: prevent ISO WebDAV ANRs and optimize disc ranges; bump Gradle 9.8.2 (#928 #929 #926) | Adapted | This PR: hasNext/hasPrevious no longer take the native lock. Phase 2 adds the WebDAV part: an ISO on a server that ignores Range fails a seek past its start instead of discarding gigabytes (WebDavDiscImageTest). The proxy's ISO chunk sizing is not ported; QuantumMPV's proxy has no range chunk cache. |
 | `549a6eea` | 2026-10-30 | Settings | refactor(settings): combine Measure diagnostics with logging and remove test crash | Rejected | Third-party Measure telemetry SDK; conflicts with PRIVACY.md. Upstream removed it again in 8cca98f9. |
 | `7920c3cc` | 2026-10-30 | Build and CI | Remove baseline profile workflow | Intentionally different | Removes baseline profiles. QuantumMPV keeps its :baselineprofile module. |
 | `b3ad609f` | 2026-10-30 | Build and CI | ci: fix MEASURE_API_KEY placement and remove pre-release workflow | Intentionally different | Upstream release, CI, branding or update-channel work. QuantumMPV keeps its own identity, channels, updater and APK verification. |
