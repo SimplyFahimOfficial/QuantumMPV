@@ -38,3 +38,19 @@ class YtdlpCookiesTest {
     }
   }
 }
+
+@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
+@org.robolectric.annotation.Config(manifest = org.robolectric.annotation.Config.NONE, sdk = [34])
+class YtdlpCookiesImportedTest {
+  @Test
+  fun anImportedJarWhoseCookiesHaveAllExpiredIsNotUsed() {
+    val context = org.robolectric.RuntimeEnvironment.getApplication()
+    val file = YtdlpCookies.managedFile(context)
+    file.writeText("# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t1000\tSID\tabc\n")
+    org.junit.Assert.assertNull(YtdlpCookies.imported(context))
+    file.writeText("# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tSID\tabc\n")
+    org.junit.Assert.assertEquals(file, YtdlpCookies.imported(context))
+    YtdlpCookies.clear(context)
+    org.junit.Assert.assertNull(YtdlpCookies.imported(context))
+  }
+}

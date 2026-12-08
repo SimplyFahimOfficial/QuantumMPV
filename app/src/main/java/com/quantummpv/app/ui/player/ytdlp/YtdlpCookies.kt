@@ -26,8 +26,13 @@ internal object YtdlpCookies {
 
   fun managedFile(context: Context): File = File(context.noBackupFilesDir, COOKIE_FILE)
 
-  /** The imported file, when there is one. */
-  fun imported(context: Context): File? = managedFile(context).takeIf { it.isFile && it.length() > 0 }
+  /** The imported file while it still holds an unexpired cookie; an expired jar is neither shown as imported nor used. */
+  fun imported(context: Context): File? =
+    managedFile(context).takeIf { file ->
+      file.isFile &&
+        file.length() in 1..MAX_COOKIE_BYTES &&
+        runCatching { youTubeCookies(file.readText(), System.currentTimeMillis() / 1000).isNotEmpty() }.getOrDefault(false)
+    }
 
   /** Validates and stores the cookies at [uri]; returns how many were kept. */
   fun import(

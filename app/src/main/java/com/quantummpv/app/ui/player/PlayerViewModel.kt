@@ -1131,6 +1131,9 @@ class PlayerViewModel : ViewModel(),
     lastLyricsLoadRequest = request
 
     lyricsUiState.value = lyricsUiState.value.copy(isLoading = true, errorMessage = null, syncOffsetMs = 0)
+    // The overlay drops the correction with the player, so both show the same line.
+    com.quantummpv.app.ui.player.floating.LyricsSyncOffset
+      .set(PlaybackSession.state.value.generation, 0)
 
     // Cancel any in-flight lyrics load/translate for the previous track, otherwise a slow
     // fetch for the old song can resolve after the new song's fetch and overwrite it with
@@ -1176,6 +1179,8 @@ class PlayerViewModel : ViewModel(),
         syncOffsetMs = 0,
         hasSavedEdits = result.hasSavedEdits,
       )
+      com.quantummpv.app.ui.player.floating.LyricsSyncOffset
+        .set(PlaybackSession.state.value.generation, 0)
 
       val hasSynced = result.activeLyrics?.synced?.isNotEmpty() == true
 
