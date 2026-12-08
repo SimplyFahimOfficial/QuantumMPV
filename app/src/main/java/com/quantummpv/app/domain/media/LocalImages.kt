@@ -12,7 +12,7 @@ import java.util.Locale
 
 /** Pictures directly in a folder, as file browser items for the image viewer. They never reach the player. */
 object LocalImages {
-  private val EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif", "avif")
+  val EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif", "avif")
   private const val MAX_IMAGES = 2_000
 
   fun isImage(video: Video): Boolean = video.mimeType.startsWith("image/")

@@ -68,6 +68,13 @@ object MediaFileRepository : KoinComponent {
       minimumAudioDurationSeconds = browserPreferences.minimumAudioDurationSeconds.get(),
     )
 
+  /** The file browser tree's options; its root screen and folders share one cached tree (pictures and ZIPs included). */
+  private fun browserTreeOptions(): MediaScanOptions =
+    currentScanOptions().copy(
+      includeImages = browserPreferences.showImages.get(),
+      includeZipArchives = browserPreferences.showZipArchives.get(),
+    )
+
   private suspend fun getTreeViewNewBadgeParams(): Triple<Boolean, Int, Set<String>> {
     val showNewLabels = appearancePreferences.showUnplayedOldVideoLabel.get()
     val thresholdDays = appearancePreferences.unplayedOldVideoDays.get()
@@ -632,12 +639,7 @@ object MediaFileRepository : KoinComponent {
         val items = mutableListOf<FileSystemItem>()
 
         // Get folders using TreeViewScanner (instant from cache)
-        // Only the file browser's tree knows pictures and ZIPs; other scans keep their own cache keys.
-        val scanOptions =
-          currentScanOptions().copy(
-            includeImages = browserPreferences.showImages.get(),
-            includeZipArchives = browserPreferences.showZipArchives.get(),
-          )
+        val scanOptions = browserTreeOptions()
         val (showNewLabels, thresholdDays, playedMediaTitles) = getTreeViewNewBadgeParams()
         val folders =
           TreeViewScanner.getFoldersInDirectory(
@@ -724,7 +726,7 @@ object MediaFileRepository : KoinComponent {
             TreeViewScanner.getFolderDataRecursive(
               context,
               primaryPath,
-              currentScanOptions(),
+              browserTreeOptions(),
               forceFileSystemCheck,
               playedMediaTitles,
               showNewLabels,
@@ -759,7 +761,7 @@ object MediaFileRepository : KoinComponent {
                 TreeViewScanner.getFolderDataRecursive(
                   context,
                   volumePath,
-                  currentScanOptions(),
+                  browserTreeOptions(),
                   forceFileSystemCheck,
                   playedMediaTitles,
                   showNewLabels,

@@ -32,6 +32,8 @@ import java.util.PriorityQueue
  * Fast scanning using MediaStore + filesystem fallback
  */
 object FolderViewScanner {
+  private val obsoleteScansPruned = java.util.concurrent.atomic.AtomicBoolean(false)
+
   private const val TAG = "FolderViewScanner"
 
   private data class FolderCache(
@@ -181,6 +183,10 @@ object FolderViewScanner {
       if (!options.includeNoMediaFolders) return@flow
 
       val scanKey = options.cacheKey
+      // Once per process: drop rows from older key formats, so a format bump never leaves them behind.
+      if (obsoleteScansPruned.compareAndSet(false, true)) {
+        runCatching { dao.deleteObsoleteScans(MediaScanOptions.SCAN_KEY_PREFIX, MediaScanOptions.DISCOVERY_KEY_PREFIX) }
+      }
       val cached =
         dao
           .getEntries(scanKey)

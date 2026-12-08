@@ -207,7 +207,7 @@ object TreeViewScanner {
         0
       }
 
-    return "${options.cacheKey}|new=$showNewLabels|days=$thresholdDays|played=$playedTitlesHash"
+    return "${options.treeCacheKey}|new=$showNewLabels|days=$thresholdDays|played=$playedTitlesHash"
   }
 
   private suspend fun buildTreeViewData(
@@ -241,6 +241,7 @@ object TreeViewScanner {
           options,
         )
       }
+      if (options.includeImages || options.includeZipArchives) scanExtrasMediaStore(context, allFolders, noMediaPathFilter, options)
       scanFileSystemRoots(
         context = context,
         folders = allFolders,
@@ -324,6 +325,39 @@ object TreeViewScanner {
         }
     } catch (e: Exception) {
       Log.e(TAG, "MediaStore scan error", e)
+    }
+  }
+
+  /**
+   * Pictures (MediaStore.Images) and ZIPs (MediaStore.Files, which lists them with all-files access) per folder, so
+   * folders holding only those stay in the tree without walking storage. A filesystem walk, when one runs for other
+   * reasons, recounts the folders it visits.
+   */
+  private fun scanExtrasMediaStore(
+    context: Context,
+    folders: MutableMap<String, FolderNode>,
+    noMediaPathFilter: NoMediaPathFilter,
+    options: MediaScanOptions,
+  ) {
+    fun count(
+      uri: android.net.Uri,
+      selection: String?,
+      args: Array<String>?,
+    ) = runCatching {
+      context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DATA), selection, args, null)?.use { cursor ->
+        val data = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATA)
+        while (cursor.moveToNext()) {
+          val file = File(cursor.getString(data) ?: continue)
+          if (!options.isBrowsableExtra(file) || noMediaPathFilter.shouldExcludeDirectory(file.parentFile)) continue
+          val folderPath = normalizeStoragePath(file.parent) ?: continue
+          val folderKey = storagePathKey(folderPath) ?: continue
+          folders.getOrPut(folderKey) { FolderNode(path = folderPath, name = leafStorageName(folderPath)) }.directExtraCount++
+        }
+      }
+    }.onFailure { Log.w(TAG, "MediaStore extras scan failed", it) }
+    if (options.includeImages) count(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, null, null)
+    if (options.includeZipArchives) {
+      count(MediaStore.Files.getContentUri("external"), "${MediaStore.MediaColumns.DATA} LIKE ?", arrayOf("%.zip"))
     }
   }
 
@@ -460,11 +494,7 @@ object TreeViewScanner {
       val rootsToScan = linkedSetOf<File>()
       val primaryStorageRoot = Environment.getExternalStorageDirectory()
 
-      // MediaStore cannot report the pictures and ZIPs the browser lists, so showing them needs this (cached) walk.
-      if (shouldIncludePrimaryStorageInFilesystemFolderScan(options, forceFileSystemCheck) ||
-        options.includeImages ||
-        options.includeZipArchives
-      ) {
+      if (shouldIncludePrimaryStorageInFilesystemFolderScan(options, forceFileSystemCheck)) {
         rootsToScan += primaryStorageRoot
       }
 
