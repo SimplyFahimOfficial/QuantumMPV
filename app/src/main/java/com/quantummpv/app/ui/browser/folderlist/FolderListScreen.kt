@@ -1530,10 +1530,9 @@ private fun FolderItemWithMenu(
         menuOpen = true
       }
     }
-    androidx.compose.material3.DropdownMenu(
+    com.quantummpv.app.presentation.components.AppDropdownMenu(
       expanded = menuOpen && !isInSelectionMode,
       onDismissRequest = { menuOpen = false },
-      shape = com.quantummpv.app.ui.theme.AppShapeScale.large,
     ) {
       androidx.compose.material3.DropdownMenuItem(
         text = { Text(stringResource(if (isPinned) R.string.ui_unpin else R.string.ui_pin)) },

@@ -54,6 +54,7 @@ import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
+import com.quantummpv.app.presentation.components.AppDropdownMenu as DropdownMenu
 
 sealed class OnlineSubtitleItem {
   data class OnlineTrack(
@@ -642,9 +643,6 @@ private fun SubdlEpisodeDropdown(
     DropdownMenu(
       expanded = expanded,
       onDismissRequest = { expanded = false },
-      modifier = Modifier.heightIn(max = 300.dp),
-      shape = RoundedCornerShape(12.dp),
-      containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
       episodes.forEach { episode ->
         DropdownMenuItem(
@@ -894,9 +892,6 @@ private fun SeriesSelectionControls(
       DropdownMenu(
         expanded = seasonDropdownExpanded.value,
         onDismissRequest = { seasonDropdownExpanded.value = false },
-        modifier = Modifier.heightIn(max = 300.dp),
-        shape = RoundedCornerShape(12.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
       ) {
         tvShow.seasons.forEach { season ->
           DropdownMenuItem(

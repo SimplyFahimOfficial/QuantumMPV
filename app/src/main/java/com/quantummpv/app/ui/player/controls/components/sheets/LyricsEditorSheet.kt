@@ -28,7 +28,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.IconButton
@@ -75,6 +74,7 @@ import com.quantummpv.app.ui.theme.fontFamilyForText
 import com.quantummpv.app.utils.media.LyricsUtils
 import kotlinx.coroutines.flow.update
 import kotlin.math.roundToLong
+import com.quantummpv.app.presentation.components.AppDropdownMenu as DropdownMenu
 
 /** Opens the lyric editor for the track that is playing. */
 @Composable

@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -58,6 +57,7 @@ import com.quantummpv.app.ui.player.controls.panelCardsColors
 import com.quantummpv.app.ui.theme.spacing
 import com.quantummpv.app.ui.utils.currentMpvConfigOverrideOptions
 import org.koin.compose.koinInject
+import com.quantummpv.app.presentation.components.AppDropdownMenu as DropdownMenu
 
 /** Writes the six filter values to the preferences and to mpv; shared by built-in and custom presets. */
 private fun applyFilterValues(

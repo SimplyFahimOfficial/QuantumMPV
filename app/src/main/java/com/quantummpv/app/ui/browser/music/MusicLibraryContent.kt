@@ -46,7 +46,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -153,6 +152,7 @@ import okhttp3.OkHttpClient
 import org.koin.compose.koinInject
 import kotlin.math.floor
 import kotlin.math.sqrt
+import com.quantummpv.app.presentation.components.AppDropdownMenu as DropdownMenu
 import com.quantummpv.app.ui.utils.NavigationBackHandler as BackHandler
 
 private fun MusicSong.toVideo(): Video {

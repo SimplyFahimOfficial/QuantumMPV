@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -57,6 +56,7 @@ import com.quantummpv.app.ui.icons.Icons
 import com.quantummpv.app.ui.theme.DarkMode
 import com.quantummpv.app.ui.theme.LocalThemeReveal
 import org.koin.compose.koinInject
+import com.quantummpv.app.presentation.components.AppDropdownMenu as DropdownMenu
 
 /**
  * Unified top bar for browser screens that switches between normal and selection modes
