@@ -196,7 +196,10 @@ data object SecureFolderGateScreen : Screen {
     // Biometric authentication
     val biometricManager = BiometricManager.from(context)
     val canAuthenticateBiometric = biometricManager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS
-    val canAuthenticateDeviceCredential = biometricManager.canAuthenticate(BiometricManager.Authenticators.DEVICE_CREDENTIAL) == BiometricManager.BIOMETRIC_SUCCESS
+    // Before Android 11 a key-bound (crypto) prompt cannot accept the screen lock, so it is offered from Android 11 on (mpvRx 8cca98f9).
+    val canAuthenticateDeviceCredential =
+      Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+        biometricManager.canAuthenticate(BiometricManager.Authenticators.DEVICE_CREDENTIAL) == BiometricManager.BIOMETRIC_SUCCESS
     val isBiometricAvailable = canAuthenticateBiometric || canAuthenticateDeviceCredential
     val isBiometricEnabled = viewModel.isBiometricEnabled()
 
@@ -245,8 +248,11 @@ data object SecureFolderGateScreen : Screen {
       val promptInfoBuilder = BiometricPrompt.PromptInfo.Builder()
         .setTitle(context.getString(R.string.secure_folder_title))
         .setSubtitle(context.getString(R.string.secure_folder_enter_pin))
-      if (canAuthenticateBiometric) {
+      if (canAuthenticateBiometric && canAuthenticateDeviceCredential) {
         promptInfoBuilder.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+      } else if (canAuthenticateBiometric) {
+        promptInfoBuilder.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
+        promptInfoBuilder.setNegativeButtonText(context.getString(R.string.secure_folder_enter_pin))
       } else {
         promptInfoBuilder.setAllowedAuthenticators(BiometricManager.Authenticators.DEVICE_CREDENTIAL)
       }
@@ -314,12 +320,8 @@ data object SecureFolderGateScreen : Screen {
             reportAuthError(errorCode, errString)
           }
         }
-      val authenticators =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-          BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
-        } else {
-          BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL
-        }
+      // Only offered from Android 11, where a key-bound prompt may use the screen lock (see canAuthenticateDeviceCredential).
+      val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
       BiometricPrompt(fragmentActivity, ContextCompat.getMainExecutor(context), callback).authenticate(
         BiometricPrompt.PromptInfo
           .Builder()
