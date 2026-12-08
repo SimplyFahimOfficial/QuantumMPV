@@ -39,7 +39,8 @@ internal class RetainedTorrentMetadata(
   ) {
     if (payload.isEmpty() || payload.size > maxBytes) return
     val destination = fileFor(durableSource)
-    if (destination.isFile) {
+    // A file of another size was cut short by an interrupted write; it is replaced, not kept forever.
+    if (destination.isFile && destination.length() == payload.size.toLong()) {
       destination.setLastModified(System.currentTimeMillis())
       return
     }

@@ -22,6 +22,10 @@ class RetainedTorrentMetadataTest {
 
     assertArrayEquals(byteArrayOf(1, 2, 3), store.read("magnet:?xt=urn:btih:aaaa"))
     assertNull(store.read("magnet:?xt=urn:btih:bbbb"))
+    // A truncated file left by an interrupted write is rewritten.
+    tmp.root.listFiles()!!.single().writeBytes(byteArrayOf(1))
+    store.remember("magnet:?xt=urn:btih:aaaa", byteArrayOf(1, 2, 3))
+    assertArrayEquals(byteArrayOf(1, 2, 3), store.read("magnet:?xt=urn:btih:aaaa"))
   }
 
   @Test

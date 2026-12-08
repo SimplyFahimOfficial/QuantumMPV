@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
@@ -71,6 +72,8 @@ class AppDownloadManager(
       readTimeout(60, TimeUnit.SECONDS)
     }
 
+  private val torrentEnqueueLock = kotlinx.coroutines.sync.Mutex()
+
   private val cancelledIds: MutableSet<Long> = Collections.synchronizedSet(mutableSetOf<Long>())
 
   private val _activeSnapshot = MutableStateFlow<ActiveSnapshot?>(null)
@@ -107,7 +110,17 @@ class AppDownloadManager(
     meta: DownloadMetadata,
     headers: Map<String, String> = emptyMap(),
   ) {
-    scope.launch {
+    scope.launch { insertQueued(url, directory, fileName, meta, headers) }
+  }
+
+  private suspend fun insertQueued(
+    url: String,
+    directory: File,
+    fileName: String,
+    meta: DownloadMetadata,
+    headers: Map<String, String> = emptyMap(),
+  ) {
+    run {
       runCatching {
         if (!directory.exists()) directory.mkdirs()
         check(directory.isDirectory && directory.canWrite()) {
@@ -149,23 +162,29 @@ class AppDownloadManager(
   }
 
   /**
-   * Queues one file of a torrent (mpvRx ef78e6a5), into Torrents/ under the download folder. [source] is the magnet the
-   * picker resolved; a file already queued or downloaded is not queued twice.
+   * Queues one file of a torrent (mpvRx ef78e6a5) into `Torrents/<title> [<hash>]/<its path in the torrent>`, so two
+   * torrents, or two files of one torrent with the same name, never share a destination. A file already queued or
+   * downloaded is not queued twice, and a name another row or file already holds gets a numbered suffix. Allocation
+   * runs under one lock, so two quick taps cannot claim the same destination.
    */
   fun enqueueTorrent(
     source: String,
     fileIndex: Int,
-    fileName: String,
+    filePath: String,
     title: String,
   ) {
     val key = torrentDownloadKey(source, fileIndex) ?: return
-    if (downloads.value.any { it.entity.source == DownloadSources.TORRENT && it.entity.sourceUrl == key && (it.isActive || it.isPlayable) }) return
-    enqueueVideo(
-      url = source,
-      directory = File(locations.root(), "Torrents"),
-      fileName = DownloadLocations.sanitizeName(fileName),
-      meta = DownloadMetadata(source = DownloadSources.TORRENT, title = title, sourceUrl = key),
-    )
+    scope.launch {
+      torrentEnqueueLock.withLock {
+        val rows = dao.getAll()
+        val existing = rows.filter { it.source == DownloadSources.TORRENT && it.sourceUrl == key }.map(::AppDownload)
+        if (existing.any { it.isActive || it.isPlayable }) return@withLock
+        val (directory, fileName) = torrentDestination(locations.root(), title, key, filePath) { candidate ->
+          candidate.exists() || rows.any { File(it.dirPath, it.fileName) == candidate || File(it.dirPath, it.fileName + PART_SUFFIX) == candidate }
+        }
+        insertQueued(source, directory, fileName, DownloadMetadata(source = DownloadSources.TORRENT, title = title, sourceUrl = key))
+      }
+    }
   }
 
   /** Runs queued rows sequentially until the queue drains. Called from the service. */
@@ -317,7 +336,7 @@ class AppDownloadManager(
     val engine = com.quantummpv.app.domain.torrent.TorrentStreamingEngine(context)
     try {
       val total =
-        engine.downloadFile(entity.url, fileIndex, partFile) { done, size, speed ->
+        engine.downloadFile(entity.url, fileIndex, partFile, isCancelled = { entity.id in cancelledIds }) { done, size, speed ->
           if (entity.id in cancelledIds) throw CancelledDownloadException()
           val progress = if (size > 0) ((done * 100) / size).toInt().coerceIn(0, 100) else 0
           val snapshot = ActiveSnapshot(entity.id, entity.title.ifBlank { entity.fileName }, progress, done, size, speed)
@@ -325,8 +344,15 @@ class AppDownloadManager(
           onUpdate(snapshot)
           dao.findById(entity.id)?.let { dao.update(it.copy(progress = progress, totalBytes = size)) }
         }
+      if (entity.id in cancelledIds) throw CancelledDownloadException()
+      // renameTo would silently replace a file that appeared meanwhile.
+      check(!finalFile.exists()) { "A file named ${finalFile.name} is already in the download folder" }
       check(partFile.renameTo(finalFile)) { "Could not finalize file in download folder" }
       return total
+    } catch (error: Throwable) {
+      // A torrent download restarts rather than resumes, so a partial copy is only wasted space.
+      partFile.delete()
+      throw error
     } finally {
       engine.shutdown()
     }
@@ -460,6 +486,28 @@ class AppDownloadManager(
         .canonicalInfoHash(source)
         ?.takeIf { fileIndex >= 0 }
         ?.let { "torrent:${it.lowercase()}:$fileIndex" }
+
+    /**
+     * Where one torrent file goes: a folder per torrent (title and the first 8 hash digits), the file's own folders inside
+     * it, each name sanitised. [taken] says a candidate is in use; then " (2)", " (3)"... is tried before the extension.
+     */
+    internal fun torrentDestination(
+      root: File,
+      title: String,
+      key: String,
+      filePath: String,
+      taken: (File) -> Boolean,
+    ): Pair<File, String> {
+      val hash = key.removePrefix("torrent:").substringBefore(':').take(8)
+      val segments = filePath.replace('\\', '/').split('/').filter { it.isNotBlank() && it != "." && it != ".." }.map(DownloadLocations::sanitizeName)
+      var directory = File(File(root, "Torrents"), DownloadLocations.sanitizeName("${title.take(80)} [$hash]"))
+      segments.dropLast(1).forEach { directory = File(directory, it) }
+      val name = segments.lastOrNull() ?: "download"
+      val base = name.substringBeforeLast('.', name)
+      val extension = name.substringAfterLast('.', "").let { if (it.isEmpty() || it == name) "" else ".$it" }
+      val chosen = (1..999).asSequence().map { if (it == 1) name else "$base ($it)$extension" }.firstOrNull { !taken(File(directory, it)) } ?: error("No free file name")
+      return directory to chosen
+    }
 
     fun torrentFileIndex(key: String?): Int? =
       key

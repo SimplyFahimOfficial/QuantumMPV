@@ -619,7 +619,7 @@ private fun TorrentDownloadButton(
       else -> stringResource(R.string.downloads_download)
     }
   IconButton(
-    onClick = { if (retry) manager.retry(download.id) else manager.enqueueTorrent(source, file.index, file.name, title) },
+    onClick = { if (retry) manager.retry(download.id) else manager.enqueueTorrent(source, file.index, file.path, title) },
     enabled = !active && !done,
     modifier = Modifier.semantics { contentDescription = label },
   ) {

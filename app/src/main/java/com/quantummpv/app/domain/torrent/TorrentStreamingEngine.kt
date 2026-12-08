@@ -321,6 +321,7 @@ class TorrentStreamingEngine(
     source: String,
     fileIndex: Int,
     destination: File,
+    isCancelled: () -> Boolean = { false },
     onProgress: suspend (Long, Long, Long) -> Unit,
   ): Long =
     withContext(Dispatchers.IO) {
@@ -372,6 +373,8 @@ class TorrentStreamingEngine(
             val buffer = ByteArray(128 * 1024)
             while (true) {
               currentCoroutineContext().ensureActive()
+              // The copy of a large file takes long enough that a Cancel must stop it too.
+              if (isCancelled()) throw streamError("Download cancelled.")
               val read = input.read(buffer)
               if (read < 0) break
               output.write(buffer, 0, read)
