@@ -79,6 +79,17 @@ internal fun withinPlaybackGap(
 
 private const val PLAYBACK_GAP_MS = 2_000L
 
+/**
+ * Any of the app's screens is visible (the library and settings too, not only the player). The playback service alone
+ * ranks as a foreground service, below a visible activity, so this needs no activity bookkeeping.
+ */
+internal fun appIsVisible(): Boolean = isForegroundImportance(
+  android.app.ActivityManager.RunningAppProcessInfo().also(android.app.ActivityManager::getMyMemoryState).importance,
+)
+
+// A foreground service alone is IMPORTANCE_FOREGROUND_SERVICE (125); a resumed activity is IMPORTANCE_FOREGROUND (100).
+internal fun isForegroundImportance(importance: Int): Boolean = importance <= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+
 /** Hot enough that a lyrics overlay is not worth a wakeup: the device is already throttling. */
 internal fun isThermallyConstrained(status: Int): Boolean = status >= PowerManager.THERMAL_STATUS_MODERATE
 

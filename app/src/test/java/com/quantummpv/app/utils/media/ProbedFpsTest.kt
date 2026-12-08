@@ -27,5 +27,8 @@ class ProbeMergeTest {
 
     val filled = MetadataRetrieval.withProbe(known.copy(width = 0, height = 0), blankProbe.copy(width = 1280, height = 720))
     assertEquals(1280 to 720, filled.width to filled.height)
+    val partly = MetadataRetrieval.withProbe(known.copy(width = 1920, height = 0, duration = 60_000), blankProbe.copy(height = 1080, durationMs = 0))
+    assertEquals(1920 to 1080, partly.width to partly.height)
+    assertEquals(60_000L, partly.duration)
   }
 }

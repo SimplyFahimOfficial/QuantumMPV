@@ -67,13 +67,11 @@ class OnlineCoverArt(
           // Transient (offline, rate limit): ask again next time rather than recording a miss.
           return@withContext null
         }
-      // A cache that cannot be written (full volume, no directory) still shows this cover; it is asked again next time.
-      val stored = cache.store(name, bytes)
-      when {
-        bytes == null -> null
-        stored != null -> decode(stored, maxDimension)
-        else -> decodeBytes(bytes, maxDimension)
-      }
+      // Bytes that do not decode (a CDN placeholder or error page with status 200) are neither cached nor shown, so the
+      // next play asks again. A cache that cannot be written still shows this cover; it is asked again next time.
+      val bitmap = bytes?.let { decodeBytes(it, maxDimension) }
+      if (bytes == null || bitmap != null) cache.store(name, bytes)
+      bitmap
     }
 
   private suspend fun search(

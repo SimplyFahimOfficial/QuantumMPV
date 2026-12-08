@@ -60,4 +60,11 @@ class FloatingLyricsTest {
     assertTrue(withinPlaybackGap(10_000L, 11_999L))
     assertFalse(withinPlaybackGap(10_000L, 12_000L))
   }
+
+  @Test
+  fun onlyAVisibleAppScreenHidesTheOverlayNotThePlaybackServiceAlone() {
+    assertTrue(isForegroundImportance(android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND))
+    assertFalse(isForegroundImportance(android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE))
+    assertFalse(isForegroundImportance(android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED))
+  }
 }

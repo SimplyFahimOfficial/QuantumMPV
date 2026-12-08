@@ -171,12 +171,12 @@ internal object TtmlLyrics {
             // The backing voice keeps its own timings rather than being folded
             // into the lead, so the two can overlap.
             if (begin != null && end != null && !hasTimedChild(child)) {
-              backing += Piece.Timed(child.textContent.orEmpty(), begin, end)
+              backing += Piece.Timed(spokenText(child), begin, end)
             } else {
               collect(child, backing, backing)
             }
           } else if (begin != null && end != null && !hasTimedChild(child)) {
-            out += Piece.Timed(child.textContent.orEmpty(), begin, end)
+            out += Piece.Timed(spokenText(child), begin, end)
           } else {
             collect(child, out, backing)
           }
@@ -188,6 +188,22 @@ internal object TtmlLyrics {
           }
       }
     }
+  }
+
+  /** [node]'s text without translations and romanisations nested anywhere inside it. */
+  private fun spokenText(node: Node): String {
+    val text = StringBuilder()
+    fun walk(current: Node) {
+      val children = current.childNodes
+      for (i in 0 until children.length) {
+        when (val child = children.item(i)) {
+          is Element -> if (child.qualified("ttm:role") !in SKIPPED_ROLES) walk(child)
+          else -> if (child.nodeType == Node.TEXT_NODE) text.append(child.textContent.orEmpty())
+        }
+      }
+    }
+    walk(node)
+    return text.toString()
   }
 
   private fun hasTimedChild(element: Element): Boolean {
@@ -226,7 +242,11 @@ internal object TtmlLyrics {
         is Piece.Text ->
           when {
             piece.text.isBlank() -> flush()
-            timed -> current.append(piece.text)
+            timed -> {
+              // Punctuation hangs off the word before it, but text ending in a space still ends that word.
+              current.append(piece.text)
+              if (piece.text.last().isWhitespace()) flush()
+            }
             else -> Unit
           }
         is Piece.Timed -> {

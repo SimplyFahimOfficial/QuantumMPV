@@ -19,6 +19,9 @@ class SizeProbeFailureTest {
     assertTrue(isTransientProbeFailure(java.net.ConnectException()))
     assertTrue(isTransientProbeFailure(java.net.SocketException("Connection reset")))
     assertTrue(isTransientProbeFailure(java.net.UnknownHostException()))
+    // SmbClient wraps every failure; a dropped socket underneath is still transient.
+    assertTrue(isTransientProbeFailure(java.io.IOException("Failed to get SMB file size", java.net.SocketException("reset"))))
+    org.junit.Assert.assertFalse(isTransientProbeFailure(java.io.IOException("Failed to get SMB file size", java.io.FileNotFoundException())))
   }
 
   @Test

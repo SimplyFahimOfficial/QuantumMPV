@@ -30,6 +30,17 @@ class ExtraLyricsTest {
   }
 
   @Test
+  fun wordTimingKeepsNestedTranslationsOutAndSplitsAfterPunctuation() {
+    val ttml =
+      """<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><body><div>
+        <p begin="00:01.000" end="00:03.000"><span begin="00:01.000" end="00:01.500">Hello<span ttm:role="x-translation">Hola</span></span>, <span begin="00:02.000" end="00:02.500">world</span></p>
+      </div></body></tt>"""
+    val words = requireNotNull(TtmlLyrics.parse(ttml)).first().words.orEmpty()
+    assertEquals(listOf("Hello,", "world"), words.map { it.word })
+    assertEquals(listOf(1000, 2000), words.map { it.time })
+  }
+
+  @Test
   fun aDoctypeIsRefusedSoNoEntityIsExpanded() {
     val hostile = """<!DOCTYPE tt [<!ENTITY x SYSTEM "file:///etc/passwd">]><tt xmlns="http://www.w3.org/ns/ttml"><body><div><p begin="1s">&x;</p></div></body></tt>"""
     assertNull(TtmlLyrics.parse(hostile))

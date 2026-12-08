@@ -433,13 +433,14 @@ object MetadataRetrieval {
     video: Video,
     metadata: MediaInfoOps.VideoMetadata,
   ): Video {
-    val keepSize = video.width > 0 && video.height > 0
-    val width = if (keepSize) video.width else metadata.width
-    val height = if (keepSize) video.height else metadata.height
+    // Each value the library already knows stays; a probe's zero never replaces it.
+    val width = video.width.takeIf { it > 0 } ?: metadata.width
+    val height = video.height.takeIf { it > 0 } ?: metadata.height
     val fps = probedFps(metadata.fps, video.fps)
+    val duration = metadata.durationMs.takeIf { it > 0 } ?: video.duration
     return video.copy(
-      duration = metadata.durationMs,
-      durationFormatted = formatDuration(metadata.durationMs),
+      duration = duration,
+      durationFormatted = formatDuration(duration),
       width = width,
       height = height,
       fps = fps,

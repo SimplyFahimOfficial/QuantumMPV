@@ -1065,9 +1065,11 @@ class JellyfinViewModel(
         val result =
           jellyfinRepository.getItems(
             server = active,
-            parentId = library?.id,
+            // A studio view has a synthetic id; it is scoped by StudioIds instead (mpvRx c2f14860).
+            parentId = library?.id?.takeIf { library.studioId == null },
+            studioIds = library?.studioId,
             searchTerm = query,
-            includeItemTypes = includeTypes,
+            includeItemTypes = includeTypes ?: library?.studioId?.let { library.itemTypes },
             sortBy = _uiState.value.sortBy,
             sortOrder = _uiState.value.sortOrder,
             startIndex = 0,

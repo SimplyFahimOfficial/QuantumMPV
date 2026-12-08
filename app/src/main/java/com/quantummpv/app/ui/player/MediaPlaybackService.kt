@@ -524,7 +524,7 @@ class MediaPlaybackService :
       audioPreferences.floatingLyricsEnabled.changes().distinctUntilChanged().collectLatest { wanted ->
         if (wanted && !com.quantummpv.app.utils.device.DeviceFormFactor.isTelevision(this@MediaPlaybackService)) {
           com.quantummpv.app.ui.player.floating
-            .FloatingLyrics(this@MediaPlaybackService, lyricsRepository, { activityForeground }, { usesAudioBackgroundPlayback })
+            .FloatingLyrics(this@MediaPlaybackService, lyricsRepository, { activityForeground || com.quantummpv.app.ui.player.floating.appIsVisible() }, { usesAudioBackgroundPlayback })
             .run()
         }
       }

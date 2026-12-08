@@ -545,6 +545,10 @@ class NetworkStreamingProxy private constructor() :
  * cancellation say nothing about the server's answer.
  */
 internal fun isTransientProbeFailure(error: Throwable?): Boolean =
+  // Clients wrap the cause (SmbClient: "Failed to get SMB file size"), so the whole chain is examined.
+  generateSequence(error) { it.cause }.take(8).any(::isTransientCause)
+
+private fun isTransientCause(error: Throwable?): Boolean =
   error is java.io.InterruptedIOException ||
     error is java.net.SocketException ||
     error is java.net.UnknownHostException ||
