@@ -3059,6 +3059,8 @@
   <string name="ytdlp_cookies_invalid">That file is not a valid cookies.txt with unexpired youtube.com cookies.</string>
   <string name="ytdlp_cookies_expired">The imported YouTube cookies have expired and are no longer used. Remove them or import a fresh export.</string>
   <string name="jellyfin_cast_and_crew">Cast and crew</string>
+  <string name="jellyfin_spotlight_title">Spotlight: %1$s</string>
+  <string name="jellyfin_spotlight_subtitle">Top rated %1$s in your library</string>
   <string name="ytdlp_cookies_import">Import</string>
   <string name="ytdlp_cookies_remove">Remove</string>
   <string name="ytdlp_auth_required_title">YouTube wants you to sign in</string>

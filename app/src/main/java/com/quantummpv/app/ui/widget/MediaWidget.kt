@@ -123,6 +123,11 @@ internal object MediaWidget {
     )
     if (state == null) {
       listOf(R.id.widget_previous, R.id.widget_play_pause, R.id.widget_next).forEach { views.setOnClickPendingIntent(it, openApp) }
+      // Launchers reapply an update onto the existing views, so the last queue end's dimming must be undone.
+      listOf(R.id.widget_previous, R.id.widget_next).forEach {
+        views.setInt(it, "setImageAlpha", 255)
+        views.setBoolean(it, "setEnabled", true)
+      }
       views.setViewVisibility(R.id.widget_favorite, android.view.View.GONE)
     } else {
       views.setViewVisibility(R.id.widget_favorite, android.view.View.VISIBLE)

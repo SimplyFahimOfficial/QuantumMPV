@@ -880,8 +880,8 @@ fun JellyfinContent(
                       if (uiState.spotlightItems.isNotEmpty()) {
                         item {
                           JellyfinHorizontalSection(
-                            title = "Spotlight: $genre",
-                            subtitle = "Top rated $genre in your library",
+                            title = stringResource(R.string.jellyfin_spotlight_title, genre),
+                            subtitle = stringResource(R.string.jellyfin_spotlight_subtitle, genre),
                             items = uiState.spotlightItems,
                             server = server,
                             onItemClick = { item -> viewModel.openDetail(item) },
