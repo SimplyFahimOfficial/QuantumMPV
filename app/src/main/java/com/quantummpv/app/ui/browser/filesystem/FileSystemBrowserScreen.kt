@@ -380,6 +380,7 @@ fun FileSystemBrowserScreen(path: String? = null) {
     }
 
   // Tree picker for Play Store-safe copy/move destinations
+  val folderNotCreated = stringResource(R.string.file_op_folder_not_created)
   val treePickerLauncher =
     rememberLauncherForActivityResult(
       contract = OpenDocumentTreeContract(),
@@ -403,7 +404,7 @@ fun FileSystemBrowserScreen(path: String? = null) {
           target: android.net.Uri?,
         ) = CopyPasteOps.runBatch {
           when {
-            target == null -> Result.failure(java.io.IOException(context.getString(R.string.file_op_folder_not_created)))
+            target == null -> Result.failure(java.io.IOException(folderNotCreated))
             op is CopyPasteOps.OperationType.Copy -> CopyPasteOps.copyFilesToTreeUri(context, files, target)
             op is CopyPasteOps.OperationType.Move -> CopyPasteOps.moveFilesToTreeUri(context, files, target)
             else -> Result.success(Unit)
