@@ -86,4 +86,65 @@ class TreeViewExtrasTest {
         db.close()
       }
     }
+
+  @Test
+  fun mediaStorePicturesHonourHiddenAndSkippedFolders() {
+    val rows = listOf("Shots/a.jpg", "Shots/.b.jpg", ".private/c.jpg", "obb/d.jpg").map { File(root, it).absolutePath }
+    org.robolectric.Robolectric.setupContentProvider(FakeMediaStore::class.java, "media")
+    FakeMediaStore.rows = rows
+    try {
+      TreeViewScanner.clearCache()
+      // None of these files exist on disk, so only the MediaStore rows can make a folder appear.
+      val names = runBlocking {
+        TreeViewScanner.getFoldersInDirectory(RuntimeEnvironment.getApplication(), root.absolutePath, MediaScanOptions(includeImages = true))
+      }.map { it.name }
+      assertTrue(names.toString(), "Shots" in names)
+      assertFalse(names.toString(), ".private" in names)
+      assertFalse(names.toString(), "obb" in names)
+    } finally {
+      FakeMediaStore.rows = emptyList()
+    }
+  }
+}
+
+class FakeMediaStore : android.content.ContentProvider() {
+  companion object {
+    @Volatile var rows: List<String> = emptyList()
+  }
+
+  override fun onCreate() = true
+
+  override fun query(
+    uri: android.net.Uri,
+    projection: Array<out String>?,
+    selection: String?,
+    selectionArgs: Array<out String>?,
+    sortOrder: String?,
+  ): android.database.Cursor {
+    val columns = projection ?: arrayOf(android.provider.MediaStore.MediaColumns.DATA)
+    val cursor = android.database.MatrixCursor(columns)
+    // Only the images table answers; every other MediaStore query sees an empty library.
+    if (uri.pathSegments.contains("images")) rows.forEach { path -> cursor.addRow(columns.map { if (it == android.provider.MediaStore.MediaColumns.DATA) path else null }) }
+    return cursor
+  }
+
+  override fun getType(uri: android.net.Uri): String? = null
+
+  override fun insert(
+    uri: android.net.Uri,
+    values: android.content.ContentValues?,
+  ): android.net.Uri? = null
+
+  override fun delete(
+    uri: android.net.Uri,
+    selection: String?,
+    selectionArgs: Array<out String>?,
+  ) = 0
+
+  override fun update(
+    uri: android.net.Uri,
+    values: android.content.ContentValues?,
+    selection: String?,
+    selectionArgs: Array<out String>?,
+  ) = 0
 }

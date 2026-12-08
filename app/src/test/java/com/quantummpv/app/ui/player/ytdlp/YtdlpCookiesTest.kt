@@ -53,4 +53,24 @@ class YtdlpCookiesImportedTest {
     YtdlpCookies.clear(context)
     org.junit.Assert.assertNull(YtdlpCookies.imported(context))
   }
+
+  @Test
+  fun removalDeletesEverythingItCanAndReportsWhatItCouldNot() {
+    val context = org.robolectric.RuntimeEnvironment.getApplication()
+    val file = YtdlpCookies.managedFile(context)
+    file.writeText("# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tSID\tabc\n")
+    // A non-empty directory cannot be deleted, standing in for a backup file the system refuses to remove.
+    val stuck = java.io.File("${file.path}.bak").apply { mkdirs() }
+    java.io.File(stuck, "x").writeText("x")
+    try {
+      assertThrows(java.io.IOException::class.java) { YtdlpCookies.clear(context) }
+      org.junit.Assert.assertFalse(file.exists())
+      org.junit.Assert.assertTrue(YtdlpCookies.present(context))
+      org.junit.Assert.assertNull(YtdlpCookies.imported(context))
+    } finally {
+      stuck.deleteRecursively()
+    }
+    YtdlpCookies.clear(context)
+    org.junit.Assert.assertFalse(YtdlpCookies.present(context))
+  }
 }

@@ -179,6 +179,12 @@ data object SecureFolderGateScreen : Screen {
   override fun Content() {
     val context = LocalContext.current
     val backstack = LocalBackStack.current
+    // A prompt outlives an activity recreation; its callback then holds a detached back stack, so it also checks that
+    // this gate is still composed.
+    val gateComposed = remember { java.util.concurrent.atomic.AtomicBoolean(true) }
+    DisposableEffect(Unit) { onDispose { gateComposed.set(false) } }
+
+    fun gateIsCurrent() = gateComposed.get() && backstack.lastOrNull() == SecureFolderGateScreen
     val viewModel: SecureFolderViewModel =
       viewModel(factory = SecureFolderViewModel.factory(context.applicationContext as android.app.Application))
 
@@ -199,7 +205,7 @@ data object SecureFolderGateScreen : Screen {
       errorCode: Int,
       errString: CharSequence,
     ) {
-      if (backstack.lastOrNull() == SecureFolderGateScreen &&
+      if (gateIsCurrent() &&
         errorCode != BiometricPrompt.ERROR_USER_CANCELED &&
         errorCode != BiometricPrompt.ERROR_NEGATIVE_BUTTON &&
         errorCode != BiometricPrompt.ERROR_CANCELED
@@ -225,7 +231,7 @@ data object SecureFolderGateScreen : Screen {
             runCatching { cipher.doFinal(SECURE_FOLDER_BIOMETRIC_CHALLENGE) }.getOrNull() ?: return
           }
           // A late success must not replace whatever screen the user has moved to since (mpvRx ea893f8b).
-          if (backstack.lastOrNull() == SecureFolderGateScreen) backstack.replaceTop(SecureFolderScreen)
+          if (gateIsCurrent()) backstack.replaceTop(SecureFolderScreen)
         }
         override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
           super.onAuthenticationError(errorCode, errString)
@@ -296,7 +302,7 @@ data object SecureFolderGateScreen : Screen {
             runCatching {
               authenticatedCipher.doFinal("secure-folder-recovery".toByteArray())
             }.onSuccess {
-              if (backstack.lastOrNull() == SecureFolderGateScreen) viewModel.recoveredWithScreenLock()
+              if (gateIsCurrent()) viewModel.recoveredWithScreenLock()
             }
           }
 

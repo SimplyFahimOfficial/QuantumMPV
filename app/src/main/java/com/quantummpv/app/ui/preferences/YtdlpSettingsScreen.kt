@@ -98,7 +98,7 @@ object YtdlpSettingsScreen : Screen {
       val (valid, present) =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
           (com.quantummpv.app.ui.player.ytdlp.YtdlpCookies.imported(context) != null) to
-            com.quantummpv.app.ui.player.ytdlp.YtdlpCookies.managedFile(context).exists()
+            com.quantummpv.app.ui.player.ytdlp.YtdlpCookies.present(context)
         }
       hasCookies = valid
       hasCookieFile = present
@@ -107,6 +107,7 @@ object YtdlpSettingsScreen : Screen {
     var cookieMessage by remember { mutableStateOf<String?>(null) }
     val importedText = stringResource(R.string.ytdlp_cookies_imported)
     val invalidText = stringResource(R.string.ytdlp_cookies_invalid)
+    val removeFailedText = stringResource(R.string.ytdlp_cookies_remove_failed)
     val cookiePicker =
       androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -254,10 +255,11 @@ object YtdlpSettingsScreen : Screen {
                 OutlinedButton(
                   onClick = {
                     scope.launch {
-                      kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        runCatching { com.quantummpv.app.ui.player.ytdlp.YtdlpCookies.clear(context) }
-                      }
-                      cookieMessage = null
+                      val removed =
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                          runCatching { com.quantummpv.app.ui.player.ytdlp.YtdlpCookies.clear(context) }.isSuccess
+                        }
+                      cookieMessage = if (removed) null else removeFailedText
                       refreshCookies()
                     }
                   },

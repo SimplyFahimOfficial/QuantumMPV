@@ -54,4 +54,10 @@ class FloatingLyricsTest {
     assertEquals("one", floatingLine(lyrics, 3_600, LyricsSyncOffset.forGeneration(8)))
     LyricsSyncOffset.set(0, 0)
   }
+
+  @Test
+  fun thePillOutlastsOnlyAShortGapBetweenSongs() {
+    assertTrue(withinPlaybackGap(10_000L, 11_999L))
+    assertFalse(withinPlaybackGap(10_000L, 12_000L))
+  }
 }

@@ -15,6 +15,7 @@ import android.graphics.drawable.GradientDrawable
 import android.hardware.input.InputManager
 import android.os.Build
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
@@ -71,6 +72,13 @@ internal object LyricsSyncOffset {
   fun forGeneration(generation: Long): Int = current?.takeIf { it.generation == generation }?.offsetMs ?: 0
 }
 
+internal fun withinPlaybackGap(
+  gapStartMs: Long,
+  nowMs: Long,
+): Boolean = nowMs - gapStartMs < PLAYBACK_GAP_MS
+
+private const val PLAYBACK_GAP_MS = 2_000L
+
 /** Hot enough that a lyrics overlay is not worth a wakeup: the device is already throttling. */
 internal fun isThermallyConstrained(status: Int): Boolean = status >= PowerManager.THERMAL_STATUS_MODERATE
 
@@ -96,15 +104,24 @@ internal class FloatingLyrics(
       coroutineScope {
         var key: String? = null
         var lyrics: Lyrics? = null
+        var lyricsFor: String? = null
         var load: Job? = null
+        var gapStartMs: Long? = null
         while (true) {
           val item = PlaybackSession.state.value.currentItem
-          val active =
+          val phase = PlaybackSession.state.value.phase
+          val shown =
             item != null && item.audiobook == null && isAudio() && !appInForeground() && power.isInteractive &&
               Settings.canDrawOverlays(context) &&
-              PlaybackSession.state.value.phase in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND) &&
-              PlaybackSession.getPropertyBoolean("pause") == false &&
               !(Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && isThermallyConstrained(power.currentThermalStatus))
+          val active = shown && phase in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND) && PlaybackSession.getPropertyBoolean("pause") == false
+          // A finished song passes through IDLE and LOADING before the next; keep the pill meanwhile (mpvRx 5aec120d).
+          val now = SystemClock.elapsedRealtime()
+          gapStartMs = if (shown && view != null && phase in setOf(PlaybackPhase.IDLE, PlaybackPhase.LOADING)) gapStartMs ?: now else null
+          if (!active && gapStartMs != null && withinPlaybackGap(gapStartMs, now)) {
+            delay(TICK_MS)
+            continue
+          }
           if (!active || item == null) {
             // Lyrics are edited in the app, while this is inactive; reloading on return (a repository cache hit
             // unless edited) brings saved edits to the overlay.
@@ -114,8 +131,9 @@ internal class FloatingLyrics(
             continue
           }
           if (key != item.stableId) {
+            // The same song keeps its lines until the reload answers; another song starts blank.
+            if (lyricsFor != item.stableId) lyrics = null
             key = item.stableId
-            lyrics = null
             load?.cancel()
             val path = PlaybackSession.getPropertyString("path") ?: item.originalUri
             val title = PlaybackSession.getPropertyString("metadata/by-key/Title") ?: PlaybackSession.getPropertyString("media-title")
@@ -126,7 +144,10 @@ internal class FloatingLyrics(
             load =
               launch {
                 val result = lyricsRepository.loadLyricsForTrack(path.orEmpty(), title, artist, seconds, editKey = editKey)
-                if (key == loadingFor) lyrics = result.activeLyrics
+                if (key == loadingFor) {
+                  lyrics = result.activeLyrics
+                  lyricsFor = loadingFor
+                }
               }
           }
           val position = ((PlaybackSession.getPropertyDouble("time-pos") ?: 0.0) * 1000).toLong()

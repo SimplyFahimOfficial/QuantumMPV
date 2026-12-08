@@ -3051,8 +3051,10 @@
   <string name="ytdlp_cookies_imported">Imported %1$d YouTube cookies.</string>
   <string name="ytdlp_cookies_invalid">That file is not a valid cookies.txt with unexpired youtube.com cookies.</string>
   <string name="ytdlp_cookies_expired">The imported YouTube cookies have expired and are no longer used. Remove them or import a fresh export.</string>
+  <string name="jellyfin_cast_and_crew">Cast and crew</string>
   <string name="ytdlp_cookies_import">Import</string>
   <string name="ytdlp_cookies_remove">Remove</string>
+  <string name="ytdlp_cookies_remove_failed">The cookies could not be fully removed. Try again, or clear the app\'s storage in system settings.</string>
   <string name="widget_label">QuantumMPV playback</string>
   <string name="widget_description">Title and previous, play or pause, next for what plays in the background.</string>
   <string name="widget_nothing_playing">Nothing playing</string>

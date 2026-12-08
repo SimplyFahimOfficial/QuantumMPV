@@ -1110,10 +1110,10 @@ fun FileSystemBrowserScreen(path: String? = null) {
                 if (needFallback.isNotEmpty()) {
                   progressDialogOpen.value = true
                   for (folder in needFallback) {
-                    val videos = collectVideosRecursively(context, folder.path, forPlayback = false)
-                    if (videos.isNotEmpty()) {
-                      val subDest = File(destinationPath, folder.name).also { it.mkdirs() }.absolutePath
-                      CopyPasteOps.moveFiles(context, videos, subDest)
+                    val contents = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { transferContents(File(folder.path)) }
+                    for ((relative, files) in contents) {
+                      val subDest = File(File(destinationPath, folder.name), relative).also { it.mkdirs() }.absolutePath
+                      CopyPasteOps.moveFiles(context, files, subDest)
                     }
                   }
                 }
@@ -1134,10 +1134,10 @@ fun FileSystemBrowserScreen(path: String? = null) {
                 if (selectedFolders.isNotEmpty()) {
                   progressDialogOpen.value = true
                   for (folder in selectedFolders) {
-                    val videos = collectVideosRecursively(context, folder.path, forPlayback = false)
-                    if (videos.isNotEmpty()) {
-                      val subDest = File(destinationPath, folder.name).also { it.mkdirs() }.absolutePath
-                      CopyPasteOps.copyFiles(context, videos, subDest)
+                    val contents = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { transferContents(File(folder.path)) }
+                    for ((relative, files) in contents) {
+                      val subDest = File(File(destinationPath, folder.name), relative).also { it.mkdirs() }.absolutePath
+                      CopyPasteOps.copyFiles(context, files, subDest)
                     }
                   }
                 }
@@ -1242,14 +1242,10 @@ private fun fileSystemSelectionId(item: FileSystemItem): String =
     is FileSystemItem.VideoFile -> "video:${item.path}"
   }
 
-/**
- * Recursively collects all videos from a folder and its subfolders. For playback, pictures are dropped and ZIPs are
- * opened; for copy and move ([forPlayback] false), pictures are kept and a nested ZIP is one file.
- */
+/** Recursively collects the playable media of a folder and its subfolders; pictures are dropped and ZIPs are opened. */
 private suspend fun collectVideosRecursively(
   context: Context,
   folderPath: String,
-  forPlayback: Boolean = true,
 ): List<com.quantummpv.app.domain.media.model.Video> {
   val videos = mutableListOf<com.quantummpv.app.domain.media.model.Video>()
 
@@ -1261,15 +1257,11 @@ private suspend fun collectVideosRecursively(
         .getOrNull() ?: emptyList()
 
     items.filterIsInstance<FileSystemItem.VideoFile>().forEach { videoFile ->
-      if (!forPlayback || !com.quantummpv.app.domain.media.LocalImages.isImage(videoFile.video)) videos.add(videoFile.video)
+      if (!com.quantummpv.app.domain.media.LocalImages.isImage(videoFile.video)) videos.add(videoFile.video)
     }
 
     items.filterIsInstance<FileSystemItem.Folder>().forEach { folder ->
-      if (!forPlayback && com.quantummpv.app.domain.archive.ZipMedia.isZip(File(folder.path))) {
-        videos.add(com.quantummpv.app.domain.media.plainFileVideo(File(folder.path), "application/zip"))
-      } else {
-        videos.addAll(collectVideosRecursively(context, folder.path, forPlayback))
-      }
+      videos.addAll(collectVideosRecursively(context, folder.path))
     }
   } catch (e: Exception) {
     Log.e("FileSystemBrowserScreen", "Error collecting videos from $folderPath", e)
@@ -1277,6 +1269,34 @@ private suspend fun collectVideosRecursively(
 
   return videos
 }
+
+/**
+ * The media, pictures and ZIPs under [root], grouped by their folder relative to it, for folder copy and move. Unlike
+ * playback this ignores what the browser shows (a hidden-pictures setting must not drop pictures from a copy), keeps
+ * nested folders, and carries a ZIP as one file. Hidden files and folders are skipped, as before.
+ */
+internal fun transferContents(root: File): Map<String, List<com.quantummpv.app.domain.media.model.Video>> =
+  root
+    .walkTopDown()
+    .onEnter { it == root || !it.isHidden }
+    .filter { file ->
+      val ext = file.extension.lowercase(java.util.Locale.ROOT)
+      file.isFile && !file.isHidden &&
+        (
+          ext == "zip" || ext in com.quantummpv.app.domain.media.LocalImages.EXTENSIONS ||
+            ext in com.quantummpv.app.utils.storage.FileTypeUtils.VIDEO_EXTENSIONS ||
+            ext in com.quantummpv.app.utils.storage.FileTypeUtils.AUDIO_EXTENSIONS
+        )
+    }.groupBy(
+      { it.parentFile!!.relativeTo(root).path },
+      { file ->
+        val ext = file.extension.lowercase(java.util.Locale.ROOT)
+        com.quantummpv.app.domain.media.plainFileVideo(
+          file,
+          android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream",
+        )
+      },
+    )
 
 /**
  * Plays a list of videos as a playlist

@@ -57,9 +57,15 @@ internal object YtdlpCookies {
     return cookies.size
   }
 
+  private fun jarFiles(context: Context): List<File> = managedFile(context).let { listOf(it, File("${it.path}.bak"), File("${it.path}.new")) }
+
+  /** Whether any part of the jar is on disk, including an AtomicFile backup left by an interrupted write. */
+  fun present(context: Context): Boolean = jarFiles(context).any { it.exists() }
+
+  /** Removes the jar and its AtomicFile siblings; tries all of them before reporting one that could not be deleted. */
   fun clear(context: Context) {
-    val file = managedFile(context)
-    listOf(file, File("${file.path}.bak"), File("${file.path}.new")).forEach { if (it.exists() && !it.delete()) throw IOException() }
+    val left = jarFiles(context).filter { it.exists() && !it.delete() }
+    if (left.isNotEmpty()) throw IOException("${left.size} cookie file(s) could not be deleted")
   }
 
   /** The valid, unexpired youtube.com cookie lines of a Netscape export; throws when there are none or a line is malformed. */
