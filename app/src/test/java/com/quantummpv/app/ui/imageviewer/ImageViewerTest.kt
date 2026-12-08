@@ -50,3 +50,23 @@ class ImageViewerTest {
     assertTrue(images.all(LocalImages::isImage))
   }
 }
+
+class FoldersHoldingTest {
+  @get:org.junit.Rule val folder = TemporaryFolder()
+
+  @Test
+  fun foldersWithPicturesUpToTheDepthLimitAreFoundAndOthersAreNot() {
+    File(folder.root, "photos").mkdirs()
+    File(folder.root, "photos/a.jpg").writeText("x")
+    File(folder.root, "deep/one/two").mkdirs()
+    File(folder.root, "deep/one/two/b.png").writeText("x")
+    File(folder.root, "deeper/1/2/3").mkdirs()
+    File(folder.root, "deeper/1/2/3/c.png").writeText("x")
+    File(folder.root, "docs").mkdirs()
+    File(folder.root, "docs/x.txt").writeText("x")
+    File(folder.root, ".hidden").mkdirs()
+    File(folder.root, ".hidden/d.jpg").writeText("x")
+    val found = com.quantummpv.app.domain.media.foldersHolding(folder.root, LocalImages::isImageFile).map { it.name }.toSet()
+    assertEquals(setOf("photos", "deep"), found)
+  }
+}

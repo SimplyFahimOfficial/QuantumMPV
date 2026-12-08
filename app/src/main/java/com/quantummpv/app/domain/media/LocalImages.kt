@@ -17,9 +17,11 @@ object LocalImages {
 
   fun isImage(video: Video): Boolean = video.mimeType.startsWith("image/")
 
+  fun isImageFile(file: File): Boolean = file.isFile && !file.isHidden && file.extension.lowercase(Locale.ROOT) in EXTENSIONS
+
   fun inFolder(folder: File): List<Video> =
     folder
-      .listFiles { file -> file.isFile && !file.isHidden && file.extension.lowercase(Locale.ROOT) in EXTENSIONS }
+      .listFiles(::isImageFile)
       .orEmpty()
       .take(MAX_IMAGES)
       .map { file -> plainFileVideo(file, "image/" + file.extension.lowercase(Locale.ROOT)) }
@@ -50,3 +52,32 @@ internal fun plainFileVideo(
     fps = 0f,
     resolution = "",
   )
+
+/**
+ * Child folders of [parent] that hold a file [wanted] accepts within [maxDepth] levels, for folders the media scanner
+ * leaves out because they have no audio or video (only pictures or ZIPs). Hidden folders and links are skipped, and at
+ * most [maxVisits] directories are opened in total, so a deep tree cannot stall the listing.
+ */
+internal fun foldersHolding(
+  parent: File,
+  wanted: (File) -> Boolean,
+  maxDepth: Int = 3,
+  maxVisits: Int = 2_000,
+): List<File> {
+  var visits = 0
+
+  fun holds(
+    dir: File,
+    depth: Int,
+  ): Boolean {
+    if (++visits > maxVisits) return false
+    val children = dir.listFiles().orEmpty()
+    if (children.any(wanted)) return true
+    return depth < maxDepth &&
+      children.any { it.isDirectory && !it.isHidden && !java.nio.file.Files.isSymbolicLink(it.toPath()) && holds(it, depth + 1) }
+  }
+  return parent
+    .listFiles { file -> file.isDirectory && !file.isHidden && !java.nio.file.Files.isSymbolicLink(file.toPath()) }
+    .orEmpty()
+    .filter { holds(it, 1) }
+}

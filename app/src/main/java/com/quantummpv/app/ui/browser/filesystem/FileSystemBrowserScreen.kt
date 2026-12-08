@@ -305,7 +305,10 @@ fun FileSystemBrowserScreen(path: String? = null) {
   val isInSelectionMode = selectionManager.isInSelectionMode
   val selectedCount = selectionManager.selectedCount
   val totalCount = items.size
-  val onlyVideosSelected = selectedVideos.isNotEmpty() && selectedFolders.isEmpty()
+  // Playlists hold playable media only, so a selection with a picture or a ZIP offers no Add to playlist.
+  val onlyVideosSelected =
+    selectedVideos.isNotEmpty() && selectedFolders.isEmpty() && selectedArchives.isEmpty() &&
+      selectedVideos.none(com.quantummpv.app.domain.media.LocalImages::isImage)
 
   suspend fun selectedPlayableVideos(): List<com.quantummpv.app.domain.media.model.Video> {
     val videosFromFolders =
@@ -606,7 +609,8 @@ fun FileSystemBrowserScreen(path: String? = null) {
               },
               onPlayClick = {
                 coroutineScope.launch {
-                  val videosToPlay = selectedPlayableVideos()
+                  // Pictures never reach the queue; copy and share keep them.
+                  val videosToPlay = selectedPlayableVideos().filterNot(com.quantummpv.app.domain.media.LocalImages::isImage)
                   if (videosToPlay.isNotEmpty()) {
                     playVideosAsPlaylist(context, videosToPlay)
                   }
@@ -786,7 +790,11 @@ fun FileSystemBrowserScreen(path: String? = null) {
                 navigationBarHeight = navigationBarHeight,
                 isFabVisible = isFabVisible, // Pass FAB visibility state
                 onVideoClick = { video ->
-                  MediaUtils.playFile(video, context, "search")
+                  if (com.quantummpv.app.domain.media.LocalImages.isImage(video)) {
+                    backstack.navigateTo(com.quantummpv.app.ui.imageviewer.ImageViewerScreen(listOf(video.path), 0))
+                  } else {
+                    MediaUtils.playFile(video, context, "search")
+                  }
                 },
                 onFolderClick = { folder ->
                   backstack.navigateTo(FileSystemDirectoryScreen(folder.path))
