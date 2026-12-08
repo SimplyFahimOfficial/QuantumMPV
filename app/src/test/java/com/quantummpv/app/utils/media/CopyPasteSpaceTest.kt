@@ -28,6 +28,8 @@ class TransferBatchTest {
       CopyPasteOps.resetOperation()
       assertFalse(CopyPasteOps.runBatch { ran++; Result.success(Unit) })
       org.junit.Assert.assertEquals(2, ran)
+      // A plain cancel is not an error, so the dialog shows its neutral cancelled card.
+      org.junit.Assert.assertNull(CopyPasteOps.operationProgress.value.error)
 
       // The dialog must read cancelled, not the earlier batch's completion.
       assertTrue(CopyPasteOps.operationProgress.value.isCancelled)
@@ -36,7 +38,10 @@ class TransferBatchTest {
       CopyPasteOps.beginTransfer()
       assertTrue(CopyPasteOps.runBatch { Result.success(Unit) })
       // A folder level with nothing left to transfer is skipped, not a failure.
-      assertTrue(CopyPasteOps.runBatch { Result.failure(IllegalArgumentException("No valid files to copy")) })
+      assertTrue(CopyPasteOps.runBatch { Result.failure(CopyPasteOps.NothingToTransferException("No valid files to copy")) })
+      // Any other IllegalArgumentException (a malformed document URI) is a real failure.
+      assertFalse(CopyPasteOps.runBatch { Result.failure(IllegalArgumentException("bad uri")) })
+      CopyPasteOps.beginTransfer()
       // Done appears only once the whole transfer ends, not after each batch.
       CopyPasteOps.resetOperation()
       assertTrue(CopyPasteOps.runBatch { Result.success(Unit) })

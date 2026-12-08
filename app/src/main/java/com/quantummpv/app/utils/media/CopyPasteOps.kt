@@ -140,11 +140,13 @@ object CopyPasteOps {
     if (transferCancelled) {
       // The dialog shows a completed state before a cancelled one, so completion is cleared too.
       val progress = _operationProgress.value
-      _operationProgress.value = progress.copy(isComplete = false, isCancelled = true, error = progress.error ?: "Operation cancelled by user")
+      // A cancel is the dialog's neutral cancelled card, not an error; a real failure before it stays shown.
+      val error = progress.error?.takeUnless { it == "Operation cancelled by user" }
+      _operationProgress.value = progress.copy(isComplete = false, isCancelled = true, error = error)
       return false
     }
     val failure = result?.exceptionOrNull()
-    if (failure != null && failure !is IllegalArgumentException) {
+    if (failure != null && failure !is NothingToTransferException) {
       val progress = _operationProgress.value
       _operationProgress.value = progress.copy(isComplete = false, error = progress.error ?: failure.message ?: failure.toString())
       return false
@@ -153,6 +155,11 @@ object CopyPasteOps {
     _operationProgress.value = _operationProgress.value.copy(isComplete = false)
     return true
   }
+
+  /** A batch whose files are all gone or already at the destination; [runBatch] skips it rather than failing. */
+  class NothingToTransferException(
+    message: String,
+  ) : IllegalArgumentException(message)
 
   /** Ends the transfer started by [beginTransfer] after its last batch; a cancel or error stays shown. */
   fun finishTransfer() {
@@ -185,7 +192,7 @@ object CopyPasteOps {
       try {
         // Validate inputs
         if (videos.isEmpty()) {
-          return@withContext Result.failure(IllegalArgumentException("No files to copy"))
+          return@withContext Result.failure(NothingToTransferException("No files to copy"))
         }
         // Direct operations check the files they will actually copy, after filtering, below.
         if (!canUseDirectFileOperations()) {
@@ -221,7 +228,7 @@ object CopyPasteOps {
 
             if (validVideos.isEmpty()) {
               return@withContext Result.failure(
-                IllegalArgumentException("No valid files to copy"),
+                NothingToTransferException("No valid files to copy"),
               )
             }
             val space = spaceRequirement(validVideos, destinationPath, OperationType.Copy)
@@ -264,7 +271,7 @@ object CopyPasteOps {
       try {
         // Validate inputs
         if (videos.isEmpty()) {
-          return@withContext Result.failure(IllegalArgumentException("No files to move"))
+          return@withContext Result.failure(NothingToTransferException("No files to move"))
         }
         // Direct operations check the files they will actually move, after filtering, below.
         if (!canUseDirectFileOperations()) {
@@ -300,7 +307,7 @@ object CopyPasteOps {
 
             if (validVideos.isEmpty()) {
               return@withContext Result.failure(
-                IllegalArgumentException("No valid files to move"),
+                NothingToTransferException("No valid files to move"),
               )
             }
             val space = spaceRequirement(validVideos, destinationPath, OperationType.Move)
@@ -347,7 +354,7 @@ object CopyPasteOps {
     withContext(Dispatchers.IO) {
       try {
         if (videos.isEmpty()) {
-          return@withContext Result.failure(IllegalArgumentException("No files to copy"))
+          return@withContext Result.failure(NothingToTransferException("No files to copy"))
         }
         val space = spaceRequirement(context, videos, destinationTreeUri)
         if (!space.fits) return@withContext notEnoughSpace(context, space)
@@ -378,7 +385,7 @@ object CopyPasteOps {
     withContext(Dispatchers.IO) {
       try {
         if (videos.isEmpty()) {
-          return@withContext Result.failure(IllegalArgumentException("No files to move"))
+          return@withContext Result.failure(NothingToTransferException("No files to move"))
         }
         val space = spaceRequirement(context, videos, destinationTreeUri)
         if (!space.fits) return@withContext notEnoughSpace(context, space)
@@ -636,7 +643,7 @@ object CopyPasteOps {
       }
 
     if (validVideos.isEmpty()) {
-      throw IllegalArgumentException("No valid files to copy")
+      throw NothingToTransferException("No valid files to copy")
     }
 
     val totalBytes = validVideos.sumOf { it.size.coerceAtLeast(0L) }
