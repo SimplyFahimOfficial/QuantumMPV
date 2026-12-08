@@ -51,6 +51,8 @@ data class ClipRequest(
   val startSeconds: Double,
   val endSeconds: Double,
   val crop: ClipCrop? = null,
+  /** Burns in the selected external SRT/WebVTT subtitle, when there is one (mpvRx 01f2c499). */
+  val includeSubtitles: Boolean = false,
 )
 
 sealed interface ClipExportState {
@@ -110,6 +112,14 @@ object ClipExportManager {
       }
 
     val appContext = context.applicationContext
+    // Read while the request still refers to the playing item: the selected external text subtitle and its delay.
+    val subtitleSource =
+      if (request.includeSubtitles && PlaybackSession.getPropertyBoolean("current-tracks/sub/external") == true) {
+        PlaybackSession.getPropertyString("current-tracks/sub/external-filename")
+      } else {
+        null
+      }
+    val subtitleDelayMs = ((PlaybackSession.getPropertyDouble("sub-delay") ?: 0.0) * 1000).toLong()
     lateinit var job: Job
     job = scope.launch(start = CoroutineStart.LAZY) {
       var resolvedSource: ResolvedSource? = null
@@ -129,6 +139,7 @@ object ClipExportManager {
             cropFrameWidth = cropFrameSize?.first ?: 0,
             cropFrameHeight = cropFrameSize?.second ?: 0,
             headers = request.item.headers,
+            subtitles = subtitleSource?.let { loadClipCues(appContext, it, subtitleDelayMs) },
             onProgress = { progress ->
               val current = _state.value as? ClipExportState.Exporting
               _state.value =

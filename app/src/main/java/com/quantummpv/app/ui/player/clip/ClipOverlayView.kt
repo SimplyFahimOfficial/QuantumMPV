@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -50,6 +51,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -65,6 +67,7 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -96,6 +99,14 @@ import com.quantummpv.app.ui.icons.Icon as AppIcon
 
 private const val MIN_CLIP_SECONDS = 0.05
 
+/** An external SRT or WebVTT subtitle is selected, the only kind Clip can burn in. */
+private fun burnableSubtitleSelected(): Boolean =
+  PlaybackSession.getPropertyBoolean("current-tracks/sub/external") == true &&
+    PlaybackSession.getPropertyString("current-tracks/sub/external-filename")
+      ?.substringBefore('?')
+      ?.lowercase()
+      ?.let { it.endsWith(".srt") || it.endsWith(".vtt") } == true
+
 private data class ClipPanelState(
   val clipDuration: String? = null,
   val startSeconds: Float = 0f,
@@ -107,6 +118,9 @@ private data class ClipPanelState(
   val cancelling: Boolean = false,
   val progress: Int = 0,
   val cropActive: Boolean = false,
+  /** The selected subtitle is an external SRT/WebVTT file, so it can be burnt in. */
+  val subtitlesAvailable: Boolean = false,
+  val includeSubtitles: Boolean = false,
 )
 
 /**
@@ -126,6 +140,7 @@ class ClipOverlayView
     var startSeconds: Double,
     var endSeconds: Double? = null,
     var crop: ClipCrop? = null,
+    var includeSubtitles: Boolean = true,
   )
 
   private var panelState by mutableStateOf(ClipPanelState())
@@ -202,6 +217,10 @@ class ClipOverlayView
       onMarkStart = ::markClipStart,
       onMarkEnd = ::markClipEnd,
       onCrop = ::enterCropMode,
+      onToggleSubtitles = { on ->
+        draft?.includeSubtitles = on
+        refreshDraftUi()
+      },
       onCancel = {
         if (cancelOrClose()) onDismissRequest()
       },
@@ -338,6 +357,7 @@ class ClipOverlayView
           startSeconds = active.startSeconds,
           endSeconds = end,
           crop = active.crop,
+          includeSubtitles = active.includeSubtitles,
         ),
       )
     if (!accepted) toast(R.string.clip_export_busy)
@@ -528,6 +548,8 @@ class ClipOverlayView
         endSeconds = active.endSeconds?.toFloat(),
         durationSeconds = duration,
         crop = active.crop,
+        subtitlesAvailable = burnableSubtitleSelected(),
+        includeSubtitles = active.includeSubtitles,
         canSave =
           active.endSeconds?.let { it > active.startSeconds + MIN_CLIP_SECONDS } == true &&
             ClipExportManager.state.value !is ClipExportState.Exporting,
@@ -630,6 +652,7 @@ private fun ClipEditorPanel(
   onMarkStart: () -> Unit,
   onMarkEnd: () -> Unit,
   onCrop: () -> Unit,
+  onToggleSubtitles: (Boolean) -> Unit,
   onCancel: () -> Unit,
   onSave: () -> Unit,
 ) {
@@ -681,6 +704,7 @@ private fun ClipEditorPanel(
       onMarkStart = onMarkStart,
       onMarkEnd = onMarkEnd,
       onCrop = onCrop,
+      onToggleSubtitles = onToggleSubtitles,
       onCancel = onCancel,
       onSave = onSave,
     )
@@ -700,6 +724,7 @@ private fun ClipEditorPanelContent(
   onMarkStart: () -> Unit,
   onMarkEnd: () -> Unit,
   onCrop: () -> Unit,
+  onToggleSubtitles: (Boolean) -> Unit,
   onCancel: () -> Unit,
   onSave: () -> Unit,
 ) {
@@ -808,6 +833,24 @@ private fun ClipEditorPanelContent(
       AppIcon(Icons.RoundedFilled.AspectRatio, contentDescription = null, modifier = Modifier.size(19.dp))
       Spacer(Modifier.width(8.dp))
       Text(stringResource(R.string.clip_crop))
+    }
+
+    if (state.subtitlesAvailable) {
+      Row(
+        modifier =
+          Modifier
+            .fillMaxWidth()
+            .toggleable(
+              value = state.includeSubtitles,
+              enabled = !state.exporting,
+              role = Role.Switch,
+              onValueChange = onToggleSubtitles,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(stringResource(R.string.clip_include_subtitles), modifier = Modifier.weight(1f))
+        Switch(checked = state.includeSubtitles, onCheckedChange = null, enabled = !state.exporting)
+      }
     }
 
     if (state.exporting) {
