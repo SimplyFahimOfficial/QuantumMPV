@@ -32,7 +32,7 @@ import java.util.concurrent.TimeUnit
 class OnlineCoverArt(
   context: Context,
 ) {
-  private val directory = File(context.applicationContext.cacheDir, "online-cover-art")
+  private val cache = CoverCache(File(context.applicationContext.cacheDir, "online-cover-art"))
   private val json = Json { ignoreUnknownKeys = true }
   private val http by lazy {
     SharedHttpClient.derive {
@@ -53,10 +53,11 @@ class OnlineCoverArt(
     withContext(Dispatchers.IO) {
       if (title.isBlank() || artist.isBlank()) return@withContext null
       val name = digest("$artist|$title|${album.orEmpty()}")
-      val file = File(directory, "$name.jpg")
-      val miss = File(directory, "$name.miss")
-      if (file.isFile && file.length() > 0) return@withContext decode(file, maxDimension)
-      if (miss.isFile && System.currentTimeMillis() - miss.lastModified() < MISS_TTL_MS) return@withContext null
+      when (val cached = cache.read(name)) {
+        is CoverCache.Entry.Hit -> return@withContext decode(cached.file, maxDimension)
+        CoverCache.Entry.Miss -> return@withContext null
+        CoverCache.Entry.Absent -> Unit
+      }
       val bytes =
         try {
           search(title, artist, album)?.let { download(it) }
@@ -66,15 +67,13 @@ class OnlineCoverArt(
           // Transient (offline, rate limit): ask again next time rather than recording a miss.
           return@withContext null
         }
-      directory.mkdirs()
-      // Misses count toward the bound too, so a library Apple knows nothing about cannot grow the cache.
-      trim()
-      if (bytes == null) {
-        miss.writeBytes(ByteArray(0))
-        return@withContext null
+      // A cache that cannot be written (full volume, no directory) still shows this cover; it is asked again next time.
+      val stored = cache.store(name, bytes)
+      when {
+        bytes == null -> null
+        stored != null -> decode(stored, maxDimension)
+        else -> decodeBytes(bytes, maxDimension)
       }
-      file.writeBytes(bytes)
-      decode(file, maxDimension)
     }
 
   private suspend fun search(
@@ -93,7 +92,7 @@ class OnlineCoverArt(
         // An error is a failed request, not "no cover": cover() then asks again next time instead of caching a miss.
         if (!response.isSuccessful) throw java.io.IOException("iTunes Search HTTP ${response.code}")
         readCapped(response.body, MAX_JSON_BYTES)
-      } ?: return null
+      }
     val results = json.decodeFromString<Search>(String(body)).results.orEmpty()
     val ref = TrackRef(title, artist)
     return results
@@ -114,7 +113,7 @@ class OnlineCoverArt(
   private fun readCapped(
     body: okhttp3.ResponseBody,
     limit: Long,
-  ): ByteArray? {
+  ): ByteArray {
     val source = body.source()
     // Over the cap is an anomaly to retry later, like an HTTP error, not a definite "no cover".
     if (body.contentLength() > limit || source.request(limit + 1)) throw java.io.IOException("Response over $limit bytes")
@@ -124,18 +123,17 @@ class OnlineCoverArt(
   private fun decode(
     file: File,
     maxDimension: Int,
+  ): Bitmap? = decodeBytes(runCatching { file.readBytes() }.getOrNull() ?: return null, maxDimension)
+
+  private fun decodeBytes(
+    bytes: ByteArray,
+    maxDimension: Int,
   ): Bitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFile(file.path, bounds)
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
     var sample = 1
     while (bounds.outWidth / sample > maxDimension || bounds.outHeight / sample > maxDimension) sample *= 2
-    return BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
-  }
-
-  /** Keeps the cache to the newest [MAX_FILES] files. */
-  private fun trim() {
-    val files = directory.listFiles()?.sortedBy { it.lastModified() } ?: return
-    files.take((files.size - MAX_FILES).coerceAtLeast(0)).forEach { it.delete() }
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
   }
 
   private fun digest(text: String): String =
@@ -154,11 +152,75 @@ class OnlineCoverArt(
   )
 
   private companion object {
-    const val MISS_TTL_MS = 7L * 24 * 60 * 60 * 1000
     const val MAX_JSON_BYTES = 512L * 1024
     const val MAX_IMAGE_BYTES = 6L * 1024 * 1024
-    const val MAX_FILES = 200
   }
+}
+
+/**
+ * Covers (`name.jpg`) and misses (`name.miss`) on disk. Both expire after [ttlMs] and together never exceed
+ * [maxFiles]. Every filesystem failure is a cache miss, never an exception: the cache is an optimisation.
+ */
+internal class CoverCache(
+  private val directory: File,
+  private val maxFiles: Int = 200,
+  private val ttlMs: Long = 7L * 24 * 60 * 60 * 1000,
+  private val now: () -> Long = System::currentTimeMillis,
+) {
+  sealed interface Entry {
+    data class Hit(
+      val file: File,
+    ) : Entry
+
+    data object Miss : Entry
+
+    data object Absent : Entry
+  }
+
+  fun read(name: String): Entry =
+    runCatching {
+      val hit = File(directory, "$name.jpg")
+      val miss = File(directory, "$name.miss")
+      when {
+        hit.isFile && hit.length() > 0 && fresh(hit) -> Entry.Hit(hit)
+        miss.isFile && fresh(miss) -> Entry.Miss
+        else -> {
+          hit.delete()
+          miss.delete()
+          Entry.Absent
+        }
+      }
+    }.getOrDefault(Entry.Absent)
+
+  /** Records a cover, or a miss when [bytes] is null. Returns the cover's file, or null when nothing was written. */
+  fun store(
+    name: String,
+    bytes: ByteArray?,
+  ): File? =
+    runCatching {
+      if (!directory.isDirectory && !directory.mkdirs()) return null
+      trim()
+      val target = File(directory, if (bytes == null) "$name.miss" else "$name.jpg")
+      // Written beside and renamed, so a full volume never leaves a truncated cover that later reads as a hit.
+      val partial = File(directory, "$name.part")
+      partial.writeBytes(bytes ?: ByteArray(0))
+      if (!partial.renameTo(target)) {
+        partial.delete()
+        return null
+      }
+      target.setLastModified(now())
+      target.takeIf { bytes != null }
+    }.getOrNull()
+
+  /** Drops expired entries and leftovers, then the oldest until one more file fits under [maxFiles]. */
+  private fun trim() {
+    val files = directory.listFiles()?.toMutableList() ?: return
+    files.removeAll { file -> (file.name.endsWith(".part") || !fresh(file)).also { if (it) file.delete() } }
+    files.sortBy { it.lastModified() }
+    files.take((files.size - maxFiles + 1).coerceAtLeast(0)).forEach { it.delete() }
+  }
+
+  private fun fresh(file: File): Boolean = now() - file.lastModified() < ttlMs
 }
 
 /** The 1200 px cover for an iTunes `artworkUrl100`, only if it is HTTPS on Apple's image host. */
