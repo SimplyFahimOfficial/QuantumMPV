@@ -948,7 +948,8 @@ fun FileSystemBrowserScreen(path: String? = null) {
         onDeleteClick = { deleteDialogOpen = true },
         onAddToPlaylistClick = { addToPlaylistDialogOpen.value = true },
         showDownscale =
-          selectedVideos.isNotEmpty() && selectedVideos.none { it.isAudio } && selectedFolders.isEmpty(),
+          selectedVideos.isNotEmpty() && selectedVideos.none { it.isAudio || com.quantummpv.app.domain.media.LocalImages.isImage(it) } &&
+            selectedFolders.isEmpty() && selectedArchives.isEmpty(),
         showRename = selectionManager.isSingleSelection,
         showAddToPlaylist = onlyVideosSelected,
         modifier = Modifier.padding(bottom = 0.dp),
