@@ -26,4 +26,15 @@ class ProfileLayoutTest {
     assertEquals(moved, parseProfileLayout(moved.encode()))
     assertEquals(moved, moved.move(0, -1))
   }
+
+  @Test
+  fun recentlyAddedFollowsItsOwnSwitchAndOtherShelvesTheirLayoutFlag() {
+    val layout = parseProfileLayout("")
+    val recentlyAdded = layout.first { it.section == ProfileSection.RECENTLY_ADDED }
+    assertEquals(false, recentlyAdded.visible)
+    assertEquals(true, recentlyAdded.isShown(showRecentlyAdded = true))
+    assertEquals(false, recentlyAdded.isShown(showRecentlyAdded = false))
+    val hidden = parseProfileLayout("-CONTINUE_WATCHING").first { it.section == ProfileSection.CONTINUE_WATCHING }
+    assertEquals(false, hidden.isShown(showRecentlyAdded = true))
+  }
 }

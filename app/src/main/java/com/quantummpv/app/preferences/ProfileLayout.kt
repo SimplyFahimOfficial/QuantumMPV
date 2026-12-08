@@ -41,6 +41,12 @@ fun parseProfileLayout(raw: String): List<ProfileSectionState> {
   }
 }
 
+/**
+ * Whether the shelf shows. Recently added has a single switch, its opt-in setting (the Profile sections row edits that
+ * setting), so its layout flag, hidden by default, is never consulted.
+ */
+fun ProfileSectionState.isShown(showRecentlyAdded: Boolean): Boolean = if (section == ProfileSection.RECENTLY_ADDED) showRecentlyAdded else visible
+
 fun List<ProfileSectionState>.encode(): String = joinToString(",") { (if (it.visible) "" else "-") + it.section.name }
 
 /** [this] with the shelf at [index] moved by [delta] places, clamped to the list. */

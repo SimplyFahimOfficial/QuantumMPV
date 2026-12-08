@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import com.quantummpv.app.R
 import com.quantummpv.app.preferences.AppearancePreferences
 import com.quantummpv.app.preferences.ProfileSection
+import com.quantummpv.app.preferences.isShown
 import com.quantummpv.app.preferences.encode
 import com.quantummpv.app.preferences.move
 import com.quantummpv.app.preferences.parseProfileLayout
@@ -41,7 +42,7 @@ internal fun ProfileSectionsPreference(preferences: AppearancePreferences) {
   )
   layout.forEachIndexed { index, state ->
     val label = stringResource(state.section.labelRes())
-    val visible = if (state.section == ProfileSection.RECENTLY_ADDED) showRecentlyAdded else state.visible
+    val visible = state.isShown(showRecentlyAdded)
     Row(
       modifier =
         Modifier

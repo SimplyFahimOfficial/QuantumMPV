@@ -47,6 +47,7 @@ import com.quantummpv.app.domain.media.model.Video
 import com.quantummpv.app.preferences.AdvancedPreferences
 import com.quantummpv.app.preferences.AppearancePreferences
 import com.quantummpv.app.preferences.ProfileSection
+import com.quantummpv.app.preferences.isShown
 import com.quantummpv.app.preferences.parseProfileLayout
 import com.quantummpv.app.preferences.preference.collectAsState
 import com.quantummpv.app.presentation.Screen
@@ -142,7 +143,7 @@ object ProfileScreen : Screen {
     val profileSections =
       remember(layoutRaw, showRecentlyAdded) {
         parseProfileLayout(layoutRaw)
-          .filter { if (it.section == ProfileSection.RECENTLY_ADDED) showRecentlyAdded else it.visible }
+          .filter { it.isShown(showRecentlyAdded) }
           .map { it.section }
       }
     val showContinueWatching = ProfileSection.CONTINUE_WATCHING in profileSections
