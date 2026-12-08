@@ -177,6 +177,7 @@ import com.quantummpv.app.ui.player.controls.components.sheets.toFixed
 import com.quantummpv.app.ui.player.controls.components.tvFocusHighlight
 import com.quantummpv.app.ui.player.controls.components.tvInitialFocus
 import com.quantummpv.app.ui.player.declaredMediaKind
+import com.quantummpv.app.ui.player.toObject
 import com.quantummpv.app.ui.theme.AppMotion
 import com.quantummpv.app.ui.theme.controlColor
 import com.quantummpv.app.ui.theme.playerRippleConfiguration
@@ -2489,6 +2490,7 @@ private fun CustomStatsPageSixOverlay(
     )
   val processMemoryFormat = stringResource(R.string.diagnostics_process_memory_value)
   val playbackCacheFormat = stringResource(R.string.diagnostics_playback_cache_value)
+  val disabledText = stringResource(R.string.generic_disabled)
   val stats by produceState(
     initialValue =
       CustomStatsSnapshot(
@@ -2578,24 +2580,25 @@ private fun CustomStatsPageSixOverlay(
           .getOrNull()
           ?.takeIf { it.isFinite() && it >= 0.0 }
           ?: 0.0
-      val packetCacheBytes =
-        runCatching { PlaybackSession.getPropertyDouble("demuxer-cache-state/fw-bytes") }
-          .getOrNull()
+      // mpv has no sub-paths into demuxer-cache-state, so read the whole node (mpvRx f6abebcc).
+      val cacheState =
+        runCatching {
+          PlaybackSession.getPropertyNode("demuxer-cache-state")?.toObject<kotlinx.serialization.json.JsonObject>(
+            kotlinx.serialization.json.Json,
+          )
+        }.getOrNull()
+
+      fun cacheBytes(key: String) =
+        (cacheState?.get(key) as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull()
           ?.takeIf { it.isFinite() && it >= 0.0 }
           ?.toLong()
-          ?: 0L
-      val fileCacheBytes =
-        runCatching { PlaybackSession.getPropertyDouble("demuxer-cache-state/file-cache-bytes") }
-          .getOrNull()
-          ?.takeIf { it.isFinite() && it >= 0.0 }
-          ?.toLong()
-          ?: 0L
       val playbackCacheText =
         String.format(
           playbackCacheFormat,
           cacheDurationSeconds,
-          formatTorrentBytes(packetCacheBytes),
-          formatTorrentBytes(fileCacheBytes),
+          formatTorrentBytes(cacheBytes("fw-bytes") ?: 0L),
+          // mpv reports file-cache-bytes only while the disk cache is on.
+          cacheBytes("file-cache-bytes")?.let(::formatTorrentBytes) ?: disabledText,
         )
 
       val battery = readBatterySnapshot(context)
