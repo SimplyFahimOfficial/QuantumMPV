@@ -81,6 +81,13 @@ internal class DlnaServerDiscovery(
     }
 
     /**
+     * A LOCATION worth fetching: no credentials and no fragment. A query is allowed: it only changes the request target
+     * on a connection already pinned to the answering device, and the per-device fetch caps bound how many it can name.
+     */
+    fun isAcceptableLocation(location: HttpUrl): Boolean =
+      location.username.isEmpty() && location.password.isEmpty() && location.fragment == null
+
+    /**
      * The description path exactly as advertised: trailing slash kept (/desc/ and /desc are different
      * documents) and escapes such as %2F left encoded so they stay inside their segment. A query
      * (`/description.xml?device=1`) is kept too: some servers serve several devices from one path.
@@ -170,10 +177,7 @@ internal class DlnaServerDiscovery(
             val sender = packet.address ?: continue
             val location = locationOf(packet) ?: continue
             val key = location.toString()
-            if (location.username.isNotEmpty() ||
-              location.password.isNotEmpty() ||
-              location.query != null ||
-              location.fragment != null ||
+            if (!isAcceptableLocation(location) ||
               fetches >= MAX_FETCHES ||
               (perSender[sender] ?: 0) >= MAX_FETCHES_PER_SENDER ||
               (attempts[key] ?: 0) >= MAX_ATTEMPTS_PER_LOCATION ||

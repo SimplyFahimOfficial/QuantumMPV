@@ -27,6 +27,14 @@ class DlnaServerDiscoveryTest {
   }
 
   @Test
+  fun aLocationWithAQueryIsFetchedButCredentialsOrAFragmentAreNot() {
+    assertTrue(DlnaServerDiscovery.isAcceptableLocation("http://192.168.1.5:8200/description.xml?device=1".toHttpUrl()))
+    assertTrue(DlnaServerDiscovery.isAcceptableLocation("http://192.168.1.5:8200/desc.xml?".toHttpUrl()))
+    assertFalse(DlnaServerDiscovery.isAcceptableLocation("http://u:p@192.168.1.5:8200/desc.xml".toHttpUrl()))
+    assertFalse(DlnaServerDiscovery.isAcceptableLocation("http://192.168.1.5:8200/desc.xml#x".toHttpUrl()))
+  }
+
+  @Test
   fun theDescriptionPathKeepsItsTrailingSlash() {
     assertEquals("/desc/", DlnaServerDiscovery.descriptionPath("http://192.168.1.5:8200/desc/".toHttpUrl()))
     assertEquals("/rootDesc.xml", DlnaServerDiscovery.descriptionPath("http://192.168.1.5:8200/rootDesc.xml".toHttpUrl()))
