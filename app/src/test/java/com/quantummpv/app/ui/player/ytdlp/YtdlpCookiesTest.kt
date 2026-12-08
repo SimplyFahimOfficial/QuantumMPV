@@ -91,5 +91,4 @@ class YtdlpCookiesImportedTest {
     YtdlpCookies.clear(context)
     org.junit.Assert.assertFalse(YtdlpCookies.present(context))
   }
-
 }

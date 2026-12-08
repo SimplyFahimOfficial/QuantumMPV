@@ -123,9 +123,9 @@ import com.quantummpv.app.preferences.AdvancedPreferences
 import com.quantummpv.app.preferences.AiPreferences
 import com.quantummpv.app.preferences.AppearancePreferences
 import com.quantummpv.app.preferences.AudioPreferences
+import com.quantummpv.app.preferences.LandscapePlaybackControlsPosition
 import com.quantummpv.app.preferences.PlayerButton
 import com.quantummpv.app.preferences.PlayerPreferences
-import com.quantummpv.app.preferences.LandscapePlaybackControlsPosition
 import com.quantummpv.app.preferences.PortraitPlaybackControlsPosition
 import com.quantummpv.app.preferences.allPlayerButtons
 import com.quantummpv.app.preferences.preference.collectAsState

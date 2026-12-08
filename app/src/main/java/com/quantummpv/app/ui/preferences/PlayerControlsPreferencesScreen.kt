@@ -50,10 +50,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.quantummpv.app.R
 import com.quantummpv.app.preferences.AppearancePreferences
+import com.quantummpv.app.preferences.LandscapePlaybackControlsPosition
 import com.quantummpv.app.preferences.PlayerButton
 import com.quantummpv.app.preferences.PlayerClockFormat
 import com.quantummpv.app.preferences.PlayerPreferences
-import com.quantummpv.app.preferences.LandscapePlaybackControlsPosition
 import com.quantummpv.app.preferences.PortraitPlaybackControlsPosition
 import com.quantummpv.app.preferences.SeekbarStyle
 import com.quantummpv.app.preferences.preference.collectAsState
