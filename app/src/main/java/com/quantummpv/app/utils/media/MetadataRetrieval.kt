@@ -115,17 +115,17 @@ object MetadataRetrieval {
             // MediaStore's size is what the library reports; a probe only fills in a missing one (mpvRx 047b18ee).
             width = if (video.width > 0 && video.height > 0) video.width else metadata.width,
             height = if (video.width > 0 && video.height > 0) video.height else metadata.height,
-            fps = metadata.fps,
+            fps = probedFps(metadata.fps, video.fps),
             resolution =
               if (video.width > 0 && video.height > 0) {
-                formatResolutionWithFps(video.width, video.height, metadata.fps)
+                formatResolutionWithFps(video.width, video.height, probedFps(metadata.fps, video.fps))
               } else {
-                formatResolutionWithFps(metadata.width, metadata.height, metadata.fps)
+                formatResolutionWithFps(metadata.width, metadata.height, probedFps(metadata.fps, video.fps))
               },
-            hasEmbeddedSubtitles = metadata.hasEmbeddedSubtitles,
-            subtitleCodec = metadata.subtitleCodec,
-            videoCodec = metadata.videoCodec,
-            videoCodecMimeType = metadata.videoCodecMimeType,
+            hasEmbeddedSubtitles = metadata.hasEmbeddedSubtitles || video.hasEmbeddedSubtitles,
+            subtitleCodec = metadata.subtitleCodec.ifBlank { video.subtitleCodec },
+            videoCodec = metadata.videoCodec.ifBlank { video.videoCodec },
+            videoCodecMimeType = metadata.videoCodecMimeType.ifBlank { video.videoCodecMimeType },
           )
         } else {
           video
@@ -163,7 +163,7 @@ object MetadataRetrieval {
           video.width == 0 ||
             video.height == 0 ||
             video.duration == 0L ||
-            video.fps == 0f ||
+            !video.fps.isFinite() || video.fps <= 0f ||
             video.subtitleCodec.isEmpty() ||
             (needsVideoCodec && video.videoCodec.isBlank())
         }
@@ -208,17 +208,17 @@ object MetadataRetrieval {
             // MediaStore's size is what the library reports; a probe only fills in a missing one (mpvRx 047b18ee).
             width = if (video.width > 0 && video.height > 0) video.width else metadata.width,
             height = if (video.width > 0 && video.height > 0) video.height else metadata.height,
-            fps = metadata.fps,
+            fps = probedFps(metadata.fps, video.fps),
             resolution =
               if (video.width > 0 && video.height > 0) {
-                formatResolutionWithFps(video.width, video.height, metadata.fps)
+                formatResolutionWithFps(video.width, video.height, probedFps(metadata.fps, video.fps))
               } else {
-                formatResolutionWithFps(metadata.width, metadata.height, metadata.fps)
+                formatResolutionWithFps(metadata.width, metadata.height, probedFps(metadata.fps, video.fps))
               },
-            hasEmbeddedSubtitles = metadata.hasEmbeddedSubtitles,
-            subtitleCodec = metadata.subtitleCodec,
-            videoCodec = metadata.videoCodec,
-            videoCodecMimeType = metadata.videoCodecMimeType,
+            hasEmbeddedSubtitles = metadata.hasEmbeddedSubtitles || video.hasEmbeddedSubtitles,
+            subtitleCodec = metadata.subtitleCodec.ifBlank { video.subtitleCodec },
+            videoCodec = metadata.videoCodec.ifBlank { video.videoCodec },
+            videoCodecMimeType = metadata.videoCodecMimeType.ifBlank { video.videoCodecMimeType },
           )
         } else {
           video
@@ -280,12 +280,12 @@ object MetadataRetrieval {
                 durationFormatted = formatDuration(metadata.durationMs),
                 width = metadata.width,
                 height = metadata.height,
-                fps = metadata.fps,
-                resolution = formatResolutionWithFps(metadata.width, metadata.height, metadata.fps),
-                hasEmbeddedSubtitles = metadata.hasEmbeddedSubtitles,
-                subtitleCodec = metadata.subtitleCodec,
-                videoCodec = metadata.videoCodec,
-                videoCodecMimeType = metadata.videoCodecMimeType,
+                fps = probedFps(metadata.fps, video.fps),
+                resolution = formatResolutionWithFps(metadata.width, metadata.height, probedFps(metadata.fps, video.fps)),
+                hasEmbeddedSubtitles = metadata.hasEmbeddedSubtitles || video.hasEmbeddedSubtitles,
+                subtitleCodec = metadata.subtitleCodec.ifBlank { video.subtitleCodec },
+                videoCodec = metadata.videoCodec.ifBlank { video.videoCodec },
+                videoCodecMimeType = metadata.videoCodecMimeType.ifBlank { video.videoCodecMimeType },
               ),
             )
           } else {
@@ -473,3 +473,17 @@ object MetadataRetrieval {
     }
   }
 }
+
+/**
+ * The probe's frame rate when it read one, else the one already known: a NaN or zero from a probe must not replace a
+ * real value or reach the resolution chip (mpvRx a675cf17). Codecs and subtitle flags merge the same way at the call sites.
+ */
+internal fun probedFps(
+  probed: Float,
+  known: Float,
+): Float =
+  when {
+    probed.isFinite() && probed > 0f -> probed
+    known.isFinite() && known > 0f -> known
+    else -> 0f
+  }
