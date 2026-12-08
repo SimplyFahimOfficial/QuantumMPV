@@ -1256,6 +1256,7 @@
   <string name="player_previous_dialog">Previous Dialog</string>
   <string name="diagnostics_playback_decoder_header">PLAYBACK &amp; DECODER</string>
   <string name="diagnostics_power_thermals_header">POWER &amp; THERMALS</string>
+  <string name="diagnostics_battery_used_since_open">Used since opened</string>
   <string name="diagnostics_session_header">SESSION</string>
   <string name="diagnostics_torrent_header">TORRENT</string>
   <string name="diagnostics_torrent_peer_status">Peer status</string>

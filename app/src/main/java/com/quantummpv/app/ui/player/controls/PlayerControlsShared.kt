@@ -1333,6 +1333,24 @@ private data class TimeAndNetworkStat(
   val battery: String,
 )
 
+/** The battery's charge counter in µAh (BatteryManager), or null where the device does not report one. */
+internal fun readBatteryChargeMicroAh(context: Context): Long? =
+  (context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager)
+    ?.getLongProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)
+    ?.takeIf { it > 0L && it != Long.MIN_VALUE }
+
+/**
+ * Charge drawn since [startMicroAh] as "12.3 mAh", or null when either reading is missing or the battery was charging
+ * meanwhile (the counter then rose, which says nothing about playback) (mpvRx ff76156a, reduced).
+ */
+internal fun batteryUsedText(
+  startMicroAh: Long?,
+  nowMicroAh: Long?,
+): String? {
+  if (startMicroAh == null || nowMicroAh == null || nowMicroAh > startMicroAh) return null
+  return String.format(java.util.Locale.ROOT, "%.1f mAh", (startMicroAh - nowMicroAh) / 1000.0)
+}
+
 internal data class BatterySnapshot(
   val percentageText: String,
   val rateText: String,

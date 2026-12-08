@@ -2464,6 +2464,7 @@ private data class CustomStatsSnapshot(
   val batteryRateText: String,
   val batteryWattsText: String,
   val batteryTempText: String,
+  val batteryUsedText: String? = null,
   val hdrActive: String,
   val sessionPlayTimeText: String,
   val decoderEfficiencyText: String,
@@ -2520,6 +2521,7 @@ private fun CustomStatsPageSixOverlay(
     var memorySnapshot = withContext(Dispatchers.Default) { readProcessMemorySnapshot() }
 
     var startBatteryTemp: Float? = null
+    val startCharge = withContext(Dispatchers.Default) { readBatteryChargeMicroAh(context) }
     var peakBatteryTemp = 0.0f
     var totalActivePlayTimeMs = 0L
     val processorCount = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
@@ -2665,6 +2667,7 @@ private fun CustomStatsPageSixOverlay(
           playbackCacheText = playbackCacheText,
           batteryPercentText = battery.percentageText,
           batteryRateText = battery.rateText,
+          batteryUsedText = batteryUsedText(startCharge, readBatteryChargeMicroAh(context)),
           batteryWattsText = battery.wattsText,
           batteryTempText = battery.tempText,
           hdrActive =
@@ -2848,6 +2851,9 @@ private fun CustomStatsPageSixOverlay(
       labelStyle,
       valueStyle,
     )
+    stats.batteryUsedText?.let { used ->
+      OutlinedLabeled(stringResource(R.string.diagnostics_battery_used_since_open), used, labelStyle, valueStyle)
+    }
     OutlinedLabeled(
       "Temp",
       "${stats.batteryTempText} (Peak: ${stats.peakTempText} | Rise: ${stats.tempRiseText})",
