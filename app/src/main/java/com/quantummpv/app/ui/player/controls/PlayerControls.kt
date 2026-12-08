@@ -638,22 +638,33 @@ fun PlayerControls(
     key(playbackSessionState.generation) { AudioArtworkVideoBackground(currentPlaybackItem) }
   }
 
-  GestureHandler(
-    viewModel = viewModel,
-    interactionSource = interactionSource,
-    externalPanelShown = showControlsDrawer && isPlayerDrawerShown,
-    onDismissExternalPanel = { setPlayerDrawerShown(false) },
-    onLockedTouchSideChanged = { isLeft ->
-      showUnlockOnLeft = isLeft
-      resetControlsTimestamp = System.currentTimeMillis()
-    },
-  )
-
-  DoubleTapToSeekOvals(doubleTapSeekAmount, seekText, showDoubleTapOvals, showSeekTime, showSeekTime, interactionSource)
-
+  val externalPanelShown = showControlsDrawer && isPlayerDrawerShown
+  val currentExternalPanelShown by rememberUpdatedState(externalPanelShown)
+  val enableCenterSwipeUpGesture by koinInject<com.quantummpv.app.preferences.GesturePreferences>().enableCenterSwipeUpGesture.collectAsState()
+  // The root is the common ancestor of the gesture surface and the controls, so it watches the playlist swipe.
   Box(
-    modifier = modifier.fillMaxSize().clipToBounds(),
+    modifier =
+      modifier.fillMaxSize().clipToBounds().playlistSwipeUp(
+        viewModel = viewModel,
+        enabled = enableCenterSwipeUpGesture && !areControlsLocked,
+        blocked = {
+          viewModel.sheetShown.value != Sheets.None || viewModel.panelShown.value != Panels.None || currentExternalPanelShown
+        },
+      ),
   ) {
+    GestureHandler(
+      viewModel = viewModel,
+      interactionSource = interactionSource,
+      externalPanelShown = externalPanelShown,
+      onDismissExternalPanel = { setPlayerDrawerShown(false) },
+      onLockedTouchSideChanged = { isLeft ->
+        showUnlockOnLeft = isLeft
+        resetControlsTimestamp = System.currentTimeMillis()
+      },
+    )
+
+    DoubleTapToSeekOvals(doubleTapSeekAmount, seekText, showDoubleTapOvals, showSeekTime, showSeekTime, interactionSource)
+
     VideoOpenAnimationOverlay(
       style = videoOpenAnim,
       speedMultiplier = animSpeed,

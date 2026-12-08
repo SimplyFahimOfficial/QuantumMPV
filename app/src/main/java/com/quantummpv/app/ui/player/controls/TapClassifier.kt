@@ -11,6 +11,7 @@ package com.quantummpv.app.ui.player.controls
 
 import androidx.compose.ui.unit.dp
 import com.quantummpv.app.ui.player.SingleActionGesture
+import kotlin.math.abs
 
 /** Horizontal tap zones of the player surface; the side zones' width is the double-tap seek area. */
 internal enum class TapRegion { LEFT, CENTER, RIGHT }
@@ -96,6 +97,29 @@ internal object TapClassifier {
     y: Float,
     height: Float,
   ): Boolean = y >= height * (1f - SWIPE_UP_BAND_FRACTION)
+
+  /** The playlist swipe starts in the middle third of the width, in the lower band, over the controls too (mpvRx 1a590cfd). */
+  fun isInPlaylistSwipeArea(
+    x: Float,
+    y: Float,
+    width: Float,
+    height: Float,
+  ): Boolean = x >= width / 3f && x <= width * 2f / 3f && isInSwipeUpBand(y, height)
+
+  /**
+   * What a drag of ([dx], [dy]) from the down point means for the playlist swipe: 1 starts it (clearly upward), -1 leaves
+   * the touch to the controls and other gestures (downward or sideways), 0 waits for more movement.
+   */
+  fun playlistSwipeDirection(
+    dx: Float,
+    dy: Float,
+    slop: Float,
+  ): Int =
+    when {
+      dy > slop || (abs(dx) > slop && abs(dx) >= abs(dy)) -> -1
+      dy < -slop && abs(dy) > abs(dx) * 1.5f -> 1
+      else -> 0
+    }
 
   /** Seconds of media per pixel of horizontal drag for the stored [sensitivity] (seconds per reference px). */
   fun seekSecondsPerPixel(

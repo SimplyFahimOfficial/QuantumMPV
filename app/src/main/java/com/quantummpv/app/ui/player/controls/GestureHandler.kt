@@ -59,6 +59,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -115,7 +116,6 @@ private enum class GestureOwner {
   SPEED,
   VERTICAL,
   SUBTITLE_VERTICAL,
-  PLAYLIST,
   PINCH,
   HORIZONTAL_SEEK,
   SUBTITLE_SEEK,
@@ -816,6 +816,11 @@ fun GestureHandler(
             do {
               val event = awaitPointerEvent()
               val pointerCount = event.changes.count { it.pressed }
+              if (viewModel.isPlaylistSwipeActive.value) {
+                speedHoldPending = false
+                longPressJob.cancel()
+                continue
+              }
 
               if (pointerCount == 1) {
                 event.changes.forEach { change ->
@@ -847,8 +852,7 @@ fun GestureHandler(
                         speedHoldPending = false
                         val isCenterTouch =
                           enableCenterSwipeUpGesture &&
-                            startPosition.x in (size.width * 0.35f)..(size.width * 0.65f) &&
-                            TapClassifier.isInSwipeUpBand(startPosition.y, size.height.toFloat())
+                            TapClassifier.isInPlaylistSwipeArea(startPosition.x, startPosition.y, size.width.toFloat(), size.height.toFloat())
                         if (
                           isLongPressing &&
                             isDynamicSpeedControlActive &&
@@ -858,22 +862,9 @@ fun GestureHandler(
                           longPressJob.cancel()
                           gestureType = "speed_control"
                         } else if (isCenterTouch && isVerticalDrag) {
+                          // Modifier.playlistSwipeUp on the controls' root owns vertical drags here.
                           longPressJob.cancel()
-                          if (
-                            deltaY < -touchSlop &&
-                            viewModel.hasPlaylistSupport() &&
-                            claimGesture(GestureOwner.PLAYLIST)
-                          ) {
-                            gestureType = "playlist_swipe"
-                            viewModel.isPlaylistSwipeActive.value = true
-                            viewModel.playlistSwipeOffset.value = deltaY
-                            viewModel.sheetShown.update { Sheets.Playlist }
-                            viewModel.hideControls()
-                            viewModel.panelShown.update { Panels.None }
-                            if (currentExternalPanelShown) currentOnDismissExternalPanel()
-                          } else {
-                            return@forEach
-                          }
+                          return@forEach
                         } else {
                           if (isCenterSubtitleTouch && isVerticalDrag) {
                             longPressJob.cancel()
@@ -942,10 +933,6 @@ fun GestureHandler(
 
                     // Handle the appropriate gesture
                     when (gestureType) {
-                      "playlist_swipe" -> {
-                        viewModel.playlistSwipeOffset.value = deltaY
-                        change.consume()
-                      }
                       "speed_control" -> {
                         if (isLongPressing && isDynamicSpeedControlActive && paused == false) {
                           change.consume()
@@ -1131,9 +1118,6 @@ fun GestureHandler(
                 longPressJob.cancel()
                 if (gestureType != null) {
                   when (gestureType) {
-                    "playlist_swipe" -> {
-                      viewModel.isPlaylistSwipeActive.value = false
-                    }
                     "vertical",
                     "subtitle_vertical",
                     -> {
@@ -1152,7 +1136,6 @@ fun GestureHandler(
                   GestureOwner.SPEED,
                   GestureOwner.VERTICAL,
                   GestureOwner.SUBTITLE_VERTICAL,
-                  GestureOwner.PLAYLIST,
                   -> gestureOwner = null
                   else -> Unit
                 }
@@ -1196,10 +1179,6 @@ fun GestureHandler(
               viewModel.playerUpdate.update { PlayerUpdates.None }
             }
 
-            if (gestureType == "playlist_swipe") {
-              viewModel.isPlaylistSwipeActive.value = false
-            }
-
             when (gestureType) {
               "vertical",
               "subtitle_vertical",
@@ -1218,7 +1197,6 @@ fun GestureHandler(
               GestureOwner.SPEED,
               GestureOwner.VERTICAL,
               GestureOwner.SUBTITLE_VERTICAL,
-              GestureOwner.PLAYLIST,
               -> gestureOwner = null
               else -> Unit
             }
@@ -1554,6 +1532,7 @@ fun GestureHandler(
                       gestureOwner == null &&
                       !speedHoldPending &&
                       !suppressHorizontalSeekForPointer &&
+                      !viewModel.isPlaylistSwipeActive.value &&
                       horizontalSwipeToSeek &&
                       !isSubtitleTouch &&
                       !startsInEdgeDeadZone &&
@@ -1654,6 +1633,65 @@ fun GestureHandler(
         },
   )
 }
+
+/**
+ * Swipe up in the lower center opens the queue. It sits on the controls' root, an ancestor of the buttons, the title
+ * and the seekbar, so a swipe that starts on one of them works too (mpvRx 1a590cfd). Nothing is consumed until the drag
+ * is clearly upward, so taps, sideways seeks and holds still reach the controls and the other gestures; a sheet or
+ * panel on screen keeps its own drags.
+ */
+internal fun Modifier.playlistSwipeUp(
+  viewModel: PlayerViewModel,
+  enabled: Boolean,
+  blocked: () -> Boolean,
+): Modifier =
+  if (!enabled) {
+    this
+  } else {
+    pointerInput(viewModel) {
+      awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        if (blocked() ||
+          !TapClassifier.isInPlaylistSwipeArea(down.position.x, down.position.y, size.width.toFloat(), size.height.toFloat()) ||
+          !viewModel.hasPlaylistSupport()
+        ) {
+          return@awaitEachGesture
+        }
+        val slop = viewConfiguration.touchSlop
+        var started = false
+        var moved = false
+        try {
+          do {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            if (event.changes.count { it.pressed } > 1) break
+            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+            val drag = change.position - down.position
+            if (!started) {
+              // A hold that never left the slop belongs to the speed or subtitle hold.
+              if (!change.pressed || blocked() ||
+                (!moved && change.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis)
+              ) {
+                break
+              }
+              moved = moved || drag.getDistance() > slop
+              when (TapClassifier.playlistSwipeDirection(drag.x, drag.y, slop)) {
+                -1 -> break
+                0 -> continue
+              }
+              started = true
+              viewModel.isPlaylistSwipeActive.value = true
+              viewModel.sheetShown.update { Sheets.Playlist }
+              viewModel.hideControls()
+            }
+            viewModel.playlistSwipeOffset.value = drag.y
+            change.consume()
+          } while (change.pressed)
+        } finally {
+          if (started) viewModel.isPlaylistSwipeActive.value = false
+        }
+      }
+    }
+  }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
