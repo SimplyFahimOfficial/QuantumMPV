@@ -89,7 +89,10 @@ data class ImageViewerScreen(
 @Composable
 private fun ZoomableImage(path: String) {
   val maxSide = with(LocalDensity.current) { (LocalConfiguration.current.screenHeightDp.dp.toPx() * 2).toInt() }
-  val bitmap by produceState<Bitmap?>(null, path) { value = withContext(Dispatchers.IO) { decodeImage(File(path), maxSide) } }
+  // Null while decoding; a failed decode ends as a message, never an endless spinner.
+  val result by produceState<Result<Bitmap>?>(null, path) {
+    value = withContext(Dispatchers.IO) { decodeImage(File(path), maxSide) }?.let { Result.success(it) } ?: Result.failure(java.io.IOException())
+  }
   var scale by remember { mutableFloatStateOf(1f) }
   var offset by remember { mutableStateOf(Offset.Zero) }
   // Panning only while zoomed in, so a plain swipe still moves to the next image.
@@ -99,9 +102,11 @@ private fun ZoomableImage(path: String) {
       offset = if (scale > 1f) offset + pan else Offset.Zero
     }
   Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-    val image = bitmap
-    if (image == null) {
+    val image = result?.getOrNull()
+    if (result == null) {
       CircularProgressIndicator()
+    } else if (image == null) {
+      Text(stringResource(R.string.image_viewer_unreadable), color = Color.White)
     } else {
       Image(
         bitmap = image.asImageBitmap(),
