@@ -400,11 +400,12 @@ fun FileSystemBrowserScreen(path: String? = null) {
         // Same contents as a direct copy: loose files and ZIPs as files, folders rebuilt below the picked folder.
         suspend fun transfer(
           files: List<com.quantummpv.app.domain.media.model.Video>,
-          target: android.net.Uri,
+          target: android.net.Uri?,
         ) = CopyPasteOps.runBatch {
-          when (op) {
-            is CopyPasteOps.OperationType.Copy -> CopyPasteOps.copyFilesToTreeUri(context, files, target)
-            is CopyPasteOps.OperationType.Move -> CopyPasteOps.moveFilesToTreeUri(context, files, target)
+          when {
+            target == null -> Result.failure(java.io.IOException(context.getString(R.string.file_op_folder_not_created)))
+            op is CopyPasteOps.OperationType.Copy -> CopyPasteOps.copyFilesToTreeUri(context, files, target)
+            op is CopyPasteOps.OperationType.Move -> CopyPasteOps.moveFilesToTreeUri(context, files, target)
             else -> Result.success(Unit)
           }
         }
@@ -416,10 +417,11 @@ fun FileSystemBrowserScreen(path: String? = null) {
             val target =
               kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 CopyPasteOps.treeSubfolder(context, uri, transferFolderNames(folder.name, relative))
-              } ?: return@launch
+              }
             if (!transfer(files, target)) return@launch
           }
         }
+        CopyPasteOps.finishTransfer()
       }
     }
 
@@ -1168,6 +1170,7 @@ fun FileSystemBrowserScreen(path: String? = null) {
                 }
               }
             }
+            CopyPasteOps.finishTransfer()
           }
         }
       },

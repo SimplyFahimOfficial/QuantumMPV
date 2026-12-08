@@ -126,6 +126,8 @@ object CopyPasteOps {
   /** Starts a folder transfer made of several batches (one per folder level); see [runBatch]. */
   fun beginTransfer() {
     transferCancelled = false
+    // A transfer with no batch to run must not show the previous one's cancel or error.
+    resetOperation()
   }
 
   /**
@@ -141,11 +143,22 @@ object CopyPasteOps {
       _operationProgress.value = progress.copy(isComplete = false, isCancelled = true, error = progress.error ?: "Operation cancelled by user")
       return false
     }
-    if (result?.exceptionOrNull() is IllegalArgumentException) {
-      _operationProgress.value = FileOperationProgress(isComplete = true, overallProgress = 1f)
-      return true
+    val failure = result?.exceptionOrNull()
+    if (failure != null && failure !is IllegalArgumentException) {
+      val progress = _operationProgress.value
+      _operationProgress.value = progress.copy(isComplete = false, error = progress.error ?: failure.message ?: failure.toString())
+      return false
     }
-    return result?.isSuccess == true
+    // A batch's completion is not the transfer's: Done must not replace Cancel while later batches remain.
+    _operationProgress.value = _operationProgress.value.copy(isComplete = false)
+    return true
+  }
+
+  /** Ends the transfer started by [beginTransfer] after its last batch; a cancel or error stays shown. */
+  fun finishTransfer() {
+    val progress = _operationProgress.value
+    if (transferCancelled || progress.isCancelled || progress.error != null) return
+    _operationProgress.value = progress.copy(isComplete = true, overallProgress = 1f)
   }
 
   /**

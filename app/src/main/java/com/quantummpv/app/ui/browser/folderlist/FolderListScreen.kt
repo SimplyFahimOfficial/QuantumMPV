@@ -955,6 +955,7 @@ object FolderListScreen : Screen {
                 }
               }
             }
+            CopyPasteOps.finishTransfer()
           }
         }
       },
