@@ -210,10 +210,19 @@ data object SecureFolderGateScreen : Screen {
             val cipher = result.cryptoObject?.cipher ?: return
             runCatching { cipher.doFinal(SECURE_FOLDER_BIOMETRIC_CHALLENGE) }.getOrNull() ?: return
           }
-          backstack.replaceTop(SecureFolderScreen)
+          // A late success must not replace whatever screen the user has moved to since (mpvRx ea893f8b).
+          if (backstack.lastOrNull() == SecureFolderGateScreen) backstack.replaceTop(SecureFolderScreen)
         }
         override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
           super.onAuthenticationError(errorCode, errString)
+          // Say why the prompt closed, except when the user closed it.
+          if (backstack.lastOrNull() == SecureFolderGateScreen &&
+            errorCode != BiometricPrompt.ERROR_USER_CANCELED &&
+            errorCode != BiometricPrompt.ERROR_NEGATIVE_BUTTON &&
+            errorCode != BiometricPrompt.ERROR_CANCELED
+          ) {
+            android.widget.Toast.makeText(context, errString, android.widget.Toast.LENGTH_SHORT).show()
+          }
         }
         override fun onAuthenticationFailed() {
           super.onAuthenticationFailed()
@@ -280,7 +289,7 @@ data object SecureFolderGateScreen : Screen {
             runCatching {
               authenticatedCipher.doFinal("secure-folder-recovery".toByteArray())
             }.onSuccess {
-              viewModel.recoveredWithScreenLock()
+              if (backstack.lastOrNull() == SecureFolderGateScreen) viewModel.recoveredWithScreenLock()
             }
           }
         }

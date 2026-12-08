@@ -400,6 +400,13 @@ class WebDavClient(
       }
     val bodyLength = response.body.contentLength()
 
+    // A disc image needs many small random reads; discarding gigabytes per seek on a server that ignores Range stalls
+    // playback (upstream saw ANRs), so an ISO needs real byte ranges past its start (mpvRx 24ff86b5).
+    if (response.code == 200 && offset > 0L && isDiscImage(path.value)) {
+      response.close()
+      throw IOException("WebDAV ISO playback requires server support for HTTP byte ranges")
+    }
+
     // Some DAV servers ignore Range and reply 200 with the full body. Consuming up to the offset
     // keeps seeking functional there; slow for deep seeks, but strictly better than failing.
     if (response.code == 200 && bodyLength > offset) {
@@ -469,3 +476,5 @@ class WebDavClient(
       }
     }
 }
+
+internal fun isDiscImage(path: String): Boolean = path.substringBefore('?').endsWith(".iso", ignoreCase = true)
