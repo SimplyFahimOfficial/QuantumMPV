@@ -73,6 +73,7 @@ fun AppDropdownMenuItem(
   modifier: Modifier = Modifier,
   enabled: Boolean = true,
   leadingIcon: (@Composable () -> Unit)? = null,
+  trailingIcon: (@Composable () -> Unit)? = null,
 ) {
   val interactionSource = remember { MutableInteractionSource() }
   val pressed by interactionSource.collectIsPressedAsState()
@@ -89,6 +90,7 @@ fun AppDropdownMenuItem(
     onClick = onClick,
     enabled = enabled,
     leadingIcon = leadingIcon,
+    trailingIcon = trailingIcon,
     interactionSource = interactionSource,
     modifier =
       modifier

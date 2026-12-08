@@ -38,7 +38,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -81,6 +80,7 @@ import com.quantummpv.app.presentation.components.RemoteImage
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
 import com.quantummpv.app.presentation.components.AppDropdownMenu as DropdownMenu
+import com.quantummpv.app.presentation.components.AppDropdownMenuItem as DropdownMenuItem
 
 data class ResolutionOption(
   val label: String,
@@ -941,9 +941,9 @@ private fun ResolutionProfileDropdown(
         expanded = expanded,
         onDismissRequest = { expanded = false },
       ) {
-        resolutionOptions.forEach { option ->
+        resolutionOptions.forEachIndexed { index, option ->
           val isSelected = option == selectedResolution
-          DropdownMenuItem(
+          DropdownMenuItem(index = index, itemCount = resolutionOptions.size,
             text = {
               Row(
                 modifier = Modifier.fillMaxWidth(),

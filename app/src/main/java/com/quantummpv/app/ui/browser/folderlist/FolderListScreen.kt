@@ -1535,7 +1535,7 @@ private fun FolderItemWithMenu(
       expanded = menuOpen && !isInSelectionMode,
       onDismissRequest = { menuOpen = false },
     ) {
-      androidx.compose.material3.DropdownMenuItem(
+      com.quantummpv.app.presentation.components.AppDropdownMenuItem(index = 0, itemCount = 2,
         text = { Text(stringResource(if (isPinned) R.string.ui_unpin else R.string.ui_pin)) },
         leadingIcon = { Icon(Icons.RoundedFilled.PushPin, contentDescription = null) },
         onClick = {
@@ -1543,7 +1543,7 @@ private fun FolderItemWithMenu(
           onTogglePin()
         },
       )
-      androidx.compose.material3.DropdownMenuItem(
+      com.quantummpv.app.presentation.components.AppDropdownMenuItem(index = 1, itemCount = 2,
         text = { Text(stringResource(R.string.ui_select)) },
         leadingIcon = { Icon(Icons.RoundedFilled.CheckCircle, contentDescription = null) },
         onClick = {

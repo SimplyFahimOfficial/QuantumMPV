@@ -28,7 +28,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -82,6 +81,7 @@ import com.quantummpv.app.ui.utils.navigateTo
 import com.quantummpv.app.ui.utils.rememberTabNavigation
 import org.koin.compose.koinInject
 import com.quantummpv.app.presentation.components.AppDropdownMenu as DropdownMenu
+import com.quantummpv.app.presentation.components.AppDropdownMenuItem as DropdownMenuItem
 import com.quantummpv.app.ui.utils.NavigationBackHandler as BackHandler
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -278,7 +278,8 @@ fun NavidromeContent(
                     expanded = isSourceDropdownOpen,
                     onDismissRequest = { isSourceDropdownOpen = false },
                   ) {
-                    DropdownMenuItem(
+                    val sourceCount = if (jellyfinServers.isNotEmpty()) 3 else 2
+                    DropdownMenuItem(index = 0, itemCount = sourceCount,
                       text = {
                         Row(
                           verticalAlignment = Alignment.CenterVertically,
@@ -307,7 +308,7 @@ fun NavidromeContent(
                     )
 
                     if (jellyfinServers.isNotEmpty()) {
-                      DropdownMenuItem(
+                      DropdownMenuItem(index = 1, itemCount = sourceCount,
                         text = {
                           Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -341,7 +342,7 @@ fun NavidromeContent(
                       )
                     }
 
-                    DropdownMenuItem(
+                    DropdownMenuItem(index = sourceCount - 1, itemCount = sourceCount,
                       text = {
                         Row(
                           verticalAlignment = Alignment.CenterVertically,
@@ -376,7 +377,7 @@ fun NavidromeContent(
 
                     HorizontalDivider()
 
-                    DropdownMenuItem(
+                    DropdownMenuItem(index = 0, itemCount = 1,
                       text = { Text(stringResource(R.string.pref_media_servers_title)) },
                       leadingIcon = {
                         Icon(Icons.RoundedFilled.Settings, contentDescription = null)

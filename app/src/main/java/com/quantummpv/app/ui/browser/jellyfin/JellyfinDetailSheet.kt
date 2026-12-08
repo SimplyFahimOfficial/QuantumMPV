@@ -42,7 +42,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.IconButton
@@ -88,6 +87,7 @@ import com.quantummpv.app.ui.icons.Icons
 import com.quantummpv.app.ui.player.PlaybackSession
 import kotlin.math.roundToInt
 import com.quantummpv.app.presentation.components.AppDropdownMenu as DropdownMenu
+import com.quantummpv.app.presentation.components.AppDropdownMenuItem as DropdownMenuItem
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -662,14 +662,14 @@ fun JellyfinDetailSheet(
                 expanded = isDownloadMenuOpen,
                 onDismissRequest = { isDownloadMenuOpen = false },
               ) {
-                DropdownMenuItem(
+                DropdownMenuItem(index = 0, itemCount = 2,
                   text = { Text(stringResource(R.string.downloads_download_season)) },
                   onClick = {
                     isDownloadMenuOpen = false
                     onDownloadSeason?.invoke()
                   },
                 )
-                DropdownMenuItem(
+                DropdownMenuItem(index = 1, itemCount = 2,
                   text = { Text(stringResource(R.string.downloads_download_series)) },
                   onClick = {
                     isDownloadMenuOpen = false

@@ -20,8 +20,8 @@ import androidx.compose.ui.unit.dp
 import com.quantummpv.app.R
 import com.quantummpv.app.preferences.AppearancePreferences
 import com.quantummpv.app.preferences.ProfileSection
-import com.quantummpv.app.preferences.isShown
 import com.quantummpv.app.preferences.encode
+import com.quantummpv.app.preferences.isShown
 import com.quantummpv.app.preferences.move
 import com.quantummpv.app.preferences.parseProfileLayout
 import com.quantummpv.app.preferences.preference.collectAsState

@@ -47,5 +47,4 @@ class CueIndexTest {
     }
     assertEquals("", CueIndex(emptyList()).at(5))
   }
-
 }

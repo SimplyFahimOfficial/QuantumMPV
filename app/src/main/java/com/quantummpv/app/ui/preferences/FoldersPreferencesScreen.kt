@@ -31,7 +31,6 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -78,6 +77,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import org.koin.compose.koinInject
 import com.quantummpv.app.presentation.components.AppDropdownMenu as DropdownMenu
+import com.quantummpv.app.presentation.components.AppDropdownMenuItem as DropdownMenuItem
 
 @Serializable
 object FoldersPreferencesScreen : Screen {
@@ -607,15 +607,15 @@ private fun AddFolderDialog(
           )
         }
         DropdownMenu(expanded = showDropdown, onDismissRequest = { showDropdown = false }) {
-          DropdownMenuItem(text = { Text(stringResource(R.string.select_all)) }, onClick = {
+          DropdownMenuItem(index = 0, itemCount = 3, text = { Text(stringResource(R.string.select_all)) }, onClick = {
             selectionState = selectionState.selectAll(availableFolderPaths)
             showDropdown = false
           })
-          DropdownMenuItem(text = { Text(stringResource(R.string.invert_selection)) }, onClick = {
+          DropdownMenuItem(index = 1, itemCount = 3, text = { Text(stringResource(R.string.invert_selection)) }, onClick = {
             selectionState = selectionState.invertSelection(availableFolderPaths)
             showDropdown = false
           })
-          DropdownMenuItem(text = { Text(stringResource(R.string.deselect_all)) }, onClick = {
+          DropdownMenuItem(index = 2, itemCount = 3, text = { Text(stringResource(R.string.deselect_all)) }, onClick = {
             selectionState = selectionState.clear()
             showDropdown = false
           })

@@ -26,7 +26,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.IconButton
@@ -82,6 +81,7 @@ import org.koin.compose.koinInject
 import java.io.File
 import kotlin.math.roundToInt
 import com.quantummpv.app.presentation.components.AppDropdownMenu as DropdownMenu
+import com.quantummpv.app.presentation.components.AppDropdownMenuItem as DropdownMenuItem
 
 /**
  * The unlocked Secure Folder: supports List and Grid layouts (reusing [VideoCard] from video list),
@@ -291,7 +291,7 @@ data object SecureFolderScreen : Screen {
                   )
                 }
                 DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                  DropdownMenuItem(
+                  DropdownMenuItem(index = 0, itemCount = 4,
                     text = {
                       Text(
                         if (isEntryPointHidden) {
@@ -318,7 +318,7 @@ data object SecureFolderScreen : Screen {
                       menuExpanded = false
                     },
                   )
-                  DropdownMenuItem(
+                  DropdownMenuItem(index = 1, itemCount = 4,
                     text = { Text(stringResource(R.string.secure_folder_change_pin)) },
                     leadingIcon = { Icon(Icons.RoundedFilled.Lock, contentDescription = null) },
                     onClick = {
@@ -326,7 +326,7 @@ data object SecureFolderScreen : Screen {
                       menuExpanded = false
                     },
                   )
-                  DropdownMenuItem(
+                  DropdownMenuItem(index = 2, itemCount = 4,
                     text = { Text(stringResource(R.string.secure_folder_change_security_question)) },
                     leadingIcon = { Icon(Icons.RoundedFilled.HelpOutline, contentDescription = null) },
                     onClick = {
@@ -334,7 +334,7 @@ data object SecureFolderScreen : Screen {
                       menuExpanded = false
                     },
                   )
-                  DropdownMenuItem(
+                  DropdownMenuItem(index = 3, itemCount = 4,
                     text = {
                       Text(
                         if (viewModel.isBiometricEnabled()) {

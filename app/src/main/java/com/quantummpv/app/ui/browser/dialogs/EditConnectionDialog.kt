@@ -22,7 +22,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenu
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
@@ -46,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.quantummpv.app.domain.network.NetworkConnection
 import com.quantummpv.app.domain.network.NetworkProtocol
+import com.quantummpv.app.presentation.components.AppDropdownMenuItem as DropdownMenuItem
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -156,11 +156,13 @@ fun EditConnectionSheet(
                   .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
             )
             ExposedDropdownMenu(
+              shape = com.quantummpv.app.ui.theme.AppShapeScale.largeIncreased,
+              containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
               expanded = protocolMenuExpanded,
               onDismissRequest = { protocolMenuExpanded = false },
             ) {
-              NetworkProtocol.entries.forEach { proto ->
-                DropdownMenuItem(
+              NetworkProtocol.entries.forEachIndexed { index, proto ->
+                DropdownMenuItem(index = index, itemCount = NetworkProtocol.entries.size,
                   text = { Text(proto.displayName) },
                   onClick = {
                     protocol = proto

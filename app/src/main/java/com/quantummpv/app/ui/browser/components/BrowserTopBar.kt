@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -57,6 +56,7 @@ import com.quantummpv.app.ui.theme.DarkMode
 import com.quantummpv.app.ui.theme.LocalThemeReveal
 import org.koin.compose.koinInject
 import com.quantummpv.app.presentation.components.AppDropdownMenu as DropdownMenu
+import com.quantummpv.app.presentation.components.AppDropdownMenuItem as DropdownMenuItem
 
 /**
  * Unified top bar for browser screens that switches between normal and selection modes
@@ -430,8 +430,9 @@ private fun SelectionTopBar(
           expanded = showDropdown,
           onDismissRequest = { showDropdown = false },
         ) {
+            val actionCount = listOfNotNull(onSelectAll, onInvertSelection, onDeselectAll).size
           if (onSelectAll != null) {
-            DropdownMenuItem(
+            DropdownMenuItem(index = 0, itemCount = actionCount,
               text = { Text(stringResource(R.string.select_all)) },
               onClick = {
                 onSelectAll()
@@ -440,7 +441,7 @@ private fun SelectionTopBar(
             )
           }
           if (onInvertSelection != null) {
-            DropdownMenuItem(
+            DropdownMenuItem(index = if (onSelectAll != null) 1 else 0, itemCount = actionCount,
               text = { Text(stringResource(R.string.invert_selection)) },
               onClick = {
                 onInvertSelection()
@@ -449,7 +450,7 @@ private fun SelectionTopBar(
             )
           }
           if (onDeselectAll != null) {
-            DropdownMenuItem(
+            DropdownMenuItem(index = actionCount - 1, itemCount = actionCount,
               text = { Text(stringResource(R.string.deselect_all)) },
               onClick = {
                 onDeselectAll()

@@ -46,7 +46,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FloatingActionButtonMenu
@@ -153,6 +152,7 @@ import org.koin.compose.koinInject
 import kotlin.math.floor
 import kotlin.math.sqrt
 import com.quantummpv.app.presentation.components.AppDropdownMenu as DropdownMenu
+import com.quantummpv.app.presentation.components.AppDropdownMenuItem as DropdownMenuItem
 import com.quantummpv.app.ui.utils.NavigationBackHandler as BackHandler
 
 private fun MusicSong.toVideo(): Video {
@@ -608,7 +608,8 @@ fun MusicLibraryContent(
                         expanded = isSourceDropdownOpen,
                         onDismissRequest = { isSourceDropdownOpen = false },
                       ) {
-                        DropdownMenuItem(
+                        val sourceCount = 1 + (if (hasJellyfinMusicLibrary) 1 else 0) + (if (hasNavidromeServer) 1 else 0)
+                        DropdownMenuItem(index = 0, itemCount = sourceCount,
                           text = {
                             Row(
                               verticalAlignment = Alignment.CenterVertically,
@@ -637,7 +638,7 @@ fun MusicLibraryContent(
                         )
 
                         if (hasJellyfinMusicLibrary) {
-                          DropdownMenuItem(
+                          DropdownMenuItem(index = 1, itemCount = sourceCount,
                             text = {
                               Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -672,7 +673,7 @@ fun MusicLibraryContent(
                         }
 
                         if (hasNavidromeServer) {
-                          DropdownMenuItem(
+                          DropdownMenuItem(index = sourceCount - 1, itemCount = sourceCount,
                             text = {
                               Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -708,7 +709,7 @@ fun MusicLibraryContent(
 
                         HorizontalDivider()
 
-                        DropdownMenuItem(
+                        DropdownMenuItem(index = 0, itemCount = 1,
                           text = { Text(stringResource(R.string.pref_media_servers_title)) },
                           leadingIcon = {
                             Icon(Icons.RoundedFilled.Settings, contentDescription = null)
