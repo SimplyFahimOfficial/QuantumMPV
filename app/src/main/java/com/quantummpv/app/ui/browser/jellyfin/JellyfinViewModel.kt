@@ -294,7 +294,12 @@ class JellyfinViewModel(
         val musicResult = musicDeferred.await()
         val heroResult = heroDeferred.await()
         // Only studios with a picture make a useful row.
-        val studios = studiosDeferred.await().getOrDefault(emptyList()).filter { !it.primaryImageTag.isNullOrBlank() }
+        val studios =
+          studiosDeferred
+            .await()
+            .onFailure { Log.w("JellyfinViewModel", "Studios unavailable; the row is hidden: ${it.javaClass.simpleName}") }
+            .getOrDefault(emptyList())
+            .filter { !it.primaryImageTag.isNullOrBlank() }
 
         val libs = sortJellyfinLibraries(libsResult.getOrDefault(emptyList()))
         val resumeRaw = resumeResult.getOrDefault(emptyList())

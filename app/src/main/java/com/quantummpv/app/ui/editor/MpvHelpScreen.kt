@@ -132,9 +132,9 @@ data class MpvHelpScreen(
           HelpEntryKind.PROPERTY -> entry.name
           HelpEntryKind.JS_API -> entry.signature.substringBefore("(") + "()"
         }
-      SafeClipboard.copyPlainText(context, "mpv_help", text, showToast = false)
+      val copy = SafeClipboard.copyPlainText(context, "mpv_help", text, showToast = false)
       // Android 13+ shows the copied text itself.
-      if (SafeClipboard.needsOwnConfirmation(truncated = false)) {
+      if (SafeClipboard.needsOwnConfirmation(copy.truncated)) {
         Toast.makeText(context, context.getString(R.string.toast_copied_value, text), Toast.LENGTH_SHORT).show()
       }
     }
