@@ -22,6 +22,13 @@ class AudioPreferences(
   val pickerPath = preferenceStore.getString("audio_picker_path")
   val audioPitchCorrection = preferenceStore.getBoolean("audio_pitch_correction", true)
   val audioChannels = preferenceStore.getEnum("audio_channels", AudioChannels.AutoSafe)
+  val audioOutput = preferenceStore.getEnum("audio_output", AudioOutput.Auto)
+  val audioPassthrough = preferenceStore.getEnum("audio_passthrough", AudioPassthrough.Off)
+
+  /** Do not override a config-owned passthrough policy just to select an app-owned output. */
+  fun mpvAudioOutput(): String =
+    (if (MpvConfigOverridePolicy.isOwnedByMpvConf("audio-spdif")) AudioPassthrough.Off else audioPassthrough.get())
+      .audioOutput(audioOutput.get())
   val volumeBoostCap = preferenceStore.getInt("audio_volume_boost_cap", 30)
 
   // Mix with other apps instead of taking audio focus (mpvRx fd7e000ff). Off by default.
@@ -32,6 +39,9 @@ class AudioPreferences(
   val audioBackgroundPlayback = preferenceStore.getBoolean("audio_player_background_playback", false)
   val volumeNormalization = preferenceStore.getBoolean("audio_volume_normalization", false)
   val drcEnabled = preferenceStore.getBoolean("audio_drc_enabled", false)
+
+  /** Stereo widening for two-channel sources. Off by default. */
+  val spatialAudio = preferenceStore.getBoolean("audio_spatial_audio", false)
   val autoEqProfile = preferenceStore.getString("audio_autoeq_profile", "")
   val autoEqEnabled = preferenceStore.getBoolean("audio_autoeq_enabled", true)
   val eqTargetInEar = preferenceStore.getBoolean("audio_eq_target_in_ear", false)

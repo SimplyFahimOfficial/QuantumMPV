@@ -97,6 +97,7 @@ import com.quantummpv.app.preferences.AudioPreferences
 import com.quantummpv.app.preferences.BrowserPreferences
 import com.quantummpv.app.preferences.DecoderPreferences
 import com.quantummpv.app.preferences.GesturePreferences
+import com.quantummpv.app.preferences.MpvConfigControlledFeatures
 import com.quantummpv.app.preferences.MpvConfigOverridePolicy
 import com.quantummpv.app.preferences.PlayerPreferences
 import com.quantummpv.app.preferences.SubtitlesPreferences
@@ -332,6 +333,9 @@ class PlayerActivity :
    * For network streams, this includes a hash of the URI to ensure uniqueness.
    */
   private var mediaIdentifier = ""
+
+  /** The load whose audio track the restore decided, so the automatic correction leaves it alone. */
+  @Volatile private var manualAudioRestoredGeneration = 0L
   private var legacyMediaIdentifier: String? = null
 
   /**
@@ -349,6 +353,14 @@ class PlayerActivity :
    */
   @Volatile
   private var activeSaveMediaIdentifier: String = ""
+
+  /** Load generation of [activeSaveMediaIdentifier], re-pointed together with it. */
+  @Volatile
+  private var activeSaveGeneration = 0L
+
+  /** Attached while the next file was still opening: nothing is saved until it loads. */
+  @Volatile
+  private var awaitingAttachedLoad = false
 
   private var pendingBackgroundPlaybackStart = false
   private var lastLockedControlsBackPressAtMs = 0L
@@ -454,6 +466,11 @@ class PlayerActivity :
   private var periodicProgressSaveJob: Job? = null
   private var wasPlayingBeforePause = false // Track if video was playing before pause
   private var resumeAfterUnlockJob: Job? = null
+  private var rendererAfterUnlockJob: Job? = null
+
+  // LifecycleRegistry can publish STARTED only after onStart returns, which is too late for the
+  // checks onStart itself makes.
+  private var playbackActivityStarted = false
   private var jellyfinSessionReporter: JellyfinSessionReporter? = null
   private var jellyfinProgressJob: Job? = null
   private val screenUnlockPlaybackController = ScreenUnlockPlaybackController()
@@ -463,6 +480,7 @@ class PlayerActivity :
   private var deferredMpvAssetSyncJob: Job? = null
   private var systemBarsAutoHideJob: Job? = null
   private var videoParamRefreshJob: Job? = null
+  private var subtitleAutoloadJob: Job? = null
   private var mediaLoadJob: Job? = null
   private var playbackLoadRetryJob: Job? = null
   private var playbackLoadWatchdogJob: Job? = null
@@ -675,6 +693,8 @@ class PlayerActivity :
     setupPlayerGlass()
     setupPlayerControls()
     setupVideoTransformObserver()
+    setupDirectOutputVideoRect()
+    setupMotionInterpolationObserver()
     setupAudioPlayerViewObserver()
     setupMediaSession()
     observePlaybackSessionQueue()
@@ -1068,13 +1088,13 @@ class PlayerActivity :
 
   /** Evaluates the glass policy now and again whenever one of its inputs changes. */
   private fun setupPlayerGlass() {
-    osdOverlay.setEnabled(DolbyVisionDirect.isEnabled(decoderPreferences))
+    osdOverlay.setEnabled(DolbyVisionDirect.usesDirectOutput(decoderPreferences))
     glassRenderer.update()
     lifecycleScope.launch {
       // Direct Dolby Vision and glass both want the video Surface, and the policy lets only one have it, so the
       // overlay is decided first and the renderer re-evaluated after.
-      decoderPreferences.dolbyVisionDirect.changes().distinctUntilChanged().collect {
-        osdOverlay.setEnabled(DolbyVisionDirect.isEnabled(decoderPreferences))
+      combine(decoderPreferences.dolbyVisionDirect.changes(), decoderPreferences.mediaCodecEmbed.changes()) { _, _ -> }.collect {
+        osdOverlay.setEnabled(DolbyVisionDirect.usesDirectOutput(decoderPreferences))
         glassRenderer.update()
       }
     }
@@ -1190,12 +1210,14 @@ class PlayerActivity :
     binding.ambientBackground.visibility = if (active) View.VISIBLE else View.GONE
     if (active) {
       updateVideoAmbientPlayerBounds()
-    } else {
+    } else if (directOutputPlacement == null) {
       restoreFullSizePlayerBounds()
     }
   }
 
   private fun updateVideoAmbientPlayerBounds() {
+    // Direct output places the video view itself; the two must not fight over its size.
+    if (directOutputPlacement != null) return
     if (!isVideoAmbientPresentationActive || binding.player.visibility != View.VISIBLE) return
     val containerWidth = binding.root.width
     val containerHeight = binding.root.height
@@ -1234,6 +1256,120 @@ class PlayerActivity :
     return if (fitted > 1 && (container - fitted) % 2 != 0) fitted - 1 else fitted
   }
 
+  /**
+   * MediaCodec stretches every frame over its whole Surface, so on direct output the video only has
+   * mpv's aspect and crop once the video view covers `android-video-rect` (mpvRx 0bdd6f33). The
+   * property is unavailable on every GPU output, which gives the view its full size back.
+   */
+  private fun applyDirectOutputVideoRect(value: String?) {
+    val placement = MpvVideoRect.parse(value)?.placementIn(binding.root.width, binding.root.height)
+    if (placement == directOutputPlacement) return
+    directOutputPlacement = placement
+    player.directOutputViewport = placement?.let { binding.root.width to binding.root.height }
+    if (placement == null) {
+      restoreFullSizePlayerBounds()
+      if (isVideoAmbientPresentationActive) updateVideoAmbientPlayerBounds()
+      return
+    }
+    val params = binding.player.layoutParams as ConstraintLayout.LayoutParams
+    params.width = placement.width
+    params.height = placement.height
+    // Absolute left/top anchors retain asymmetric crop/pan and offscreen coordinates in RTL too.
+    params.startToStart = ConstraintLayout.LayoutParams.UNSET
+    params.endToEnd = ConstraintLayout.LayoutParams.UNSET
+    params.bottomToBottom = ConstraintLayout.LayoutParams.UNSET
+    params.leftToLeft = ConstraintLayout.LayoutParams.PARENT_ID
+    params.topToTop = ConstraintLayout.LayoutParams.PARENT_ID
+    params.leftMargin = placement.left
+    params.topMargin = placement.top
+    binding.player.layoutParams = params
+  }
+
+  private var directOutputPlacement: MpvVideoRect.Placement? = null
+
+  /**
+   * mpv cannot take screenshots while MediaCodec draws straight to the Surface (MediaCodec embed, a
+   * Dolby Vision track on direct output), so this copies the frame MediaCodec last queued, at
+   * [width] x [height] (mpvRx 823afc1d). With [includeSubtitles] the overlay over the picture is
+   * drawn on top. Null when the Surface could not be copied.
+   */
+  internal suspend fun captureDirectOutputFrame(
+    width: Int,
+    height: Int,
+    includeSubtitles: Boolean,
+  ): Bitmap? {
+    if (width <= 0 || height <= 0 || !binding.player.holder.surface.isValid) return null
+    // An 8K frame is about 130 MB: a device that cannot hold it gets no screenshot instead of a crash.
+    val frame = allocateFrame(width, height) ?: return null
+    if (!copyPixels(binding.player, frame)) {
+      frame.recycle()
+      return null
+    }
+    val overlay = osdOverlay.liveView?.takeIf { includeSubtitles && it.width > 0 && it.height > 0 } ?: return frame
+    val layer = allocateFrame(overlay.width, overlay.height) ?: return frame
+    try {
+      if (!copyPixels(overlay, layer)) {
+        frame.recycle()
+        return null
+      }
+      // The overlay covers the whole player; only the part over the video view belongs to the picture.
+      run {
+        val picture = android.graphics.Rect(binding.player.left, binding.player.top, binding.player.right, binding.player.bottom)
+        android.graphics.Canvas(frame).drawBitmap(
+          layer,
+          picture,
+          android.graphics.Rect(0, 0, width, height),
+          android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG),
+        )
+      }
+    } finally {
+      layer.recycle()
+    }
+    return frame
+  }
+
+  private fun allocateFrame(
+    width: Int,
+    height: Int,
+  ): Bitmap? =
+    try {
+      Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    } catch (_: OutOfMemoryError) {
+      null
+    }
+
+  private suspend fun copyPixels(
+    source: android.view.SurfaceView,
+    target: Bitmap,
+  ): Boolean =
+    kotlin.coroutines.suspendCoroutine { continuation ->
+      try {
+        android.view.PixelCopy.request(
+          source,
+          target,
+          { result -> continuation.resumeWith(Result.success(result == android.view.PixelCopy.SUCCESS)) },
+          android.os.Handler(android.os.Looper.getMainLooper()),
+        )
+      } catch (_: IllegalArgumentException) {
+        continuation.resumeWith(Result.success(false))
+      }
+    }
+
+  private fun setupDirectOutputVideoRect() {
+    binding.root.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+      if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop) {
+        // A resized viewport must reach mpv before it can recalculate the rectangle.
+        if (directOutputPlacement != null) player.directOutputViewport = (right - left) to (bottom - top)
+        applyDirectOutputVideoRect(PlaybackSession.propString[MediaCodecEmbed.VIDEO_RECT_PROPERTY].value)
+      }
+    }
+    lifecycleScope.launch {
+      repeatOnLifecycle(Lifecycle.State.STARTED) {
+        PlaybackSession.propString[MediaCodecEmbed.VIDEO_RECT_PROPERTY].collect(::applyDirectOutputVideoRect)
+      }
+    }
+  }
+
   private fun restoreFullSizePlayerBounds() {
     val params = binding.player.layoutParams as ConstraintLayout.LayoutParams
     if (params.width == ViewGroup.LayoutParams.MATCH_PARENT &&
@@ -1243,6 +1379,13 @@ class PlayerActivity :
     }
     params.width = ViewGroup.LayoutParams.MATCH_PARENT
     params.height = ViewGroup.LayoutParams.MATCH_PARENT
+    params.startToStart = ConstraintLayout.LayoutParams.PARENT_ID
+    params.endToEnd = ConstraintLayout.LayoutParams.PARENT_ID
+    params.topToTop = ConstraintLayout.LayoutParams.PARENT_ID
+    params.bottomToBottom = ConstraintLayout.LayoutParams.PARENT_ID
+    params.leftToLeft = ConstraintLayout.LayoutParams.UNSET
+    params.leftMargin = 0
+    params.topMargin = 0
     binding.player.layoutParams = params
   }
 
@@ -1257,6 +1400,18 @@ class PlayerActivity :
         ?.contains("secondary-sub-margin-x")
         ?.also { secondarySubMarginXSupported = it }
       ?: false
+
+  /** Motion interpolation changes the rate the display should run at, so renegotiate it. */
+  private fun setupMotionInterpolationObserver() {
+    if (!MotionInterpolation.isBuildSupported) return
+    lifecycleScope.launch {
+      repeatOnLifecycle(Lifecycle.State.STARTED) {
+        viewModel.motionInterpolation.state.collect {
+          if (mpvInitialized && !player.isExiting && !isFinishing) player.applyFrameRate()
+        }
+      }
+    }
+  }
 
   private fun setupVideoTransformObserver() {
     lifecycleScope.launch {
@@ -1289,7 +1444,7 @@ class PlayerActivity :
 
             // The overlay Surface is a sibling of the zoomed video view, so its subtitles already keep their
             // window-relative size and position; compensating would shrink and shift them.
-            val subtitlesOnOverlay = DolbyVisionDirect.isEnabled(decoderPreferences)
+            val subtitlesOnOverlay = DolbyVisionDirect.usesDirectOutput(decoderPreferences)
             if (scaleByWindow && !subtitlesOnOverlay && (scale != 1f || panX != 0f || panY != 0f)) {
               val compensatedSubScale = (baseSubScale / scale).coerceIn(0.05f, 10f)
               val compensatedSecondarySubScale = (baseSecondarySubScale / scale).coerceIn(0.05f, 10f)
@@ -1469,10 +1624,8 @@ class PlayerActivity :
       return true
     }
     if (holdsAudioFocus) return true
-    if (audioFocusRequestActive) {
-      playbackDelayedForAudioFocus = true
-      return false
-    }
+    // Every caller is about to play. Asking again also takes focus back from an app that only
+    // borrowed it, so playing here pauses the other app; a call still makes it wait (mpvRx 56a7deff).
     val req = audioFocusRequest ?: return false
     val result = audioManager.requestAudioFocus(req)
     return when (result) {
@@ -1650,6 +1803,7 @@ class PlayerActivity :
     player.onSurfaceReady = null
     glassRenderer.release()
     osdOverlay.release()
+    subtitleAutoloadJob?.cancel()
     videoParamRefreshJob?.cancel()
     backgroundServiceSyncJob?.cancel()
     backgroundHandoffJob?.cancel()
@@ -1659,10 +1813,11 @@ class PlayerActivity :
     cancelPlaybackLoadRecovery()
     eofAdvanceJob?.cancel()
     resumeAfterUnlockJob?.cancel()
+    rendererAfterUnlockJob?.cancel()
     runCatching { PlaybackSession.removeObserver(playerObserver) }
       .onFailure { e -> Log.e(TAG, "Error removing MPV observer", e) }
 
-    runCatching { player.releaseSurface() }
+    runCatching { player.releaseSurface(teardown = ownsPlaybackSession && !keepBackgroundPlaybackAlive) }
       .onFailure { e -> Log.e(TAG, "Error releasing MPV surface", e) }
 
     if (!ownsPlaybackSession) {
@@ -1675,7 +1830,7 @@ class PlayerActivity :
       MediaPlaybackService.prepareForMpvShutdown()
       if (!pipDismissalCommitted) {
         endBackgroundPlayback()
-        PlaybackSession.stop(clearQueue = true)
+        PlaybackSession.stopAsync(clearQueue = true)
       }
     } else {
       PlaybackSession.markBackground()
@@ -1916,6 +2071,8 @@ class PlayerActivity :
   }
 
   override fun onStop() {
+    playbackActivityStarted = false
+    rendererAfterUnlockJob?.cancel()
     if (viewModelHostAttached) viewModel.setAmbientLifecycleActive(false)
     if (isVideoAmbientPresentationActive) setVideoAmbientPresentationActive(false)
     if (!ownsPlaybackSession()) {
@@ -2047,8 +2204,10 @@ class PlayerActivity :
 
   override fun onStart() {
     super.onStart()
+    playbackActivityStarted = true
     if (!mpvInitialized || !ownsPlaybackSession()) return
     MediaPlaybackService.activityForeground = true
+    if (::pipHelper.isInitialized) pipHelper.onStart()
 
     runCatching {
       setupWindowFlags()
@@ -2345,6 +2504,17 @@ class PlayerActivity :
 
     fileName = currentItem.title?.takeIf { it.isNotBlank() } ?: getFileNameFromUri(Uri.parse(currentItem.originalUri))
     mediaIdentifier = currentItem.stableId
+    // No FILE_LOADED reaches a screen that attaches late, so point saves at the loaded file here.
+    val saveTarget =
+      attachedSaveTarget(
+        phase = sessionState.phase,
+        generation = sessionState.generation,
+        loaded = PlaybackSession.isLoadedGeneration(sessionState.generation),
+        identifier = currentItem.stableId,
+      )
+    activeSaveMediaIdentifier = saveTarget?.identifier.orEmpty()
+    activeSaveGeneration = saveTarget?.generation ?: 0L
+    awaitingAttachedLoad = saveTarget == null
     currentPlayableUri = currentItem.playableUri
     isReady = sessionState.phase == PlaybackPhase.READY || sessionState.phase == PlaybackPhase.BACKGROUND
     player.isExiting = false
@@ -3342,10 +3512,40 @@ class PlayerActivity :
   }
 
   private fun restoreForegroundVideoAndAmbientIfUnlocked(): Boolean {
-    if (!mpvInitialized || !ownsPlaybackSession() || isDeviceScreenOffOrLocked()) return false
+    if (!mpvInitialized || !ownsPlaybackSession() || isFinishing || isDestroyed) return false
+    if (isDeviceScreenOffOrLocked()) {
+      scheduleRendererRecoveryAfterUnlock()
+      return false
+    }
     enableVideoAfterBackground()
     viewModel.setAmbientLifecycleActive(true)
     return true
+  }
+
+  /**
+   * Picture-in-picture returns to STARTED without onResume or window focus, and some devices send
+   * the unlock broadcast before the keyguard reports unlocked, so the video would stay disabled.
+   * While the screen is on and this screen is started, look again for a few seconds (mpvRx ef3f8f9e).
+   */
+  private fun scheduleRendererRecoveryAfterUnlock() {
+    val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
+    if (!playbackActivityStarted || !powerManager.isInteractive || rendererAfterUnlockJob?.isActive == true) return
+    rendererAfterUnlockJob =
+      lifecycleScope.launch {
+        repeat(50) {
+          delay(100)
+          if (!mpvInitialized || !ownsPlaybackSession() || isFinishing || isDestroyed ||
+            !playbackActivityStarted || !powerManager.isInteractive
+          ) {
+            return@launch
+          }
+          if (!isDeviceScreenOffOrLocked()) {
+            restoreForegroundVideoAndAmbientIfUnlocked()
+            resumePlaybackAfterScreenUnlockIfNeeded()
+            return@launch
+          }
+        }
+      }
   }
 
   private fun rememberResumeAfterUnlockBeforeForcedPause() {
@@ -3952,11 +4152,23 @@ class PlayerActivity :
   }
 
   /**
+   * Every start of playback on this screen takes audio focus so other apps pause, including a new
+   * file that starts on its own after an earlier pause released focus. If Android refuses (a call),
+   * playback pauses and resumes when focus comes back. The service owns focus while detached.
+   */
+  private fun ensureAudioFocusWhilePlaying() {
+    if (audioPreferences.ignoreAudioFocus.get() || holdsAudioFocus || audioFocusRequest == null) return
+    if (!MediaPlaybackService.activityForeground || !ownsPlaybackSession() || isFinishing || isDestroyed) return
+    if (!requestAudioFocus()) PlaybackSession.setPropertyBoolean("pause", true)
+  }
+
+  /**
    * Handles pause state changes by managing screen-on flag and MediaSession state.
    *
    * @param isPaused true if playback is paused, false if playing
    */
   private fun handlePauseStateChange(isPaused: Boolean) {
+    if (!isPaused) ensureAudioFocusWhilePlaying()
     updatePeriodicProgressSave(isPlaying = !isPaused)
     if (isPaused) {
       // Only clear keep-screen-on if the preference is NOT enabled
@@ -3996,7 +4208,8 @@ class PlayerActivity :
     // A dropped network stream can drain the demuxer and flip eof-reached mid-file. Only a
     // position at (or within a couple of seconds of) the known duration is a real end.
     val durationSecs = viewModel.duration ?: 0
-    val positionSecs = viewModel.pos ?: 0
+    // The view model's position lags the native one by a poll; a scrub released at the end is a real end (mpvRx 1fccb345).
+    val positionSecs = maxOf(viewModel.pos ?: 0, PlaybackSession.propInt["time-pos"].value ?: 0)
     if (durationSecs > 0 && positionSecs < durationSecs - 2) return
     if (fileName.isNotBlank()) saveVideoPlaybackState(fileName, immediate = true)
 
@@ -4283,12 +4496,36 @@ class PlayerActivity :
   }
 
   /**
+   * Adopts the file mpv confirmed as loaded when it is not the one this screen last saw. The queue
+   * collector only runs while the screen is STARTED, so a queue that advances in the background
+   * would otherwise restore, and later save, the new file's state under the previous file's
+   * identifier (mpvRx ef3f8f9e).
+   */
+  private fun syncLoadedPlaybackItem(loadGeneration: Long) {
+    val session = PlaybackSession.state.value
+    val item = session.currentItem ?: return
+    if (session.generation != loadGeneration || item.stableId == mediaIdentifier) return
+    val queue = PlaybackSession.queue.value
+    syncPlaylistFromSession(queue)
+    if (queue.currentItem?.stableId == item.stableId && queue.currentIndex >= 0) playlistIndex = queue.currentIndex
+    fileName = item.title?.takeIf { it.isNotBlank() } ?: getFileNameFromUri(Uri.parse(item.originalUri))
+    legacyMediaIdentifier = PlaybackIdentity.forUri(item.originalUri)
+    mediaIdentifier = item.stableId
+    currentPlayableUri = item.playableUri
+  }
+
+  /**
    * Handles the file loaded event from MPV.
    * Initializes playback state, loads saved playback data, restores custom settings,
    * applies user preferences, and sets up metadata and media session.
    */
   private fun handleFileLoaded(loadGeneration: Long) {
     if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return
+    // A nested-folder scan for the previous file must not keep listing network folders (mpvRx 4937ad50).
+    subtitleAutoloadJob?.cancel()
+    syncLoadedPlaybackItem(loadGeneration)
+    // Whether the GPU supports the motion core is only known once a video output exists.
+    viewModel.motionInterpolation.refresh()
     val positionRestoreOverride = PlaybackSession.positionRestoreOverride(loadGeneration)
     val initialPositionApplied = PlaybackSession.wasInitialPositionApplied(loadGeneration)
     if (!initialPositionApplied) {
@@ -4328,10 +4565,12 @@ class PlayerActivity :
     val loadedIntent = Intent(intent)
     val loadedPlaylistIndex = playlistIndex
     val loadedPlaylist = playlist.toList()
+    awaitingAttachedLoad = false
     if (loadedMediaIdentifier.isNotBlank()) {
       // MPV has confirmed that the incoming file is active, so subsequent lifecycle saves must
       // target it even while its database-backed resume position is still being restored.
       activeSaveMediaIdentifier = loadedMediaIdentifier
+      activeSaveGeneration = loadGeneration
     }
     currentUri?.let { viewModel.calculateVideoHash(it) }
 
@@ -4370,7 +4609,13 @@ class PlayerActivity :
         if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return@launch
 
         // Apply track selection logic (defaults only apply when no saved state)
-        trackSelector.onFileLoaded(hasState, loadGeneration)
+        trackSelector.onFileLoaded(
+          hasState,
+          loadGeneration,
+          audioDecided =
+            manualAudioRestoredGeneration == loadGeneration ||
+              ManualAudioSelectionTracker.hasMarkForGeneration(loadedMediaIdentifier, loadGeneration),
+        )
 
         // Apply default zoom only if there's no saved state
         if (!hasState) {
@@ -4383,6 +4628,14 @@ class PlayerActivity :
         }
       } finally {
         PlaybackSession.completePositionRestore(loadGeneration)
+      }
+      // After playback starts, so probing companion filenames never delays it.
+      try {
+        ExternalAudioDiscovery.autoload(this@PlayerActivity, loadGeneration)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        Log.e(TAG, "Companion audio discovery failed", e)
       }
     }
 
@@ -4459,7 +4712,7 @@ class PlayerActivity :
       subtitlesPreferences.autoEnableSubtitles.get() &&
       subtitlesPreferences.autoloadMatchingSubtitles.get()
     ) {
-      lifecycleScope.launch {
+      subtitleAutoloadJob = lifecycleScope.launch {
         if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return@launch
         // For network files played via proxy (SMB/WebDAV/FTP), use the original network file path
         val networkFilePath = loadedIntent.getStringExtra("network_file_path")
@@ -4698,6 +4951,7 @@ class PlayerActivity :
     PlaybackSession.setPropertyInt("sub-border-size", borderSize)
     PlaybackSession.setPropertyInt("sub-outline-size", borderSize)
     PlaybackSession.setPropertyInt("sub-shadow-offset", shadowOffset)
+    PlaybackSession.setPropertyInt("sub-back-radius", subtitlesPreferences.backgroundRadius.get())
     PlaybackSession.setPropertyString("sub-color", textColor)
     PlaybackSession.setPropertyString("sub-border-color", borderColor)
     PlaybackSession.setPropertyString("sub-back-color", backgroundColor)
@@ -4816,6 +5070,7 @@ class PlayerActivity :
     // Use the save-specific identifier so a save fired mid-transition (when mediaIdentifier
     // already points at the incoming item but MPV still reports the outgoing item's position)
     // is written under the correct video's record.
+    if (awaitingAttachedLoad) return null
     val saveIdentifier = activeSaveMediaIdentifier.ifBlank { mediaIdentifier }
     if (saveIdentifier.isBlank()) return null
 
@@ -4838,8 +5093,11 @@ class PlayerActivity :
       subVisibility = SubtitleVisibility.userValue(),
       sidKey = TrackKeys.currentKey("sub", viewModel::subtitleSourceFor),
       secondarySidKey = TrackKeys.currentKey("sub2", viewModel::subtitleSourceFor),
-      aidKey = TrackKeys.currentKey("audio"),
+      aidKey = TrackKeys.currentKey("audio") { path -> ExternalAudioSources.uriFor(activeSaveGeneration, path) },
       mediaLocation = verifiedLocalLocation(saveIdentifier),
+      manualAid = manualAidToSave(saveIdentifier, activeSaveGeneration),
+      // Only the list of the load being saved; during a transition that is still the outgoing one.
+      externalAudio = viewModel.externalAudioTracksFor(activeSaveGeneration)?.joinToString("|"),
     )
   }
 
@@ -4927,7 +5185,11 @@ class PlayerActivity :
           }
         }
       }
-      applyPlaybackState(state, restoreAudioTrack = positionRestoreOverride == null)
+      // A yt-dlp audio pick reloads the item; the track that reload selected is the user's pick.
+      if (ManualAudioSelectionTracker.resolveReloadPending(identifier, getTrackSelectionId("aid"), loadGeneration)) {
+        manualAudioRestoredGeneration = loadGeneration
+      }
+      applyPlaybackState(state, loadGeneration)
 
       if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return@runCatching false
 
@@ -4953,7 +5215,7 @@ class PlayerActivity :
    */
   private suspend fun applyPlaybackState(
     state: PlaybackStateEntity?,
-    restoreAudioTrack: Boolean,
+    loadGeneration: Long,
   ) {
     if (state == null) return
 
@@ -4976,11 +5238,11 @@ class PlayerActivity :
     // protected from automatic selection but never forces subtitles visible on its own.
     val generation = PlaybackSession.state.value.generation
     val subtitleTracks = TrackKeys.tracks("sub", viewModel::subtitleSourceFor)
-    restoredTrackId(state.sidKey, state.sid, subtitleTracks)?.let { sid ->
+    TrackKeys.restoredId(state.sidKey, state.sid, subtitleTracks)?.let { sid ->
       setTrackSelectionId("sid", sid, source = SubtitleSelectionSource.RESTORED, generation = generation)
       Log.d(TAG, "Restored primary subtitle track: $sid (keyed=${state.sidKey != null})")
     }
-    restoredTrackId(state.secondarySidKey, state.secondarySid, subtitleTracks)?.let { sid ->
+    TrackKeys.restoredId(state.secondarySidKey, state.secondarySid, subtitleTracks)?.let { sid ->
       setTrackSelectionId("secondary-sid", sid, source = SubtitleSelectionSource.RESTORED, generation = generation)
       Log.d(TAG, "Restored secondary subtitle track: $sid (keyed=${state.secondarySidKey != null})")
     }
@@ -4996,14 +5258,18 @@ class PlayerActivity :
       screenHeight = player.height.takeIf { it > 0 }?.toFloat(),
     )
 
-    if (restoreAudioTrack) {
-      restoredTrackId(state.aidKey, state.aid, TrackKeys.tracks("audio"))?.let { aid ->
-        player.aid = aid
-        Log.d(TAG, "Restored audio track: $aid (keyed=${state.aidKey != null})")
+    if (manualAudioRestoredGeneration != loadGeneration &&
+      ManualAudioRestore.apply(state, loadGeneration) { uri, generation ->
+        viewModel.addAudioSuspend(uri, forRestore = true, expectedGeneration = generation)
+        null
       }
+    ) {
+      manualAudioRestoredGeneration = loadGeneration
     }
 
     PlaybackSession.setPropertyDouble("sub-delay", subDelay)
+    // The secondary track has its own delay; a saved sync would silently not apply to it (mpvRx 85c5dba5).
+    PlaybackSession.setPropertyDouble("secondary-sub-delay", subDelay)
     PlaybackSession.setPropertyDouble("speed", state.playbackSpeed)
     // Re-apply audio-pitch-correction after speed change, as mpv resets it to default
     PlaybackSession.setPropertyBoolean("audio-pitch-correction", audioPreferences.audioPitchCorrection.get())
@@ -5015,16 +5281,15 @@ class PlayerActivity :
     viewModel.setVideoZoom(state.videoZoom)
   }
 
-  /** Saved track to restore: by stable key when one was saved, else (older rows) by raw id. */
-  private fun restoredTrackId(
-    key: String?,
-    savedId: Int,
-    tracks: List<TrackKeys.Descriptor>,
+  /** The user's pick to save: none while mpv.conf owns audio selection (the app stays out of it). */
+  private fun manualAidToSave(
+    identifier: String,
+    generation: Long,
   ): Int? =
-    if (key != null) {
-      TrackKeys.resolve(key, tracks.firstOrNull()?.type ?: return null, tracks)
+    if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.AUDIO_TRACK_SELECTION)) {
+      null
     } else {
-      savedId.takeIf { id -> id > 0 && tracks.any { it.id == id } }
+      ManualAudioSelectionTracker.manualAidToSave(identifier, getTrackSelectionId("aid"), generation)
     }
 
 private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {

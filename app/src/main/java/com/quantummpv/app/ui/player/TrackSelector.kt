@@ -83,6 +83,7 @@ class TrackSelector(
   suspend fun onFileLoaded(
     hasState: Boolean = false,
     generation: Long = PlaybackSession.state.value.generation,
+    audioDecided: Boolean = false,
   ) =
     withContext(Dispatchers.Default) {
       if (!PlaybackSession.isCurrentGeneration(generation)) return@withContext
@@ -109,7 +110,8 @@ class TrackSelector(
       }
       if (!PlaybackSession.isCurrentGeneration(generation)) return@withContext
 
-      if (!MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.AUDIO_TRACK_SELECTION)) {
+      // A manual pick (restored, or made during this load) may be "audio off"; never undo it.
+      if (!audioDecided && !MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.AUDIO_TRACK_SELECTION)) {
         withContext(Dispatchers.Main.immediate) {
           if (PlaybackSession.isCurrentGeneration(generation)) {
             ensureAudioTrackSelected(tracks, hasState, generation)

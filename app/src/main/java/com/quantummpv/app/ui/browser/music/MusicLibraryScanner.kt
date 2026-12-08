@@ -65,16 +65,31 @@ object MusicLibraryScanner {
           val fileExists = try { file.exists() } catch (_: Exception) { false }
           if (!fileExists && size <= 0L && duration <= 0L) continue
 
-          val title = cursor.getString(titleCol)?.takeIf { it.isNotBlank() } ?: file.nameWithoutExtension
-          val artist = cursor.getString(artistCol)?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: "Unknown Artist"
-          val album = cursor.getString(albumCol)?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: "Unknown Album"
-          val albumId = cursor.getLong(albumIdCol)
-          val dateAdded = cursor.getLong(dateAddedCol)
-          val track = cursor.getInt(trackCol)
-          val year = cursor.getInt(yearCol)
-
           val contentUri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
-          val albumArtUri = if (albumId > 0) ContentUris.withAppendedId(ALBUM_ART_BASE_URI, albumId) else null
+          val indexedArtist = cursor.getString(artistCol)?.takeIf { it.isNotBlank() && it != "<unknown>" }
+          val indexedAlbum = cursor.getString(albumCol)?.takeIf { it.isNotBlank() && it != "<unknown>" }
+          // MediaStore does not parse Matroska tags: a .mka file arrives without an artist and with
+          // its folder name as the album (mpvRx 64e2333f). Read the file's own tags for those.
+          val tags =
+            if (MatroskaAudioTagReader.isMatroska(path) &&
+              (indexedArtist == null || indexedAlbum == null || indexedAlbum.equals(file.parentFile?.name, ignoreCase = true))
+            ) {
+              matroskaTags(context, contentUri, file, size)
+            } else {
+              null
+            }
+          val title = tags?.title ?: cursor.getString(titleCol)?.takeIf { it.isNotBlank() } ?: file.nameWithoutExtension
+          val artist = indexedArtist ?: tags?.artist ?: "Unknown Artist"
+          val album = tags?.album ?: indexedAlbum ?: "Unknown Album"
+          val mediaStoreAlbumId = cursor.getLong(albumIdCol)
+          // An album named by the file's tags is grouped by that name, not by MediaStore's folder album.
+          val albumId = if (tags?.album == null) mediaStoreAlbumId else 0L
+          val dateAdded = cursor.getLong(dateAddedCol)
+          val track = cursor.getInt(trackCol).takeIf { it > 0 } ?: tags?.trackNumber ?: 0
+          val year = cursor.getInt(yearCol).takeIf { it > 0 } ?: tags?.year ?: 0
+
+          val albumArtUri =
+            if (mediaStoreAlbumId > 0) ContentUris.withAppendedId(ALBUM_ART_BASE_URI, mediaStoreAlbumId) else null
 
           songs.add(
             MusicSong(
@@ -100,6 +115,31 @@ object MusicLibraryScanner {
     }
 
     songs
+  }
+
+  // Tags read from .mka files, per path with the size and mtime they were read at, so an edited
+  // file replaces its entry; the 512 most recently used paths are kept.
+  private val matroskaTagCache =
+    object : LinkedHashMap<String, Pair<String, MatroskaAudioTags>>(64, 0.75f, true) {
+      override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<String, MatroskaAudioTags>>): Boolean =
+        size > MATROSKA_TAG_CACHE_SIZE
+    }
+  private val noMatroskaTags = MatroskaAudioTags()
+  private const val MATROSKA_TAG_CACHE_SIZE = 512
+
+  private fun matroskaTags(
+    context: Context,
+    uri: Uri,
+    file: File,
+    size: Long,
+  ): MatroskaAudioTags? {
+    val stamp = "$size|${file.lastModified()}"
+    synchronized(matroskaTagCache) { matroskaTagCache[file.path] }?.takeIf { it.first == stamp }?.let { (_, tags) ->
+      return tags.takeIf { it !== noMatroskaTags }
+    }
+    val tags = MatroskaAudioTagReader.read(context, uri, file.path) ?: noMatroskaTags
+    synchronized(matroskaTagCache) { matroskaTagCache[file.path] = stamp to tags }
+    return tags.takeIf { it !== noMatroskaTags }
   }
 
   suspend fun scanAlbums(context: Context, songs: List<MusicSong>): List<MusicAlbum> = withContext(Dispatchers.IO) {
