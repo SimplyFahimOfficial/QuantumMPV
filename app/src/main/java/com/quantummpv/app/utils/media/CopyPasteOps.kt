@@ -130,9 +130,23 @@ object CopyPasteOps {
 
   /**
    * One batch of the transfer started by [beginTransfer]. False when it was cancelled before or during the batch, or
-   * failed, so the caller stops: a later batch must neither undo the cancel nor replace the error with a success.
+   * failed, so the caller stops: a later batch must neither undo the cancel nor replace the error with a success. A
+   * batch with nothing to transfer (its files gone or already there) is skipped, not a failure.
    */
-  suspend fun runBatch(batch: suspend () -> Result<Unit>): Boolean = !transferCancelled && batch().isSuccess && !transferCancelled
+  suspend fun runBatch(batch: suspend () -> Result<Unit>): Boolean {
+    val result = if (transferCancelled) null else batch()
+    if (transferCancelled) {
+      // The dialog shows a completed state before a cancelled one, so completion is cleared too.
+      val progress = _operationProgress.value
+      _operationProgress.value = progress.copy(isComplete = false, isCancelled = true, error = progress.error ?: "Operation cancelled by user")
+      return false
+    }
+    if (result?.exceptionOrNull() is IllegalArgumentException) {
+      _operationProgress.value = FileOperationProgress(isComplete = true, overallProgress = 1f)
+      return true
+    }
+    return result?.isSuccess == true
+  }
 
   /**
    * Reset the cancellation flag and progress

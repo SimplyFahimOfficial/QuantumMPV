@@ -395,6 +395,7 @@ fun FileSystemBrowserScreen(path: String? = null) {
 
       progressDialogOpen.value = true
       val op = operationType.value
+      CopyPasteOps.beginTransfer()
       coroutineScope.launch {
         // Same contents as a direct copy: loose files and ZIPs as files, folders rebuilt below the picked folder.
         suspend fun transfer(
@@ -407,7 +408,6 @@ fun FileSystemBrowserScreen(path: String? = null) {
             else -> Result.success(Unit)
           }
         }
-        CopyPasteOps.beginTransfer()
         val loose = selectedVideos + selectedArchiveFiles
         if (loose.isNotEmpty() && !transfer(loose, uri)) return@launch
         for (folder in selectedFolders) {
@@ -1112,8 +1112,9 @@ fun FileSystemBrowserScreen(path: String? = null) {
         if (op != null && selectedFolders.any { isTransferIntoItself(File(destinationPath), File(it.path)) }) {
           android.widget.Toast.makeText(context, R.string.file_op_into_itself, android.widget.Toast.LENGTH_SHORT).show()
         } else if (op != null) {
+          // Before launch: a Cancel tapped before the coroutine runs must still count.
+          CopyPasteOps.beginTransfer()
           coroutineScope.launch {
-            CopyPasteOps.beginTransfer()
             when (op) {
               is CopyPasteOps.OperationType.Move -> {
                 val needFallback = mutableListOf<FileSystemItem.Folder>()

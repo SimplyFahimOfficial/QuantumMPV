@@ -908,8 +908,8 @@ object FolderListScreen : Screen {
         folderPickerOpen.value = false
         val op = operationType.value
         if (op != null) {
+          CopyPasteOps.beginTransfer()
           coroutineScope.launch {
-            CopyPasteOps.beginTransfer()
             val selectedFolders = selectionManager.getSelectedItems()
             if (selectedFolders.isNotEmpty()) {
               when (op) {

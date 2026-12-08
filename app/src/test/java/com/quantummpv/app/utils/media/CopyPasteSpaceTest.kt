@@ -29,7 +29,13 @@ class TransferBatchTest {
       assertFalse(CopyPasteOps.runBatch { ran++; Result.success(Unit) })
       org.junit.Assert.assertEquals(2, ran)
 
+      // The dialog must read cancelled, not the earlier batch's completion.
+      assertTrue(CopyPasteOps.operationProgress.value.isCancelled)
+      assertFalse(CopyPasteOps.operationProgress.value.isComplete)
+
       CopyPasteOps.beginTransfer()
       assertTrue(CopyPasteOps.runBatch { Result.success(Unit) })
+      // A folder level with nothing left to transfer is skipped, not a failure.
+      assertTrue(CopyPasteOps.runBatch { Result.failure(IllegalArgumentException("No valid files to copy")) })
     }
 }
