@@ -861,6 +861,20 @@ fun JellyfinContent(
                       }
                     }
 
+                    // Studios: tap one for its movies and series across libraries (mpvRx c2f14860).
+                    if (uiState.studios.isNotEmpty()) {
+                      item {
+                        JellyfinHorizontalSection(
+                          title = "Studios",
+                          subtitle = "Browse by studio",
+                          items = uiState.studios,
+                          server = server,
+                          onItemClick = { studio -> viewModel.openStudio(studio) },
+                          onItemLongClick = { studio -> viewModel.openStudio(studio) },
+                        )
+                      }
+                    }
+
                     // 7. Music Section
                     if (uiState.latestMusic.isNotEmpty()) {
                       item {
