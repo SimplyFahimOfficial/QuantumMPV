@@ -20,6 +20,14 @@ class ClipSubtitlesTest {
   }
 
   @Test
+  fun legacyEncodingsAndByteOrderMarksDecode() {
+    assertEquals("Café", decodeSubtitleText("Café".toByteArray(Charsets.UTF_8)))
+    assertEquals("Café", decodeSubtitleText("Café".toByteArray(charset("windows-1252"))))
+    assertEquals("Hé", decodeSubtitleText(byteArrayOf(0xFF.toByte(), 0xFE.toByte()) + "Hé".toByteArray(Charsets.UTF_16LE)))
+    assertEquals("x", decodeSubtitleText(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte(), 'x'.code.toByte())))
+  }
+
+  @Test
   fun aDocumentPickedSubtitleIsFoundThroughItsDocumentAndDisplayName() {
     val documents = mapOf("fd://42" to "content://docs/document/msf%3A7")
     val names = mapOf("content://docs/document/msf%3A7" to "Movie.en.SRT")

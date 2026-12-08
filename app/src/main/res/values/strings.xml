@@ -2286,6 +2286,7 @@
   <string name="clip_exporting">Creating clip… %1$d%%</string>
   <string name="clip_cancelling">Cancelling clip…</string>
   <string name="clip_subtitles_unreadable">The subtitle %1$s could not be read for the clip. Turn off Include subtitles or pick the file again.</string>
+  <string name="clip_subtitles_too_large">The subtitle %1$s is over 4 MB, too large to burn into a clip. Turn off Include subtitles to save the clip without it.</string>
   <string name="clip_saved">Saved %1$s</string>
   <string name="clip_invalid_range">Mark an end point after the start point</string>
   <string name="clip_video_unavailable">Video dimensions are not available yet</string>

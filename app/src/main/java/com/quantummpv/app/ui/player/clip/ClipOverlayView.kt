@@ -220,18 +220,21 @@ class ClipOverlayView
     )
   }
 
-  // The last resolved subtitle path, so a document's display name is queried once, not on every panel update.
-  private var subtitleLookup: Pair<String?, ClipSubtitleSource?> = null to null
+  // The last lookup, keyed on the mpv path and the document it maps to: fd:// numbers are reused, and the mapping may
+  // arrive after the first look. A document's display name is then queried once, not on every panel update.
+  private var subtitleLookup: Pair<Pair<String?, String?>, ClipSubtitleSource?> = (null to null) to null
 
   /** The selected external SRT or WebVTT subtitle, the only kind Clip can burn in, document-backed ones included. */
   private fun selectedSubtitle(): ClipSubtitleSource? {
     val path =
       PlaybackSession.getPropertyString("current-tracks/sub/external-filename")
         ?.takeIf { PlaybackSession.getPropertyBoolean("current-tracks/sub/external") == true }
-    if (subtitleLookup.first != path) {
+    val document = path?.let { playerViewModel()?.subtitleSourceFor(it) }
+    val key = path to document
+    if (subtitleLookup.first != key) {
       subtitleLookup =
-        path to
-        clipSubtitleSource(path, { playerViewModel()?.subtitleSourceFor(it) }) { uri ->
+        key to
+        clipSubtitleSource(path, { document }) { uri ->
           runCatching {
             context.contentResolver
               .query(android.net.Uri.parse(uri), arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)

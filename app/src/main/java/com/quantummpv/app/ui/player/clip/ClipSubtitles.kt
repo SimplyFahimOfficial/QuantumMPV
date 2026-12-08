@@ -127,25 +127,54 @@ internal fun clipSubtitleSource(
   return ClipSubtitleSource(source, name).takeIf { lower.endsWith(".srt") || lower.endsWith(".vtt") }
 }
 
-/** The cues of [subtitle], or null when it cannot be read, is over 4 MB or holds none; the export then fails. */
+internal class ClipSubtitleTooLargeException : java.io.IOException()
+
+/**
+ * The cues of [subtitle]; an empty list for a file that holds none (the clip is then exported without them). Throws
+ * [ClipSubtitleTooLargeException] over 4 MB and an IOException when it cannot be read; either fails the export.
+ */
 internal fun loadClipCues(
   context: Context,
   subtitle: ClipSubtitleSource,
   delayMs: Long,
-): List<ClipCue>? =
-  runCatching {
-    val source = subtitle.source
-    val bytes =
-      if (source.startsWith("content://")) {
-        // Okio's bounded read; InputStream.readNBytes needs Android 13.
-        context.contentResolver.openInputStream(Uri.parse(source))?.source()?.buffer()?.use { input ->
-          if (input.request(MAX_SUBTITLE_BYTES + 1)) return null else input.readByteArray()
-        }
-      } else {
-        File(source.removePrefix("file://")).takeIf { it.isFile && it.length() <= MAX_SUBTITLE_BYTES }?.readBytes()
-      } ?: return null
-    parseTextCues(String(bytes), delayMs).takeIf { it.isNotEmpty() }
-  }.getOrNull()
+): List<ClipCue> {
+  val source = subtitle.source
+  val bytes =
+    if (source.startsWith("content://")) {
+      // Okio's bounded read; InputStream.readNBytes needs Android 13.
+      context.contentResolver.openInputStream(Uri.parse(source))?.source()?.buffer()?.use { input ->
+        if (input.request(MAX_SUBTITLE_BYTES + 1)) throw ClipSubtitleTooLargeException()
+        input.readByteArray()
+      }
+    } else {
+      val file = File(source.removePrefix("file://"))
+      if (file.length() > MAX_SUBTITLE_BYTES) throw ClipSubtitleTooLargeException()
+      file.readBytes()
+    } ?: throw java.io.IOException("Subtitle could not be opened")
+  return parseTextCues(decodeSubtitleText(bytes), delayMs)
+}
+
+/**
+ * Subtitle text by its byte-order mark, else UTF-8 when it decodes cleanly, else Windows-1252: the encoding most
+ * legacy SRT files use, and the one mpv's own detection lands on for Western text.
+ */
+internal fun decodeSubtitleText(bytes: ByteArray): String {
+  fun startsWith(vararg mark: Int) = bytes.size >= mark.size && mark.indices.all { bytes[it] == mark[it].toByte() }
+  return when {
+    startsWith(0xEF, 0xBB, 0xBF) -> String(bytes, 3, bytes.size - 3, Charsets.UTF_8)
+    startsWith(0xFF, 0xFE) -> String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE)
+    startsWith(0xFE, 0xFF) -> String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE)
+    else ->
+      runCatching {
+        Charsets.UTF_8
+          .newDecoder()
+          .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+          .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+          .decode(java.nio.ByteBuffer.wrap(bytes))
+          .toString()
+      }.getOrElse { String(bytes, charset("windows-1252")) }
+  }
+}
 
 /** Draws the cue at each frame near the bottom of the clip (01f2c499's burn-in, for text subtitles). */
 @UnstableApi

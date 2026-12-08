@@ -120,12 +120,20 @@ object ClipExportManager {
       var temporaryOutput: File? = null
       try {
         // A subtitle the user asked for must be in the clip; one that cannot be read fails the export instead.
+        // A subtitle the user asked for must be in the clip: one that cannot be read, or is too large, fails the export.
+        // One that holds no cues exports without them, as before.
         val subtitle = request.subtitle
-        val cues = subtitle?.let { loadClipCues(appContext, it, subtitleDelayMs) }
-        if (subtitle != null && cues == null) {
-          _state.value = ClipExportState.Error(appContext.getString(com.quantummpv.app.R.string.clip_subtitles_unreadable, subtitle.name))
-          return@launch
-        }
+        val cues =
+          try {
+            subtitle?.let { loadClipCues(appContext, it, subtitleDelayMs) }?.takeIf { it.isNotEmpty() }
+          } catch (error: java.io.IOException) {
+            val message = if (error is ClipSubtitleTooLargeException) com.quantummpv.app.R.string.clip_subtitles_too_large else com.quantummpv.app.R.string.clip_subtitles_unreadable
+            _state.value = ClipExportState.Error(appContext.getString(message, subtitle?.name.orEmpty()))
+            return@launch
+          } catch (error: SecurityException) {
+            _state.value = ClipExportState.Error(appContext.getString(com.quantummpv.app.R.string.clip_subtitles_unreadable, subtitle?.name.orEmpty()))
+            return@launch
+          }
         resolvedSource = resolveSource(appContext, request.item)
         temporaryOutput = createTemporaryOutput(appContext)
 
