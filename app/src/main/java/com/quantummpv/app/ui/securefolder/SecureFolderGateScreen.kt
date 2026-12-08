@@ -147,6 +147,53 @@ private fun getOrCreateSecretKey(): SecretKey {
   return keyGenerator.generateKey()
 }
 
+// Before Android 11 a key-bound prompt cannot take the screen lock, so the lock is confirmed with Keyguard and
+// proven with a key usable only for this many seconds after the user authenticates.
+private const val SECURE_FOLDER_SCREEN_LOCK_KEY_ALIAS = "quantummpv.secure-folder-screen-lock.v1"
+private const val SECURE_FOLDER_SCREEN_LOCK_WINDOW_SECONDS = 15
+private const val SCREEN_LOCK_UNLOCK = "unlock"
+private const val SCREEN_LOCK_RECOVER = "recover"
+
+@Synchronized
+private fun getOrCreateScreenLockKey(): SecretKey {
+  val keyStore = KeyStore.getInstance(SECURE_FOLDER_BIOMETRIC_KEYSTORE).apply { load(null) }
+  (keyStore.getKey(SECURE_FOLDER_SCREEN_LOCK_KEY_ALIAS, null) as? SecretKey)?.let { return it }
+  val keyGenerator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, SECURE_FOLDER_BIOMETRIC_KEYSTORE)
+  @Suppress("DEPRECATION")
+  val spec =
+    KeyGenParameterSpec
+      .Builder(SECURE_FOLDER_SCREEN_LOCK_KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT)
+      .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+      .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+      .setUserAuthenticationRequired(true)
+      .setUserAuthenticationValidityDurationSeconds(SECURE_FOLDER_SCREEN_LOCK_WINDOW_SECONDS)
+      .build()
+  keyGenerator.init(spec)
+  return keyGenerator.generateKey()
+}
+
+/** Makes sure a usable screen-lock key exists before the user authenticates; one invalidated by a lock change is replaced. */
+private fun prepareScreenLockKey(): Boolean =
+  runCatching {
+    try {
+      Cipher.getInstance(SECURE_FOLDER_BIOMETRIC_TRANSFORMATION).init(Cipher.ENCRYPT_MODE, getOrCreateScreenLockKey())
+    } catch (_: android.security.keystore.UserNotAuthenticatedException) {
+      // Expected: the key waits for the confirmation that follows.
+    } catch (_: android.security.keystore.KeyPermanentlyInvalidatedException) {
+      KeyStore.getInstance(SECURE_FOLDER_BIOMETRIC_KEYSTORE).apply { load(null) }.deleteEntry(SECURE_FOLDER_SCREEN_LOCK_KEY_ALIAS)
+      getOrCreateScreenLockKey()
+    }
+  }.isSuccess
+
+/** True only when the keystore accepts the screen-lock key, that is, the user confirmed the lock moments ago. */
+private fun screenLockProven(): Boolean =
+  runCatching {
+    Cipher.getInstance(SECURE_FOLDER_BIOMETRIC_TRANSFORMATION).apply {
+      init(Cipher.ENCRYPT_MODE, getOrCreateScreenLockKey())
+      doFinal(SECURE_FOLDER_BIOMETRIC_CHALLENGE)
+    }
+  }.isSuccess
+
 private fun buildBiometricCipherOrNull(): Cipher? =
   runCatching {
     Cipher.getInstance(SECURE_FOLDER_BIOMETRIC_TRANSFORMATION).apply {
@@ -196,12 +243,44 @@ data object SecureFolderGateScreen : Screen {
     // Biometric authentication
     val biometricManager = BiometricManager.from(context)
     val canAuthenticateBiometric = biometricManager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS
-    // Before Android 11 a key-bound (crypto) prompt cannot accept the screen lock, so it is offered from Android 11 on (mpvRx 8cca98f9).
+    // Before Android 11 a key-bound BiometricPrompt cannot take the screen lock, so it offers the lock from Android 11 on (mpvRx 8cca98f9).
     val canAuthenticateDeviceCredential =
       Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
         biometricManager.canAuthenticate(BiometricManager.Authenticators.DEVICE_CREDENTIAL) == BiometricManager.BIOMETRIC_SUCCESS
-    val isBiometricAvailable = canAuthenticateBiometric || canAuthenticateDeviceCredential
+    // Android 10 and older: Keyguard confirms the screen lock instead, proven by the time-bound key above.
+    val keyguardManager = remember { context.getSystemService(android.app.KeyguardManager::class.java) }
+    val canConfirmScreenLockCompat = Build.VERSION.SDK_INT < Build.VERSION_CODES.R && keyguardManager?.isDeviceSecure == true
+    val canUseScreenLock = canAuthenticateDeviceCredential || canConfirmScreenLockCompat
+    val isBiometricAvailable = canAuthenticateBiometric || canUseScreenLock
     val isBiometricEnabled = viewModel.isBiometricEnabled()
+    // Which flow asked Keyguard, kept across recreation so the result still reaches it.
+    var pendingScreenLock by rememberSaveable { mutableStateOf<String?>(null) }
+    val screenLockLauncher =
+      androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
+      ) { result ->
+        val flow = pendingScreenLock
+        pendingScreenLock = null
+        if (result.resultCode != Activity.RESULT_OK || !gateIsCurrent() || !screenLockProven()) return@rememberLauncherForActivityResult
+        when (flow) {
+          SCREEN_LOCK_UNLOCK -> backstack.replaceTop(SecureFolderScreen)
+          SCREEN_LOCK_RECOVER -> viewModel.recoveredWithScreenLock()
+        }
+      }
+
+    fun confirmScreenLockCompat(
+      flow: String,
+      title: String,
+      subtitle: String,
+    ) {
+      keyboardController?.hide()
+      // The key must exist before the user authenticates; a lock screen that cannot hold one offers nothing.
+      if (!prepareScreenLockKey()) return
+      @Suppress("DEPRECATION")
+      val intent = keyguardManager?.createConfirmDeviceCredentialIntent(title, subtitle) ?: return
+      pendingScreenLock = flow
+      runCatching { screenLockLauncher.launch(intent) }.onFailure { pendingScreenLock = null }
+    }
 
     // Say why a prompt closed, except when the user closed it.
     fun reportAuthError(
@@ -223,6 +302,10 @@ data object SecureFolderGateScreen : Screen {
       // on this screen). If that request gets delivered after the biometric prompt dismisses, it
       // flashes the numeric keyboard on whatever screen we've navigated to next. Hide it up front.
       keyboardController?.hide()
+      if (!canAuthenticateBiometric && canConfirmScreenLockCompat) {
+        confirmScreenLockCompat(SCREEN_LOCK_UNLOCK, context.getString(R.string.secure_folder_title), context.getString(R.string.secure_folder_enter_pin))
+        return
+      }
       val biometricCipher = if (canAuthenticateBiometric) buildBiometricCipherOrNull() else null
       if (canAuthenticateBiometric && biometricCipher == null) return
       val executor = ContextCompat.getMainExecutor(context)
@@ -297,6 +380,14 @@ data object SecureFolderGateScreen : Screen {
       }.getOrNull()
 
     fun showScreenLockRecoveryPrompt() {
+      if (canConfirmScreenLockCompat) {
+        confirmScreenLockCompat(
+          SCREEN_LOCK_RECOVER,
+          context.getString(R.string.secure_folder_recover_with_screen_lock),
+          context.getString(R.string.secure_folder_recover_with_screen_lock_subtitle),
+        )
+        return
+      }
       val fragmentActivity = context as? FragmentActivity ?: return
       val cipher = initRecoveryCipher() ?: return
       keyboardController?.hide()
@@ -320,7 +411,7 @@ data object SecureFolderGateScreen : Screen {
             reportAuthError(errorCode, errString)
           }
         }
-      // Only offered from Android 11, where a key-bound prompt may use the screen lock (see canAuthenticateDeviceCredential).
+      // Android 11 and later: one key-bound prompt that takes a strong biometric or the screen lock.
       val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
       BiometricPrompt(fragmentActivity, ContextCompat.getMainExecutor(context), callback).authenticate(
         BiometricPrompt.PromptInfo
@@ -416,7 +507,7 @@ data object SecureFolderGateScreen : Screen {
                         .takeIf { viewModel.preferences.isSecurityQuestionSet() },
                     error = gateError,
                     onSubmit = { answer -> viewModel.verifySecurityAnswerForRecovery(answer) },
-                    onUseScreenLock = ::showScreenLockRecoveryPrompt.takeIf { canAuthenticateDeviceCredential },
+                    onUseScreenLock = ::showScreenLockRecoveryPrompt.takeIf { canUseScreenLock },
                     onCancel = { viewModel.cancelForgotPinFlow() },
                   )
 
