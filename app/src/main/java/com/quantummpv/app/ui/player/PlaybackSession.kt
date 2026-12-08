@@ -1886,7 +1886,8 @@ object PlaybackSession : MPVLib.EventObserver, MPVLib.LogObserver {
     level: Int,
     text: String,
   ) {
-    if (prefix != "ytdl_hook" || level > MPVLib.MpvLogLevel.MPV_LOG_LEVEL_ERROR || !YtdlpCookies.isAuthenticationError(text)) return
+    // Warn too: the wording, not the level, identifies the refusal, and a yt-dlp update may lower it.
+    if (prefix != "ytdl_hook" || level > MPVLib.MpvLogLevel.MPV_LOG_LEVEL_WARN || !YtdlpCookies.isAuthenticationError(text)) return
     val generation = _state.value.generation
     dispatchNativeEvent {
       updateState {

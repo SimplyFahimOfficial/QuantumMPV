@@ -105,6 +105,7 @@ class OnlineCoverArt(
     http.newCall(Request.Builder().url(url).header("User-Agent", "QuantumMPV").build()).awaitResponse().use { response ->
       when {
         response.isSuccessful -> readCapped(response.body, MAX_IMAGE_BYTES)
+        // The search named this image; 404/403 means Apple removed or restricted it, a miss that expires in seven days.
         response.code == 404 || response.code == 403 -> null
         else -> throw java.io.IOException("Cover download HTTP ${response.code}")
       }

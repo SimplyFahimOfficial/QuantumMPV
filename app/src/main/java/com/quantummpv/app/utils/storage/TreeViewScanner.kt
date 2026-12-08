@@ -577,6 +577,9 @@ object TreeViewScanner {
       val folderPath = normalizeStoragePath(directory.absolutePath) ?: return
       val folderKey = storagePathKey(folderPath) ?: return
 
+      // The walk is fresher than MediaStore's extras count: a folder it visits keeps only the extras it finds, so a
+      // deleted picture or ZIP that MediaStore still lists does not keep an empty folder in the tree.
+      if (mediaFiles.isEmpty() && extraCount == 0) folders[folderKey]?.directExtraCount = 0
       if (mediaFiles.isNotEmpty() || extraCount > 0) {
         val existingNode = folders[folderKey]
         val directNewCount =
@@ -607,7 +610,6 @@ object TreeViewScanner {
               directExtraCount = extraCount,
             )
         } else {
-          // MediaStore never counts extras, so this walk's count is the only one.
           existingNode.directExtraCount = extraCount
           existingNode.path = choosePreferredStoragePath(existingNode.path, folderPath)
           existingNode.name = leafStorageName(existingNode.path)

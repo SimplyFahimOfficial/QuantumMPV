@@ -120,8 +120,9 @@ internal object TtmlLyrics {
     val agent = paragraph.qualified("ttm:agent")
 
     if (words.isEmpty()) {
-      // Line-synced TTML: a <p> with a stamp and bare text, no spans.
-      val text = paragraph.textContent?.trim().orEmpty()
+      // Line-synced TTML: a <p> with a stamp and bare text, no spans. Only what collect kept counts, so translations and
+      // romanisations stay out, and the backing voice is used only when it is all the line has.
+      val text = pieces.joinToString("") { it.text }.trim().ifEmpty { backing.joinToString("") { it.text }.trim() }
       val begin = time(paragraph.getAttribute("begin")) ?: return null
       if (text.isEmpty()) return null
       val end = time(paragraph.getAttribute("end"))?.takeIf { it > begin } ?: begin
@@ -267,12 +268,14 @@ internal object TtmlLyrics {
   }
 
   private sealed interface Piece {
+    val text: String
+
     data class Text(
-      val text: String,
+      override val text: String,
     ) : Piece
 
     data class Timed(
-      val text: String,
+      override val text: String,
       val start: Int,
       val end: Int,
     ) : Piece

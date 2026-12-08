@@ -2629,11 +2629,14 @@ private fun rememberOnlineCover(
   val enabled by koinInject<AudioPreferences>().onlineCoverArt.collectAsState()
   val coverArt = koinInject<com.quantummpv.app.data.artwork.OnlineCoverArt>()
   var cover by remember(key) { mutableStateOf<Bitmap?>(null) }
-  LaunchedEffect(key, missing, enabled) {
+  // Observed, so a lookup that ran before mpv read the tags runs again once they arrive.
+  val title by PlaybackSession.propString["metadata/by-key/Title"].collectAsState()
+  val trackArtist by PlaybackSession.propString["metadata/by-key/Artist"].collectAsState()
+  val albumArtist by PlaybackSession.propString["metadata/by-key/album_artist"].collectAsState()
+  LaunchedEffect(key, missing, enabled, title, trackArtist, albumArtist) {
     if (!enabled || !missing || key == null) return@LaunchedEffect
-    val title = PlaybackSession.getPropertyString("metadata/by-key/Title") ?: return@LaunchedEffect
-    val artist = PlaybackSession.getPropertyString("metadata/by-key/Artist") ?: PlaybackSession.getPropertyString("metadata/by-key/album_artist") ?: return@LaunchedEffect
-    cover = coverArt.cover(title, artist, PlaybackSession.getPropertyString("metadata/by-key/Album"), maxDimension = 1280)
+    val artist = trackArtist ?: albumArtist ?: return@LaunchedEffect
+    cover = coverArt.cover(title ?: return@LaunchedEffect, artist, PlaybackSession.getPropertyString("metadata/by-key/Album"), maxDimension = 1280)
   }
   return cover.takeIf { enabled }
 }

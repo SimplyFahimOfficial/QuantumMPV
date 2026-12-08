@@ -21,6 +21,15 @@ class ExtraLyricsTest {
   }
 
   @Test
+  fun aLineSyncedLineKeepsItsTranslationAndRomanisationOut() {
+    val withTranslation =
+      """<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><body><div>
+        <p begin="00:01.000" end="00:03.000">Hola<span ttm:role="x-translation">Hello</span><span ttm:role="x-roman">Ola</span></p>
+      </div></body></tt>"""
+    assertEquals(listOf("Hola"), requireNotNull(TtmlLyrics.parse(withTranslation)).map { it.line })
+  }
+
+  @Test
   fun aDoctypeIsRefusedSoNoEntityIsExpanded() {
     val hostile = """<!DOCTYPE tt [<!ENTITY x SYSTEM "file:///etc/passwd">]><tt xmlns="http://www.w3.org/ns/ttml"><body><div><p begin="1s">&x;</p></div></body></tt>"""
     assertNull(TtmlLyrics.parse(hostile))

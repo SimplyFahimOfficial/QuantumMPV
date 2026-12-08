@@ -57,7 +57,12 @@ internal class RetainedTorrentMetadata(
   }
 
   private fun prune() {
-    val files = directory.listFiles { file -> file.isFile && file.name.endsWith(".torrent") }.orEmpty().sortedByDescending(File::lastModified)
+    // AtomicFile's ".new" left by an interrupted write counts too, so it is aged out like the rest.
+    val files =
+      directory
+        .listFiles { file -> file.isFile && (file.name.endsWith(".torrent") || file.name.endsWith(".torrent.new")) }
+        .orEmpty()
+        .sortedByDescending(File::lastModified)
     var kept = 0
     var bytes = 0L
     files.forEach { file ->

@@ -109,24 +109,7 @@ object MetadataRetrieval {
             includeVideoCodec = needsVideoCodec,
           )
         if (metadata != null) {
-          video.copy(
-            duration = metadata.durationMs,
-            durationFormatted = formatDuration(metadata.durationMs),
-            // MediaStore's size is what the library reports; a probe only fills in a missing one (mpvRx 047b18ee).
-            width = if (video.width > 0 && video.height > 0) video.width else metadata.width,
-            height = if (video.width > 0 && video.height > 0) video.height else metadata.height,
-            fps = probedFps(metadata.fps, video.fps),
-            resolution =
-              if (video.width > 0 && video.height > 0) {
-                formatResolutionWithFps(video.width, video.height, probedFps(metadata.fps, video.fps))
-              } else {
-                formatResolutionWithFps(metadata.width, metadata.height, probedFps(metadata.fps, video.fps))
-              },
-            hasEmbeddedSubtitles = metadata.hasEmbeddedSubtitles || video.hasEmbeddedSubtitles,
-            subtitleCodec = metadata.subtitleCodec.ifBlank { video.subtitleCodec },
-            videoCodec = metadata.videoCodec.ifBlank { video.videoCodec },
-            videoCodecMimeType = metadata.videoCodecMimeType.ifBlank { video.videoCodecMimeType },
-          )
+          withProbe(video, metadata)
         } else {
           video
         }
@@ -202,24 +185,7 @@ object MetadataRetrieval {
       videos.map { video ->
         val metadata = metadataMap[video.path]
         if (metadata != null) {
-          video.copy(
-            duration = metadata.durationMs,
-            durationFormatted = formatDuration(metadata.durationMs),
-            // MediaStore's size is what the library reports; a probe only fills in a missing one (mpvRx 047b18ee).
-            width = if (video.width > 0 && video.height > 0) video.width else metadata.width,
-            height = if (video.width > 0 && video.height > 0) video.height else metadata.height,
-            fps = probedFps(metadata.fps, video.fps),
-            resolution =
-              if (video.width > 0 && video.height > 0) {
-                formatResolutionWithFps(video.width, video.height, probedFps(metadata.fps, video.fps))
-              } else {
-                formatResolutionWithFps(metadata.width, metadata.height, probedFps(metadata.fps, video.fps))
-              },
-            hasEmbeddedSubtitles = metadata.hasEmbeddedSubtitles || video.hasEmbeddedSubtitles,
-            subtitleCodec = metadata.subtitleCodec.ifBlank { video.subtitleCodec },
-            videoCodec = metadata.videoCodec.ifBlank { video.videoCodec },
-            videoCodecMimeType = metadata.videoCodecMimeType.ifBlank { video.videoCodecMimeType },
-          )
+          withProbe(video, metadata)
         } else {
           video
         }
@@ -275,18 +241,7 @@ object MetadataRetrieval {
             )
           if (metadata != null) {
             emit(
-              video.copy(
-                duration = metadata.durationMs,
-                durationFormatted = formatDuration(metadata.durationMs),
-                width = metadata.width,
-                height = metadata.height,
-                fps = probedFps(metadata.fps, video.fps),
-                resolution = formatResolutionWithFps(metadata.width, metadata.height, probedFps(metadata.fps, video.fps)),
-                hasEmbeddedSubtitles = metadata.hasEmbeddedSubtitles || video.hasEmbeddedSubtitles,
-                subtitleCodec = metadata.subtitleCodec.ifBlank { video.subtitleCodec },
-                videoCodec = metadata.videoCodec.ifBlank { video.videoCodec },
-                videoCodecMimeType = metadata.videoCodecMimeType.ifBlank { video.videoCodecMimeType },
-              ),
+              withProbe(video, metadata),
             )
           } else {
             emit(video)
@@ -471,6 +426,29 @@ object MetadataRetrieval {
       width >= 426 || height >= 240 -> "240p"
       else -> "${height}p"
     }
+  }
+
+  /** [video] completed by a probe. MediaStore's size is what the library reports; a probe only fills in a missing one (mpvRx 047b18ee). */
+  internal fun withProbe(
+    video: Video,
+    metadata: MediaInfoOps.VideoMetadata,
+  ): Video {
+    val keepSize = video.width > 0 && video.height > 0
+    val width = if (keepSize) video.width else metadata.width
+    val height = if (keepSize) video.height else metadata.height
+    val fps = probedFps(metadata.fps, video.fps)
+    return video.copy(
+      duration = metadata.durationMs,
+      durationFormatted = formatDuration(metadata.durationMs),
+      width = width,
+      height = height,
+      fps = fps,
+      resolution = formatResolutionWithFps(width, height, fps),
+      hasEmbeddedSubtitles = metadata.hasEmbeddedSubtitles || video.hasEmbeddedSubtitles,
+      subtitleCodec = metadata.subtitleCodec.ifBlank { video.subtitleCodec },
+      videoCodec = metadata.videoCodec.ifBlank { video.videoCodec },
+      videoCodecMimeType = metadata.videoCodecMimeType.ifBlank { video.videoCodecMimeType },
+    )
   }
 }
 

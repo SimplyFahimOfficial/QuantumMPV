@@ -172,6 +172,8 @@ fun AddConnectionSheet(
                   text = { Text(proto.displayName) },
                   onClick = {
                     protocol = proto
+                    // HTTPS only exists for WebDAV and DLNA; the hidden checkbox must not save it for another protocol.
+                    if (proto != NetworkProtocol.WEBDAV && proto != NetworkProtocol.DLNA) useHttps = false
                     port = proto.defaultPort.toString()
                     protocolMenuExpanded = false
                   },

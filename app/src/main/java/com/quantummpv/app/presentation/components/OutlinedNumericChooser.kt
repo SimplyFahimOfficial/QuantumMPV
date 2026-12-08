@@ -190,7 +190,10 @@ fun OutlinedNumericChooser(
   }
 }
 
-/** Accepts the locale's decimal separator, a comma, Unicode minus and non-ASCII digits. */
+/**
+ * Accepts the locale's decimal separator, a comma, Unicode minus and non-ASCII digits. A comma that is the locale's
+ * grouping separator stays as typed, so "1,000" in English is flagged invalid instead of being read as 1.0.
+ */
 internal fun normalizeNumericInput(
   text: String,
   symbols: DecimalFormatSymbols,
@@ -201,7 +204,8 @@ internal fun normalizeNumericInput(
     .filterNot { it == '\u061C' || it == '\u200E' || it == '\u200F' }
     .map { character ->
       when (character) {
-        symbols.decimalSeparator, ',' -> '.'
+        symbols.decimalSeparator -> '.'
+        ',' -> if (symbols.groupingSeparator == ',') ',' else '.'
         symbols.minusSign, '\u2212' -> '-'
         else -> character.digitToIntOrNull()?.digitToChar() ?: character
       }

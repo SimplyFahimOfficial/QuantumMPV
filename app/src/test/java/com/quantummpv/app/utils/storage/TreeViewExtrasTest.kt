@@ -105,6 +105,23 @@ class TreeViewExtrasTest {
       FakeMediaStore.rows = emptyList()
     }
   }
+
+  @Test
+  fun aPictureMediaStoreStillListsButTheWalkCannotFindKeepsNoFolder() {
+    org.robolectric.Robolectric.setupContentProvider(FakeMediaStore::class.java, "media")
+    FakeMediaStore.rows = listOf(File(root, "Pictures/Gone/a.jpg").absolutePath)
+    File(root, "Pictures/Gone").mkdirs()
+    try {
+      TreeViewScanner.clearCache()
+      val names =
+        runBlocking {
+          TreeViewScanner.getFoldersInDirectory(RuntimeEnvironment.getApplication(), File(root, "Pictures").absolutePath, MediaScanOptions(includeImages = true), forceFileSystemCheck = true)
+        }.map { it.name }
+      assertFalse(names.toString(), "Gone" in names)
+    } finally {
+      FakeMediaStore.rows = emptyList()
+    }
+  }
 }
 
 class FakeMediaStore : android.content.ContentProvider() {

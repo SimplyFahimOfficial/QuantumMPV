@@ -111,8 +111,9 @@ class MediaLibraryViewModel(
       } catch (e: Exception) {
         Log.e(tag, "Error loading media library videos", e)
       } finally {
-        // A superseded scan must not clear the spinner of the scan that replaced it.
-        if (loadJob === coroutineContext[Job]) _isLoading.value = false
+        // A superseded scan must not clear the spinner of the scan that replaced it; the lock waits until loadData()
+        // has stored the newer job.
+        synchronized(this@MediaLibraryViewModel) { if (loadJob === coroutineContext[Job]) _isLoading.value = false }
       }
     }
     loadJob = job
