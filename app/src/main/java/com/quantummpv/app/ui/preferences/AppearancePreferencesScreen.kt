@@ -525,19 +525,7 @@ object AppearancePreferencesScreen : Screen {
 
               PreferenceDivider()
 
-              val showRecentlyAddedShelf by preferences.showRecentlyAddedShelf.collectAsState()
-              SwitchPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_appearance_recently_added_shelf_title),
-                value = showRecentlyAddedShelf,
-                onValueChange = { preferences.showRecentlyAddedShelf.set(it) },
-                title = { Text(text = stringResource(id = R.string.pref_appearance_recently_added_shelf_title)) },
-                summary = {
-                  Text(
-                    text = stringResource(id = R.string.pref_appearance_recently_added_shelf_summary),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
+              ProfileSectionsPreference(preferences)
 
               PreferenceDivider()
 

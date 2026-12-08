@@ -46,6 +46,8 @@ import com.quantummpv.app.database.entities.PlaylistEntity
 import com.quantummpv.app.domain.media.model.Video
 import com.quantummpv.app.preferences.AdvancedPreferences
 import com.quantummpv.app.preferences.AppearancePreferences
+import com.quantummpv.app.preferences.ProfileSection
+import com.quantummpv.app.preferences.parseProfileLayout
 import com.quantummpv.app.preferences.preference.collectAsState
 import com.quantummpv.app.presentation.Screen
 import com.quantummpv.app.ui.browser.LocalNavigationBarHeight
@@ -84,6 +86,7 @@ private fun playlistDeleteAction(
 ): (() -> Unit)? = if (isProtectedPlaylist(playlist)) null else ({ onDelete(playlist) })
 
 private const val SHELF_LIMIT = 15
+private const val CONTINUE_LOOKBACK = 100
 internal val SHELF_VIDEO_CARD_WIDTH = 214.dp
 internal val SHELF_AUDIO_CARD_WIDTH = 120.dp
 
@@ -135,7 +138,28 @@ object ProfileScreen : Screen {
       com.quantummpv.app.utils.media.MediaLibraryEvents.changes.collect { load() }
     }
     val recentlyAdded = recentlyAddedOrNull.orEmpty()
-    val playbackInfo = rememberSwipePlaybackInfo(remember(recentVideos, recentlyAdded) { (recentVideos + recentlyAdded).distinctBy { it.path } })
+    val layoutRaw by appearancePreferences.profileLayout.collectAsState()
+    val profileSections =
+      remember(layoutRaw, showRecentlyAdded) {
+        parseProfileLayout(layoutRaw)
+          .filter { if (it.section == ProfileSection.RECENTLY_ADDED) showRecentlyAdded else it.visible }
+          .map { it.section }
+      }
+    val showContinueWatching = ProfileSection.CONTINUE_WATCHING in profileSections
+    // Continue watching looks further back than the Recents shelf, but only while it is shown.
+    val historyVideos =
+      remember(recentItems, showContinueWatching) {
+        if (!showContinueWatching) {
+          emptyList()
+        } else {
+          recentItems.filterIsInstance<RecentlyPlayedItem.VideoItem>().map { it.video }.take(CONTINUE_LOOKBACK)
+        }
+      }
+    val playbackInfo =
+      rememberSwipePlaybackInfo(
+        remember(recentVideos, recentlyAdded, historyVideos) { (recentVideos + recentlyAdded + historyVideos).distinctBy { it.path } },
+      )
+    val continueShelf = remember(historyVideos, playbackInfo) { continueWatching(historyVideos, playbackInfo, SHELF_LIMIT) }
     val greyWatched by org.koin.compose
       .koinInject<com.quantummpv.app.preferences.BrowserPreferences>()
       .grayscaleWatchedThumbnails
@@ -206,138 +230,176 @@ object ProfileScreen : Screen {
           )
         }
 
-        item(key = "recents_header") {
-          SectionHeader(
-            title = stringResource(R.string.pref_advanced_enable_recently_played_title),
-            count = if (enableRecentlyPlayed) recentItems.size else null,
-            onViewAll = { backStack.navigateTo(RecentlyPlayedScreen) },
-          )
-        }
-        item(key = "recents_shelf") {
-          when {
-            !enableRecentlyPlayed ->
-              ShelfEmptyCard(
-                icon = Icons.RoundedFilled.History,
-                title = stringResource(R.string.ui_recently_played_disabled),
-                message = stringResource(R.string.ui_recently_played_disabled_message),
-              )
-
-            recentShelf.isEmpty() ->
-              ShelfEmptyCard(
-                icon = Icons.RoundedFilled.History,
-                title = stringResource(R.string.ui_no_recently_played_videos),
-                message = stringResource(R.string.profile_recents_empty_message),
-              )
-
-            else ->
-              LazyRow(
-                contentPadding = PaddingValues(horizontal = horizontalShelfPadding),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-              ) {
-                items(
-                  recentShelf,
-                  key = { item ->
-                    when (item) {
-                      is RecentlyPlayedItem.VideoItem -> "video_${item.video.path}"
-                      is RecentlyPlayedItem.PlaylistItem -> "playlist_${item.playlist.id}"
-                    }
-                  },
-                ) { item ->
-                  when (item) {
-                    is RecentlyPlayedItem.VideoItem -> {
-                      val info = playbackInfo[item.video.path]
-                      RecentVideoCard(
-                        video = item.video,
-                        progress = info?.progressPercentage?.takeUnless { info.isWatched },
-                        greyed = greyWatched && info?.isWatched == true,
-                        onClick = { playRecent(item.video) },
-                        onLongClick = {
-                          haptics.pickup()
-                          activeVideoItem = item
-                        },
-                      )
-                    }
-
-                    is RecentlyPlayedItem.PlaylistItem ->
-                      ShelfPlaylistCard(
-                        playlist = item.playlist,
-                        itemCount = item.videoCount,
-                        onOpen = { backStack.navigateTo(PlaylistDetailScreen(item.playlist.id)) },
-                        onDelete = playlistDeleteAction(item.playlist, playlistViewModel::isProtectedPlaylist) { playlistToDelete = it },
-                      )
+        // Order and visibility are the user's (Appearance > Profile sections, mpvRx b556889c).
+        profileSections.forEach { section ->
+          when (section) {
+            ProfileSection.CONTINUE_WATCHING -> {
+            item(key = "continue_watching_header") {
+              SectionHeader(title = stringResource(R.string.library_insights_continue_watching), count = continueShelf.size, onViewAll = null)
+            }
+            item(key = "continue_watching_shelf") {
+              if (continueShelf.isEmpty()) {
+                ShelfEmptyCard(
+                  icon = Icons.RoundedFilled.History,
+                  title = stringResource(R.string.library_insights_continue_watching),
+                  message = stringResource(R.string.profile_continue_watching_empty),
+                )
+              } else {
+                LazyRow(
+                  contentPadding = PaddingValues(horizontal = horizontalShelfPadding),
+                  horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                  items(continueShelf, key = { "continue_${it.path}" }) { video ->
+                    RecentVideoCard(
+                      video = video,
+                      progress = playbackInfo[video.path]?.progressPercentage,
+                      greyed = false,
+                      onClick = { playRecent(video) },
+                      onLongClick = {},
+                    )
                   }
                 }
               }
-          }
-        }
-
-        if (showRecentlyAdded) {
-          item(key = "recently_added_header") {
-            SectionHeader(title = stringResource(R.string.profile_recently_added), count = recentlyAdded.size, onViewAll = null)
-          }
-          item(key = "recently_added_shelf") {
-            if (recentlyAddedOrNull == null) {
-              Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                androidx.compose.material3.CircularProgressIndicator()
-              }
-            } else if (recentlyAdded.isEmpty()) {
-              ShelfEmptyCard(
-                icon = Icons.RoundedFilled.Movie,
-                title = stringResource(R.string.ui_no_videos_found),
-                message = stringResource(R.string.profile_recently_added_empty),
+            }
+            }
+            ProfileSection.RECENTS -> {
+            item(key = "recents_header") {
+              SectionHeader(
+                title = stringResource(R.string.pref_advanced_enable_recently_played_title),
+                count = if (enableRecentlyPlayed) recentItems.size else null,
+                onViewAll = { backStack.navigateTo(RecentlyPlayedScreen) },
               )
-            } else {
-              LazyRow(
-                contentPadding = PaddingValues(horizontal = horizontalShelfPadding),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-              ) {
-                items(recentlyAdded, key = { "added_${it.path}" }) { video ->
-                  val info = playbackInfo[video.path]
-                  RecentVideoCard(
-                    video = video,
-                    progress = info?.progressPercentage?.takeUnless { info.isWatched },
-                    greyed = greyWatched && info?.isWatched == true,
-                    onClick = { MediaUtils.playFile(video, context) },
-                    onLongClick = {},
+            }
+            item(key = "recents_shelf") {
+              when {
+                !enableRecentlyPlayed ->
+                  ShelfEmptyCard(
+                    icon = Icons.RoundedFilled.History,
+                    title = stringResource(R.string.ui_recently_played_disabled),
+                    message = stringResource(R.string.ui_recently_played_disabled_message),
                   )
+
+                recentShelf.isEmpty() ->
+                  ShelfEmptyCard(
+                    icon = Icons.RoundedFilled.History,
+                    title = stringResource(R.string.ui_no_recently_played_videos),
+                    message = stringResource(R.string.profile_recents_empty_message),
+                  )
+
+                else ->
+                  LazyRow(
+                    contentPadding = PaddingValues(horizontal = horizontalShelfPadding),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                  ) {
+                    items(
+                      recentShelf,
+                      key = { item ->
+                        when (item) {
+                          is RecentlyPlayedItem.VideoItem -> "video_${item.video.path}"
+                          is RecentlyPlayedItem.PlaylistItem -> "playlist_${item.playlist.id}"
+                        }
+                      },
+                    ) { item ->
+                      when (item) {
+                        is RecentlyPlayedItem.VideoItem -> {
+                          val info = playbackInfo[item.video.path]
+                          RecentVideoCard(
+                            video = item.video,
+                            progress = info?.progressPercentage?.takeUnless { info.isWatched },
+                            greyed = greyWatched && info?.isWatched == true,
+                            onClick = { playRecent(item.video) },
+                            onLongClick = {
+                              haptics.pickup()
+                              activeVideoItem = item
+                            },
+                          )
+                        }
+
+                        is RecentlyPlayedItem.PlaylistItem ->
+                          ShelfPlaylistCard(
+                            playlist = item.playlist,
+                            itemCount = item.videoCount,
+                            onOpen = { backStack.navigateTo(PlaylistDetailScreen(item.playlist.id)) },
+                            onDelete = playlistDeleteAction(item.playlist, playlistViewModel::isProtectedPlaylist) { playlistToDelete = it },
+                          )
+                      }
+                    }
+                  }
+              }
+            }
+            }
+            ProfileSection.RECENTLY_ADDED -> {
+            item(key = "recently_added_header") {
+              SectionHeader(title = stringResource(R.string.profile_recently_added), count = recentlyAdded.size, onViewAll = null)
+            }
+            item(key = "recently_added_shelf") {
+              if (recentlyAddedOrNull == null) {
+                Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                  androidx.compose.material3.CircularProgressIndicator()
+                }
+              } else if (recentlyAdded.isEmpty()) {
+                ShelfEmptyCard(
+                  icon = Icons.RoundedFilled.Movie,
+                  title = stringResource(R.string.ui_no_videos_found),
+                  message = stringResource(R.string.profile_recently_added_empty),
+                )
+              } else {
+                LazyRow(
+                  contentPadding = PaddingValues(horizontal = horizontalShelfPadding),
+                  horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                  items(recentlyAdded, key = { "added_${it.path}" }) { video ->
+                    val info = playbackInfo[video.path]
+                    RecentVideoCard(
+                      video = video,
+                      progress = info?.progressPercentage?.takeUnless { info.isWatched },
+                      greyed = greyWatched && info?.isWatched == true,
+                      onClick = { MediaUtils.playFile(video, context) },
+                      onLongClick = {},
+                    )
+                  }
                 }
               }
             }
-          }
-        }
-
-        item(key = "playlists_header") {
-          SectionHeader(
-            title = stringResource(R.string.ui_playlists),
-            count = playlists.size,
-            onViewAll = { backStack.navigateTo(PlaylistScreen) },
-          )
-        }
-        item(key = "playlists_shelf") {
-          if (playlists.isEmpty()) {
-            ShelfEmptyCard(
-              icon = Icons.RoundedFilled.PlaylistPlay,
-              title = stringResource(R.string.ui_no_playlists_yet),
-              message = stringResource(R.string.profile_playlists_empty_message),
-            )
-          } else {
-            LazyRow(
-              contentPadding = PaddingValues(horizontal = horizontalShelfPadding),
-              horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-              items(playlists.take(SHELF_LIMIT), key = { it.playlist.id }) { entry ->
-                ShelfPlaylistCard(
-                  playlist = entry.playlist,
-                  itemCount = entry.itemCount,
-                  onOpen = { backStack.navigateTo(PlaylistDetailScreen(entry.playlist.id)) },
-                  onDelete = playlistDeleteAction(entry.playlist, playlistViewModel::isProtectedPlaylist) { playlistToDelete = it },
+            }
+            ProfileSection.PLAYLISTS -> {
+            item(key = "playlists_header") {
+              SectionHeader(
+                title = stringResource(R.string.ui_playlists),
+                count = playlists.size,
+                onViewAll = { backStack.navigateTo(PlaylistScreen) },
+              )
+            }
+            item(key = "playlists_shelf") {
+              if (playlists.isEmpty()) {
+                ShelfEmptyCard(
+                  icon = Icons.RoundedFilled.PlaylistPlay,
+                  title = stringResource(R.string.ui_no_playlists_yet),
+                  message = stringResource(R.string.profile_playlists_empty_message),
                 )
+              } else {
+                LazyRow(
+                  contentPadding = PaddingValues(horizontal = horizontalShelfPadding),
+                  horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                  items(playlists.take(SHELF_LIMIT), key = { it.playlist.id }) { entry ->
+                    ShelfPlaylistCard(
+                      playlist = entry.playlist,
+                      itemCount = entry.itemCount,
+                      onOpen = { backStack.navigateTo(PlaylistDetailScreen(entry.playlist.id)) },
+                      onDelete = playlistDeleteAction(entry.playlist, playlistViewModel::isProtectedPlaylist) { playlistToDelete = it },
+                    )
+                  }
+                }
               }
             }
+            }
+            ProfileSection.STATISTICS -> {
+            item(key = "watch_statistics") {
+              ProfileWatchStatistics()
+            }
+            }
           }
-        }
-        item(key = "watch_statistics") {
-          ProfileWatchStatistics()
         }
       }
     }

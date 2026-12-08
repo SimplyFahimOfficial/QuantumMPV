@@ -3034,6 +3034,11 @@
   <string name="pref_floating_lyrics_summary">Show the current lyric line over other apps while music plays in the background. Needs Display over other apps in system settings. Hidden when the screen is off, the app is open or the device is hot.</string>
   <string name="pref_lyrics_more_sources">More lyrics sources</string>
   <string name="pref_lyrics_more_sources_summary">When LRCLIB has nothing, ask LRC.red and Better Lyrics. Each lookup sends the title and artist to those services.</string>
+  <string name="pref_profile_sections_title">Profile sections</string>
+  <string name="pref_profile_sections_summary">Choose which shelves the profile shows and their order. Continue watching lists started videos from your history; Recently added reads the newest videos on this device.</string>
+  <string name="pref_profile_section_move_up">Move %1$s up</string>
+  <string name="pref_profile_section_move_down">Move %1$s down</string>
+  <string name="profile_continue_watching_empty">Videos you started and did not finish appear here.</string>
   <string name="pref_format_badges_title">Format badges</string>
   <string name="pref_format_badges_summary">Show resolution, codec, HDR and audio labels below the title.</string>
 </resources>

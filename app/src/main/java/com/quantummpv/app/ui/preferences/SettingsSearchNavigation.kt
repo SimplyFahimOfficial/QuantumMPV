@@ -68,6 +68,7 @@ private val settingsSearchListAnchors: Map<Screen, List<SettingsSearchListAnchor
         SettingsSearchListAnchor(titleRes = R.string.pref_appearance_auto_scroll_title, itemIndex = 3),
         SettingsSearchListAnchor(titleRes = R.string.pref_main_page_swipes_title, itemIndex = 3),
         SettingsSearchListAnchor(titleRes = R.string.pref_appearance_recently_added_shelf_title, itemIndex = 3),
+        SettingsSearchListAnchor(titleRes = R.string.pref_profile_sections_title, itemIndex = 3),
         SettingsSearchListAnchor(titleRes = R.string.pref_appearance_show_video_thumbnails_title, itemIndex = 5),
         SettingsSearchListAnchor(titleRes = R.string.pref_appearance_thumbnail_source_title, itemIndex = 5),
         SettingsSearchListAnchor(titleRes = R.string.pref_appearance_thumbnail_generation_title, itemIndex = 5),

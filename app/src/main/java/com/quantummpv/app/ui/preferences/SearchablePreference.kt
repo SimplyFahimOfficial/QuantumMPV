@@ -148,6 +148,15 @@ object SearchablePreferences {
       )
       add(
         SearchablePreference(
+          titleRes = R.string.pref_profile_sections_title,
+          summaryRes = R.string.pref_profile_sections_summary,
+          keywords = listOf("profile", "sections", "order", "reorder", "hide", "continue watching", "shelf", "playlists", "statistics"),
+          category = "Appearance",
+          screen = AppearancePreferencesScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
           titleRes = R.string.pref_appearance_recently_added_shelf_title,
           summaryRes = R.string.pref_appearance_recently_added_shelf_summary,
           keywords = listOf("recently added", "new", "profile", "shelf"),
