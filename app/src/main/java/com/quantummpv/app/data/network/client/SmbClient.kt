@@ -334,12 +334,8 @@ class SmbClient(
                     }
                   }
 
-                  override fun available(): Int =
-                    runCatching {
-                      (file.fileInformation.standardInformation.endOfFile - currentPosition)
-                        .coerceIn(0L, Int.MAX_VALUE.toLong())
-                        .toInt()
-                    }.getOrDefault(0)
+                  // No available(): the default 0 plus BufferedInputStream's own count is right, and asking SMB for
+                  // the file's length here cost a server round trip on every call (mpvRx f42c35cb).
 
                   override fun close() {
                     if (closed) return
@@ -348,7 +344,8 @@ class SmbClient(
                     // session-cached tree connect and is shared with concurrent range
                     // streams; closing it here triggers TREE_DISCONNECT and breaks any
                     // sibling stream that is still reading.
-                    runCatching { file.close() }
+                    // Does not wait for the server's CLOSE reply, so tearing down a stream never blocks on a slow share.
+                    runCatching { file.closeNoWait() }
                   }
                 }
 

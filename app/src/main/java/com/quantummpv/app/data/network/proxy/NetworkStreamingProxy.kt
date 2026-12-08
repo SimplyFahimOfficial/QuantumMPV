@@ -91,6 +91,10 @@ class NetworkStreamingProxy private constructor() :
     }
     val clientMutex = Mutex()
 
+    /** Set on unregistration: a request still in flight must not reconnect an orphan session (mpvRx f42c35cb). */
+    @Volatile
+    var closed = false
+
     @Volatile
     var client: NetworkClient? = null
   }
@@ -171,7 +175,10 @@ class NetworkStreamingProxy private constructor() :
   @Synchronized
   fun unregisterStream(streamId: String) {
     val token = tokenByRegistration.remove(streamId) ?: return
-    streamsByToken.remove(token)?.let(::closeAsync)
+    streamsByToken.remove(token)?.let { streamInfo ->
+      streamInfo.closed = true
+      closeAsync(streamInfo)
+    }
   }
 
   override fun serve(session: IHTTPSession): Response {
@@ -363,6 +370,8 @@ class NetworkStreamingProxy private constructor() :
     operation: suspend (NetworkClient) -> Result<T>,
   ): Result<T> =
     streamInfo.clientMutex.withLock {
+      // close() takes this lock too, so once it has run nothing can open a new session here.
+      if (streamInfo.closed) return@withLock Result.failure(IOException("Network stream is no longer registered"))
       var client = streamInfo.client
       if (client == null) {
         val candidate =
@@ -514,6 +523,7 @@ class NetworkStreamingProxy private constructor() :
       synchronized(this) {
         tokenByRegistration.clear()
         (streamsByToken.values + closingStreams).distinct().also {
+          it.forEach { stream -> stream.closed = true }
           streamsByToken.clear()
           closingStreams.clear()
         }
