@@ -18,7 +18,15 @@ data class MediaScanOptions(
   val hiddenFolderMarkerNames: Set<String> = setOf(".nomedia"),
   val includeAudio: Boolean = false,
   val minimumAudioDurationSeconds: Int = 0,
+  /** Pictures and ZIP archives keep their folders in the tree (file browser options, off by default). */
+  val includeImages: Boolean = false,
+  val includeZipArchives: Boolean = false,
 ) {
+  /** A picture or ZIP the browser lists: it keeps its folder in the tree but is not counted as media. */
+  fun isBrowsableExtra(file: File): Boolean =
+    (includeImages && com.quantummpv.app.domain.media.LocalImages.isImageFile(file)) ||
+      (includeZipArchives && com.quantummpv.app.domain.archive.ZipMedia.isZip(file))
+
   val normalizedHiddenFolderMarkerNames: Set<String> =
     hiddenFolderMarkerNames.mapNotNull(::normalizeHiddenMarkerName).toSet()
 
@@ -29,7 +37,7 @@ data class MediaScanOptions(
     get() {
       val markers = normalizedHiddenFolderMarkerNames.sorted().joinToString("") { "${it.length}:$it" }
       return "hiddenScanV3=$includeNoMediaFolders|markers=$markers|" +
-        "includeAudio=$includeAudio|minAudio=$minimumAudioDurationSeconds"
+        "includeAudio=$includeAudio|minAudio=$minimumAudioDurationSeconds|images=$includeImages|zip=$includeZipArchives"
     }
 
   val rootDiscoveryCacheKey: String

@@ -632,7 +632,12 @@ object MediaFileRepository : KoinComponent {
         val items = mutableListOf<FileSystemItem>()
 
         // Get folders using TreeViewScanner (instant from cache)
-        val scanOptions = currentScanOptions()
+        // Only the file browser's tree knows pictures and ZIPs; other scans keep their own cache keys.
+        val scanOptions =
+          currentScanOptions().copy(
+            includeImages = browserPreferences.showImages.get(),
+            includeZipArchives = browserPreferences.showZipArchives.get(),
+          )
         val (showNewLabels, thresholdDays, playedMediaTitles) = getTreeViewNewBadgeParams()
         val folders =
           TreeViewScanner.getFoldersInDirectory(
@@ -660,26 +665,14 @@ object MediaFileRepository : KoinComponent {
           )
         }
 
-        // Folders that hold only pictures or ZIPs are invisible to the media scanner; list them when those are shown.
         val showImages = browserPreferences.showImages.get()
-        val showZips = browserPreferences.showZipArchives.get()
-        if (showImages || showZips) {
-          val listed = items.mapTo(HashSet()) { it.path }
-          com.quantummpv.app.domain.media
-            .foldersHolding(directory, { file ->
-              (showImages && com.quantummpv.app.domain.media.LocalImages.isImageFile(file)) ||
-                (showZips && com.quantummpv.app.domain.archive.ZipMedia.isZip(file))
-            }).filter { it.absolutePath !in listed }
-            .forEach { folder -> items.add(FileSystemItem.Folder(name = folder.name, path = folder.absolutePath, lastModified = folder.lastModified())) }
-        }
-
         if (showImages) {
           com.quantummpv.app.domain.media.LocalImages.inFolder(directory).forEach { image ->
             items.add(FileSystemItem.VideoFile(image.displayName, image.path, image.dateModified * 1000, image))
           }
         }
 
-        if (browserPreferences.showZipArchives.get()) {
+        if (scanOptions.includeZipArchives) {
           directory
             .listFiles { file -> com.quantummpv.app.domain.archive.ZipMedia.isZip(file) && !file.isHidden }
             ?.forEach { zip -> items.add(FileSystemItem.Folder(name = zip.name, path = zip.absolutePath, lastModified = zip.lastModified(), totalSize = zip.length())) }
