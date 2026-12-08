@@ -94,6 +94,9 @@ data class JellyfinUiState(
   val latestMusic: List<JellyfinItem> = emptyList(),
   val recommendations: List<JellyfinItem> = emptyList(),
   val studios: List<JellyfinItem> = emptyList(),
+  /** The genre most of the home's titles share, and its best-rated movies and series (mpvRx c2f14860 genre spotlight). */
+  val spotlightGenre: String? = null,
+  val spotlightItems: List<JellyfinItem> = emptyList(),
   val currentItems: List<JellyfinItem> = emptyList(),
   val openLibrary: JellyfinLibraryView? = null,
   val selectedLibraryId: String? = null,
@@ -415,11 +418,31 @@ class JellyfinViewModel(
             latestMusic = latestMusic,
             recommendations = recommendations,
             studios = studios,
+            spotlightGenre = null,
+            spotlightItems = emptyList(),
             heroItems = finalHero,
             isLoading = false,
             error = if (libs.isEmpty() && latestRaw.isEmpty() && resumeRaw.isEmpty() && librarySections.isEmpty()) libsResult.exceptionOrNull()?.message else null,
           )
         }
+
+        // One more request, after the home is shown: the best-rated titles of the genre the home already leans to.
+        val genre = spotlightGenre(resume + recommendations + latestMovies + latestShows) ?: return@launch
+        val spotlight =
+          jellyfinRepository
+            .getItems(
+              server = server,
+              genres = genre,
+              includeItemTypes = "Movie,Series",
+              sortBy = com.quantummpv.app.domain.jellyfin.JellyfinSortBy.RATING,
+              sortOrder = com.quantummpv.app.domain.jellyfin.JellyfinSortOrder.DESCENDING,
+              limit = 20,
+            ).onFailure { Log.w("JellyfinViewModel", "Genre spotlight unavailable: ${it.javaClass.simpleName}") }
+            .getOrNull()
+            ?.items
+            .orEmpty()
+            .filter { isVideoMedia(it) && (!it.backdropImageTag.isNullOrBlank() || !it.primaryImageTag.isNullOrBlank()) }
+        if (spotlight.size >= MIN_SPOTLIGHT_ITEMS) _uiState.update { it.copy(spotlightGenre = genre, spotlightItems = spotlight) }
       }
   }
 
@@ -2138,3 +2161,21 @@ class JellyfinViewModel(
       }
   }
 }
+
+private const val MIN_SPOTLIGHT_ITEMS = 4
+
+/**
+ * The genre the most [items] share, counted once per title; ties go to the name that sorts first, so the row is stable
+ * between loads. Null when no genre is shared by at least two titles. A name holding '|' is skipped: the API splits on it.
+ */
+internal fun spotlightGenre(items: List<JellyfinItem>): String? =
+  items
+    .distinctBy { it.id }
+    .flatMap { item -> item.genres.map(String::trim).filter { it.isNotEmpty() && '|' !in it }.distinct() }
+    .groupingBy { it }
+    .eachCount()
+    .filterValues { it >= 2 }
+    .entries
+    .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+    .firstOrNull()
+    ?.key

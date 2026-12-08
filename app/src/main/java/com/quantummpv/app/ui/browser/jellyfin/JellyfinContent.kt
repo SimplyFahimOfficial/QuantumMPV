@@ -876,6 +876,21 @@ fun JellyfinContent(
                       }
                     }
 
+                    uiState.spotlightGenre?.let { genre ->
+                      if (uiState.spotlightItems.isNotEmpty()) {
+                        item {
+                          JellyfinHorizontalSection(
+                            title = "Spotlight: $genre",
+                            subtitle = "Top rated $genre in your library",
+                            items = uiState.spotlightItems,
+                            server = server,
+                            onItemClick = { item -> viewModel.openDetail(item) },
+                            onItemLongClick = { item -> viewModel.playItem(context, item) },
+                          )
+                        }
+                      }
+                    }
+
                     // 7. Music Section
                     if (uiState.latestMusic.isNotEmpty()) {
                       item {
