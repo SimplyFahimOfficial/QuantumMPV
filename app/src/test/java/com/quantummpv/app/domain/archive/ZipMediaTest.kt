@@ -55,4 +55,42 @@ class ZipMediaTest {
     assertNull(ZipMedia.safeEntryName("/abs.mp4"))
     assertNull(ZipMedia.safeEntryName("a//b.mp4"))
   }
+
+  @Test
+  fun duplicateNamesAreListedOnce() {
+    val archive = File(folder.root, "dup.zip")
+    // ZipOutputStream refuses duplicates, so the second copy is appended by hand: two local entries, two
+    // central entries with one name, as a repaired archive has.
+    ZipOutputStream(archive.outputStream()).use { out ->
+      out.putNextEntry(ZipEntry("a.mp4")); out.write(1); out.closeEntry()
+      out.putNextEntry(ZipEntry("b.mp4")); out.write(1); out.closeEntry()
+    }
+    val bytes = archive.readBytes()
+    // Rename every "b.mp4" to "a.mp4" in place (same length), so both entries now share a name.
+    val patched = String(bytes, Charsets.ISO_8859_1).replace("b.mp4", "a.mp4").toByteArray(Charsets.ISO_8859_1)
+    archive.writeBytes(patched)
+    assertEquals(listOf("a.mp4"), ZipMedia.entries(archive, includeAudio = false).map { it.displayName })
+  }
+
+  @Test
+  fun anArchiveDeclaringAHugeCentralDirectoryIsRefusedBeforeOpening() {
+    val archive = zip("a.mp4")
+    assertTrue(ZipMedia.centralDirectoryWithinBounds(archive))
+    val bytes = archive.readBytes()
+    val eocd = (bytes.size - 22 downTo 0).first { bytes[it] == 0x50.toByte() && bytes[it + 1] == 0x4b.toByte() && bytes[it + 2] == 5.toByte() && bytes[it + 3] == 6.toByte() }
+    // Declare 60,000 entries in 60 MB.
+    bytes[eocd + 10] = 0x60.toByte(); bytes[eocd + 11] = 0xEA.toByte()
+    bytes[eocd + 12] = 0; bytes[eocd + 13] = 0; bytes[eocd + 14] = 0x93.toByte(); bytes[eocd + 15] = 0x03
+    archive.writeBytes(bytes)
+    assertTrue(!ZipMedia.centralDirectoryWithinBounds(archive))
+    assertEquals(emptyList<Any>(), ZipMedia.entries(archive, includeAudio = true))
+  }
+
+  @Test
+  fun truncatedAndEmptyFilesAreRefused() {
+    val archive = zip("a.mp4")
+    val truncated = File(folder.root, "cut.zip").apply { writeBytes(archive.readBytes().copyOf(30)) }
+    assertTrue(!ZipMedia.centralDirectoryWithinBounds(truncated))
+    assertTrue(!ZipMedia.centralDirectoryWithinBounds(File(folder.root, "empty.zip").apply { writeBytes(ByteArray(0)) }))
+  }
 }

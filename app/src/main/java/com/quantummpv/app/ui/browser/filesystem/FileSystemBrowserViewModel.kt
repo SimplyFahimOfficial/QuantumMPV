@@ -205,6 +205,13 @@ class FileSystemBrowserViewModel(
         }
     }
 
+    // ZIP archives and Images are read only during a scan, so switching either re-lists the folder.
+    viewModelScope.launch {
+      combine(browserPreferences.showZipArchives.changes(), browserPreferences.showImages.changes()) { zip, images -> zip to images }
+        .drop(1)
+        .collectLatest { loadCurrentDirectory() }
+    }
+
     // The cached media topology is reusable; only the visible flatten depth changes.
     viewModelScope.launch {
       browserPreferences.treeFlattenDepth
@@ -412,7 +419,17 @@ class FileSystemBrowserViewModel(
     folder: FileSystemItem.Folder,
     newName: String,
   ): Boolean {
-    if (!File(folder.path).isDirectory) return false
+    val source = File(folder.path)
+    // A ZIP listed as a folder is renamed as a file, keeping its extension so it stays an archive.
+    if (com.quantummpv.app.domain.archive.ZipMedia.isZip(source)) {
+      val name = newName.trim().let { if (it.endsWith(".zip", ignoreCase = true)) it else "$it.zip" }
+      if (name.length <= 4 || '/' in name || name.startsWith(".")) return false
+      val target = File(source.parentFile, name)
+      if (target.exists() || !kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { source.renameTo(target) }) return false
+      setItemsWereDeletedOrMoved()
+      return true
+    }
+    if (!source.isDirectory) return false
     val ok = StorageOps.renameFolder(getApplication(), folder.path, newName)
     if (ok) {
       setItemsWereDeletedOrMoved()

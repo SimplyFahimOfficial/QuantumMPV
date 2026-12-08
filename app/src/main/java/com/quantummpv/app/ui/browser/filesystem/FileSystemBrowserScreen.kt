@@ -258,8 +258,12 @@ fun FileSystemBrowserScreen(path: String? = null) {
       items = items,
       getId = ::fileSystemSelectionId,
       onDeleteItems = { selectedItems, _ ->
-        val selectedFolders = selectedItems.filterIsInstance<FileSystemItem.Folder>()
-        val selectedVideos = selectedItems.filterIsInstance<FileSystemItem.VideoFile>().map { it.video }
+        // A ZIP is deleted as the single file it is.
+        val (archives, selectedFolders) =
+          selectedItems.filterIsInstance<FileSystemItem.Folder>().partition { com.quantummpv.app.domain.archive.ZipMedia.isZip(File(it.path)) }
+        val selectedVideos =
+          selectedItems.filterIsInstance<FileSystemItem.VideoFile>().map { it.video } +
+            archives.map { com.quantummpv.app.domain.media.plainFileVideo(File(it.path), "application/zip") }
         var deleted = 0
         var failed = 0
 
@@ -293,8 +297,11 @@ fun FileSystemBrowserScreen(path: String? = null) {
     )
 
   val selectedItems = selectionManager.getSelectedItems()
-  val selectedFolders = selectedItems.filterIsInstance<FileSystemItem.Folder>()
+  // A ZIP is listed as a folder but copied and moved as one file, never as a directory of its entries.
+  val (selectedArchives, selectedFolders) =
+    selectedItems.filterIsInstance<FileSystemItem.Folder>().partition { com.quantummpv.app.domain.archive.ZipMedia.isZip(File(it.path)) }
   val selectedVideos = selectedItems.filterIsInstance<FileSystemItem.VideoFile>().map { it.video }
+  val selectedArchiveFiles = selectedArchives.map { com.quantummpv.app.domain.media.plainFileVideo(File(it.path), "application/zip") }
   val isInSelectionMode = selectionManager.isInSelectionMode
   val selectedCount = selectionManager.selectedCount
   val totalCount = items.size
@@ -302,7 +309,7 @@ fun FileSystemBrowserScreen(path: String? = null) {
 
   suspend fun selectedPlayableVideos(): List<com.quantummpv.app.domain.media.model.Video> {
     val videosFromFolders =
-      selectedFolders.flatMap { folder ->
+      (selectedFolders + selectedArchives).flatMap { folder ->
         collectVideosRecursively(context, folder.path)
       }
     return (selectedVideos + videosFromFolders).distinctBy { it.path }
@@ -963,7 +970,8 @@ fun FileSystemBrowserScreen(path: String? = null) {
         },
         itemType =
           when {
-            selectedFolders.isNotEmpty() && selectedVideos.isNotEmpty() -> "item"
+            (selectedFolders.isNotEmpty() || selectedArchives.isNotEmpty()) && selectedVideos.isNotEmpty() -> "item"
+            selectedArchives.isNotEmpty() && selectedFolders.isEmpty() -> "file"
             selectedFolders.isNotEmpty() -> "folder"
             else -> "video"
           },
@@ -1085,9 +1093,9 @@ fun FileSystemBrowserScreen(path: String? = null) {
                   if (!File(folder.path).renameTo(dst)) needFallback.add(folder)
                 }
 
-                if (selectedVideos.isNotEmpty()) {
+                if (selectedVideos.isNotEmpty() || selectedArchiveFiles.isNotEmpty()) {
                   progressDialogOpen.value = true
-                  CopyPasteOps.moveFiles(context, selectedVideos, destinationPath)
+                  CopyPasteOps.moveFiles(context, selectedVideos + selectedArchiveFiles, destinationPath)
                 }
 
                 if (needFallback.isNotEmpty()) {
@@ -1101,7 +1109,7 @@ fun FileSystemBrowserScreen(path: String? = null) {
                   }
                 }
 
-                if (selectedVideos.isEmpty() && needFallback.isEmpty()) {
+                if (selectedVideos.isEmpty() && selectedArchiveFiles.isEmpty() && needFallback.isEmpty()) {
                   viewModel.setItemsWereDeletedOrMoved()
                   selectionManager.clear()
                   viewModel.refresh()
@@ -1109,9 +1117,9 @@ fun FileSystemBrowserScreen(path: String? = null) {
               }
 
               is CopyPasteOps.OperationType.Copy -> {
-                if (selectedVideos.isNotEmpty()) {
+                if (selectedVideos.isNotEmpty() || selectedArchiveFiles.isNotEmpty()) {
                   progressDialogOpen.value = true
-                  CopyPasteOps.copyFiles(context, selectedVideos, destinationPath)
+                  CopyPasteOps.copyFiles(context, selectedVideos + selectedArchiveFiles, destinationPath)
                 }
 
                 if (selectedFolders.isNotEmpty()) {
@@ -1241,9 +1249,9 @@ private suspend fun collectVideosRecursively(
         .scanDirectory(context, folderPath, showAllFileTypes = false)
         .getOrNull() ?: emptyList()
 
-    // Add videos from current folder
+    // Add videos from current folder; pictures are never queued for the player.
     items.filterIsInstance<FileSystemItem.VideoFile>().forEach { videoFile ->
-      videos.add(videoFile.video)
+      if (!com.quantummpv.app.domain.media.LocalImages.isImage(videoFile.video)) videos.add(videoFile.video)
     }
 
     // Recursively scan subfolders

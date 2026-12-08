@@ -22,26 +22,31 @@ object LocalImages {
       .listFiles { file -> file.isFile && !file.isHidden && file.extension.lowercase(Locale.ROOT) in EXTENSIONS }
       .orEmpty()
       .take(MAX_IMAGES)
-      .map { file ->
-        Video(
-          id = file.absolutePath.hashCode().toLong(),
-          title = file.nameWithoutExtension,
-          displayName = file.name,
-          path = file.absolutePath,
-          uri = Uri.fromFile(file),
-          duration = 0L,
-          durationFormatted = "",
-          size = file.length(),
-          sizeFormatted = FormatUtils.formatFileSize(file.length()),
-          dateModified = file.lastModified() / 1000,
-          dateAdded = file.lastModified() / 1000,
-          mimeType = "image/" + file.extension.lowercase(Locale.ROOT),
-          bucketId = folder.absolutePath,
-          bucketDisplayName = folder.name,
-          width = 0,
-          height = 0,
-          fps = 0f,
-          resolution = "",
-        )
-      }
+      .map { file -> plainFileVideo(file, "image/" + file.extension.lowercase(Locale.ROOT)) }
 }
+
+/** A plain file as a [Video], so the existing copy and move (progress, free-space check) can carry it. */
+internal fun plainFileVideo(
+  file: File,
+  mimeType: String,
+): Video =
+  Video(
+    id = file.absolutePath.hashCode().toLong(),
+    title = file.nameWithoutExtension,
+    displayName = file.name,
+    path = file.absolutePath,
+    uri = Uri.fromFile(file),
+    duration = 0L,
+    durationFormatted = "",
+    size = file.length(),
+    sizeFormatted = FormatUtils.formatFileSize(file.length()),
+    dateModified = file.lastModified() / 1000,
+    dateAdded = file.lastModified() / 1000,
+    mimeType = mimeType,
+    bucketId = file.parentFile?.absolutePath.orEmpty(),
+    bucketDisplayName = file.parentFile?.name.orEmpty(),
+    width = 0,
+    height = 0,
+    fps = 0f,
+    resolution = "",
+  )

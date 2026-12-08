@@ -22,6 +22,12 @@ object ZipMedia {
   private const val MAX_ENTRIES = 10_000
   private const val MAX_RESULTS = 2_000
 
+  // ZipFile indexes the whole central directory before the first entry is read, so its declared size is checked first.
+  private const val MAX_CENTRAL_DIRECTORY_ENTRIES = 100_000L
+  private const val MAX_CENTRAL_DIRECTORY_BYTES = 16L * 1024 * 1024
+  private const val EOCD_LENGTH = 22
+  private const val MAX_COMMENT = 0xFFFF
+
   fun isZip(file: File): Boolean = file.isFile && file.extension.equals("zip", ignoreCase = true)
 
   /** Playable entries of [archive], sorted by inner path; empty when the archive cannot be read. */
@@ -30,6 +36,7 @@ object ZipMedia {
     includeAudio: Boolean,
   ): List<Video> =
     runCatching {
+      if (!centralDirectoryWithinBounds(archive)) return emptyList()
       ZipFile(archive).use { zip ->
         zip
           .entries()
@@ -37,6 +44,8 @@ object ZipMedia {
           .take(MAX_ENTRIES)
           .filter { !it.isDirectory }
           .mapNotNull { entry -> safeEntryName(entry.name)?.let { it to entry } }
+          // A repaired or concatenated archive can name one entry twice; mpv opens the first, so list it once.
+          .distinctBy { (name, _) -> name }
           .filter { (name, _) ->
             val ext = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
             ext in FileTypeUtils.VIDEO_EXTENSIONS || (includeAudio && ext in FileTypeUtils.AUDIO_EXTENSIONS)
@@ -54,6 +63,40 @@ object ZipMedia {
   ): String = "archive://" + archive.absolutePath.replace("%", "%25").replace("|", "%7C") + "|/" + entry
 
   fun isPlaybackUri(value: String): Boolean = value.startsWith("archive://")
+
+  /**
+   * Reads the end-of-central-directory record (and the ZIP64 one when present) and accepts the archive only when it
+   * declares at most [MAX_CENTRAL_DIRECTORY_ENTRIES] entries in at most [MAX_CENTRAL_DIRECTORY_BYTES]. No record means
+   * a malformed or truncated file, which is refused without opening it.
+   */
+  internal fun centralDirectoryWithinBounds(file: File): Boolean =
+    runCatching {
+      java.io.RandomAccessFile(file, "r").use { raf ->
+        val length = raf.length()
+        if (length < EOCD_LENGTH) return false
+        val tailLength = minOf(length, (EOCD_LENGTH + MAX_COMMENT).toLong()).toInt()
+        val tail = ByteArray(tailLength)
+        raf.seek(length - tailLength)
+        raf.readFully(tail)
+        val buffer = java.nio.ByteBuffer.wrap(tail).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        val eocd = (tailLength - EOCD_LENGTH downTo 0).firstOrNull { buffer.getInt(it) == 0x06054b50 } ?: return false
+        var entries = (buffer.getShort(eocd + 10).toLong() and 0xFFFF)
+        var size = (buffer.getInt(eocd + 12).toLong() and 0xFFFFFFFFL)
+        val locator = eocd - 20
+        if ((entries == 0xFFFFL || size == 0xFFFFFFFFL) && locator >= 0 && buffer.getInt(locator) == 0x07064b50) {
+          val zip64At = buffer.getLong(locator + 8)
+          if (zip64At < 0 || zip64At > length - 56) return false
+          val record = ByteArray(56)
+          raf.seek(zip64At)
+          raf.readFully(record)
+          val zip64 = java.nio.ByteBuffer.wrap(record).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+          if (zip64.getInt(0) != 0x06064b50) return false
+          entries = zip64.getLong(32)
+          size = zip64.getLong(40)
+        }
+        entries in 0..MAX_CENTRAL_DIRECTORY_ENTRIES && size in 0..MAX_CENTRAL_DIRECTORY_BYTES && size <= length
+      }
+    }.getOrDefault(false)
 
   /** The entry's inner path when it is safe to name, or null. */
   internal fun safeEntryName(raw: String): String? {
