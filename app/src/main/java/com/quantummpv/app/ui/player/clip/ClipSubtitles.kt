@@ -67,7 +67,42 @@ internal fun parseTextCues(
 internal fun cuesAt(
   cues: List<ClipCue>,
   positionMs: Long,
-): String = cues.filter { positionMs >= it.startMs && positionMs < it.endMs }.joinToString("\n") { it.text }
+): String = CueIndex(cues).at(positionMs)
+
+/**
+ * Cue lookup for every exported frame in O(log n + shown): a binary search on start times, then a walk back that stops
+ * once no earlier cue can still be showing ([reachEnd] is the latest end among cues up to each index).
+ */
+internal class CueIndex(
+  cues: List<ClipCue>,
+) {
+  private val sorted = cues.sortedBy { it.startMs }
+  private val reachEnd = LongArray(sorted.size)
+
+  init {
+    var reach = Long.MIN_VALUE
+    sorted.forEachIndexed { i, cue ->
+      reach = maxOf(reach, cue.endMs)
+      reachEnd[i] = reach
+    }
+  }
+
+  fun at(positionMs: Long): String {
+    var low = 0
+    var high = sorted.size
+    while (low < high) {
+      val mid = (low + high) ushr 1
+      if (sorted[mid].startMs <= positionMs) low = mid + 1 else high = mid
+    }
+    val shown = ArrayList<ClipCue>(2)
+    var i = low - 1
+    while (i >= 0 && reachEnd[i] > positionMs) {
+      if (sorted[i].endMs > positionMs) shown += sorted[i]
+      i--
+    }
+    return shown.asReversed().joinToString("\n") { it.text }
+  }
+}
 
 /**
  * The selected external SRT or WebVTT subtitle, read from [source] (a path or content URI). Embedded and image-based
@@ -96,9 +131,10 @@ internal fun loadClipCues(
 /** Draws the cue at each frame near the bottom of the clip (01f2c499's burn-in, for text subtitles). */
 @UnstableApi
 internal class ClipSubtitleOverlay(
-  private val cues: List<ClipCue>,
+  cues: List<ClipCue>,
   private val clipStartMs: Long,
 ) : TextOverlay() {
+  private val index = CueIndex(cues)
   private var textSizePx = TEXT_SIZE_PIXELS
   private val settings = StaticOverlaySettings.Builder().setBackgroundFrameAnchor(0f, -0.82f).setOverlayFrameAnchor(0f, -1f).build()
 
@@ -109,7 +145,7 @@ internal class ClipSubtitleOverlay(
 
   override fun getText(presentationTimeUs: Long): SpannableString {
     // Frame times start at zero at the clip's start.
-    val text = cuesAt(cues, clipStartMs + presentationTimeUs / 1000).ifEmpty { return SpannableString(" ") }
+    val text = index.at(clipStartMs + presentationTimeUs / 1000).ifEmpty { return SpannableString(" ") }
     return SpannableString(text).apply {
       setSpan(AbsoluteSizeSpan(textSizePx), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
       setSpan(ForegroundColorSpan(Color.WHITE), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)

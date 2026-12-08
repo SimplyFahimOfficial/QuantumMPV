@@ -19,3 +19,17 @@ class ClipSubtitlesTest {
     assertEquals(listOf(ClipCue(5250, 6000, "Short")), parseTextCues(vtt))
   }
 }
+
+class CueIndexTest {
+  @Test
+  fun matchesALinearScanForOverlappingAndLongCues() {
+    val cues =
+      listOf(ClipCue(0, 100_000, "long"), ClipCue(1000, 2000, "a"), ClipCue(1500, 2500, "b"), ClipCue(3000, 3100, "c"), ClipCue(200_000, 200_500, "d"))
+    val index = CueIndex(cues)
+    for (t in listOf(-1L, 0L, 999L, 1000L, 1600L, 2000L, 2600L, 3050L, 100_000L, 150_000L, 200_100L, 300_000L)) {
+      val expected = cues.filter { t >= it.startMs && t < it.endMs }.joinToString("\n") { it.text }
+      assertEquals("at $t", expected, index.at(t))
+    }
+    assertEquals("", CueIndex(emptyList()).at(5))
+  }
+}
