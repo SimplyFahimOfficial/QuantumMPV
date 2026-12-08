@@ -40,7 +40,6 @@
         android:layout_height="44dp"
         android:background="@android:color/transparent"
         android:contentDescription="@string/widget_previous"
-        android:tint="#FFFFFFFF"
         android:src="@drawable/materialsymbols_ic_skip_previous_rounded_filled" />
 
     <ImageButton
@@ -49,7 +48,6 @@
         android:layout_height="48dp"
         android:background="@android:color/transparent"
         android:contentDescription="@string/widget_play"
-        android:tint="#FFFFFFFF"
         android:src="@drawable/materialsymbols_ic_play_arrow_rounded_filled" />
 
     <ImageButton
@@ -58,6 +56,5 @@
         android:layout_height="44dp"
         android:background="@android:color/transparent"
         android:contentDescription="@string/widget_next"
-        android:tint="#FFFFFFFF"
         android:src="@drawable/materialsymbols_ic_skip_next_rounded_filled" />
 </LinearLayout>

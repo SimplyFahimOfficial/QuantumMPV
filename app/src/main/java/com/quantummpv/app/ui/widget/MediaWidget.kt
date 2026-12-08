@@ -40,6 +40,8 @@ class MediaWidgetProvider : AppWidgetProvider() {
 }
 
 internal object MediaWidget {
+  private const val WHITE = 0xFFFFFFFF.toInt()
+
   @Volatile var last: MediaWidgetState? = null
     private set
 
@@ -71,6 +73,8 @@ internal object MediaWidget {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
       )
     views.setOnClickPendingIntent(R.id.widget_root, openApp)
+    // RemoteViews have no AppCompat tint; ImageView's color filter is remotable.
+    listOf(R.id.widget_previous, R.id.widget_play_pause, R.id.widget_next).forEach { views.setInt(it, "setColorFilter", WHITE) }
     views.setTextViewText(R.id.widget_title, state?.title?.ifBlank { null } ?: context.getString(R.string.widget_nothing_playing))
     views.setTextViewText(R.id.widget_subtitle, state?.subtitle.orEmpty())
     views.setImageViewResource(R.id.widget_play_pause, if (state?.paused != false) Icons.Platform.Play else Icons.Platform.Pause)
