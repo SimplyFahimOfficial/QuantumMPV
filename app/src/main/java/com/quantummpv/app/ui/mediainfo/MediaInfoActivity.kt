@@ -649,8 +649,11 @@ class MediaInfoActivity : AppCompatActivity() {
         modifier
           .clip(RoundedCornerShape(24.dp))
           .clickable {
-            SafeClipboard.copyPlainText(context, title, value)
-            Toast.makeText(context, context.getString(R.string.toast_copied_value, value), Toast.LENGTH_SHORT).show()
+            // One confirmation, not two: the copied value, and only where Android shows none.
+            SafeClipboard.copyPlainText(context, title, value, showToast = false)
+            if (SafeClipboard.needsOwnConfirmation(truncated = false)) {
+              Toast.makeText(context, context.getString(R.string.toast_copied_value, value), Toast.LENGTH_SHORT).show()
+            }
           },
       containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.20f),
     ) {
@@ -1524,8 +1527,10 @@ class MediaInfoActivity : AppCompatActivity() {
       confirmButton = {
         TextButton(
           onClick = {
-            SafeClipboard.copyPlainText(context, label, value)
-            Toast.makeText(context, context.getString(R.string.toast_copied_value, value), Toast.LENGTH_SHORT).show()
+            SafeClipboard.copyPlainText(context, label, value, showToast = false)
+            if (SafeClipboard.needsOwnConfirmation(truncated = false)) {
+              Toast.makeText(context, context.getString(R.string.toast_copied_value, value), Toast.LENGTH_SHORT).show()
+            }
             onDismiss()
           },
         ) {
