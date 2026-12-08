@@ -79,7 +79,12 @@ object ZipMedia {
         raf.seek(length - tailLength)
         raf.readFully(tail)
         val buffer = java.nio.ByteBuffer.wrap(tail).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-        val eocd = (tailLength - EOCD_LENGTH downTo 0).firstOrNull { buffer.getInt(it) == 0x06054b50 } ?: return false
+        // The real record ends exactly where the file does (its comment length says so); a signature inside the
+        // comment does not, so it is never taken for the record.
+        val eocd =
+          (tailLength - EOCD_LENGTH downTo 0).firstOrNull { at ->
+            buffer.getInt(at) == 0x06054b50 && at + EOCD_LENGTH + (buffer.getShort(at + 20).toInt() and 0xFFFF) == tailLength
+          } ?: return false
         var entries = (buffer.getShort(eocd + 10).toLong() and 0xFFFF)
         var size = (buffer.getInt(eocd + 12).toLong() and 0xFFFFFFFFL)
         val locator = eocd - 20

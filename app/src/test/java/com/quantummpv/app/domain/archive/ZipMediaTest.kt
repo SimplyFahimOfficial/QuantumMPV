@@ -93,4 +93,16 @@ class ZipMediaTest {
     assertTrue(!ZipMedia.centralDirectoryWithinBounds(truncated))
     assertTrue(!ZipMedia.centralDirectoryWithinBounds(File(folder.root, "empty.zip").apply { writeBytes(ByteArray(0)) }))
   }
+
+  @Test
+  fun aSignatureInsideTheCommentIsNotTakenForTheRecord() {
+    val archive = File(folder.root, "comment.zip")
+    ZipOutputStream(archive.outputStream()).use { out ->
+      // A fake end record in the comment that declares a huge directory.
+      out.setComment("PK\u0005\u0006\u0000\u0000\u0000\u0000\u00ff\u00ff\u00ff\u00ff\u00ff\u00ff\u00ff\u00ff")
+      out.putNextEntry(ZipEntry("a.mp4")); out.write(1); out.closeEntry()
+    }
+    assertTrue(ZipMedia.centralDirectoryWithinBounds(archive))
+    assertEquals(listOf("a.mp4"), ZipMedia.entries(archive, includeAudio = false).map { it.displayName })
+  }
 }
