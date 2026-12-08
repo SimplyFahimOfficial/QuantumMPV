@@ -25,4 +25,12 @@ class PlayerSheetSizeTest {
     assertEquals(400.dp, size(landscape = true, ime = true).second)
     assertEquals(400.dp, size(landscape = true, tv = true).second)
   }
+
+  @Test
+  fun aSheetIsOffscreenOnlyOnceItTravelledItsHeight() {
+    assertEquals(false, sheetOffscreen(300f, 400))
+    assertEquals(true, sheetOffscreen(399.5f, 400))
+    assertEquals(false, sheetOffscreen(Float.NaN, 400))
+    assertEquals(false, sheetOffscreen(900f, 0))
+  }
 }

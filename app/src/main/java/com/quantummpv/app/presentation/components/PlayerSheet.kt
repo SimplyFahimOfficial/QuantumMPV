@@ -47,6 +47,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -76,6 +77,7 @@ import com.quantummpv.app.ui.player.controls.components.tvFocusGroup
 import com.quantummpv.app.ui.theme.AppMotion
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -142,6 +144,7 @@ fun PlayerSheet(
   // Samples the externally driven swipe so its release can hand the finger's velocity to the sheet.
   val swipeVelocityTracker = remember { VelocityTracker1D(isDataDifferential = false) }
   var wasOpened by remember { mutableStateOf(false) }
+  var sheetHeightPx by remember { mutableIntStateOf(0) }
 
   val internalOnDismissRequest = {
     if (anchoredDraggableState.currentValue == 0) {
@@ -150,13 +153,18 @@ fun PlayerSheet(
       }
     }
   }
+  val scrimInteractionSource = remember { MutableInteractionSource() }
+  // A closing sheet's fading scrim must not swallow the player's taps and gestures (mpvRx 9a7591a1).
+  val scrimBlocksTouches = !(wasOpened && anchoredDraggableState.targetValue == 1)
   Box(
     modifier =
       Modifier
-        .clickable(
-          interactionSource = remember { MutableInteractionSource() },
-          indication = null,
-          onClick = internalOnDismissRequest,
+        .then(
+          if (scrimBlocksTouches) {
+            Modifier.clickable(interactionSource = scrimInteractionSource, indication = null, onClick = internalOnDismissRequest)
+          } else {
+            Modifier
+          },
         ).fillMaxSize()
         // The scrim is a function of where the sheet actually is, read in the draw phase: it tracks
         // the finger 1:1 during drags, lands with the sheet's own spring, and never recomposes.
@@ -181,6 +189,7 @@ fun PlayerSheet(
       modifier =
         Modifier
           .sizeIn(maxWidth = maxWidth, maxHeight = maxHeight)
+          .onSizeChanged { sheetHeightPx = it.height }
           .clickable(
             interactionSource = remember { MutableInteractionSource() },
             indication = null,
@@ -279,19 +288,28 @@ fun PlayerSheet(
     }
 
     LaunchedEffect(anchoredDraggableState) {
-      snapshotFlow { anchoredDraggableState.currentValue }
-        .collectLatest { value ->
-          if (value == 0) {
-            wasOpened = true
-          } else if (value == 1 && wasOpened) {
-            latestOnDismissRequest()
-          }
-        }
+      while (true) {
+        snapshotFlow { anchoredDraggableState.currentValue }.first { it == 0 }
+        wasOpened = true
+        // Hand the player back once a closing sheet is out of sight; the rest of its spring is invisible (mpvRx 9a7591a1).
+        snapshotFlow {
+          anchoredDraggableState.currentValue == 1 ||
+            (anchoredDraggableState.isAnimationRunning && anchoredDraggableState.targetValue == 1 && sheetOffscreen(anchoredDraggableState.offset, sheetHeightPx))
+        }.first { it }
+        latestOnDismissRequest()
+        snapshotFlow { anchoredDraggableState.currentValue }.first { it == 1 }
+      }
     }
   }
 }
 
 private const val SCRIM_MAX_ALPHA = 0.5f
+
+/** The bottom-aligned sheet has left the screen once it has travelled its own height. */
+internal fun sheetOffscreen(
+  offset: Float,
+  sheetHeightPx: Int,
+): Boolean = sheetHeightPx > 0 && offset.isFinite() && offset >= sheetHeightPx - 1f
 
 /**
  * Distance a released swipe would still travel under scroll-like deceleration (rate 0.99 per ms),

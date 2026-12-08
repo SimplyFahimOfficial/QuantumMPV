@@ -28,6 +28,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -587,6 +588,7 @@ class JellyfinClient(
     limit: Int = 100,
     token: String,
     studioIds: String? = null,
+    personIds: String? = null,
   ): Result<com.quantummpv.app.domain.jellyfin.JellyfinQueryResult> =
     withContext(Dispatchers.IO) {
       runCatching {
@@ -613,6 +615,9 @@ class JellyfinClient(
         }
         if (!studioIds.isNullOrBlank()) {
           urlBuilder.append("&StudioIds=${java.net.URLEncoder.encode(studioIds, "UTF-8")}&Recursive=true")
+        }
+        if (!personIds.isNullOrBlank()) {
+          urlBuilder.append("&PersonIds=${java.net.URLEncoder.encode(personIds, "UTF-8")}&Recursive=true")
         }
         val filters = mutableListOf<String>()
         if (isPlayed != null) {
@@ -1233,6 +1238,17 @@ class JellyfinClient(
       lastPlayedDate = lastPlayedDate,
       remoteTrailerUrl = remoteTrailerUrl,
       canDelete = obj["CanDelete"]?.jsonPrimitive?.booleanOrNull ?: true,
+      people =
+        obj["People"]?.jsonArray.orEmpty().mapNotNull { element ->
+          val person = element as? JsonObject ?: return@mapNotNull null
+          com.quantummpv.app.domain.jellyfin.JellyfinPerson(
+            id = person["Id"]?.jsonPrimitive?.content ?: return@mapNotNull null,
+            name = person["Name"]?.jsonPrimitive?.content.orEmpty(),
+            role = person["Role"]?.jsonPrimitive?.contentOrNull,
+            type = person["Type"]?.jsonPrimitive?.contentOrNull,
+            primaryImageTag = person["PrimaryImageTag"]?.jsonPrimitive?.contentOrNull,
+          )
+        },
     )
   }
 

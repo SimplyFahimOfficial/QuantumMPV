@@ -84,7 +84,8 @@ class JellyfinRepository(
     startIndex: Int = 0,
     limit: Int = 100,
     studioIds: String? = null,
-  ): Result<com.quantummpv.app.domain.jellyfin.JellyfinQueryResult> = client.getItems(serverUrl = server.serverUrl, userId = server.userId, parentId = parentId, artistIds = artistIds, searchTerm = searchTerm, sortBy = sortBy, sortOrder = sortOrder, isPlayed = isPlayed, isFavorite = isFavorite, genres = genres, includeItemTypes = includeItemTypes, startIndex = startIndex, limit = limit, token = server.accessToken, studioIds = studioIds)
+    personIds: String? = null,
+  ): Result<com.quantummpv.app.domain.jellyfin.JellyfinQueryResult> = client.getItems(serverUrl = server.serverUrl, userId = server.userId, parentId = parentId, artistIds = artistIds, searchTerm = searchTerm, sortBy = sortBy, sortOrder = sortOrder, isPlayed = isPlayed, isFavorite = isFavorite, genres = genres, includeItemTypes = includeItemTypes, startIndex = startIndex, limit = limit, token = server.accessToken, studioIds = studioIds, personIds = personIds)
 
   suspend fun getStudios(server: JellyfinServer): Result<List<JellyfinItem>> = client.getStudios(server.serverUrl, server.userId, server.accessToken)
 

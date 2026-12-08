@@ -135,6 +135,11 @@ data class JellyfinUiState(
   val detailSimilarItems: List<JellyfinItem> = emptyList(),
   val isDetailLoading: Boolean = false,
   val isDetailEpisodesLoading: Boolean = false,
+  // Cast and crew member opened from a detail sheet (mpvRx 25706b6d)
+  val personDetail: com.quantummpv.app.domain.jellyfin.JellyfinPerson? = null,
+  val personOverview: String? = null,
+  val personMedia: List<JellyfinItem> = emptyList(),
+  val isPersonLoading: Boolean = false,
 ) {
   val hasMusicLibrary: Boolean
     get() = activeServer != null && libraries.any { JellyfinViewModel.isMusicLibrary(it) }
@@ -155,6 +160,7 @@ class JellyfinViewModel(
   private var loadItemsJob: Job? = null
   private var searchJob: Job? = null
   private var detailJob: Job? = null
+  private var personJob: Job? = null
   private var seasonEpisodesJob: Job? = null
   private var musicLoadJob: Job? = null
   private var loadedMusicHomeLibraryId: String? = null
@@ -1285,6 +1291,31 @@ class JellyfinViewModel(
           )
         }
       }
+  }
+
+  /** A cast or crew member's biography and their movies and series on this server. */
+  fun openPerson(person: com.quantummpv.app.domain.jellyfin.JellyfinPerson) {
+    val active = _uiState.value.activeServer ?: return
+    personJob?.cancel()
+    _uiState.update { it.copy(personDetail = person, personOverview = null, personMedia = emptyList(), isPersonLoading = true) }
+    personJob =
+      viewModelScope.launch {
+        val bio = async { jellyfinRepository.getItem(active, person.id) }
+        val media =
+          async {
+            jellyfinRepository.getItems(server = active, includeItemTypes = "Movie,Series", personIds = person.id, sortBy = JellyfinSortBy.PREMIERE_DATE, sortOrder = JellyfinSortOrder.DESCENDING, limit = 100)
+          }
+        val overview = bio.await().getOrNull()?.overview?.takeIf { it.isNotBlank() }
+        val items = media.await().getOrNull()?.items.orEmpty().distinctBy { it.id }
+        _uiState.update {
+          if (it.personDetail?.id != person.id) it else it.copy(personOverview = overview, personMedia = items, isPersonLoading = false)
+        }
+      }
+  }
+
+  fun closePerson() {
+    personJob?.cancel()
+    _uiState.update { it.copy(personDetail = null, personOverview = null, personMedia = emptyList(), isPersonLoading = false) }
   }
 
   fun closeDetail() {

@@ -65,4 +65,18 @@ class JellyfinStudiosTest {
       assertTrue(!paths.last().contains("ParentId"))
     }
   }
+
+  @Test
+  fun castAndCrewAreReadAndAPersonFiltersItemsAcrossLibraries() {
+    val body = """{"Id":"m1","Name":"Film","Type":"Movie","People":[{"Id":"p1","Name":"Ann","Role":"Lead","Type":"Actor"},{"Name":"No id"},{"Id":"p2","Name":"Bo","Type":"Director","Role":null}]}"""
+    serve(body) { port, paths ->
+      val item = runBlocking { client().getItem("http://127.0.0.1:$port", "u1", "m1", "tok") }.getOrThrow()
+      assertEquals(listOf("p1" to "Lead", "p2" to null), item.people.map { it.id to it.role })
+      assertEquals(listOf("Bo"), item.directors.map { it.name })
+
+      runBlocking { client().getItems("http://127.0.0.1:$port", "u1", includeItemTypes = "Movie,Series", token = "tok", personIds = "p1") }
+      assertTrue(paths.last().contains("&PersonIds=p1&Recursive=true"))
+      assertTrue(!paths.last().contains("ParentId"))
+    }
+  }
 }

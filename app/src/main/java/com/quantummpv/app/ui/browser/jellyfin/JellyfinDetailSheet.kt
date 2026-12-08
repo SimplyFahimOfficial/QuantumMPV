@@ -107,6 +107,7 @@ fun JellyfinDetailSheet(
   onTogglePlayed: (JellyfinItem) -> Unit,
   onItemClick: (JellyfinItem) -> Unit,
   onDeleteItem: ((JellyfinItem) -> Unit)? = null,
+  onPersonClick: ((com.quantummpv.app.domain.jellyfin.JellyfinPerson) -> Unit)? = null,
   onDownload: ((JellyfinItem) -> Unit)? = null,
   onDownloadSeason: (() -> Unit)? = null,
   onDownloadSeries: (() -> Unit)? = null,
@@ -1012,6 +1013,26 @@ fun JellyfinDetailSheet(
         }
 
         // More Like This / Similar Titles
+        val credits = remember(item.people) { item.people.distinctBy { it.id } }
+        if (credits.isNotEmpty() && onPersonClick != null) {
+          Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+              text = stringResource(R.string.jellyfin_cast_and_crew),
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.colorScheme.onSurface,
+            )
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              items(credits, key = { it.id }) { person ->
+                androidx.compose.material3.AssistChip(
+                  onClick = { onPersonClick(person) },
+                  label = { Text(listOfNotNull(person.name, person.role?.takeIf { it.isNotBlank() } ?: person.type).joinToString(" · "), maxLines = 1) },
+                )
+              }
+            }
+          }
+        }
+
         if (similarItems.isNotEmpty()) {
           Column(
             modifier = Modifier.fillMaxWidth(),

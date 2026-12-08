@@ -1390,8 +1390,22 @@ fun JellyfinContent(
       onDownload = { itemToDownload -> viewModel.downloadItem(itemToDownload) },
       onDownloadSeason = { viewModel.downloadSelectedSeason() },
       onDownloadSeries = { viewModel.downloadWholeSeries() },
+      onPersonClick = { person -> viewModel.openPerson(person) },
       downloadedItemIds = downloadedItemIds,
       activeDownloadItemIds = activeDownloadItemIds,
+    )
+
+    JellyfinPersonSheet(
+      person = uiState.personDetail,
+      server = server,
+      overview = uiState.personOverview,
+      media = uiState.personMedia,
+      isLoading = uiState.isPersonLoading,
+      onDismiss = { viewModel.closePerson() },
+      onItemClick = { item ->
+        viewModel.closePerson()
+        viewModel.openDetail(item)
+      },
     )
   }
 
