@@ -177,7 +177,18 @@ internal class CoverCache(
     data object Absent : Entry
   }
 
+  // One lock per cache: a read, a trim and a rename never interleave (the directory is shared by every caller).
+  private val lock = Any()
+
   fun read(name: String): Entry =
+    synchronized(lock) { readLocked(name) }
+
+  fun store(
+    name: String,
+    bytes: ByteArray?,
+  ): File? = synchronized(lock) { storeLocked(name, bytes) }
+
+  private fun readLocked(name: String): Entry =
     runCatching {
       val hit = File(directory, "$name.jpg")
       val miss = File(directory, "$name.miss")
@@ -193,7 +204,7 @@ internal class CoverCache(
     }.getOrDefault(Entry.Absent)
 
   /** Records a cover, or a miss when [bytes] is null. Returns the cover's file, or null when nothing was written. */
-  fun store(
+  private fun storeLocked(
     name: String,
     bytes: ByteArray?,
   ): File? =
@@ -210,6 +221,8 @@ internal class CoverCache(
         return null
       }
       target.setLastModified(now())
+      // A cover replaces an earlier miss for the same track, and the other way round.
+      File(directory, if (bytes == null) "$name.jpg" else "$name.miss").delete()
       target.takeIf { bytes != null }
     }.getOrNull()
 

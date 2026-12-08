@@ -79,3 +79,37 @@ class CoverCacheTest {
     assertEquals(CoverCache.Entry.Absent, cache.read("a"))
   }
 }
+
+class CoverCacheConcurrencyTest {
+  @get:Rule val folder = TemporaryFolder()
+
+  @Test
+  fun concurrentStoresAndReadsStayWithinTheBoundWithoutErrors() {
+    val cache = CoverCache(File(folder.root, "covers"), maxFiles = 20)
+    val failures = java.util.concurrent.atomic.AtomicInteger()
+    val threads =
+      (0 until 8).map { t ->
+        Thread {
+          repeat(50) { i ->
+            runCatching {
+              cache.store("k${t}_$i", if (i % 2 == 0) byteArrayOf(1) else null)
+              cache.read("k${t}_$i")
+            }.onFailure { failures.incrementAndGet() }
+          }
+        }.apply { start() }
+      }
+    threads.forEach { it.join() }
+    assertEquals(0, failures.get())
+    val files = File(folder.root, "covers").listFiles().orEmpty()
+    assertTrue(files.size <= 20)
+    assertTrue(files.none { it.name.endsWith(".part") })
+  }
+
+  @Test
+  fun aCoverReplacesAnEarlierMissForTheSameTrack() {
+    val cache = CoverCache(File(folder.root, "covers"))
+    cache.store("a", null)
+    cache.store("a", byteArrayOf(1))
+    assertEquals(listOf("a.jpg"), File(folder.root, "covers").list().orEmpty().toList())
+  }
+}
