@@ -384,6 +384,7 @@ class NetworkStreamingProxy private constructor() :
             return@withLock Result.failure(error)
           }
         try {
+          candidate.pinFileVersions()
           candidate.connect().getOrThrow()
           streamInfo.client = candidate
           client = candidate

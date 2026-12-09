@@ -116,8 +116,14 @@ class SmbClient(
 
         connectionMutex.withLock {
           if (session === sessionAtStart) {
-            disconnect()
-            connect().getOrThrow()
+            // The same playback continues on the new session, so its file versions are kept across the reconnect.
+            val kept = seenVersions.toMap()
+            try {
+              disconnect()
+              connect().getOrThrow()
+            } finally {
+              seenVersions.putAll(kept)
+            }
           }
         }
 
@@ -130,8 +136,6 @@ class SmbClient(
 
   override suspend fun connect(): Result<Unit> =
     withContext(Dispatchers.IO) {
-      // A file seen before this connection may have been replaced since; a version check spans one connection only.
-      seenVersions.clear()
       var candidateClient: SMBClient? = null
       var candidateConnection: Connection? = null
       var candidateSession: Session? = null
@@ -263,12 +267,21 @@ class SmbClient(
   // this a file replaced on the server mid-playback would be served under the first size (see SmbFileVersion).
   private val seenVersions = java.util.concurrent.ConcurrentHashMap<String, SmbFileVersion>()
 
+  // Off for browsing clients, which live for the whole connection and open the same small file (a playlist, a
+  // subtitle) again after editing it; only a playback proxy's own client has one playback to keep consistent.
+  @Volatile private var pinVersions = false
+
+  override fun pinFileVersions() {
+    pinVersions = true
+  }
+
   /** Records the file's identity on first sight and returns its size; throws when a later open finds another file. */
   private fun checkVersion(
     path: String,
     file: com.hierynomus.smbj.share.File,
   ): Long {
     val info = file.fileInformation
+    if (!pinVersions) return info.standardInformation.endOfFile
     val now =
       SmbFileVersion(
         info.internalInformation.indexNumber,
