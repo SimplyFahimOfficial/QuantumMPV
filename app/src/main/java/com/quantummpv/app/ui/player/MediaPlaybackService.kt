@@ -108,6 +108,7 @@ class MediaPlaybackService :
     const val ACTION_NOTIFICATION_PLAY_PAUSE = "com.quantummpv.app.action.NOTIFICATION_PLAY_PAUSE"
     const val ACTION_NOTIFICATION_NEXT = "com.quantummpv.app.action.NOTIFICATION_NEXT"
     const val ACTION_NOTIFICATION_FAVORITE = "com.quantummpv.app.action.NOTIFICATION_FAVORITE"
+    const val ACTION_WIDGET_SHUFFLE = "com.quantummpv.app.action.WIDGET_SHUFFLE"
     const val ACTION_NOTIFICATION_MEDIA_FAVORITE = "com.quantummpv.app.action.NOTIFICATION_MEDIA_FAVORITE"
     const val ACTION_NOTIFICATION_CLOSE = "com.quantummpv.app.action.NOTIFICATION_CLOSE"
     const val ACTION_NOTIFICATION_STOP = "com.quantummpv.app.action.NOTIFICATION_STOP"
@@ -627,6 +628,11 @@ class MediaPlaybackService :
         }
         ACTION_NOTIFICATION_FAVORITE -> {
           toggleCurrentItemFavorite()
+          if (foregroundReady) return START_NOT_STICKY
+        }
+        ACTION_WIDGET_SHUFFLE -> {
+          // Same path as a media controller's shuffle; the queue change refreshes the notification and widget.
+          if (canHandleDetachedTransport()) PlaybackSession.setShuffleEnabled(!PlaybackSession.queue.value.shuffleEnabled)
           if (foregroundReady) return START_NOT_STICKY
         }
         ACTION_NOTIFICATION_MEDIA_FAVORITE -> {
@@ -1304,6 +1310,7 @@ class MediaPlaybackService :
         hasPrevious = PlaybackSession.hasPrevious(),
         hasNext = PlaybackSession.hasNext(),
         favorite = isCurrentFavorite,
+        shuffle = PlaybackSession.queue.value.takeIf { it.currentItem?.audiobook == null }?.shuffleEnabled,
       ),
     )
     if (!notificationsEnabled()) {

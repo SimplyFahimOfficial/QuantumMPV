@@ -30,6 +30,8 @@ internal data class MediaWidgetState(
   val hasPrevious: Boolean = true,
   val hasNext: Boolean = true,
   val favorite: Boolean = false,
+  /** Whether shuffle is on, or null where it does not apply (an audiobook). */
+  val shuffle: Boolean? = null,
 )
 
 /** At most [ARTWORK_PX] on its longer side and never the caller's bitmap; RemoteViews parcel the whole bitmap. */
@@ -51,7 +53,8 @@ private const val ARTWORK_PX = 192
  * (mpvRx MediaPlayerWidget, reduced). Previous and next dim at the queue ends.
  * The playback service pushes its state; the widget never polls, so it costs nothing while idle. Buttons reuse the
  * notification's own service actions, and a tap opens the player. With nothing playing a tap opens the app. The
- * artwork is a 192 px copy made once per new cover. shortcut: no seek bar; add one if users ask.
+ * artwork is a 192 px copy made once per new cover. From Android 12, a widget resized to 360 dp or wider also shows
+ * shuffle (mpvRx pill widget); the 4x1 default has no room for it. shortcut: no seek bar; add one if users ask.
  */
 class MediaWidgetProvider : AppWidgetProvider() {
   override fun onUpdate(
@@ -95,6 +98,23 @@ internal object MediaWidget {
     ids: IntArray,
     state: MediaWidgetState?,
   ) {
+    val views =
+      if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+        // The launcher picks the layout for the widget's current size; no resize callback is needed.
+        RemoteViews(mapOf(android.util.SizeF(0f, 0f) to views(context, state, wide = false), android.util.SizeF(WIDE_DP, 0f) to views(context, state, wide = true)))
+      } else {
+        views(context, state, wide = false)
+      }
+    runCatching { manager.updateAppWidget(ids, views) }
+  }
+
+  private const val WIDE_DP = 360f
+
+  private fun views(
+    context: Context,
+    state: MediaWidgetState?,
+    wide: Boolean,
+  ): RemoteViews {
     val views = RemoteViews(context.packageName, R.layout.widget_media)
     val openApp =
       PendingIntent.getActivity(
@@ -108,7 +128,18 @@ internal object MediaWidget {
     if (artwork != null) views.setImageViewBitmap(R.id.widget_artwork, artwork)
     views.setViewVisibility(R.id.widget_artwork, if (artwork != null) android.view.View.VISIBLE else android.view.View.GONE)
     // RemoteViews have no AppCompat tint; ImageView's color filter is remotable.
-    listOf(R.id.widget_previous, R.id.widget_play_pause, R.id.widget_next, R.id.widget_favorite).forEach { views.setInt(it, "setColorFilter", WHITE) }
+    listOf(R.id.widget_previous, R.id.widget_play_pause, R.id.widget_next, R.id.widget_favorite, R.id.widget_shuffle).forEach {
+      views.setInt(it, "setColorFilter", WHITE)
+    }
+    val shuffle = state?.shuffle?.takeIf { wide }
+    views.setViewVisibility(R.id.widget_shuffle, if (shuffle != null) android.view.View.VISIBLE else android.view.View.GONE)
+    if (shuffle != null) {
+      views.setImageViewResource(R.id.widget_shuffle, if (shuffle) Icons.Platform.ShuffleOn else Icons.Platform.Shuffle)
+      // Off reads as a dimmer icon, the way the music player tints it.
+      views.setInt(R.id.widget_shuffle, "setImageAlpha", if (shuffle) 255 else 179)
+      views.setContentDescription(R.id.widget_shuffle, context.getString(if (shuffle) R.string.widget_shuffle_on else R.string.widget_shuffle_off))
+      views.setOnClickPendingIntent(R.id.widget_shuffle, transport(context, MediaPlaybackService.ACTION_WIDGET_SHUFFLE, 2006))
+    }
     views.setTextViewText(R.id.widget_title, state?.title?.ifBlank { null } ?: context.getString(R.string.widget_nothing_playing))
     views.setTextViewText(R.id.widget_subtitle, state?.subtitle.orEmpty())
     views.setImageViewResource(R.id.widget_play_pause, if (state?.paused != false) Icons.Platform.Play else Icons.Platform.Pause)
@@ -143,7 +174,7 @@ internal object MediaWidget {
         views.setOnClickPendingIntent(id, action.takeIf { available })
       }
     }
-    runCatching { manager.updateAppWidget(ids, views) }
+    return views
   }
 
   // The service only acts on these while a playback session is live; a widget tap is a user action that may start it.
