@@ -81,6 +81,7 @@ object SettingsSearchScreen : Screen {
   override fun Content() {
     val resources = LocalResources.current
     val backstack = LocalBackStack.current
+    val searchScope = com.quantummpv.app.ui.utils.LocalSettingsSearchScope.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
     val emphasizedTypography = LocalEmphasizedTypography.current
@@ -90,12 +91,16 @@ object SettingsSearchScreen : Screen {
     // Debounced and computed on Dispatchers.Default; keys are stable so animateItem can track rows.
     var searchResults by remember { mutableStateOf<List<Pair<String, SettingsSearchResult>>>(emptyList()) }
     var resultsQuery by remember { mutableStateOf("") }
-    LaunchedEffect(resources) {
+    LaunchedEffect(resources, searchScope) {
       snapshotFlow { searchQuery }.collectLatest { query ->
         if (query.isNotBlank()) delay(com.quantummpv.app.ui.theme.AppMotion.Timing.SEARCH_DEBOUNCE)
         searchResults =
           withContext(Dispatchers.Default) {
-            keyedSearchResults(SearchablePreferences.search(query) { resId -> resources.getString(resId) })
+            keyedSearchResults(
+              SearchablePreferences
+                .search(query) { resId -> resources.getString(resId) }
+                .filter { searchScope == null || it.preference.screen in searchScope },
+            )
           }
         resultsQuery = query
       }
@@ -123,6 +128,10 @@ object SettingsSearchScreen : Screen {
     fun clearSearchHistory() {
       searchHistoryPref.set("")
     }
+
+    // Only the player settings panel scopes search, and only it shows pinned settings.
+    val favoritesPref = org.koin.compose.koinInject<com.quantummpv.app.preferences.PlayerPreferences>().playerSettingsFavorites
+    val favorites by favoritesPref.collectAsState()
 
     Scaffold(
       topBar = {
@@ -360,6 +369,23 @@ object SettingsSearchScreen : Screen {
               SearchResultItem(
                 modifier = appItemMotion(),
                 result = result,
+                trailing =
+                  if (searchScope == null) {
+                    null
+                  } else {
+                    {
+                      val key = result.preference.favoriteKey(resources::getResourceEntryName)
+                      val pinned = key in favorites
+                      IconButton(onClick = { favoritesPref.set(if (pinned) favorites - key else favorites + key) }) {
+                        Icon(
+                          if (pinned) Icons.RoundedFilled.Favorite else Icons.RoundedFilled.FavoriteBorder,
+                          contentDescription =
+                            stringResource(if (pinned) R.string.player_settings_unpin else R.string.player_settings_pin),
+                          tint = if (pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                      }
+                    }
+                  },
                 onClick = {
                   keyboardController?.hide()
                   val currentQuery = searchQuery.trim()
@@ -395,6 +421,7 @@ private fun SearchResultItem(
   result: SettingsSearchResult,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
+  trailing: (@Composable () -> Unit)? = null,
 ) {
   val preference = result.preference
   val titleText =
@@ -497,6 +524,7 @@ private fun SearchResultItem(
           )
         }
       }
+      trailing?.invoke()
     }
   }
 }

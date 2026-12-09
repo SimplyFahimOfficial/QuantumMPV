@@ -59,7 +59,7 @@ object SafeClipboard {
     val first = truncateUtf8(rawText, MAX_CLIPBOARD_BYTES)
     return try {
       clipboard.setPrimaryClip(ClipData.newPlainText(label, first.text))
-      if (showToast) showToast(context, first.toastMessage())
+      if (showToast && needsOwnConfirmation(first.truncated)) showToast(context, first.toastMessage())
       CopyResult(first.copiedBytes, first.originalBytes, first.truncated)
     } catch (error: TransactionTooLargeException) {
       retrySmallClipboard(context, clipboard, label, rawText, showToast)
@@ -71,6 +71,15 @@ object SafeClipboard {
       }
     }
   }
+
+  /**
+   * Android 13+ confirms every copy itself, so the app adds a toast only before that or when the text was cut short,
+   * which the system cannot know (mpvRx f090f932).
+   */
+  fun needsOwnConfirmation(
+    truncated: Boolean,
+    sdk: Int = android.os.Build.VERSION.SDK_INT,
+  ): Boolean = truncated || sdk < android.os.Build.VERSION_CODES.TIRAMISU
 
   fun truncateUtf8(
     text: String,

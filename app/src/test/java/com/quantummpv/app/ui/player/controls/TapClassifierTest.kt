@@ -77,4 +77,26 @@ class TapClassifierTest {
     assertTrue(TapClassifier.withinSlop(dx = 3f, dy = 4f, slopPx = 6f))
     assertFalse(TapClassifier.withinSlop(dx = 6f, dy = 8f, slopPx = 10f))
   }
+
+  @Test
+  fun theCenterSingleTapBandIsTheMiddleThirtyPercent() {
+    org.junit.Assert.assertFalse(TapClassifier.inCenterBand(340f, 1000f))
+    org.junit.Assert.assertTrue(TapClassifier.inCenterBand(350f, 1000f))
+    org.junit.Assert.assertTrue(TapClassifier.inCenterBand(649f, 1000f))
+    org.junit.Assert.assertFalse(TapClassifier.inCenterBand(650f, 1000f))
+  }
+
+  @Test
+  fun playlistSwipeTakesTheLowerMiddleThirdAndOnlyClearUpwardDrags() {
+    assertTrue(TapClassifier.isInPlaylistSwipeArea(x = 500f, y = 900f, width = 1000f, height = 1000f))
+    assertTrue(TapClassifier.isInPlaylistSwipeArea(x = 334f, y = 600f, width = 1000f, height = 1000f))
+    assertFalse(TapClassifier.isInPlaylistSwipeArea(x = 300f, y = 900f, width = 1000f, height = 1000f))
+    assertFalse(TapClassifier.isInPlaylistSwipeArea(x = 500f, y = 500f, width = 1000f, height = 1000f))
+
+    assertEquals(1, TapClassifier.playlistSwipeDirection(dx = 5f, dy = -30f, slop = 10f))
+    assertEquals(0, TapClassifier.playlistSwipeDirection(dx = 4f, dy = -6f, slop = 10f))
+    assertEquals(0, TapClassifier.playlistSwipeDirection(dx = 9f, dy = -12f, slop = 10f))
+    assertEquals(-1, TapClassifier.playlistSwipeDirection(dx = 0f, dy = 12f, slop = 10f))
+    assertEquals(-1, TapClassifier.playlistSwipeDirection(dx = 20f, dy = -15f, slop = 10f))
+  }
 }

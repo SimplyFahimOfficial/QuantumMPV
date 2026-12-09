@@ -49,6 +49,10 @@ data class LyricsDraft(
 
   fun clearTimes(): LyricsDraft = copy(lines = lines.map { it.copy(timeMs = null) })
 
+  /** Moves every timed line by [deltaMs], stopping at 0; clamping keeps the order, since equal times are allowed. */
+  fun shiftTimes(deltaMs: Int): LyricsDraft =
+    copy(lines = lines.map { line -> line.copy(timeMs = line.timeMs?.let { (it.toLong() + deltaMs).coerceIn(0, Int.MAX_VALUE.toLong()).toInt() }) })
+
   private fun meaningfulLines(): List<LyricsDraftLine> = lines.filter { it.timeMs != null || it.text.isNotBlank() }
 
   fun hasSameContent(other: LyricsDraft): Boolean =

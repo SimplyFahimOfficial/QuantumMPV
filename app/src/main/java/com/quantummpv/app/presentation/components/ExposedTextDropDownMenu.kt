@@ -11,12 +11,12 @@ package com.quantummpv.app.presentation.components
 
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenu
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.collections.immutable.ImmutableList
+import com.quantummpv.app.presentation.components.AppDropdownMenuItem as DropdownMenuItem
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -65,12 +66,14 @@ fun ExposedTextDropDownMenu(
     )
 
     ExposedDropdownMenu(
+      shape = com.quantummpv.app.ui.theme.AppShapeScale.largeIncreased,
+      containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
       expanded = expanded,
       onDismissRequest = { expanded = false },
       modifier = Modifier.heightIn(max = 300.dp),
     ) {
-      options.forEach { option: String ->
-        DropdownMenuItem(
+      options.forEachIndexed { index, option: String ->
+        DropdownMenuItem(index = index, itemCount = options.size,
           text = { Text(text = option) },
           onClick = {
             expanded = false

@@ -25,9 +25,12 @@ import com.quantummpv.app.ui.browser.videolist.VideoWithPlaybackInfo
 import com.quantummpv.app.ui.browser.videolist.buildVideoWithPlaybackInfo
 import com.quantummpv.app.ui.browser.videolist.videoPlaybackIdentifiers
 import com.quantummpv.app.ui.player.PlaybackIdentity
+import com.quantummpv.app.utils.media.MediaLibraryEvents
 import com.quantummpv.app.utils.media.MetadataRetrieval
 import com.quantummpv.app.utils.media.PlaybackStateEvents
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -56,7 +59,18 @@ class MediaLibraryViewModel(
 
   private val tag = "MediaLibraryViewModel"
 
+  private var loadJob: Job? = null
+
   init {
+    // Subscribed before the first load so a change during that scan is not missed. A file found
+    // missing when opening it (MediaUtils.startPlayer) refreshes the list too.
+    viewModelScope.launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) {
+      MediaLibraryEvents.changes.collect {
+        // New folders are invisible to a warm folder cache.
+        MediaFileRepository.invalidateFolderCache()
+        loadData()
+      }
+    }
     loadData()
     viewModelScope.launch(Dispatchers.IO) {
       PlaybackStateEvents.changes.collectLatest { mediaIdentifier ->
@@ -65,10 +79,15 @@ class MediaLibraryViewModel(
     }
   }
 
+  /** One scan at a time: a newer request cancels the one still running. */
+  @Synchronized
   private fun loadData() {
-    viewModelScope.launch(Dispatchers.IO) {
+    loadJob?.cancel()
+    // Set here, under the lock, so only the current scan can clear it.
+    _isLoading.value = true
+    // Stored before it starts, so a scan that finishes at once still sees itself as current.
+    val job = viewModelScope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
       try {
-        _isLoading.value = true
         var videoList =
           MediaFileRepository.getAllVideos(
             context = getApplication(),
@@ -87,12 +106,18 @@ class MediaLibraryViewModel(
 
         _videos.value = videoList
         loadPlaybackInfo(videoList)
+      } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
       } catch (e: Exception) {
         Log.e(tag, "Error loading media library videos", e)
       } finally {
-        _isLoading.value = false
+        // A superseded scan must not clear the spinner of the scan that replaced it; the lock waits until loadData()
+        // has stored the newer job.
+        synchronized(this@MediaLibraryViewModel) { if (loadJob === coroutineContext[Job]) _isLoading.value = false }
       }
     }
+    loadJob = job
+    job.start()
   }
 
   override fun refresh() {

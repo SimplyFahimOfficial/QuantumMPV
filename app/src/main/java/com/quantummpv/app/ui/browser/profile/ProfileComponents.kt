@@ -328,7 +328,7 @@ private fun ProfileShortcutTile(
 internal fun SectionHeader(
   title: String,
   count: Int?,
-  onViewAll: () -> Unit,
+  onViewAll: (() -> Unit)?,
 ) {
   val isTablet = LocalConfiguration.current.smallestScreenWidthDp >= 600
   Row(
@@ -362,10 +362,12 @@ internal fun SectionHeader(
         }
       }
     }
-    TextButton(onClick = onViewAll, shape = CircleShape) {
-      Text(stringResource(R.string.profile_view_all), style = MaterialTheme.typography.labelLarge)
-      Spacer(Modifier.width(2.dp))
-      Icon(Icons.RoundedFilled.ChevronRight, contentDescription = null, modifier = Modifier.size(16.dp))
+    if (onViewAll != null) {
+      TextButton(onClick = onViewAll, shape = CircleShape) {
+        Text(stringResource(R.string.profile_view_all), style = MaterialTheme.typography.labelLarge)
+        Spacer(Modifier.width(2.dp))
+        Icon(Icons.RoundedFilled.ChevronRight, contentDescription = null, modifier = Modifier.size(16.dp))
+      }
     }
   }
 }

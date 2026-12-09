@@ -57,6 +57,7 @@ fun PlaybackErrorCard(
   onOpenExternally: () -> Unit,
   onClose: () -> Unit,
   modifier: Modifier = Modifier,
+  onImportCookies: () -> Unit = {},
 ) {
   var showDetail by rememberSaveable(error) { mutableStateOf(false) }
   val (title, body) =
@@ -66,6 +67,7 @@ fun PlaybackErrorCard(
       PlaybackErrorKind.UNSUPPORTED_FORMAT -> R.string.playback_error_format_title to R.string.playback_error_format_body
       PlaybackErrorKind.DECODER -> R.string.playback_error_decoder_title to R.string.playback_error_decoder_body
       PlaybackErrorKind.TIMEOUT -> R.string.playback_error_timeout_title to R.string.playback_error_timeout_body
+      PlaybackErrorKind.YOUTUBE_SIGN_IN -> R.string.ytdlp_auth_required_title to R.string.ytdlp_auth_required_message
       PlaybackErrorKind.UNKNOWN -> R.string.playback_error_unknown_title to R.string.playback_error_unknown_body
     }
 
@@ -108,7 +110,9 @@ fun PlaybackErrorCard(
               TextButton(onClick = onOpenExternally) { Text(stringResource(R.string.playback_error_open_with)) }
             }
             TextButton(onClick = onClose) { Text(stringResource(R.string.generic_close)) }
-            if (error.canTrySoftwareDecoding) {
+            if (error.kind == PlaybackErrorKind.YOUTUBE_SIGN_IN) {
+              FilledTonalButton(onClick = onImportCookies) { Text(stringResource(R.string.ytdlp_cookies_import_retry)) }
+            } else if (error.canTrySoftwareDecoding) {
               FilledTonalButton(onClick = onSoftwareDecoding) { Text(stringResource(R.string.playback_error_software_decoding)) }
             } else if (error.canRetry) {
               FilledTonalButton(onClick = onRetry) { Text(stringResource(R.string.playback_error_retry)) }

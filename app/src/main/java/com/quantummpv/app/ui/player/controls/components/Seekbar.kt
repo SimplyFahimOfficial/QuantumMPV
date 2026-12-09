@@ -285,6 +285,14 @@ private fun normalizeSeekerSegments(
   }
 }
 
+private const val SEEKBAR_JUMP_SECONDS = 2f
+
+/** A change of more than two seconds between polls is a jump (seek, restore, new file), not playback. */
+internal fun isSeekbarJump(
+  shown: Float,
+  target: Float,
+): Boolean = target == 0f || kotlin.math.abs(target - shown) > SEEKBAR_JUMP_SECONDS
+
 @Composable
 internal fun SeekbarWithTimers(
   // Providers, not values: the position changes many times a second and is read only where it is
@@ -321,7 +329,7 @@ internal fun SeekbarWithTimers(
   var isUserInteracting by remember { mutableStateOf(false) }
   var userPosition by remember { mutableFloatStateOf(Snapshot.withoutReadObservation { position() }) }
 
-  // Animated position for smooth transitions
+  // Animated position for smooth playback ticks
   val animatedPosition = remember { Animatable(Snapshot.withoutReadObservation { position() }) }
   val scope = rememberCoroutineScope()
 
@@ -330,7 +338,11 @@ internal fun SeekbarWithTimers(
     // collectLatest retargets the same Animatable when the next poll arrives instead of stacking
     // independent spring coroutines that fight each other.
     snapshotFlow { currentPosition() }.collectLatest { target ->
-      if (target != animatedPosition.value) {
+      // A restored position, a seek or a new file is a jump, not a playback tick: land on it at once
+      // instead of springing across the bar (mpvRx 59b71cf5).
+      if (isSeekbarJump(animatedPosition.value, target)) {
+        animatedPosition.snapTo(target)
+      } else if (target != animatedPosition.value) {
         animatedPosition.animateTo(
           targetValue = target,
           animationSpec =

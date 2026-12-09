@@ -908,6 +908,7 @@ object FolderListScreen : Screen {
         folderPickerOpen.value = false
         val op = operationType.value
         if (op != null) {
+          CopyPasteOps.beginTransfer()
           coroutineScope.launch {
             val selectedFolders = selectionManager.getSelectedItems()
             if (selectedFolders.isNotEmpty()) {
@@ -929,7 +930,7 @@ object FolderListScreen : Screen {
                         )
                       if (videos.isNotEmpty()) {
                         val subDest = File(destinationPath, folder.name).also { it.mkdirs() }.absolutePath
-                        CopyPasteOps.moveFiles(context, videos, subDest)
+                        if (!CopyPasteOps.runBatch { CopyPasteOps.moveFiles(context, videos, subDest) }) return@launch
                       }
                     }
                   } else {
@@ -948,12 +949,13 @@ object FolderListScreen : Screen {
                       )
                     if (videos.isNotEmpty()) {
                       val subDest = File(destinationPath, folder.name).also { it.mkdirs() }.absolutePath
-                      CopyPasteOps.copyFiles(context, videos, subDest)
+                      if (!CopyPasteOps.runBatch { CopyPasteOps.copyFiles(context, videos, subDest) }) return@launch
                     }
                   }
                 }
               }
             }
+            CopyPasteOps.finishTransfer()
           }
         }
       },
@@ -1530,12 +1532,11 @@ private fun FolderItemWithMenu(
         menuOpen = true
       }
     }
-    androidx.compose.material3.DropdownMenu(
+    com.quantummpv.app.presentation.components.AppDropdownMenu(
       expanded = menuOpen && !isInSelectionMode,
       onDismissRequest = { menuOpen = false },
-      shape = com.quantummpv.app.ui.theme.AppShapeScale.large,
     ) {
-      androidx.compose.material3.DropdownMenuItem(
+      com.quantummpv.app.presentation.components.AppDropdownMenuItem(index = 0, itemCount = 2,
         text = { Text(stringResource(if (isPinned) R.string.ui_unpin else R.string.ui_pin)) },
         leadingIcon = { Icon(Icons.RoundedFilled.PushPin, contentDescription = null) },
         onClick = {
@@ -1543,7 +1544,7 @@ private fun FolderItemWithMenu(
           onTogglePin()
         },
       )
-      androidx.compose.material3.DropdownMenuItem(
+      com.quantummpv.app.presentation.components.AppDropdownMenuItem(index = 1, itemCount = 2,
         text = { Text(stringResource(R.string.ui_select)) },
         leadingIcon = { Icon(Icons.RoundedFilled.CheckCircle, contentDescription = null) },
         onClick = {

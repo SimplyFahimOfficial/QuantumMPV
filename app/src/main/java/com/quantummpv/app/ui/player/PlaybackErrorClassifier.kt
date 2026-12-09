@@ -28,6 +28,9 @@ enum class PlaybackErrorKind {
   /** Opening the media took too long. */
   TIMEOUT,
 
+  /** YouTube wants a signed-in session; imported cookies can help (mpvRx 0258efb7). */
+  YOUTUBE_SIGN_IN,
+
   UNKNOWN,
 }
 
@@ -53,6 +56,7 @@ object PlaybackErrorClassifier {
     sourceUri: String?,
     localFileMissing: Boolean = false,
     hardwareDecodingActive: Boolean = false,
+    youtubeSignInRequired: Boolean = false,
   ): PlaybackErrorUi {
     val text = error.orEmpty().lowercase(Locale.ROOT)
     val code = error?.trim()?.toIntOrNull()
@@ -60,6 +64,7 @@ object PlaybackErrorClassifier {
     val kind =
       when {
         localFileMissing -> PlaybackErrorKind.FILE_UNAVAILABLE
+        youtubeSignInRequired -> PlaybackErrorKind.YOUTUBE_SIGN_IN
         "timed out" in text || "timeout" in text -> if (isNetworkSource) PlaybackErrorKind.NETWORK else PlaybackErrorKind.TIMEOUT
         code == -17 || "unrecognized file format" in text || "unknown format" in text ||
           code == -18 || "unsupported" in text -> PlaybackErrorKind.UNSUPPORTED_FORMAT

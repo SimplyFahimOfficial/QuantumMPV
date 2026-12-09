@@ -29,6 +29,9 @@ enum class AppDownloadStatus {
 object DownloadSources {
   const val LINK = "link"
   const val JELLYFIN = "jellyfin"
+
+  /** One file of a torrent; the row's source URL is [AppDownloadManager.torrentDownloadKey]. */
+  const val TORRENT = "torrent"
 }
 
 /** Metadata captured when queueing, persisted onto the registry row. */

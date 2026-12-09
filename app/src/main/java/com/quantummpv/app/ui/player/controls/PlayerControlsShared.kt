@@ -25,6 +25,7 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -55,6 +56,8 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -93,6 +96,15 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import com.quantummpv.app.ui.icons.Icon as AppSymbolIcon
 import com.quantummpv.app.ui.theme.controlColor as defaultControlColor
+
+/** Scrolls a title longer than its pill; static when the user reduces motion. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun Modifier.playerTitleMarquee(): Modifier {
+  // Both the app-wide motion policy and the player's own "Reduce player animation" (on by default) apply.
+  val playerReduceMotion by koinInject<PlayerPreferences>().reduceMotion.collectAsState()
+  return if (AppMotion.shouldReduceMotion() || playerReduceMotion) this else basicMarquee(iterations = Int.MAX_VALUE)
+}
 
 @Composable
 fun renderPlayerButton(
@@ -190,7 +202,7 @@ fun renderPlayerButton(
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
               style = MaterialTheme.typography.bodyMedium,
-              modifier = Modifier.weight(1f, fill = false),
+              modifier = Modifier.weight(1f, fill = false).playerTitleMarquee(),
             )
             viewModel.getPlaylistInfo()?.let { playlistInfo ->
               Text(
@@ -714,12 +726,25 @@ fun renderPlayerButton(
 
       PlayerButton.AUDIO_TRACK -> {
         val outputConfigOwned = isMpvOptionOwnedByConfig("audio-delay")
+        // Highlighted while any audio filter runs: normalization, DRC, spatial audio, EQ, AutoEq or mpv.conf's own
+        // (mpvRx 366f17cf). The app's default chain is empty.
+        val audioFilters by PlaybackSession.propString["af"].collectAsState()
+        val effectsActive = !audioFilters.isNullOrBlank()
+        val effectsLabel = stringResource(R.string.player_audio_effects_active)
         ControlsButton(
           Icons.RoundedFilled.Audiotrack,
           onClick = { onOpenSheet(Sheets.AudioTracks) },
           onLongClick = { if (!outputConfigOwned) onOpenPanel(Panels.AudioDelay) },
-          color = if (hideBackground) controlColor else MaterialTheme.colorScheme.onSurface,
-          modifier = Modifier.size(buttonSize),
+          color =
+            when {
+              effectsActive -> MaterialTheme.colorScheme.primary
+              hideBackground -> controlColor
+              else -> MaterialTheme.colorScheme.onSurface
+            },
+          modifier =
+            Modifier
+              .size(buttonSize)
+              .semantics { if (effectsActive) stateDescription = effectsLabel },
         )
       }
 
@@ -767,6 +792,20 @@ fun renderPlayerButton(
           onClick = { onOpenSheet(Sheets.Equalizer) },
           color = if (hideBackground) controlColor else MaterialTheme.colorScheme.onSurface,
           enabled = !configOwned,
+          modifier = Modifier.size(buttonSize),
+        )
+      }
+
+      PlayerButton.SWITCH_PLAYER_LAYOUT -> {
+        ControlsButton(
+          icon = button.icon,
+          onClick = {
+            // Opened from More, the sheet would otherwise stay up over the music player.
+            onOpenSheet(Sheets.None)
+            viewModel.setAudioPlayerPresentation(true)
+          },
+          title = stringResource(R.string.player_switch_to_audio),
+          color = if (hideBackground) controlColor else MaterialTheme.colorScheme.onSurface,
           modifier = Modifier.size(buttonSize),
         )
       }
@@ -1293,6 +1332,24 @@ private data class TimeAndNetworkStat(
   val network: String,
   val battery: String,
 )
+
+/** The battery's charge counter in µAh (BatteryManager), or null where the device does not report one. */
+internal fun readBatteryChargeMicroAh(context: Context): Long? =
+  (context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager)
+    ?.getLongProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)
+    ?.takeIf { it > 0L && it != Long.MIN_VALUE }
+
+/**
+ * Charge drawn since [startMicroAh] as "12.3 mAh", or null when either reading is missing or the battery was charging
+ * meanwhile (the counter then rose, which says nothing about playback) (mpvRx ff76156a, reduced).
+ */
+internal fun batteryUsedText(
+  startMicroAh: Long?,
+  nowMicroAh: Long?,
+): String? {
+  if (startMicroAh == null || nowMicroAh == null || nowMicroAh > startMicroAh) return null
+  return String.format(java.util.Locale.ROOT, "%.1f mAh", (startMicroAh - nowMicroAh) / 1000.0)
+}
 
 internal data class BatterySnapshot(
   val percentageText: String,

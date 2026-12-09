@@ -19,3 +19,6 @@ val LocalBackStack: ProvidableCompositionLocal<NavBackStack<Screen>> =
 
 val LocalShowSettingsBackArrow: ProvidableCompositionLocal<Boolean> =
   compositionLocalOf { true }
+
+/** Screens settings search may open; null is all. The player settings panel limits it to its own pages. */
+val LocalSettingsSearchScope: ProvidableCompositionLocal<Set<Screen>?> = compositionLocalOf { null }

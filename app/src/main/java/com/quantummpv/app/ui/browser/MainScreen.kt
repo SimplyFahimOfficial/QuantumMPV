@@ -301,6 +301,7 @@ object MainScreen : Screen {
         pageCount = { visibleTabs.size },
       )
     // Neighbouring tabs compose after the first screen has settled; Music starts a library scan when composed.
+    val mainPageSwipesEnabled by koinInject<com.quantummpv.app.preferences.GesturePreferences>().mainPageSwipesEnabled.collectAsState()
     var prefetchNeighbourTabs by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
       kotlinx.coroutines.delay(NEIGHBOUR_TAB_PREFETCH_DELAY_MS)
@@ -495,7 +496,7 @@ object MainScreen : Screen {
                   }.captureLiquidGlass(liquidGlassCapture),
               key = { page -> visibleTabs.getOrNull(page)?.name ?: page },
               beyondViewportPageCount = if (prefetchNeighbourTabs) 1 else 0,
-              userScrollEnabled = !isPermissionDenied,
+              userScrollEnabled = !isPermissionDenied && mainPageSwipesEnabled,
             ) { page ->
               val tab = visibleTabs.getOrNull(page) ?: return@NavigationPager
               CompositionLocalProvider(

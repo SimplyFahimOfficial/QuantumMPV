@@ -303,7 +303,7 @@ QuantumMPV pushes the mpv-android experience further with deep customization, th
 
 | Feature | Description |
 |---|---|
-| **Provider Support** | OpenAI, Anthropic, Groq, OpenRouter, Together, and OpenCode Zen with provider-specific models and API protocols |
+| **Provider Support** | OpenAI, Anthropic, Groq, OpenRouter, Together, OpenCode Zen, and a custom OpenAI-compatible server (HTTPS, or plain HTTP only on this device or a private LAN address) with provider-specific models and API protocols |
 | **AI Subtitle Translation** | Translate subtitles with custom prompts |
 | **AI Subtitle Formatting** | Reformat subtitle styling with custom prompts |
 | **AI File Renaming** | Bulk rename video files with custom rename prompts |

@@ -18,7 +18,21 @@ data class MediaScanOptions(
   val hiddenFolderMarkerNames: Set<String> = setOf(".nomedia"),
   val includeAudio: Boolean = false,
   val minimumAudioDurationSeconds: Int = 0,
+  /** Pictures and ZIP archives keep their folders in the tree (file browser options, off by default). */
+  val includeImages: Boolean = false,
+  val includeZipArchives: Boolean = false,
 ) {
+  /** A picture or ZIP the browser lists, by name only (the caller already knows it is a file): kept, not counted as media. */
+  fun isBrowsableExtra(file: File): Boolean {
+    val ext = file.extension.lowercase(java.util.Locale.ROOT)
+    return (includeImages && !file.isHidden && ext in com.quantummpv.app.domain.media.LocalImages.EXTENSIONS) ||
+      (includeZipArchives && !file.isHidden && ext == "zip")
+  }
+
+  /** The file browser tree's cache key: [cacheKey] plus the extras. The persisted scan index keeps [cacheKey]. */
+  val treeCacheKey: String
+    get() = cacheKey + (if (includeImages) "|images" else "") + (if (includeZipArchives) "|zip" else "")
+
   val normalizedHiddenFolderMarkerNames: Set<String> =
     hiddenFolderMarkerNames.mapNotNull(::normalizeHiddenMarkerName).toSet()
 
@@ -28,15 +42,20 @@ data class MediaScanOptions(
   val cacheKey: String
     get() {
       val markers = normalizedHiddenFolderMarkerNames.sorted().joinToString("") { "${it.length}:$it" }
-      return "hiddenScanV3=$includeNoMediaFolders|markers=$markers|" +
+      return "$SCAN_KEY_PREFIX$includeNoMediaFolders|markers=$markers|" +
         "includeAudio=$includeAudio|minAudio=$minimumAudioDurationSeconds"
     }
 
   val rootDiscoveryCacheKey: String
     get() {
       val markers = normalizedHiddenFolderMarkerNames.sorted().joinToString("") { "${it.length}:$it" }
-      return "hiddenRootDiscoveryV1|markers=$markers"
+      return "$DISCOVERY_KEY_PREFIX|markers=$markers"
     }
+
+  companion object {
+    const val SCAN_KEY_PREFIX = "hiddenScanV3="
+    const val DISCOVERY_KEY_PREFIX = "hiddenRootDiscoveryV1"
+  }
 
   fun includesAudioDuration(durationMs: Long): Boolean =
     minimumAudioDurationSeconds == 0 || durationMs >= minimumAudioDurationSeconds * 1000L

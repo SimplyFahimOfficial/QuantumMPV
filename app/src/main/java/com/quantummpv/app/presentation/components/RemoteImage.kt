@@ -28,6 +28,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import com.quantummpv.app.domain.thumbnail.EmbeddedArtworkResolver
 import com.quantummpv.app.network.awaitResponse
+import com.quantummpv.app.utils.memory.trimFor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
@@ -84,6 +85,8 @@ internal object RemoteImageLoader {
   private val loaderScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val inFlight = ConcurrentHashMap<String, Deferred<Bitmap?>>()
   private val failedAt = ConcurrentHashMap<String, Long>()
+  fun trimMemory(level: Int) = memoryCache.trimFor(level)
+
   private val memoryCache =
     object : LruCache<String, Bitmap>(
       ((Runtime.getRuntime().maxMemory() / 1024L) / 32L).toInt(),

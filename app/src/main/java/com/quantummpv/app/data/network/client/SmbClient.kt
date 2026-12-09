@@ -116,8 +116,14 @@ class SmbClient(
 
         connectionMutex.withLock {
           if (session === sessionAtStart) {
-            disconnect()
-            connect().getOrThrow()
+            // The same playback continues on the new session, so its file versions are kept across the reconnect.
+            val kept = seenVersions.toMap()
+            try {
+              disconnect()
+              connect().getOrThrow()
+            } finally {
+              seenVersions.putAll(kept)
+            }
           }
         }
 
@@ -194,6 +200,7 @@ class SmbClient(
 
   override suspend fun disconnect() {
     withContext(Dispatchers.IO) {
+      seenVersions.clear()
       val oldSession = session
       val oldConnection = smbConnection
       val oldClient = smbClient
@@ -256,6 +263,37 @@ class SmbClient(
       }
     }
 
+  // First (file ID, size) seen per path by this client. The playback proxy opens a handle per range request, so without
+  // this a file replaced on the server mid-playback would be served under the first size (see SmbFileVersion).
+  private val seenVersions = java.util.concurrent.ConcurrentHashMap<String, SmbFileVersion>()
+
+  // Off for browsing clients, which live for the whole connection and open the same small file (a playlist, a
+  // subtitle) again after editing it; only a playback proxy's own client has one playback to keep consistent.
+  @Volatile private var pinVersions = false
+
+  override fun pinFileVersions() {
+    pinVersions = true
+  }
+
+  /** Records the file's identity on first sight and returns its size; throws when a later open finds another file. */
+  private fun checkVersion(
+    path: String,
+    file: com.hierynomus.smbj.share.File,
+  ): Long {
+    val info = file.fileInformation
+    if (!pinVersions) return info.standardInformation.endOfFile
+    val now =
+      SmbFileVersion(
+        info.internalInformation.indexNumber,
+        info.standardInformation.endOfFile,
+        info.basicInformation.lastWriteTime.toEpochMillis(),
+      )
+    // Keyed on the share-relative path, so an smb:// URL and the proxy's plain path name one file.
+    val first = seenVersions.putIfAbsent(parseNetworkPath(path).relative, now)
+    if (first != null && !first.stillSameFile(now)) throw IOException("The SMB file changed while it was playing")
+    return now.size
+  }
+
   override suspend fun getFileStream(
     path: String,
     offset: Long,
@@ -278,10 +316,17 @@ class SmbClient(
                   relativePath,
                   EnumSet.of(AccessMask.GENERIC_READ),
                   null,
-                  EnumSet.of(SMB2ShareAccess.FILE_SHARE_READ),
+                  // Read-only opens must not deny other writers: a file still being written on the server failed with a sharing violation (mpvRx c3708c23).
+                  SMB2ShareAccess.ALL,
                   SMB2CreateDisposition.FILE_OPEN,
                   null,
                 )
+              try {
+                checkVersion(path, file)
+              } catch (e: Exception) {
+                runCatching { file.closeNoWait() }
+                throw e
+              }
 
               val inputStream =
                 object : InputStream() {
@@ -333,12 +378,8 @@ class SmbClient(
                     }
                   }
 
-                  override fun available(): Int =
-                    runCatching {
-                      (file.fileInformation.standardInformation.endOfFile - currentPosition)
-                        .coerceIn(0L, Int.MAX_VALUE.toLong())
-                        .toInt()
-                    }.getOrDefault(0)
+                  // No available(): the default 0 plus BufferedInputStream's own count is right, and asking SMB for
+                  // the file's length here cost a server round trip on every call (mpvRx f42c35cb).
 
                   override fun close() {
                     if (closed) return
@@ -347,7 +388,8 @@ class SmbClient(
                     // session-cached tree connect and is shared with concurrent range
                     // streams; closing it here triggers TREE_DISCONNECT and breaks any
                     // sibling stream that is still reading.
-                    runCatching { file.close() }
+                    // Does not wait for the server's CLOSE reply, so tearing down a stream never blocks on a slow share.
+                    runCatching { file.closeNoWait() }
                   }
                 }
 
@@ -381,11 +423,12 @@ class SmbClient(
                   parseNetworkPath(path).relative,
                   EnumSet.of(AccessMask.GENERIC_READ),
                   null,
-                  EnumSet.of(SMB2ShareAccess.FILE_SHARE_READ),
+                  // Read-only opens must not deny other writers: a file still being written on the server failed with a sharing violation (mpvRx c3708c23).
+                  SMB2ShareAccess.ALL,
                   SMB2CreateDisposition.FILE_OPEN,
                   null,
                 )
-              file.use { it.fileInformation.standardInformation.endOfFile }
+              file.use { checkVersion(path, it) }
             } catch (e: Exception) {
               throw IOException("Failed to get SMB file size", e)
             }
@@ -439,4 +482,19 @@ class SmbClient(
     runCatching { networkConnection?.close() }
     runCatching { client?.close() }
   }
+}
+
+/**
+ * What identifies one version of an SMB file for the length of a playback: its file ID (a replaced file gets a new
+ * one), its size and its write time. A file still being written only grows, which keeps every earlier range valid;
+ * shrinking, a new ID or a rewrite that keeps the size means different bytes behind the same path.
+ */
+internal data class SmbFileVersion(
+  val fileId: Long,
+  val size: Long,
+  val lastWriteMs: Long,
+) {
+  /** Same ID, and either it grew (a file still being written) or it is untouched: a same-size rewrite is a change. */
+  fun stillSameFile(later: SmbFileVersion): Boolean =
+    later.fileId == fileId && (later.size > size || (later.size == size && later.lastWriteMs == lastWriteMs))
 }

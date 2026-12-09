@@ -21,6 +21,14 @@ class MpvConfigOverrideTest {
   }
 
   @Test
+  fun anOwnedOptionAlsoOwnsItsMpvAlias() {
+    val owned = MpvConfigOverridePolicy.effectiveOptionNames(setOf("sub-border-color", "sub-back-color"))
+    assertTrue("sub-outline-color" in owned)
+    assertTrue("sub-shadow-color" in owned)
+    org.junit.Assert.assertFalse("sub-outline-size" in owned)
+  }
+
+  @Test
   fun subtitleStyleOverrideOwnsBidiCompatibilityOption() {
     val overriddenOptions =
       MpvConfigOverride.resolveOptionNames(setOf(MpvConfigOverride.SUBTITLE_STYLE.preferenceKey))

@@ -69,4 +69,12 @@ class LyricsDraftTest {
     assertEquals(LyricsSourceType.LOCAL, lyrics.sourceType)
     assertFalse(lyrics.areFromRemote)
   }
+
+  @Test
+  fun shiftingTimesMovesEveryTimedLineAndStopsAtZero() {
+    val draft = LyricsDraft(listOf(LyricsDraftLine(0, "a", 200), LyricsDraftLine(1, "b", 900), LyricsDraftLine(2, "c")), 3)
+    val shifted = draft.shiftTimes(-300)
+    assertEquals(listOf(0, 600, null), shifted.lines.map { it.timeMs })
+    assertEquals(listOf(500, 1200, null), draft.shiftTimes(300).lines.map { it.timeMs })
+  }
 }

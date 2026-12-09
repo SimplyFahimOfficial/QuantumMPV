@@ -35,8 +35,11 @@ object LyricsUtils {
     val plainLines = mutableListOf<String>()
     var isSynced = false
 
+    // Embedded tags sometimes prefix each lyric with a vocalist channel ("v1:"); that is metadata.
+    // Online and user-edited lyrics are left as they are (mpvRx 7a08b571).
+    val embedded = sourceType == LyricsSourceType.EMBEDDED
     lyricsText.lines().forEach { rawLine ->
-      val line = rawLine.trim()
+      val line = if (embedded) stripVocalistPrefix(rawLine.trim()) else rawLine.trim()
       if (line.isEmpty() || LRC_METADATA_PATTERN.matcher(line).matches()) return@forEach
 
       val lineMatcher = LRC_LINE_REGEX.matcher(line)
@@ -45,7 +48,7 @@ object LyricsUtils {
         val minutes = lineMatcher.group(1)?.toLong() ?: 0
         val seconds = lineMatcher.group(2)?.toLong() ?: 0
         val fraction = fractionToMillis(lineMatcher.group(3))
-        val rawText = lineMatcher.group(4)?.trim() ?: ""
+        val rawText = (lineMatcher.group(4) ?: "").let { if (embedded) stripVocalistPrefix(it) else it.trim() }
 
         val lineTimestamp = (minutes * 60 * 1000 + seconds * 1000 + fraction).toInt()
 
@@ -142,6 +145,11 @@ object LyricsUtils {
       )
     }
   }
+
+  private val vocalistPrefix = Regex("^(?:v\\d+\\s*:\\s*)+", RegexOption.IGNORE_CASE)
+
+  /** Only a numeric v-channel label at line start, so ordinary lyric text is kept. */
+  internal fun stripVocalistPrefix(text: String): String = text.replace(vocalistPrefix, "").trim()
 
   /** Converts LRC tenths, centiseconds, or milliseconds to milliseconds. */
   private fun fractionToMillis(fraction: String?): Long =

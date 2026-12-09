@@ -208,6 +208,11 @@ internal class BlobRenderer(
         GlUtils.readAssetText(context, "shaders/visualizer/blob/composite_fragment.glsl"),
       )
 
+    // Names from a retired EGL context must never be deleted in the new one, where they may be live textures.
+    sceneTarget = RenderTarget.EMPTY
+    bloomA = RenderTarget.EMPTY
+    bloomB = RenderTarget.EMPTY
+    targetsDirty = true
     cacheUniformLocations()
     createMesh()
     createQuad()

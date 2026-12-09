@@ -35,6 +35,13 @@ interface DirectoryScanDao {
   @Query("DELETE FROM directory_scan_index WHERE scanKey = :scanKey")
   suspend fun deleteScan(scanKey: String)
 
+  /** Rows written under an older key format; no current option set can read them again. */
+  @Query("DELETE FROM directory_scan_index WHERE substr(scanKey, 1, length(:current)) != :current AND substr(scanKey, 1, length(:discovery)) != :discovery")
+  suspend fun deleteObsoleteScans(
+    current: String,
+    discovery: String,
+  )
+
   @Query(
     "DELETE FROM directory_scan_index WHERE scanKey = :scanKey " +
       "AND (path = :path OR substr(path, 1, length(:pathPrefix)) = :pathPrefix)",

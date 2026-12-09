@@ -54,6 +54,8 @@ import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
+import com.quantummpv.app.presentation.components.AppDropdownMenu as DropdownMenu
+import com.quantummpv.app.presentation.components.AppDropdownMenuItem as DropdownMenuItem
 
 sealed class OnlineSubtitleItem {
   data class OnlineTrack(
@@ -642,11 +644,8 @@ private fun SubdlEpisodeDropdown(
     DropdownMenu(
       expanded = expanded,
       onDismissRequest = { expanded = false },
-      modifier = Modifier.heightIn(max = 300.dp),
-      shape = RoundedCornerShape(12.dp),
-      containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
-      episodes.forEach { episode ->
+      episodes.forEachIndexed { index, episode ->
         DropdownMenuItem(
           text = {
             Text(
@@ -654,6 +653,8 @@ private fun SubdlEpisodeDropdown(
                 .stringResource(R.string.online_subtitle_episode, episode),
             )
           },
+          index = index,
+          itemCount = episodes.size,
           onClick = {
             onEpisodeSelected(episode)
             expanded = false
@@ -894,12 +895,11 @@ private fun SeriesSelectionControls(
       DropdownMenu(
         expanded = seasonDropdownExpanded.value,
         onDismissRequest = { seasonDropdownExpanded.value = false },
-        modifier = Modifier.heightIn(max = 300.dp),
-        shape = RoundedCornerShape(12.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
       ) {
-        tvShow.seasons.forEach { season ->
+        tvShow.seasons.forEachIndexed { index, season ->
           DropdownMenuItem(
+            index = index,
+            itemCount = tvShow.seasons.size,
             text = {
               Text(
                 "Season ${season.season_number}",
@@ -943,12 +943,12 @@ private fun SeriesSelectionControls(
       DropdownMenu(
         expanded = episodeDropdownExpanded.value,
         onDismissRequest = { episodeDropdownExpanded.value = false },
-        modifier = Modifier.heightIn(max = 300.dp).widthIn(min = 200.dp),
-        shape = RoundedCornerShape(12.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.widthIn(min = 200.dp),
       ) {
-        episodes.forEach { episode ->
+        episodes.forEachIndexed { index, episode ->
           DropdownMenuItem(
+            index = index,
+            itemCount = episodes.size,
             text = {
               Column(modifier = Modifier.padding(vertical = 4.dp)) {
                 Text(

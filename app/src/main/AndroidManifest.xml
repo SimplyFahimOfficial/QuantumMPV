@@ -3,6 +3,9 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Opt-in floating lyrics only; a non-touchable window, granted by the user in system settings. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
@@ -575,6 +578,19 @@
         </receiver>
 
         <!-- Media scan receiver to detect when new videos are added -->
+        <!-- Home-screen playback widget. Exported because the launcher binds it; it only accepts APPWIDGET_UPDATE. -->
+        <receiver
+            android:name=".ui.widget.MediaWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/media_widget_info" />
+        </receiver>
+
         <receiver
             android:name=".utils.media.MediaScanReceiver"
             android:exported="true">

@@ -64,6 +64,7 @@ import com.quantummpv.app.preferences.preference.collectAsState
 import com.quantummpv.app.presentation.Screen
 import com.quantummpv.app.repository.ai.AiModelInfo
 import com.quantummpv.app.repository.ai.AiService
+import com.quantummpv.app.repository.ai.OpenAiClient
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
 import com.quantummpv.app.ui.preferences.components.SwitchPreference
@@ -146,6 +147,10 @@ object AiIntegrationScreen : Screen {
     val anthropicKey by preferences.anthropicApiKey.collectAsState()
     val openrouterKey by preferences.openrouterApiKey.collectAsState()
     val togetherKey by preferences.togetherApiKey.collectAsState()
+    val customKey by preferences.customOpenAiApiKey.collectAsState()
+    val customBaseUrl by preferences.customOpenAiBaseUrl.collectAsState()
+    val customKeyTitle = stringResource(R.string.pref_ai_custom_key_title)
+    val customKeyHint = stringResource(R.string.pref_ai_custom_key_hint)
     val selectedModel by preferences.selectedModelFor(provider).collectAsState()
     val customPromptEnabled by preferences.customPromptEnabled.collectAsState()
     val customPrompt by preferences.customPrompt.collectAsState()
@@ -180,6 +185,7 @@ object AiIntegrationScreen : Screen {
         AiProvider.ANTHROPIC -> anthropicKey
         AiProvider.OPENROUTER -> openrouterKey
         AiProvider.TOGETHER -> togetherKey
+        AiProvider.CUSTOM_OPENAI -> customKey
       }
 
     fun loadModels() {
@@ -212,7 +218,7 @@ object AiIntegrationScreen : Screen {
       }
     }
 
-    LaunchedEffect(provider, activeApiKey) {
+    LaunchedEffect(provider, activeApiKey, customBaseUrl) {
       modelLoadRequestId++
       isLoadingModels = false
       modelLoadError = null
@@ -228,7 +234,8 @@ object AiIntegrationScreen : Screen {
         } catch (_: Exception) {
         }
       }
-      if (activeApiKey.isNotBlank()) {
+      val ready = if (provider == AiProvider.CUSTOM_OPENAI) OpenAiClient.customEndpointProblem(customBaseUrl) == null else activeApiKey.isNotBlank()
+      if (ready) {
         delay(600L)
         loadModels()
       }
@@ -381,6 +388,14 @@ val apiKeyInfo =
                       togetherKey,
                       preferences.togetherApiKey::set,
                     )
+                  AiProvider.CUSTOM_OPENAI ->
+                    ApiKeyInfo(
+                      customKeyTitle,
+                      customKeyHint,
+                      "sk-...",
+                      customKey,
+                      preferences.customOpenAiApiKey::set,
+                    )
                   else -> null
                 }
 
@@ -390,6 +405,27 @@ val apiKeyInfo =
                     title = stringResource(R.string.pref_api_config_section),
                     modifier = Modifier.settingsSearchTarget(R.string.search_api_key_config_title),
                   )
+                }
+
+                if (provider == AiProvider.CUSTOM_OPENAI) {
+                  item {
+                    PreferenceCard {
+                      val problem = OpenAiClient.customEndpointProblem(customBaseUrl)
+                      TextFieldPreference(
+                        value = customBaseUrl,
+                        onValueChange = preferences.customOpenAiBaseUrl::set,
+                        textToValue = { it.trim() },
+                        title = { Text(stringResource(R.string.pref_ai_custom_base_url_title)) },
+                        summary = {
+                          if (customBaseUrl.isBlank() || problem != null) {
+                            Text(problem?.takeIf { customBaseUrl.isNotBlank() } ?: stringResource(R.string.pref_ai_custom_base_url_hint), color = MaterialTheme.colorScheme.error)
+                          } else {
+                            Text(customBaseUrl, color = MaterialTheme.colorScheme.outline)
+                          }
+                        },
+                      )
+                    }
+                  }
                 }
 
                 item {

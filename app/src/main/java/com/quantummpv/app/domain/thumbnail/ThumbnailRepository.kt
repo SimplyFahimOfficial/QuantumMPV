@@ -28,6 +28,7 @@ import com.quantummpv.app.preferences.ThumbnailGenerator
 import com.quantummpv.app.preferences.ThumbnailMode
 import com.quantummpv.app.repository.NetworkRepository
 import com.quantummpv.app.ui.player.resolveLocalPath
+import com.quantummpv.app.utils.memory.trimFor
 import `is`.xyz.mpv.FastThumbnails
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -126,6 +127,16 @@ class ThumbnailRepository(
           value: Bitmap,
         ): Int = value.byteCount / 1024
       }
+    context.applicationContext.registerComponentCallbacks(
+      object : android.content.ComponentCallbacks2 {
+        override fun onTrimMemory(level: Int) = memoryCache.trimFor(level)
+
+        override fun onConfigurationChanged(newConfig: android.content.res.Configuration) = Unit
+
+        @Deprecated("Deprecated in Java")
+        override fun onLowMemory() = memoryCache.evictAll()
+      },
+    )
   }
 
   suspend fun getThumbnail(
@@ -140,6 +151,13 @@ class ThumbnailRepository(
 
       if (isNetworkUrl(video.path) && !isNetworkThumbnailAllowed(video.path)) {
         return@withContext null
+      }
+      // A picture is its own thumbnail: decoded small, kept in memory only.
+      if (com.quantummpv.app.domain.media.LocalImages.isImage(video)) {
+        synchronized(memoryCache) { memoryCache.get(key) }?.let { return@withContext it }
+        return@withContext com.quantummpv.app.ui.imageviewer
+          .decodeImage(java.io.File(video.path), maxOf(widthPx, heightPx))
+          ?.also { synchronized(memoryCache) { memoryCache.put(key, it) } }
       }
 
       synchronized(memoryCache) {
@@ -160,6 +178,9 @@ class ThumbnailRepository(
 
           val bitmap =
             when {
+              // ZIP entries are never inflated: only a stored entry is decoded, in place, under the local limits.
+              com.quantummpv.app.domain.archive.ZipMedia.isPlaybackUri(video.path) ->
+                if (video.isAudio) null else localGenerationSemaphore.withPermit { extractArchiveFrame(video, widthPx, heightPx) }
               isHttpUrl(video.path) ->
                 networkGenerationSemaphore.withPermit {
                   getOrCreateNetworkVideoThumbnail(video, widthPx, heightPx)
@@ -324,7 +345,10 @@ class ThumbnailRepository(
         repositoryScope.launch {
           var i = state.nextIndex
           while (i < filteredVideos.size) {
-            val batchEnd = (i + localGenerationParallelism).coerceAtMost(filteredVideos.size)
+            // MediaStore modes go through Android's thumbnail service; serializing background work
+            // leaves decoder and Binder capacity to visible cards while scrolling (mpvRx f812d1c2).
+            val step = if (browserPreferences.thumbnailGenerator.get().triesMediaStore) 1 else localGenerationParallelism
+            val batchEnd = (i + step).coerceAtMost(filteredVideos.size)
             coroutineScope {
               (i until batchEnd)
                 .map { index ->
@@ -655,6 +679,41 @@ class ThumbnailRepository(
           targetWidth = widthPx.takeIf { it > 0 },
           targetHeight = heightPx.takeIf { it > 0 },
           videoPath = canonicalLocalPath(video),
+        )
+      } finally {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) retriever.close() else retriever.release()
+      }
+    }.getOrNull()
+
+  // Entries known not to be stored, keyed by archive version, so a repacked ZIP is not re-walked for every row.
+  private val compressedArchiveEntries = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+  private fun extractArchiveFrame(
+    video: Video,
+    widthPx: Int,
+    heightPx: Int,
+  ): Bitmap? =
+    runCatching {
+      val (archive, entry) = com.quantummpv.app.domain.archive.ZipMedia.parsePlaybackUri(video.path) ?: return null
+      val version = "${archive.absolutePath}|${archive.length()}|${archive.lastModified()}|$entry"
+      if (version in compressedArchiveEntries) return null
+      val range =
+        com.quantummpv.app.domain.archive.ZipMedia.storedEntryRange(archive, entry) ?: run {
+          if (compressedArchiveEntries.size > 4_096) compressedArchiveEntries.clear()
+          compressedArchiveEntries.add(version)
+          return null
+        }
+      val retriever = MediaMetadataRetriever()
+      try {
+        // The retriever keeps its own copy of the descriptor, so the file can be closed at once.
+        android.os.ParcelFileDescriptor.open(archive, android.os.ParcelFileDescriptor.MODE_READ_ONLY).use {
+          retriever.setDataSource(it.fileDescriptor, range.first, range.last - range.first + 1)
+        }
+        extractFrameWithStrategy(
+          retriever = retriever,
+          strategy = browserPreferences.thumbnailMode.get().toThumbnailStrategy(browserPreferences.thumbnailFramePosition.get()),
+          targetWidth = widthPx.takeIf { it > 0 },
+          targetHeight = heightPx.takeIf { it > 0 },
         )
       } finally {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) retriever.close() else retriever.release()

@@ -374,6 +374,21 @@ object AudioPreferencesScreen : Screen {
               )
 
               PreferenceDivider()
+              val dualPaneForTablet by preferences.dualPaneForTablet.collectAsState()
+              SwitchPreference(
+                modifier = Modifier.settingsSearchTarget(R.string.pref_audio_dual_pane_for_tablet_title),
+                value = dualPaneForTablet,
+                onValueChange = { preferences.dualPaneForTablet.set(it) },
+                title = { Text(stringResource(R.string.pref_audio_dual_pane_for_tablet_title)) },
+                summary = {
+                  Text(
+                    stringResource(R.string.pref_audio_dual_pane_for_tablet_summary),
+                    color = MaterialTheme.colorScheme.outline,
+                  )
+                },
+              )
+
+              PreferenceDivider()
               val audioAmbientMode by preferences.audioAmbientMode.collectAsState()
               SwitchPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_audio_ambient_mode_title),
@@ -661,6 +676,66 @@ object AudioPreferencesScreen : Screen {
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
               )
 
+              val onlineCoverArt by preferences.onlineCoverArt.collectAsState()
+              SwitchPreference(
+                modifier = Modifier.settingsSearchTarget(R.string.pref_online_cover_art),
+                value = onlineCoverArt,
+                onValueChange = { preferences.onlineCoverArt.set(it) },
+                title = { Text(stringResource(R.string.pref_online_cover_art)) },
+                summary = {
+                  Text(
+                    stringResource(R.string.pref_online_cover_art_summary),
+                    color = MaterialTheme.colorScheme.outline,
+                  )
+                },
+              )
+
+              PreferenceDivider()
+              val floatingContext = androidx.compose.ui.platform.LocalContext.current
+              val floatingLyrics by preferences.floatingLyricsEnabled.collectAsState()
+              SwitchPreference(
+                modifier = Modifier.settingsSearchTarget(R.string.pref_floating_lyrics),
+                value = floatingLyrics,
+                onValueChange = { on ->
+                  preferences.floatingLyricsEnabled.set(on)
+                  // The grant is made in system settings; without it the overlay simply stays hidden.
+                  if (on && !android.provider.Settings.canDrawOverlays(floatingContext)) {
+                    runCatching {
+                      floatingContext.startActivity(
+                        android.content
+                          .Intent(
+                            android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            android.net.Uri.parse("package:${floatingContext.packageName}"),
+                          ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                      )
+                    }
+                  }
+                },
+                title = { Text(stringResource(R.string.pref_floating_lyrics)) },
+                summary = {
+                  Text(
+                    stringResource(R.string.pref_floating_lyrics_summary),
+                    color = MaterialTheme.colorScheme.outline,
+                  )
+                },
+              )
+
+              PreferenceDivider()
+              val lyricsMoreSources by preferences.lyricsMoreSources.collectAsState()
+              SwitchPreference(
+                modifier = Modifier.settingsSearchTarget(R.string.pref_lyrics_more_sources),
+                value = lyricsMoreSources,
+                onValueChange = { preferences.lyricsMoreSources.set(it) },
+                title = { Text(stringResource(R.string.pref_lyrics_more_sources)) },
+                summary = {
+                  Text(
+                    stringResource(R.string.pref_lyrics_more_sources_summary),
+                    color = MaterialTheme.colorScheme.outline,
+                  )
+                },
+              )
+
+              PreferenceDivider()
               val lyricsAutoTranslate by preferences.lyricsAutoTranslate.collectAsState()
               SwitchPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_lyrics_auto_translate),

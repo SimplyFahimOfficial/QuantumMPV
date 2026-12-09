@@ -158,9 +158,11 @@ enum class Sheets {
   FrameNavigation,
   Equalizer,
   AudioProperties,
+  AudioOutput,
   VisualizerStyle,
   Lyrics,
   LyricsEditor,
+  LyricsTranslate,
   Scopes,
   AudiobookRewind,
   AudiobookSleepTimer,
@@ -175,6 +177,9 @@ enum class Panels {
   VideoFilters,
   LuaScripts,
   HdrScreenOutput,
+
+  /** QuantumMPV's settings pages over the playing video (mpvRx 26df448a). */
+  PlayerSettings,
 }
 
 sealed class PlayerUpdates {
