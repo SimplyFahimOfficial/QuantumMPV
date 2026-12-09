@@ -2883,6 +2883,7 @@
   <string name="lyrics_editor_delete_line">Delete line</string>
   <string name="lyrics_editor_edit_time">Edit timestamp</string>
   <string name="lyrics_editor_remove_time">Remove timestamp</string>
+  <string name="lyrics_editor_apply_offset">Apply sync correction (%1$+.1f s)</string>
   <string name="lyrics_editor_clear_times">Clear all timestamps</string>
   <string name="lyrics_editor_clear_times_message">Make every line untimed. Save to keep plain lyrics, or cancel the editor to keep the original timing.</string>
   <string name="lyrics_editor_paste">Paste lyrics</string>

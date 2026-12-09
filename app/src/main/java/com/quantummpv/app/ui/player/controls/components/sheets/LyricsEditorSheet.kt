@@ -125,6 +125,7 @@ fun LyricsEditorSheet(
   var timeText by rememberSaveable { mutableStateOf("") }
   var timeError by rememberSaveable { mutableStateOf(false) }
   var optionsExpanded by remember { mutableStateOf(false) }
+  val syncOffsetMs = viewModel.lyricsUiState.collectAsStateWithLifecycle().value.syncOffsetMs
   val editState by viewModel.lyricsEditUiState.collectAsStateWithLifecycle()
   val playback by PlaybackSession.state.collectAsStateWithLifecycle()
   val rawPosition by viewModel.precisePosition.collectAsStateWithLifecycle()
@@ -196,7 +197,7 @@ fun LyricsEditorSheet(
               Icon(Icons.RoundedFilled.MoreVert, contentDescription = stringResource(R.string.lyrics_editor_options))
             }
             DropdownMenu(expanded = optionsExpanded, onDismissRequest = { optionsExpanded = false }) {
-              val optionCount = if (target.hasSavedEdits) 3 else 2
+              val optionCount = if (target.hasSavedEdits) 4 else 3
               DropdownMenuItem(
                 text = { Text(stringResource(R.string.lyrics_editor_paste)) },
                 index = 0,
@@ -216,12 +217,25 @@ fun LyricsEditorSheet(
                   clearTimesPrompt = true
                 },
               )
+              // Bakes the player's sync correction into the lines (a line shows at time <= position + offset).
+              DropdownMenuItem(
+                text = { Text(stringResource(R.string.lyrics_editor_apply_offset, syncOffsetMs / 1000f)) },
+                index = 2,
+                itemCount = optionCount,
+                enabled = syncOffsetMs != 0 && sameTrack && draft.lines.any { it.timeMs != null },
+                onClick = {
+                  optionsExpanded = false
+                  viewModel.lyricsEditDraft.update { it.shiftTimes(-syncOffsetMs) }
+                  viewModel.resetLyricsSyncOffset()
+                  validationError = null
+                },
+              )
               if (target.hasSavedEdits) {
                 DropdownMenuItem(
                   text = {
                     Text(stringResource(R.string.lyrics_editor_restore_title), color = MaterialTheme.colorScheme.error)
                   },
-                  index = 2,
+                  index = 3,
                   itemCount = optionCount,
                   onClick = {
                     optionsExpanded = false
