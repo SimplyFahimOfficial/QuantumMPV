@@ -96,8 +96,8 @@ class AppDownloadManager(
           AppDownloadStatus.from(it.status).let { s -> s == AppDownloadStatus.QUEUED || s == AppDownloadStatus.RUNNING }
         }
       if (unfinished.isNotEmpty()) {
-        val updatedEntities = unfinished.map { it.copy(status = AppDownloadStatus.QUEUED.name) }
-        dao.updateAll(updatedEntities)
+        // Conditional, so a row the user cancelled since the read above is not written back to the queue.
+        unfinished.forEach { dao.transition(it.id, AppDownloadStatus.RUNNING.name, AppDownloadStatus.QUEUED.name) }
         DirectDownloadService.start(context)
       }
     }
