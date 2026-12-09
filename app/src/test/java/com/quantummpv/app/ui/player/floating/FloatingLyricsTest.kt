@@ -66,5 +66,9 @@ class FloatingLyricsTest {
     assertTrue(isForegroundImportance(android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND))
     assertFalse(isForegroundImportance(android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE))
     assertFalse(isForegroundImportance(android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED))
+    // Split screen's unfocused side or PiP: a started activity, while the service keeps the importance at 125.
+    val service = android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE
+    assertTrue(anyActivityVisible(startedActivities = 1, importance = service))
+    assertFalse(anyActivityVisible(startedActivities = 0, importance = service))
   }
 }

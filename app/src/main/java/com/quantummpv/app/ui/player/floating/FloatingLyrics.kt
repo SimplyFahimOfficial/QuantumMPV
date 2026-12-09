@@ -80,12 +80,20 @@ internal fun withinPlaybackGap(
 private const val PLAYBACK_GAP_MS = 2_000L
 
 /**
- * Any of the app's screens is visible (the library and settings too, not only the player). The playback service alone
- * ranks as a foreground service, below a visible activity, so this needs no activity bookkeeping.
+ * Any of the app's screens is visible (the library and settings too, not only the player), including the unfocused
+ * side of split screen, a freeform window and PiP: those count as started activities. The importance check also covers
+ * the instant between a rotating activity's stop and its new start.
  */
-internal fun appIsVisible(): Boolean = isForegroundImportance(
-  android.app.ActivityManager.RunningAppProcessInfo().also(android.app.ActivityManager::getMyMemoryState).importance,
-)
+internal fun appIsVisible(): Boolean =
+  anyActivityVisible(
+    com.quantummpv.app.App.startedActivityCount,
+    android.app.ActivityManager.RunningAppProcessInfo().also(android.app.ActivityManager::getMyMemoryState).importance,
+  )
+
+internal fun anyActivityVisible(
+  startedActivities: Int,
+  importance: Int,
+): Boolean = startedActivities > 0 || isForegroundImportance(importance)
 
 // A foreground service alone is IMPORTANCE_FOREGROUND_SERVICE (125); a resumed activity is IMPORTANCE_FOREGROUND (100).
 internal fun isForegroundImportance(importance: Int): Boolean = importance <= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND

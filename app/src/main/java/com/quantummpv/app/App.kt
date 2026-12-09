@@ -68,7 +68,6 @@ class App :
   private val metadataMaintenanceStarted = AtomicBoolean(false)
   private val fastThumbnailsStarted = AtomicBoolean(false)
   private val secureFolderReconciliationStarted = AtomicBoolean(false)
-  private var startedActivityCount = 0
 
   private data class WatchTrackingState(
     val item: com.quantummpv.app.ui.player.PlaybackItem?,
@@ -80,6 +79,15 @@ class App :
   )
 
   companion object {
+    /**
+     * Started (visible) activities of this process: split screen, freeform and PiP included, unlike the process
+     * importance, which a foreground service lifts as high as a paused visible activity.
+     */
+    @Volatile
+    @JvmStatic
+    var startedActivityCount = 0
+      private set
+
     private const val TAG = "App"
     private const val WATCH_STATS_INTERVAL_MS = 15_000L
     private const val POST_START_MAINTENANCE_DELAY_MS = 10_000L
