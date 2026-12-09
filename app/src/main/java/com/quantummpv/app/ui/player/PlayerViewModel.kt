@@ -925,6 +925,9 @@ class PlayerViewModel : ViewModel(),
 
   val lyricsEditTarget = MutableStateFlow<LyricsEditTarget?>(null)
   val lyricsEditDraft = MutableStateFlow(com.quantummpv.app.domain.lyrics.LyricsDraft.from(null))
+
+  /** The draft has the player's sync correction applied; the correction is cleared only once the edit is saved. */
+  val lyricsSyncBaked = MutableStateFlow(false)
   val lyricsEditUiState = MutableStateFlow(LyricsEditUiState())
 
   private fun currentLyricsPath(): String? =
@@ -1007,6 +1010,8 @@ class PlayerViewModel : ViewModel(),
         lyricsEditUiState.value = LyricsEditUiState(errorMessage = appContext.getString(failureMessage))
         return@launch
       }
+      if (lyricsSyncBaked.value && !restoredOriginal && isLyricsEditTrackCurrent(target)) resetLyricsSyncOffset()
+      lyricsSyncBaked.value = false
       // forceRefresh replaces a load that started during the save instead of returning on the matching request.
       if (isLyricsEditTrackCurrent(target)) loadLyricsForCurrentTrack(forceRefresh = true)
       lyricsEditUiState.value = LyricsEditUiState(completed = true, restoredOriginal = restoredOriginal)
@@ -1016,6 +1021,7 @@ class PlayerViewModel : ViewModel(),
   fun finishLyricsEditing() {
     lyricsEditTarget.value = null
     lyricsEditDraft.value = com.quantummpv.app.domain.lyrics.LyricsDraft.from(null)
+    lyricsSyncBaked.value = false
     lyricsEditUiState.value = LyricsEditUiState()
   }
 

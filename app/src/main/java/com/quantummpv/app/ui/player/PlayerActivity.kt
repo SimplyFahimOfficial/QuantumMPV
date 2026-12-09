@@ -2156,6 +2156,8 @@ class PlayerActivity :
 
   override fun onStop() {
     playbackActivityStarted = false
+    // A back preview cut short by the activity stopping must not leave its dimmed controls behind.
+    resetPredictiveBackProgress(animate = false)
     rendererAfterUnlockJob?.cancel()
     if (viewModelHostAttached) viewModel.setAmbientLifecycleActive(false)
     if (isVideoAmbientPresentationActive) setVideoAmbientPresentationActive(false)

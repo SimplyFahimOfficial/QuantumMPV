@@ -224,7 +224,7 @@ class AppDownloadManager(
     _activeSnapshot.value?.let { cancel(it.id) }
   }
 
-  private suspend fun runDownload(
+  internal suspend fun runDownload(
     entity: DownloadItemEntity,
     onUpdate: (ActiveSnapshot) -> Unit,
   ) {

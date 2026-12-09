@@ -326,7 +326,8 @@ class AiService(
   suspend fun isConfigured(): Boolean {
     val provider = preferences.provider.get()
     val apiKey = getApiKey(provider)
-    return preferences.enabled.get() && !missingKey(provider, apiKey) && preferences.selectedModelFor(provider).get().isNotBlank()
+    val endpointOk = provider != AiProvider.CUSTOM_OPENAI || OpenAiClient.customEndpointProblem(preferences.customOpenAiBaseUrl.get()) == null
+    return preferences.enabled.get() && endpointOk && !missingKey(provider, apiKey) && preferences.selectedModelFor(provider).get().isNotBlank()
   }
 
   /** Local OpenAI-compatible servers (LM Studio, Ollama) usually take no key. */

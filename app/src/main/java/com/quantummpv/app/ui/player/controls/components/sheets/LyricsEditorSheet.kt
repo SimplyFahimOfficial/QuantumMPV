@@ -126,6 +126,7 @@ fun LyricsEditorSheet(
   var timeError by rememberSaveable { mutableStateOf(false) }
   var optionsExpanded by remember { mutableStateOf(false) }
   val syncOffsetMs = viewModel.lyricsUiState.collectAsStateWithLifecycle().value.syncOffsetMs
+  val syncBaked by viewModel.lyricsSyncBaked.collectAsStateWithLifecycle()
   val editState by viewModel.lyricsEditUiState.collectAsStateWithLifecycle()
   val playback by PlaybackSession.state.collectAsStateWithLifecycle()
   val rawPosition by viewModel.precisePosition.collectAsStateWithLifecycle()
@@ -222,11 +223,12 @@ fun LyricsEditorSheet(
                 text = { Text(stringResource(R.string.lyrics_editor_apply_offset, syncOffsetMs / 1000f)) },
                 index = 2,
                 itemCount = optionCount,
-                enabled = syncOffsetMs != 0 && sameTrack && draft.lines.any { it.timeMs != null },
+                enabled = syncOffsetMs != 0 && !syncBaked && sameTrack && draft.lines.any { it.timeMs != null },
                 onClick = {
                   optionsExpanded = false
                   viewModel.lyricsEditDraft.update { it.shiftTimes(-syncOffsetMs) }
-                  viewModel.resetLyricsSyncOffset()
+                  // The correction is cleared when the edit is saved; backing out keeps it.
+                  viewModel.lyricsSyncBaked.value = true
                   validationError = null
                 },
               )

@@ -130,6 +130,8 @@ class SmbClient(
 
   override suspend fun connect(): Result<Unit> =
     withContext(Dispatchers.IO) {
+      // A file seen before this connection may have been replaced since; a version check spans one connection only.
+      seenVersions.clear()
       var candidateClient: SMBClient? = null
       var candidateConnection: Connection? = null
       var candidateSession: Session? = null
@@ -194,6 +196,7 @@ class SmbClient(
 
   override suspend fun disconnect() {
     withContext(Dispatchers.IO) {
+      seenVersions.clear()
       val oldSession = session
       val oldConnection = smbConnection
       val oldClient = smbClient
@@ -266,8 +269,14 @@ class SmbClient(
     file: com.hierynomus.smbj.share.File,
   ): Long {
     val info = file.fileInformation
-    val now = SmbFileVersion(info.internalInformation.indexNumber, info.standardInformation.endOfFile)
-    val first = seenVersions.putIfAbsent(path, now)
+    val now =
+      SmbFileVersion(
+        info.internalInformation.indexNumber,
+        info.standardInformation.endOfFile,
+        info.basicInformation.lastWriteTime.toEpochMillis(),
+      )
+    // Keyed on the share-relative path, so an smb:// URL and the proxy's plain path name one file.
+    val first = seenVersions.putIfAbsent(parseNetworkPath(path).relative, now)
     if (first != null && !first.stillSameFile(now)) throw IOException("The SMB file changed while it was playing")
     return now.size
   }
@@ -464,12 +473,15 @@ class SmbClient(
 
 /**
  * What identifies one version of an SMB file for the length of a playback: its file ID (a replaced file gets a new
- * one) and its size. A file still being written only grows, which keeps every earlier range valid; shrinking or a new ID
- * means different bytes behind the same path.
+ * one), its size and its write time. A file still being written only grows, which keeps every earlier range valid;
+ * shrinking, a new ID or a rewrite that keeps the size means different bytes behind the same path.
  */
 internal data class SmbFileVersion(
   val fileId: Long,
   val size: Long,
+  val lastWriteMs: Long,
 ) {
-  fun stillSameFile(later: SmbFileVersion): Boolean = later.fileId == fileId && later.size >= size
+  /** Same ID, and either it grew (a file still being written) or it is untouched: a same-size rewrite is a change. */
+  fun stillSameFile(later: SmbFileVersion): Boolean =
+    later.fileId == fileId && (later.size > size || (later.size == size && later.lastWriteMs == lastWriteMs))
 }

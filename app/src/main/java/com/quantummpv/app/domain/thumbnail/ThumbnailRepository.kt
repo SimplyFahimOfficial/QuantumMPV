@@ -685,6 +685,9 @@ class ThumbnailRepository(
       }
     }.getOrNull()
 
+  // Entries known not to be stored, keyed by archive version, so a repacked ZIP is not re-walked for every row.
+  private val compressedArchiveEntries = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
   private fun extractArchiveFrame(
     video: Video,
     widthPx: Int,
@@ -692,7 +695,14 @@ class ThumbnailRepository(
   ): Bitmap? =
     runCatching {
       val (archive, entry) = com.quantummpv.app.domain.archive.ZipMedia.parsePlaybackUri(video.path) ?: return null
-      val range = com.quantummpv.app.domain.archive.ZipMedia.storedEntryRange(archive, entry) ?: return null
+      val version = "${archive.absolutePath}|${archive.length()}|${archive.lastModified()}|$entry"
+      if (version in compressedArchiveEntries) return null
+      val range =
+        com.quantummpv.app.domain.archive.ZipMedia.storedEntryRange(archive, entry) ?: run {
+          if (compressedArchiveEntries.size > 4_096) compressedArchiveEntries.clear()
+          compressedArchiveEntries.add(version)
+          return null
+        }
       val retriever = MediaMetadataRetriever()
       try {
         // The retriever keeps its own copy of the descriptor, so the file can be closed at once.
