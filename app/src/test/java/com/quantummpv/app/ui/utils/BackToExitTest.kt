@@ -19,4 +19,15 @@ class BackToExitTest {
     clock += 10
     assertTrue(back.press())
   }
+
+  @Test
+  fun wouldLeaveAnswersWithoutRecordingAPress() {
+    var clock = 10_000L
+    val back = BackToExit(windowMs = 2_000L, now = { clock })
+    assertFalse(back.wouldLeave())
+    back.press()
+    clock += 500
+    assertTrue(back.wouldLeave())
+    assertTrue("asking did not use up the armed press", back.press())
+  }
 }

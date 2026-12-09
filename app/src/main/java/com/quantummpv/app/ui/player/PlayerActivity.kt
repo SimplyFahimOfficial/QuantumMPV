@@ -961,11 +961,28 @@ class PlayerActivity :
     )
   }
 
+  // The controls' alpha when a back preview started, restored after it; NaN while none runs (mpvRx ac54d0e8).
+  private var predictiveBackControlsAlpha = Float.NaN
+
+  /** Whether Back now leaves the player, rather than closing a sheet or panel, unlocking, or asking again. */
+  private fun backLeavesPlayer(): Boolean =
+    !pendingBackNavigationBackgroundTransition &&
+      viewModel.sheetShown.value == Sheets.None &&
+      viewModel.panelShown.value == Panels.None &&
+      !viewModel.areControlsLocked.value &&
+      !(isTelevision && viewModel.controlsShown.value) &&
+      (!gesturePreferences.confirmBackToExit.get() || backToExit.wouldLeave())
+
   private fun applyPredictiveBackProgress(backEvent: BackEventCompat) {
     val root = binding.root
     val width = root.width
     val height = root.height
     if (width == 0 || height == 0) return
+    // Only preview leaving when this Back leaves.
+    if (predictiveBackControlsAlpha.isNaN()) {
+      if (!backLeavesPlayer()) return
+      predictiveBackControlsAlpha = binding.controls.alpha
+    }
 
     val progress = backEvent.progress.coerceIn(0f, 1f)
     val fromRightEdge = backEvent.swipeEdge == BackEventCompat.EDGE_RIGHT
@@ -979,17 +996,21 @@ class PlayerActivity :
     root.scaleX = scale
     root.scaleY = scale
     root.translationX = direction * width * 0.04f * progress
-    binding.controls.alpha = 1f - (0.2f * progress)
+    binding.controls.alpha = predictiveBackControlsAlpha * (1f - (0.2f * progress))
   }
 
   private fun resetPredictiveBackProgress(animate: Boolean = true) {
+    // A Back without a preview (keys, TV remotes, a sheet closing) leaves the views alone; hidden controls stay hidden.
+    val controlsAlpha = predictiveBackControlsAlpha
+    if (controlsAlpha.isNaN()) return
+    predictiveBackControlsAlpha = Float.NaN
     binding.root.animate().cancel()
     binding.controls.animate().cancel()
     if (!animate || !ValueAnimator.areAnimatorsEnabled()) {
       binding.root.scaleX = 1f
       binding.root.scaleY = 1f
       binding.root.translationX = 0f
-      binding.controls.alpha = 1f
+      binding.controls.alpha = controlsAlpha
       return
     }
 
@@ -1002,7 +1023,7 @@ class PlayerActivity :
       .start()
     binding.controls
       .animate()
-      .alpha(1f)
+      .alpha(controlsAlpha)
       .setDuration(140L)
       .start()
   }

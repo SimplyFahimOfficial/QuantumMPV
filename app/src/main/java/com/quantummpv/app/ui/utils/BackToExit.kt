@@ -20,4 +20,7 @@ internal class BackToExit(
     lastPressAt = if (confirmed) 0L else at
     return confirmed
   }
+
+  /** Whether a [press] now would leave, without recording one (for a back preview that may be cancelled). */
+  fun wouldLeave(): Boolean = lastPressAt != 0L && now() - lastPressAt <= windowMs
 }
