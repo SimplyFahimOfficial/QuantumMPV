@@ -40,6 +40,17 @@ interface DownloadItemDao {
   @Update
   suspend fun updateAll(entities: List<DownloadItemEntity>)
 
+  /**
+   * Moves a row from [from] to [to] only if it is still in [from], in one statement, so the worker claiming a queued
+   * row and a Cancel of that row cannot both win. Returns the rows changed (0 or 1).
+   */
+  @Query("UPDATE download_items SET status = :to WHERE id = :id AND status = :from")
+  suspend fun transition(
+    id: Long,
+    from: String,
+    to: String,
+  ): Int
+
   @Query("DELETE FROM download_items WHERE id = :id")
   suspend fun delete(id: Long)
 }

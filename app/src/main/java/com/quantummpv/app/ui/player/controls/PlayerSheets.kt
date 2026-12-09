@@ -375,6 +375,7 @@ fun PlayerSheets(
         onAddAudioTrack = { showAudioFilePicker = true },
         onOpenDelayPanel = { onOpenPanel(Panels.AudioDelay) },
         onOpenEqualizerSheet = { onShowSheet(Sheets.Equalizer) },
+        onOpenAudioOutputSheet = { onShowSheet(Sheets.AudioOutput) },
         delayControlEnabled = "audio-delay" !in configOwnedOptions,
         equalizerControlEnabled = "af" !in configOwnedOptions,
         audioChannelsEnabled = "audio-channels" !in configOwnedOptions,
@@ -421,6 +422,7 @@ fun PlayerSheets(
         onDismissRequest = onDismissRequest,
         onEnterFiltersPanel = { onOpenPanel(Panels.VideoFilters) },
         onEnterLuaScriptsPanel = { onOpenPanel(Panels.LuaScripts) },
+        onEnterPlayerSettings = { onOpenPanel(Panels.PlayerSettings) },
         onEnterEqualizerSheet = { onShowSheet(Sheets.Equalizer) },
         anime4KUiState = anime4KUiState,
         onAnime4KModeSelected = viewModel::selectAnime4KMode,
@@ -559,6 +561,8 @@ fun PlayerSheets(
           isM3UPlaylist = isM3U,
           playerPreferences = playerPreferences,
           isSwipeActive = isPlaylistSwipeActive,
+          sleepTimerRemaining = sleepTimerTimeRemaining,
+          onStartSleepTimer = if (isAudioOnly) onStartSleepTimer else null,
           swipeOffset = playlistSwipeOffset,
           isAudioOnly = isAudioOnly,
         )
@@ -584,6 +588,10 @@ fun PlayerSheets(
       )
     }
 
+    Sheets.AudioOutput -> {
+      com.quantummpv.app.ui.player.controls.components.sheets.AudioOutputSheet(onDismissRequest)
+    }
+
     Sheets.AudioProperties -> {
       val properties = remember { viewModel.getAudioPropertiesData() }
       com.quantummpv.app.ui.player.controls.components.sheets.AudioPropertiesSheet(
@@ -600,6 +608,10 @@ fun PlayerSheets(
         onSelectStyle = { audioPreferences.audioVisualizerStyle.set(it) },
         onDismissRequest = onDismissRequest,
       )
+    }
+
+    Sheets.LyricsTranslate -> {
+      com.quantummpv.app.ui.player.controls.components.sheets.LyricsTranslateSheet(viewModel, onDismissRequest)
     }
 
     Sheets.Lyrics -> {

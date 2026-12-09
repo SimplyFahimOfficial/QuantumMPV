@@ -48,4 +48,12 @@ class PlaybackErrorClassifierTest {
     assertEquals("something odd", ui.detail)
     assertTrue(ui.canRetry)
   }
+
+  @Test
+  fun aYouTubeSignInRefusalOffersCookiesNotSoftwareDecoding() {
+    val ui = PlaybackErrorClassifier.classify("loading failed", "https://www.youtube.com/watch?v=x", hardwareDecodingActive = true, youtubeSignInRequired = true)
+    assertEquals(PlaybackErrorKind.YOUTUBE_SIGN_IN, ui.kind)
+    assertFalse(ui.canTrySoftwareDecoding)
+    assertTrue(ui.canRetry)
+  }
 }

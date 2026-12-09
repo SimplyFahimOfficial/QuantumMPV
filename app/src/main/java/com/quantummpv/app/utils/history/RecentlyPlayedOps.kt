@@ -209,7 +209,9 @@ object RecentlyPlayedOps {
       .runCatching {
         // For file paths, don't use Uri.parse as it treats # as fragment separator
         // Instead, check if it looks like a file path directly
-        if (path.startsWith("/") || path.startsWith("file://")) {
+        if (com.quantummpv.app.domain.archive.ZipMedia.isPlaybackUri(path)) {
+          com.quantummpv.app.domain.archive.ZipMedia.historyVideo(path) != null
+        } else if (path.startsWith("/") || path.startsWith("file://")) {
           // It's a local file path - use it directly
           val filePath =
             if (path.startsWith("file://")) {

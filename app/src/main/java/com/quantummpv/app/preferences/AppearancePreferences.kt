@@ -135,11 +135,24 @@ class AppearancePreferences(
   // mpvRx 3.0.2. 0.55 keeps today's translucent buttons, 0 hides the fill and 1 makes it solid.
   val playerButtonsBackgroundOpacity = preferenceStore.getFloat("player_buttons_background_opacity", 0.55f)
   val showUnplayedOldVideoLabel = preferenceStore.getBoolean("show_unplayed_old_video_label", true)
+
+  /** A Recently added shelf on the profile (mpvRx 037fc1ab). Off by default: it scans the whole library. */
+  val showRecentlyAddedShelf = preferenceStore.getBoolean("show_recently_added_shelf", false)
+
+  /** Order and visibility of the profile's shelves, read by [parseProfileLayout]. Recently added keeps its own switch. */
+  val profileLayout = preferenceStore.getString("profile_layout", "")
+
+  /** Resolution, codec, HDR and audio labels below the player title (mpvRx 34e4029d). Off by default. */
+  val showMediaFormatBadges = preferenceStore.getBoolean("show_media_format_badges", false)
   val unplayedOldVideoDays = preferenceStore.getInt("unplayed_old_video_days", 7)
   val showNetworkThumbnails = preferenceStore.getBoolean("show_network_thumbnails", false)
   val seekbarStyle = preferenceStore.getEnum("seekbar_style", SeekbarStyle.Thick)
   val portraitPlaybackControlsPosition =
     preferenceStore.getEnum("portrait_playback_controls_position", PortraitPlaybackControlsPosition.Center)
+
+  /** Landscape transport: centred on the video, as before, or in the bottom button row (mpvRx 59b71cf5). */
+  val landscapePlaybackControlsPosition =
+    preferenceStore.getEnum("landscape_playback_controls_position", LandscapePlaybackControlsPosition.Center)
   val showMusicTab = preferenceStore.getBoolean("show_music_tab", true)
 
   // Recents and Playlists live in the Profile hub (ported from mpvRx 3.x) instead of their own tabs.
@@ -265,6 +278,18 @@ enum class PortraitPlaybackControlsPosition(
 ) {
   Center("Center of screen"),
   BelowSeekbar("Between seekbar and controls"),
+
+  /** Mirrors [BelowSeekbar]: play/pause sits just above the seekbar (mpvRx f28627bf). */
+  AboveSeekbar("Above seekbar"),
+}
+
+enum class LandscapePlaybackControlsPosition(
+  val displayName: String,
+) {
+  Center("Center of screen"),
+
+  /** Between the left and right button rows, just above the seekbar, so the picture stays clear. */
+  WithButtons("With button row"),
 }
 
 @Composable

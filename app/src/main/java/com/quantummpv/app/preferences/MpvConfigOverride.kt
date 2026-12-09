@@ -293,11 +293,21 @@ object MpvConfigOverridePolicy {
   @Volatile
   private var overriddenOptionNames: Set<String> = emptySet()
 
+  // mpv accepts these names for the same option, so mpv.conf owning one must keep the app off the other (mpvRx b6e86ea5).
+  private val aliases =
+    listOf(
+      setOf("sub-back-color", "sub-shadow-color"),
+      setOf("sub-border-color", "sub-outline-color"),
+      setOf("sub-border-size", "sub-outline-size"),
+      setOf("script-opts", "script-opts-append"),
+    )
+
   fun configure(storedValues: Set<String>) {
-    overriddenOptionNames = MpvConfigOverride.resolveOptionNames(storedValues)
+    overriddenOptionNames = effectiveOptionNames(MpvConfigOverride.resolveOptionNames(storedValues))
   }
 
-  fun effectiveOptionNames(optionNames: Set<String>): Set<String> = optionNames
+  fun effectiveOptionNames(optionNames: Set<String>): Set<String> =
+    optionNames + aliases.filter { group -> group.any(optionNames::contains) }.flatten()
 
   fun isOwnedByMpvConf(optionName: String): Boolean = optionName in overriddenOptionNames
 

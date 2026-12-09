@@ -139,6 +139,33 @@ object SearchablePreferences {
       )
       add(
         SearchablePreference(
+          titleRes = R.string.pref_main_page_swipes_title,
+          summaryRes = R.string.pref_main_page_swipes_summary,
+          keywords = listOf("swipe", "pages", "tabs", "navigation"),
+          category = "Appearance",
+          screen = AppearancePreferencesScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
+          titleRes = R.string.pref_profile_sections_title,
+          summaryRes = R.string.pref_profile_sections_summary,
+          keywords = listOf("profile", "sections", "order", "reorder", "hide", "continue watching", "shelf", "playlists", "statistics"),
+          category = "Appearance",
+          screen = AppearancePreferencesScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
+          titleRes = R.string.pref_appearance_recently_added_shelf_title,
+          summaryRes = R.string.pref_appearance_recently_added_shelf_summary,
+          keywords = listOf("recently added", "new", "profile", "shelf"),
+          category = "Appearance",
+          screen = AppearancePreferencesScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
           titleRes = R.string.pref_appearance_auto_scroll_title,
           summaryRes = R.string.pref_appearance_auto_scroll_summary,
           keywords = listOf("scroll", "auto", "last played", "resume", "position"),
@@ -284,6 +311,15 @@ object SearchablePreferences {
         SearchablePreference(
           titleRes = R.string.pref_player_buttons_opacity,
           keywords = listOf("opacity", "transparency", "transparent", "alpha", "background", "buttons", "player"),
+          category = "Appearance",
+          screen = PlayerControlsPreferencesScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
+          titleRes = R.string.pref_format_badges_title,
+          summaryRes = R.string.pref_format_badges_summary,
+          keywords = listOf("format", "badges", "resolution", "codec", "hdr", "dolby", "4k", "channels"),
           category = "Appearance",
           screen = PlayerControlsPreferencesScreen,
         ),
@@ -675,6 +711,33 @@ object SearchablePreferences {
       )
       add(
         SearchablePreference(
+          titleRes = R.string.pref_gesture_use_single_tap_for_left_title,
+          summaryRes = R.string.pref_gesture_use_single_tap_for_left_summary,
+          keywords = listOf("single", "tap", "left", "seek"),
+          category = "Gestures",
+          screen = GesturePreferencesScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
+          titleRes = R.string.pref_gesture_use_single_tap_for_right_title,
+          summaryRes = R.string.pref_gesture_use_single_tap_for_right_summary,
+          keywords = listOf("single", "tap", "right", "seek"),
+          category = "Gestures",
+          screen = GesturePreferencesScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
+          titleRes = R.string.pref_confirm_back_to_exit_title,
+          summaryRes = R.string.pref_confirm_back_to_exit_summary,
+          keywords = listOf("back", "confirm", "exit", "leave", "twice", "tv", "remote"),
+          category = "Gestures",
+          screen = GesturePreferencesScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
           titleRes = R.string.pref_gesture_use_single_tap_for_center_title,
           summaryRes = R.string.pref_gesture_use_single_tap_for_center_summary,
           keywords = listOf("single", "tap", "center", "play", "pause"),
@@ -1027,6 +1090,15 @@ object SearchablePreferences {
       )
       add(
         SearchablePreference(
+          titleRes = R.string.pref_audio_dual_pane_for_tablet_title,
+          summaryRes = R.string.pref_audio_dual_pane_for_tablet_summary,
+          keywords = listOf("tablet", "dual pane", "queue", "lyrics", "side panel"),
+          category = "Audio",
+          screen = AudioPreferencesScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
           titleRes = R.string.pref_audio_orientation_title,
           keywords = listOf("audio", "music", "orientation", "portrait", "landscape", "auto", "rotate"),
           category = "Audio",
@@ -1205,6 +1277,15 @@ object SearchablePreferences {
           titleRes = R.string.ui_yt_dlp_manager,
           summaryRes = R.string.ui_install_and_update_yt_dlp_for_streaming_support,
           keywords = listOf("yt-dlp", "online", "streaming", "extractor", "network", "download"),
+          category = "Network",
+          screen = YtdlpSettingsScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
+          titleRes = R.string.ytdlp_cookies_title,
+          summaryRes = R.string.ytdlp_cookies_summary,
+          keywords = listOf("youtube", "cookies", "sign in", "age", "bot", "login", "yt-dlp"),
           category = "Network",
           screen = YtdlpSettingsScreen,
         ),
@@ -1478,6 +1559,7 @@ object SearchablePreferences {
         screen = PlayerControlsPreferencesScreen,
         anchorItemIndex = 10,
         SearchEntrySpec(R.string.ui_portrait_playback_buttons, listOf("portrait", "playback", "buttons", "position")),
+        SearchEntrySpec(R.string.ui_landscape_playback_buttons, listOf("landscape", "playback", "buttons", "position", "row")),
         SearchEntrySpec(R.string.ui_time_network_clock, listOf("clock", "time", "network", "format", "12 hour", "24 hour")),
       )
 
@@ -1601,6 +1683,9 @@ object SearchablePreferences {
         anchorItemIndex = 5,
         SearchEntrySpec(R.string.pref_audio_drc_title, listOf("audio", "dynamic range", "compression", "drc", "loudness")),
         SearchEntrySpec(R.string.pref_audio_spatial_title, listOf("audio", "spatial", "stereo", "widen", "surround", "headphones")),
+        SearchEntrySpec(R.string.pref_online_cover_art, listOf("cover", "artwork", "album art", "itunes", "apple", "online", "privacy")),
+        SearchEntrySpec(R.string.pref_floating_lyrics, listOf("lyrics", "floating", "overlay", "over other apps", "background")),
+        SearchEntrySpec(R.string.pref_lyrics_more_sources, listOf("lyrics", "sources", "providers", "online", "privacy", "better lyrics", "lrc")),
         SearchEntrySpec(R.string.pref_lyrics_auto_translate, listOf("lyrics", "translation", "automatic", "language")),
         SearchEntrySpec(R.string.pref_lyrics_target_language, listOf("lyrics", "translation", "target", "language")),
         SearchEntrySpec(R.string.pref_lyrics_display_mode, listOf("lyrics", "translation", "display", "style")),
@@ -1916,6 +2001,11 @@ object SearchablePreferences {
         screen = AboutScreen,
       ),
     )
+
+  fun favorites(
+    keys: Set<String>,
+    entryName: (Int) -> String,
+  ): List<SearchablePreference> = if (keys.isEmpty()) emptyList() else staticPreferences.filter { it.favoriteKey(entryName) in keys }.distinctBy { it.favoriteKey(entryName) }
 
   fun positionOnScreen(preference: SearchablePreference): Pair<Int, Int> {
     val screenPreferences = staticPreferences.filter { it.screen == preference.screen }

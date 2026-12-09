@@ -289,14 +289,15 @@ class NetworkBrowserViewModel(
     rawUri: String,
     connection: NetworkConnection,
   ): NetworkPath? =
-    runCatching {
+    // DLNA addresses media by server object ID, so a URL cannot be turned back into a path.
+    if (connection.protocol == NetworkProtocol.DLNA) null else runCatching {
       val uri = URI(rawUri)
       val expectedScheme =
         when (connection.protocol) {
           NetworkProtocol.SMB -> "smb"
           NetworkProtocol.FTP -> "ftp"
           NetworkProtocol.SFTP -> "sftp"
-          NetworkProtocol.WEBDAV -> if (connection.useHttps) "https" else "http"
+          NetworkProtocol.WEBDAV, NetworkProtocol.DLNA -> if (connection.useHttps) "https" else "http"
         }
       if (!uri.scheme.equals(expectedScheme, ignoreCase = true) ||
         !uri.host.equals(connection.host.trim('[', ']'), ignoreCase = true) ||

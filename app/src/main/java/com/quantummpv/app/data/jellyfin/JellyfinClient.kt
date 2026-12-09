@@ -28,6 +28,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -586,6 +587,8 @@ class JellyfinClient(
     startIndex: Int = 0,
     limit: Int = 100,
     token: String,
+    studioIds: String? = null,
+    personIds: String? = null,
   ): Result<com.quantummpv.app.domain.jellyfin.JellyfinQueryResult> =
     withContext(Dispatchers.IO) {
       runCatching {
@@ -609,6 +612,12 @@ class JellyfinClient(
         }
         if (!genres.isNullOrBlank()) {
           urlBuilder.append("&Genres=${java.net.URLEncoder.encode(genres, "UTF-8")}")
+        }
+        if (!studioIds.isNullOrBlank()) {
+          urlBuilder.append("&StudioIds=${java.net.URLEncoder.encode(studioIds, "UTF-8")}&Recursive=true")
+        }
+        if (!personIds.isNullOrBlank()) {
+          urlBuilder.append("&PersonIds=${java.net.URLEncoder.encode(personIds, "UTF-8")}&Recursive=true")
         }
         val filters = mutableListOf<String>()
         if (isPlayed != null) {
@@ -649,6 +658,29 @@ class JellyfinClient(
             totalRecordCount = if (totalRecordCount > 0) totalRecordCount else items.size,
             startIndex = startIndex,
           )
+        }
+      }
+    }
+
+  /** Studios that have movies or series, for the home screen's studio row (mpvRx c2f14860). */
+  suspend fun getStudios(
+    serverUrl: String,
+    userId: String,
+    token: String,
+    limit: Int = 20,
+  ): Result<List<JellyfinItem>> =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        val base = normalizeUrl(serverUrl)
+        val url =
+          "$base/Studios?UserId=${java.net.URLEncoder.encode(userId, "UTF-8")}&IncludeItemTypes=Movie,Series" +
+            "&Recursive=true&EnableImages=true&ImageTypeLimit=1&EnableImageTypes=Primary,Thumb&EnableTotalRecordCount=false" +
+            "&SortBy=SortName&Limit=$limit"
+        val request = Request.Builder().url(url).addJellyfinHeaders(token).get().build()
+        httpClient.newCall(request).awaitResponse().use { response ->
+          if (!response.isSuccessful) throw IOException("Failed to load studios: HTTP ${response.code}")
+          val root = json.parseToJsonElement(response.body.string()).jsonObject
+          (root["Items"]?.jsonArray ?: JsonArray(emptyList())).map { parseItem(it.jsonObject) }
         }
       }
     }
@@ -1206,6 +1238,17 @@ class JellyfinClient(
       lastPlayedDate = lastPlayedDate,
       remoteTrailerUrl = remoteTrailerUrl,
       canDelete = obj["CanDelete"]?.jsonPrimitive?.booleanOrNull ?: true,
+      people =
+        obj["People"]?.jsonArray.orEmpty().mapNotNull { element ->
+          val person = element as? JsonObject ?: return@mapNotNull null
+          com.quantummpv.app.domain.jellyfin.JellyfinPerson(
+            id = person["Id"]?.jsonPrimitive?.content ?: return@mapNotNull null,
+            name = person["Name"]?.jsonPrimitive?.content.orEmpty(),
+            role = person["Role"]?.jsonPrimitive?.contentOrNull,
+            type = person["Type"]?.jsonPrimitive?.contentOrNull,
+            primaryImageTag = person["PrimaryImageTag"]?.jsonPrimitive?.contentOrNull,
+          )
+        },
     )
   }
 

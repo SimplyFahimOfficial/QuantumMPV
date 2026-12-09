@@ -68,6 +68,13 @@ object MediaFileRepository : KoinComponent {
       minimumAudioDurationSeconds = browserPreferences.minimumAudioDurationSeconds.get(),
     )
 
+  /** The file browser tree's options; its root screen and folders share one cached tree (pictures and ZIPs included). */
+  private fun browserTreeOptions(): MediaScanOptions =
+    currentScanOptions().copy(
+      includeImages = browserPreferences.showImages.get(),
+      includeZipArchives = browserPreferences.showZipArchives.get(),
+    )
+
   private suspend fun getTreeViewNewBadgeParams(): Triple<Boolean, Int, Set<String>> {
     val showNewLabels = appearancePreferences.showUnplayedOldVideoLabel.get()
     val thresholdDays = appearancePreferences.unplayedOldVideoDays.get()
@@ -557,6 +564,12 @@ object MediaFileRepository : KoinComponent {
       getVideosForBuckets(context, bucketIds, includeAudioOverride)
     }
 
+  /** The newest [limit] indexed videos, honouring the hidden-folder settings, without a library scan. */
+  suspend fun getRecentlyAddedVideos(
+    context: Context,
+    limit: Int,
+  ): List<Video> = com.quantummpv.app.utils.storage.VideoScanUtils.getRecentlyAddedVideos(context, limit, currentScanOptions())
+
   // =============================================================================
   // FILE SYSTEM BROWSING (Tree View)
   // =============================================================================
@@ -604,6 +617,12 @@ object MediaFileRepository : KoinComponent {
       try {
         val directory = File(path)
 
+        // An opened ZIP lists its media, played in place by mpv; nothing is extracted.
+        if (browserPreferences.showZipArchives.get() && com.quantummpv.app.domain.archive.ZipMedia.isZip(directory)) {
+          val entries = com.quantummpv.app.domain.archive.ZipMedia.entries(directory, browserPreferences.includeAudioBrowser.get())
+          return@withContext Result.success(entries.map { FileSystemItem.VideoFile(it.displayName, it.path, it.dateModified * 1000, it) })
+        }
+
         // Validation checks
         if (!directory.exists()) {
           return@withContext Result.failure(Exception("Directory does not exist: $path"))
@@ -620,7 +639,7 @@ object MediaFileRepository : KoinComponent {
         val items = mutableListOf<FileSystemItem>()
 
         // Get folders using TreeViewScanner (instant from cache)
-        val scanOptions = currentScanOptions()
+        val scanOptions = browserTreeOptions()
         val (showNewLabels, thresholdDays, playedMediaTitles) = getTreeViewNewBadgeParams()
         val folders =
           TreeViewScanner.getFoldersInDirectory(
@@ -646,6 +665,19 @@ object MediaFileRepository : KoinComponent {
               newCount = folderData.newCount,
             ),
           )
+        }
+
+        val showImages = browserPreferences.showImages.get()
+        if (showImages) {
+          com.quantummpv.app.domain.media.LocalImages.inFolder(directory).forEach { image ->
+            items.add(FileSystemItem.VideoFile(image.displayName, image.path, image.dateModified * 1000, image))
+          }
+        }
+
+        if (scanOptions.includeZipArchives) {
+          directory
+            .listFiles { file -> com.quantummpv.app.domain.archive.ZipMedia.isZip(file) && !file.isHidden }
+            ?.forEach { zip -> items.add(FileSystemItem.Folder(name = zip.name, path = zip.absolutePath, lastModified = zip.lastModified(), totalSize = zip.length())) }
         }
 
         // Get videos in current directory
@@ -694,7 +726,7 @@ object MediaFileRepository : KoinComponent {
             TreeViewScanner.getFolderDataRecursive(
               context,
               primaryPath,
-              currentScanOptions(),
+              browserTreeOptions(),
               forceFileSystemCheck,
               playedMediaTitles,
               showNewLabels,
@@ -729,7 +761,7 @@ object MediaFileRepository : KoinComponent {
                 TreeViewScanner.getFolderDataRecursive(
                   context,
                   volumePath,
-                  currentScanOptions(),
+                  browserTreeOptions(),
                   forceFileSystemCheck,
                   playedMediaTitles,
                   showNewLabels,

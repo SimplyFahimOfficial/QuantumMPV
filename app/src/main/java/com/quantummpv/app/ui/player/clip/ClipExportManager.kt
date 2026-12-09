@@ -51,6 +51,8 @@ data class ClipRequest(
   val startSeconds: Double,
   val endSeconds: Double,
   val crop: ClipCrop? = null,
+  /** The external SRT/WebVTT subtitle to burn in, or null for none (mpvRx 01f2c499). */
+  val subtitle: ClipSubtitleSource? = null,
 )
 
 sealed interface ClipExportState {
@@ -110,11 +112,28 @@ object ClipExportManager {
       }
 
     val appContext = context.applicationContext
+    // Read while the request still refers to the playing item.
+    val subtitleDelayMs = ((PlaybackSession.getPropertyDouble("sub-delay") ?: 0.0) * 1000).toLong()
     lateinit var job: Job
     job = scope.launch(start = CoroutineStart.LAZY) {
       var resolvedSource: ResolvedSource? = null
       var temporaryOutput: File? = null
       try {
+        // A subtitle the user asked for must be in the clip; one that cannot be read fails the export instead.
+        // A subtitle the user asked for must be in the clip: one that cannot be read, or is too large, fails the export.
+        // One that holds no cues exports without them, as before.
+        val subtitle = request.subtitle
+        val cues =
+          try {
+            subtitle?.let { loadClipCues(appContext, it, subtitleDelayMs) }?.takeIf { it.isNotEmpty() }
+          } catch (error: java.io.IOException) {
+            val message = if (error is ClipSubtitleTooLargeException) com.quantummpv.app.R.string.clip_subtitles_too_large else com.quantummpv.app.R.string.clip_subtitles_unreadable
+            _state.value = ClipExportState.Error(appContext.getString(message, subtitle?.name.orEmpty()))
+            return@launch
+          } catch (error: SecurityException) {
+            _state.value = ClipExportState.Error(appContext.getString(com.quantummpv.app.R.string.clip_subtitles_unreadable, subtitle?.name.orEmpty()))
+            return@launch
+          }
         resolvedSource = resolveSource(appContext, request.item)
         temporaryOutput = createTemporaryOutput(appContext)
 
@@ -129,6 +148,7 @@ object ClipExportManager {
             cropFrameWidth = cropFrameSize?.first ?: 0,
             cropFrameHeight = cropFrameSize?.second ?: 0,
             headers = request.item.headers,
+            subtitles = cues,
             onProgress = { progress ->
               val current = _state.value as? ClipExportState.Exporting
               _state.value =

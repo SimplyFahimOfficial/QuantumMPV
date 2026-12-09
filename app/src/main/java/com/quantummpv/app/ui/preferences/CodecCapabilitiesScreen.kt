@@ -14,7 +14,6 @@ import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.os.Build
-import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -577,8 +576,6 @@ object CodecCapabilitiesScreen : Screen {
       }
     }
 
-    val copiedToastMsg = stringResource(R.string.pref_codecs_report_copied)
-
     val copyReportToClipboard = {
       val sb = StringBuilder()
       sb.appendLine("=== mpvRx Hardware vs Software Codec Diagnostics ===")
@@ -609,8 +606,9 @@ object CodecCapabilitiesScreen : Screen {
         sb.appendLine("$hwTag ${c.formatName} (${c.mimeType}) -> ${c.name}$resStr$bitStr$featStr")
       }
 
+      // SafeClipboard confirms (or warns when the report was cut short); a second toast only repeated it.
       SafeClipboard.copyPlainText(context, "Codec Report", sb.toString())
-      Toast.makeText(context, copiedToastMsg, Toast.LENGTH_SHORT).show()
+      Unit
     }
 
     Scaffold(

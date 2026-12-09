@@ -35,8 +35,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.IconButton
@@ -73,6 +71,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import com.quantummpv.app.presentation.components.AppDropdownMenu as DropdownMenu
+import com.quantummpv.app.presentation.components.AppDropdownMenuItem as DropdownMenuItem
 
 private const val DEBUG_LOG_POLL_INTERVAL_MS = 1_500L
 private const val DEBUG_LOG_TAG = "MpvRxDebugLogs"
@@ -242,7 +242,7 @@ internal fun DebugLogsScreen(onNavigateBack: () -> Unit) {
               expanded = menuExpanded,
               onDismissRequest = { menuExpanded = false },
             ) {
-              DropdownMenuItem(
+              DropdownMenuItem(index = 0, itemCount = 4,
                 text = { Text("Share visible logs") },
                 leadingIcon = { Icon(Icons.RoundedFilled.Share, contentDescription = null) },
                 enabled = filteredEntries.isNotEmpty(),
@@ -251,7 +251,7 @@ internal fun DebugLogsScreen(onNavigateBack: () -> Unit) {
                   shareDebugLogs(context, visibleText(includeDeviceInfo = true))
                 },
               )
-              DropdownMenuItem(
+              DropdownMenuItem(index = 1, itemCount = 4,
                 text = { Text("Export visible logs") },
                 leadingIcon = { Icon(Icons.RoundedFilled.Download, contentDescription = null) },
                 enabled = filteredEntries.isNotEmpty(),
@@ -260,7 +260,7 @@ internal fun DebugLogsScreen(onNavigateBack: () -> Unit) {
                   exportDebugLogs(context, visibleText(includeDeviceInfo = true))
                 },
               )
-              DropdownMenuItem(
+              DropdownMenuItem(index = 2, itemCount = 4,
                 text = { Text("Copy visible logs") },
                 leadingIcon = { Icon(Icons.RoundedFilled.ContentCopy, contentDescription = null) },
                 enabled = filteredEntries.isNotEmpty(),
@@ -273,7 +273,7 @@ internal fun DebugLogsScreen(onNavigateBack: () -> Unit) {
                   )
                 },
               )
-              DropdownMenuItem(
+              DropdownMenuItem(index = 3, itemCount = 4,
                 text = { Text("Clear captured logs") },
                 leadingIcon = { Icon(Icons.RoundedFilled.Clear, contentDescription = null) },
                 enabled = sourceEntries.isNotEmpty(),

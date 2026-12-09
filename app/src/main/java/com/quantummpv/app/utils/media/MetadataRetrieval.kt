@@ -109,18 +109,7 @@ object MetadataRetrieval {
             includeVideoCodec = needsVideoCodec,
           )
         if (metadata != null) {
-          video.copy(
-            duration = metadata.durationMs,
-            durationFormatted = formatDuration(metadata.durationMs),
-            width = metadata.width,
-            height = metadata.height,
-            fps = metadata.fps,
-            resolution = formatResolutionWithFps(metadata.width, metadata.height, metadata.fps),
-            hasEmbeddedSubtitles = metadata.hasEmbeddedSubtitles,
-            subtitleCodec = metadata.subtitleCodec,
-            videoCodec = metadata.videoCodec,
-            videoCodecMimeType = metadata.videoCodecMimeType,
-          )
+          withProbe(video, metadata)
         } else {
           video
         }
@@ -157,7 +146,7 @@ object MetadataRetrieval {
           video.width == 0 ||
             video.height == 0 ||
             video.duration == 0L ||
-            video.fps == 0f ||
+            !video.fps.isFinite() || video.fps <= 0f ||
             video.subtitleCodec.isEmpty() ||
             (needsVideoCodec && video.videoCodec.isBlank())
         }
@@ -196,18 +185,7 @@ object MetadataRetrieval {
       videos.map { video ->
         val metadata = metadataMap[video.path]
         if (metadata != null) {
-          video.copy(
-            duration = metadata.durationMs,
-            durationFormatted = formatDuration(metadata.durationMs),
-            width = metadata.width,
-            height = metadata.height,
-            fps = metadata.fps,
-            resolution = formatResolutionWithFps(metadata.width, metadata.height, metadata.fps),
-            hasEmbeddedSubtitles = metadata.hasEmbeddedSubtitles,
-            subtitleCodec = metadata.subtitleCodec,
-            videoCodec = metadata.videoCodec,
-            videoCodecMimeType = metadata.videoCodecMimeType,
-          )
+          withProbe(video, metadata)
         } else {
           video
         }
@@ -263,18 +241,7 @@ object MetadataRetrieval {
             )
           if (metadata != null) {
             emit(
-              video.copy(
-                duration = metadata.durationMs,
-                durationFormatted = formatDuration(metadata.durationMs),
-                width = metadata.width,
-                height = metadata.height,
-                fps = metadata.fps,
-                resolution = formatResolutionWithFps(metadata.width, metadata.height, metadata.fps),
-                hasEmbeddedSubtitles = metadata.hasEmbeddedSubtitles,
-                subtitleCodec = metadata.subtitleCodec,
-                videoCodec = metadata.videoCodec,
-                videoCodecMimeType = metadata.videoCodecMimeType,
-              ),
+              withProbe(video, metadata),
             )
           } else {
             emit(video)
@@ -460,4 +427,42 @@ object MetadataRetrieval {
       else -> "${height}p"
     }
   }
+
+  /** [video] completed by a probe. MediaStore's size is what the library reports; a probe only fills in a missing one (mpvRx 047b18ee). */
+  internal fun withProbe(
+    video: Video,
+    metadata: MediaInfoOps.VideoMetadata,
+  ): Video {
+    // Each value the library already knows stays; a probe's zero never replaces it.
+    val width = video.width.takeIf { it > 0 } ?: metadata.width
+    val height = video.height.takeIf { it > 0 } ?: metadata.height
+    val fps = probedFps(metadata.fps, video.fps)
+    val duration = metadata.durationMs.takeIf { it > 0 } ?: video.duration
+    return video.copy(
+      duration = duration,
+      durationFormatted = formatDuration(duration),
+      width = width,
+      height = height,
+      fps = fps,
+      resolution = formatResolutionWithFps(width, height, fps),
+      hasEmbeddedSubtitles = metadata.hasEmbeddedSubtitles || video.hasEmbeddedSubtitles,
+      subtitleCodec = metadata.subtitleCodec.ifBlank { video.subtitleCodec },
+      videoCodec = metadata.videoCodec.ifBlank { video.videoCodec },
+      videoCodecMimeType = metadata.videoCodecMimeType.ifBlank { video.videoCodecMimeType },
+    )
+  }
 }
+
+/**
+ * The probe's frame rate when it read one, else the one already known: a NaN or zero from a probe must not replace a
+ * real value or reach the resolution chip (mpvRx a675cf17). Codecs and subtitle flags merge the same way at the call sites.
+ */
+internal fun probedFps(
+  probed: Float,
+  known: Float,
+): Float =
+  when {
+    probed.isFinite() && probed > 0f -> probed
+    known.isFinite() && known > 0f -> known
+    else -> 0f
+  }

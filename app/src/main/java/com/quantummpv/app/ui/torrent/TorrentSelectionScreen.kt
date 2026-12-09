@@ -33,6 +33,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,6 +49,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -323,6 +326,7 @@ private fun TorrentReadyScreen(
                 enabled = state.launchingFileIndex == null,
                 launching = state.launchingFileIndex == file.index,
                 viewed = file.index in viewedFileIndices,
+                trailing = { TorrentDownloadButton(state.catalog.source, file, artwork.title.ifBlank { state.catalog.torrentName }) },
                 onClick = {
                   val updatedViewedFiles = viewedFileIndices + file.index
                   viewedFileIndices = updatedViewedFiles
@@ -493,6 +497,7 @@ private fun TorrentFileRow(
   enabled: Boolean,
   launching: Boolean,
   viewed: Boolean,
+  trailing: @Composable () -> Unit,
   onClick: () -> Unit,
 ) {
   val episode = parseEpisode(file.name) ?: parseEpisode(file.path)
@@ -583,6 +588,47 @@ private fun TorrentFileRow(
           )
         }
       }
+      trailing()
+    }
+  }
+}
+
+/**
+ * Downloads one file of the torrent (mpvRx ef78e6a5): queued and running downloads show progress, a finished one a
+ * check, and a failed or cancelled one offers a retry. The Downloads screen lists and manages them like other downloads.
+ */
+@Composable
+private fun TorrentDownloadButton(
+  source: String,
+  file: TorrentFileItem,
+  title: String,
+) {
+  val manager = org.koin.compose.koinInject<com.quantummpv.app.domain.download.AppDownloadManager>()
+  val downloads by manager.downloads.collectAsState()
+  val key = remember(source, file.index) { com.quantummpv.app.domain.download.AppDownloadManager.torrentDownloadKey(source, file.index) } ?: return
+  val download = downloads.firstOrNull { it.entity.source == com.quantummpv.app.domain.download.DownloadSources.TORRENT && it.entity.sourceUrl == key }
+  val status = download?.status
+  val active = download?.isActive == true
+  val done = download?.isPlayable == true
+  val retry = status == com.quantummpv.app.domain.download.AppDownloadStatus.FAILED || status == com.quantummpv.app.domain.download.AppDownloadStatus.CANCELLED
+  val label =
+    when {
+      done -> stringResource(R.string.downloads_downloaded)
+      active -> stringResource(R.string.downloads_queued)
+      retry -> stringResource(R.string.downloads_retry)
+      else -> stringResource(R.string.downloads_download)
+    }
+  IconButton(
+    onClick = { if (retry) manager.retry(download.id) else manager.enqueueTorrent(source, file.index, file.path, title) },
+    enabled = !active && !done,
+    modifier = Modifier.semantics { contentDescription = label },
+  ) {
+    val progress = download?.entity?.progress ?: 0
+    when {
+      active && status == com.quantummpv.app.domain.download.AppDownloadStatus.RUNNING && progress > 0 ->
+        CircularProgressIndicator(progress = { progress / 100f }, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+      active -> CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+      else -> Icon(if (done) Icons.RoundedFilled.Check else Icons.RoundedFilled.Download, contentDescription = null, modifier = Modifier.size(22.dp))
     }
   }
 }

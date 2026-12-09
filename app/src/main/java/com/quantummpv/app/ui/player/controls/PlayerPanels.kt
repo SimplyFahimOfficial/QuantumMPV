@@ -118,6 +118,9 @@ fun PlayerPanels(
       Panels.LuaScripts -> {
         LuaScriptsPanel(onDismissRequest)
       }
+      Panels.PlayerSettings -> {
+        com.quantummpv.app.ui.player.controls.components.panels.PlayerSettingsPanel(onDismissRequest)
+      }
       Panels.HdrScreenOutput -> {
         HdrScreenOutputPanel(
           viewModel = viewModel,

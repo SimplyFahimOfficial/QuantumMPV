@@ -104,7 +104,7 @@ object MediaUtils {
         putExtra(PlayerActivity.EXTRA_VIDEO_HEIGHT, selected.height)
       }
     PlaybackPerformanceTrace.mark("OPEN_REQUEST", "source=$launchSource queue=${videos.size}")
-    context.startActivity(intent)
+    startPlayer(context, intent)
   }
 
   /**
@@ -214,7 +214,7 @@ object MediaUtils {
           )
           PlaybackPerformanceTrace.mark("OPEN_REQUEST", "source=${launchSource ?: "library"} kind=video")
           // Clip-reveals the player from the tapped thumbnail when one was just recorded.
-          context.startActivity(intent, com.quantummpv.app.ui.utils.PlayerLaunchOrigin.takeOptions(context))
+          startPlayer(context, intent, com.quantummpv.app.ui.utils.PlayerLaunchOrigin.takeOptions(context))
           return
         }
 
@@ -304,7 +304,7 @@ object MediaUtils {
       playlistDurationsSeconds = playlistDurationsSeconds,
     )
     PlaybackPerformanceTrace.mark("OPEN_REQUEST", "source=${launchSource ?: "direct"} kind=${uri.scheme ?: "path"}")
-    context.startActivity(intent)
+    startPlayer(context, intent)
   }
 
   private fun String?.isHistoryResumeLaunch(): Boolean =
@@ -595,4 +595,46 @@ object MediaUtils {
       formatRelativeTime(date)
     }.getOrDefault("")
   }
+
+  /**
+   * Opens the player. A list may still show a file deleted by another app until it refreshes;
+   * Android then refuses to grant its MediaStore entry and startActivity throws. Such a file is
+   * reported missing and the lists refresh instead of crashing (mpvRx 81f2ba6f).
+   */
+  internal fun startPlayer(
+    context: Context,
+    intent: Intent,
+    options: android.os.Bundle? = null,
+  ) {
+    try {
+      context.startActivity(intent, options)
+      return
+    } catch (error: SecurityException) {
+      val uri = intent.data
+      if (uri == null || !isStillReadable(context, uri)) {
+        android.widget.Toast
+          .makeText(context, com.quantummpv.app.R.string.toast_media_file_missing, android.widget.Toast.LENGTH_LONG)
+          .show()
+        MediaLibraryEvents.notifyChanged()
+        return
+      }
+    }
+    // The player runs as this app, so it reads what the app can read without a grant of its own.
+    intent.removeFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+    runCatching { context.startActivity(intent, options) }
+  }
+
+  private fun isStillReadable(
+    context: Context,
+    uri: Uri,
+  ): Boolean =
+    when (uri.scheme?.lowercase()) {
+      "file" -> uri.path?.let { File(it).isFile } == true
+      "content" ->
+        runCatching {
+          context.contentResolver.query(uri, arrayOf(android.provider.BaseColumns._ID), null, null, null)
+            ?.use { it.moveToFirst() } == true
+        }.getOrDefault(false)
+      else -> true
+    }
 }

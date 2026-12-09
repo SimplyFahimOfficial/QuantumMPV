@@ -28,8 +28,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -75,6 +73,8 @@ import com.quantummpv.app.ui.theme.fontFamilyForText
 import com.quantummpv.app.utils.media.LyricsUtils
 import kotlinx.coroutines.flow.update
 import kotlin.math.roundToLong
+import com.quantummpv.app.presentation.components.AppDropdownMenu as DropdownMenu
+import com.quantummpv.app.presentation.components.AppDropdownMenuItem as DropdownMenuItem
 
 /** Opens the lyric editor for the track that is playing. */
 @Composable
@@ -125,6 +125,8 @@ fun LyricsEditorSheet(
   var timeText by rememberSaveable { mutableStateOf("") }
   var timeError by rememberSaveable { mutableStateOf(false) }
   var optionsExpanded by remember { mutableStateOf(false) }
+  val syncOffsetMs = viewModel.lyricsUiState.collectAsStateWithLifecycle().value.syncOffsetMs
+  val syncBaked by viewModel.lyricsSyncBaked.collectAsStateWithLifecycle()
   val editState by viewModel.lyricsEditUiState.collectAsStateWithLifecycle()
   val playback by PlaybackSession.state.collectAsStateWithLifecycle()
   val rawPosition by viewModel.precisePosition.collectAsStateWithLifecycle()
@@ -139,7 +141,7 @@ fun LyricsEditorSheet(
   val playbackReady = playback.phase in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND)
   val canTime = sameTrack && playbackReady && rawPosition.isFinite() && !editState.isSaving
   val positionMs by rememberSmoothedPositionMs(
-    rawPositionMs = if (rawPosition.isFinite()) (rawPosition * 1000.0).roundToLong().coerceAtLeast(0) else 0,
+    rawPositionMs = { if (rawPosition.isFinite()) (rawPosition * 1000.0).roundToLong().coerceAtLeast(0) else 0 },
     isPlaying = paused == false && playbackReady,
     speed = speed ?: 1f,
   )
@@ -196,8 +198,11 @@ fun LyricsEditorSheet(
               Icon(Icons.RoundedFilled.MoreVert, contentDescription = stringResource(R.string.lyrics_editor_options))
             }
             DropdownMenu(expanded = optionsExpanded, onDismissRequest = { optionsExpanded = false }) {
+              val optionCount = if (target.hasSavedEdits) 4 else 3
               DropdownMenuItem(
                 text = { Text(stringResource(R.string.lyrics_editor_paste)) },
+                index = 0,
+                itemCount = optionCount,
                 onClick = {
                   optionsExpanded = false
                   pasteDialog = true
@@ -205,10 +210,26 @@ fun LyricsEditorSheet(
               )
               DropdownMenuItem(
                 text = { Text(stringResource(R.string.lyrics_editor_clear_times)) },
+                index = 1,
+                itemCount = optionCount,
                 enabled = draft.lines.any { it.timeMs != null },
                 onClick = {
                   optionsExpanded = false
                   clearTimesPrompt = true
+                },
+              )
+              // Bakes the player's sync correction into the lines (a line shows at time <= position + offset).
+              DropdownMenuItem(
+                text = { Text(stringResource(R.string.lyrics_editor_apply_offset, syncOffsetMs / 1000f)) },
+                index = 2,
+                itemCount = optionCount,
+                enabled = syncOffsetMs != 0 && !syncBaked && sameTrack && draft.lines.any { it.timeMs != null },
+                onClick = {
+                  optionsExpanded = false
+                  viewModel.lyricsEditDraft.update { it.shiftTimes(-syncOffsetMs) }
+                  // The correction is cleared when the edit is saved; backing out keeps it.
+                  viewModel.lyricsSyncBaked.value = true
+                  validationError = null
                 },
               )
               if (target.hasSavedEdits) {
@@ -216,6 +237,8 @@ fun LyricsEditorSheet(
                   text = {
                     Text(stringResource(R.string.lyrics_editor_restore_title), color = MaterialTheme.colorScheme.error)
                   },
+                  index = 3,
+                  itemCount = optionCount,
                   onClick = {
                     optionsExpanded = false
                     restorePrompt = true
@@ -326,6 +349,8 @@ fun LyricsEditorSheet(
                   DropdownMenu(expanded = lineMenu, onDismissRequest = { lineMenu = false }) {
                     DropdownMenuItem(
                       text = { Text(stringResource(R.string.lyrics_editor_edit_time)) },
+                      index = 0,
+                      itemCount = 4,
                       onClick = {
                         lineMenu = false
                         timeIndex = index
@@ -335,6 +360,8 @@ fun LyricsEditorSheet(
                     )
                     DropdownMenuItem(
                       text = { Text(stringResource(R.string.lyrics_editor_remove_time)) },
+                      index = 1,
+                      itemCount = 4,
                       enabled = line.timeMs != null,
                       onClick = {
                         lineMenu = false
@@ -344,6 +371,8 @@ fun LyricsEditorSheet(
                     )
                     DropdownMenuItem(
                       text = { Text(stringResource(R.string.lyrics_editor_insert_line)) },
+                      index = 2,
+                      itemCount = 4,
                       onClick = {
                         lineMenu = false
                         viewModel.lyricsEditDraft.update { it.insertAfter(index) }
@@ -353,6 +382,8 @@ fun LyricsEditorSheet(
                     )
                     DropdownMenuItem(
                       text = { Text(stringResource(R.string.lyrics_editor_delete_line), color = MaterialTheme.colorScheme.error) },
+                      index = 3,
+                      itemCount = 4,
                       onClick = {
                         lineMenu = false
                         val updated = viewModel.lyricsEditDraft.value.delete(index)

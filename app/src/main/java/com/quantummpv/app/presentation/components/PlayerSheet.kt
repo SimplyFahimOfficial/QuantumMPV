@@ -13,7 +13,6 @@ package com.quantummpv.app.presentation.components
 
 import android.annotation.SuppressLint
 import android.content.res.Configuration.ORIENTATION_LANDSCAPE
-import android.content.res.Configuration.ORIENTATION_PORTRAIT
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animate
@@ -47,7 +46,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -77,6 +78,7 @@ import com.quantummpv.app.ui.player.controls.components.tvFocusGroup
 import com.quantummpv.app.ui.theme.AppMotion
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -99,21 +101,18 @@ fun PlayerSheet(
   val scope = rememberCoroutineScope()
   val density = LocalDensity.current
   val latestOnDismissRequest by rememberUpdatedState(onDismissRequest)
-  val maxWidth =
-    customMaxWidth
-      ?: if (LocalConfiguration.current.orientation == ORIENTATION_LANDSCAPE) {
-        640.dp
-      } else {
-        420.dp
-      }
+  val configuration = LocalConfiguration.current
   val isImeVisible = WindowInsets.ime.getBottom(density) > 0
-  val maxHeight =
-    customMaxHeight ?: when {
-      isImeVisible -> LocalConfiguration.current.screenHeightDp.dp
-      LocalConfiguration.current.orientation == ORIENTATION_PORTRAIT ->
-        LocalConfiguration.current.screenHeightDp.dp * .90f
-      else -> LocalConfiguration.current.screenHeightDp.dp
-    }
+  val (sheetMaxWidth, sheetMaxHeight) =
+    playerSheetMaxSize(
+      landscape = configuration.orientation == ORIENTATION_LANDSCAPE,
+      tablet = configuration.smallestScreenWidthDp >= 600,
+      television = com.quantummpv.app.utils.device.DeviceFormFactor.isTelevision(androidx.compose.ui.platform.LocalContext.current),
+      imeVisible = isImeVisible,
+      screenHeight = configuration.screenHeightDp.dp,
+    )
+  val maxWidth = customMaxWidth ?: sheetMaxWidth
+  val maxHeight = customMaxHeight ?: sheetMaxHeight
 
   val screenHeightPx =
     with(density) {
@@ -146,6 +145,7 @@ fun PlayerSheet(
   // Samples the externally driven swipe so its release can hand the finger's velocity to the sheet.
   val swipeVelocityTracker = remember { VelocityTracker1D(isDataDifferential = false) }
   var wasOpened by remember { mutableStateOf(false) }
+  var sheetHeightPx by remember { mutableIntStateOf(0) }
 
   val internalOnDismissRequest = {
     if (anchoredDraggableState.currentValue == 0) {
@@ -154,13 +154,22 @@ fun PlayerSheet(
       }
     }
   }
+  val scrimInteractionSource = remember { MutableInteractionSource() }
+  // The scrim takes taps exactly while the sheet is on screen, so a closing sheet hands the player back
+  // when it is out of sight, the same moment as the hand-back below (mpvRx 9a7591a1). Derived, so the
+  // per-frame offset only recomposes when the answer flips.
+  val scrimBlocksTouches by remember {
+    derivedStateOf { !sheetOffscreen(anchoredDraggableState.offset, sheetHeightPx) }
+  }
   Box(
     modifier =
       Modifier
-        .clickable(
-          interactionSource = remember { MutableInteractionSource() },
-          indication = null,
-          onClick = internalOnDismissRequest,
+        .then(
+          if (scrimBlocksTouches) {
+            Modifier.clickable(interactionSource = scrimInteractionSource, indication = null, onClick = internalOnDismissRequest)
+          } else {
+            Modifier
+          },
         ).fillMaxSize()
         // The scrim is a function of where the sheet actually is, read in the draw phase: it tracks
         // the finger 1:1 during drags, lands with the sheet's own spring, and never recomposes.
@@ -185,6 +194,7 @@ fun PlayerSheet(
       modifier =
         Modifier
           .sizeIn(maxWidth = maxWidth, maxHeight = maxHeight)
+          .onSizeChanged { sheetHeightPx = it.height }
           .clickable(
             interactionSource = remember { MutableInteractionSource() },
             indication = null,
@@ -283,19 +293,28 @@ fun PlayerSheet(
     }
 
     LaunchedEffect(anchoredDraggableState) {
-      snapshotFlow { anchoredDraggableState.currentValue }
-        .collectLatest { value ->
-          if (value == 0) {
-            wasOpened = true
-          } else if (value == 1 && wasOpened) {
-            latestOnDismissRequest()
-          }
-        }
+      while (true) {
+        snapshotFlow { anchoredDraggableState.currentValue }.first { it == 0 }
+        wasOpened = true
+        // Hand the player back once a closing sheet is out of sight; the rest of its spring is invisible (mpvRx 9a7591a1).
+        snapshotFlow {
+          anchoredDraggableState.currentValue == 1 ||
+            (anchoredDraggableState.isAnimationRunning && anchoredDraggableState.targetValue == 1 && sheetOffscreen(anchoredDraggableState.offset, sheetHeightPx))
+        }.first { it }
+        latestOnDismissRequest()
+        snapshotFlow { anchoredDraggableState.currentValue }.first { it == 1 }
+      }
     }
   }
 }
 
 private const val SCRIM_MAX_ALPHA = 0.5f
+
+/** The bottom-aligned sheet has left the screen once it has travelled its own height. */
+internal fun sheetOffscreen(
+  offset: Float,
+  sheetHeightPx: Int,
+): Boolean = sheetHeightPx > 0 && offset.isFinite() && offset >= sheetHeightPx - 1f
 
 /**
  * Distance a released swipe would still travel under scroll-like deceleration (rate 0.99 per ms),
@@ -392,4 +411,30 @@ private fun SheetDragHandle() {
           .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), CircleShape),
     )
   }
+}
+
+/**
+ * Sheet size limits (mpvRx 4528aadf, 4e64b677): tablets get wider sheets, and a phone or tablet in
+ * landscape keeps the top 15% of the picture in view. The keyboard and TV still get the full height.
+ */
+internal fun playerSheetMaxSize(
+  landscape: Boolean,
+  tablet: Boolean,
+  television: Boolean,
+  imeVisible: Boolean,
+  screenHeight: Dp,
+): Pair<Dp, Dp> {
+  val width =
+    when {
+      tablet -> if (landscape) 720.dp else 560.dp
+      landscape -> 640.dp
+      else -> 420.dp
+    }
+  val height =
+    when {
+      imeVisible || television -> screenHeight
+      landscape -> screenHeight * 0.85f
+      else -> screenHeight * 0.90f
+    }
+  return width to height
 }
