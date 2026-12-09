@@ -116,4 +116,32 @@ class ZipMediaTest {
     assertTrue(ZipMedia.centralDirectoryWithinBounds(archive))
     assertEquals(listOf("a.mp4"), ZipMedia.entries(archive, includeAudio = false).map { it.displayName })
   }
+
+  @Test
+  fun aStoredEntryIsLocatedInPlaceAndACompressedOneIsNot() {
+    val stored = "stored video bytes".toByteArray()
+    val archive = folder.newFile("range.zip")
+    ZipOutputStream(archive.outputStream()).use { out ->
+      out.putNextEntry(ZipEntry("dir/clip.mp4").apply { setExtra(ByteArray(4)) })
+      out.write("compressed".toByteArray())
+      out.closeEntry()
+      val crc = java.util.zip.CRC32().apply { update(stored) }
+      out.putNextEntry(
+        ZipEntry("dir/raw.mp4").apply {
+          method = ZipEntry.STORED
+          size = stored.size.toLong()
+          compressedSize = stored.size.toLong()
+          this.crc = crc.value
+        },
+      )
+      out.write(stored)
+      out.closeEntry()
+    }
+    val range = ZipMedia.storedEntryRange(archive, "dir/raw.mp4")!!
+    val bytes = archive.readBytes().copyOfRange(range.first.toInt(), range.last.toInt() + 1)
+    assertEquals(String(stored), String(bytes))
+    assertNull(ZipMedia.storedEntryRange(archive, "dir/clip.mp4"))
+    assertNull(ZipMedia.storedEntryRange(archive, "missing.mp4"))
+    assertEquals(archive to "dir/raw.mp4", ZipMedia.parsePlaybackUri(ZipMedia.playbackUri(archive, "dir/raw.mp4")))
+  }
 }

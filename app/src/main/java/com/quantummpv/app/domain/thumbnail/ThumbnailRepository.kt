@@ -152,8 +152,6 @@ class ThumbnailRepository(
       if (isNetworkUrl(video.path) && !isNetworkThumbnailAllowed(video.path)) {
         return@withContext null
       }
-      // ZIP entries are never inflated for a thumbnail; they keep the placeholder.
-      if (com.quantummpv.app.domain.archive.ZipMedia.isPlaybackUri(video.path)) return@withContext null
       // A picture is its own thumbnail: decoded small, kept in memory only.
       if (com.quantummpv.app.domain.media.LocalImages.isImage(video)) {
         synchronized(memoryCache) { memoryCache.get(key) }?.let { return@withContext it }
@@ -180,6 +178,9 @@ class ThumbnailRepository(
 
           val bitmap =
             when {
+              // ZIP entries are never inflated: only a stored entry is decoded, in place, under the local limits.
+              com.quantummpv.app.domain.archive.ZipMedia.isPlaybackUri(video.path) ->
+                if (video.isAudio) null else localGenerationSemaphore.withPermit { extractArchiveFrame(video, widthPx, heightPx) }
               isHttpUrl(video.path) ->
                 networkGenerationSemaphore.withPermit {
                   getOrCreateNetworkVideoThumbnail(video, widthPx, heightPx)
@@ -678,6 +679,31 @@ class ThumbnailRepository(
           targetWidth = widthPx.takeIf { it > 0 },
           targetHeight = heightPx.takeIf { it > 0 },
           videoPath = canonicalLocalPath(video),
+        )
+      } finally {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) retriever.close() else retriever.release()
+      }
+    }.getOrNull()
+
+  private fun extractArchiveFrame(
+    video: Video,
+    widthPx: Int,
+    heightPx: Int,
+  ): Bitmap? =
+    runCatching {
+      val (archive, entry) = com.quantummpv.app.domain.archive.ZipMedia.parsePlaybackUri(video.path) ?: return null
+      val range = com.quantummpv.app.domain.archive.ZipMedia.storedEntryRange(archive, entry) ?: return null
+      val retriever = MediaMetadataRetriever()
+      try {
+        // The retriever keeps its own copy of the descriptor, so the file can be closed at once.
+        android.os.ParcelFileDescriptor.open(archive, android.os.ParcelFileDescriptor.MODE_READ_ONLY).use {
+          retriever.setDataSource(it.fileDescriptor, range.first, range.last - range.first + 1)
+        }
+        extractFrameWithStrategy(
+          retriever = retriever,
+          strategy = browserPreferences.thumbnailMode.get().toThumbnailStrategy(browserPreferences.thumbnailFramePosition.get()),
+          targetWidth = widthPx.takeIf { it > 0 },
+          targetHeight = heightPx.takeIf { it > 0 },
         )
       } finally {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) retriever.close() else retriever.release()
