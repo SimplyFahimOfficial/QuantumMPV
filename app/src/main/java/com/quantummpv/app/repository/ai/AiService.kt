@@ -33,6 +33,7 @@ class AiService(
   private val anthropicClient: AiClient,
   private val openRouterClient: AiClient,
   private val togetherClient: AiClient,
+  private val customOpenAiClient: AiClient,
   private val json: Json,
 ) {
   companion object {
@@ -47,6 +48,7 @@ class AiService(
       AiProvider.ANTHROPIC to anthropicClient,
       AiProvider.OPENROUTER to openRouterClient,
       AiProvider.TOGETHER to togetherClient,
+      AiProvider.CUSTOM_OPENAI to customOpenAiClient,
     )
 
   @Serializable
@@ -73,7 +75,7 @@ class AiService(
     withContext(Dispatchers.IO) {
       val apiKey = getApiKey(provider)
 
-      if (apiKey.isBlank()) {
+      if (missingKey(provider, apiKey)) {
         return@withContext Result.failure(Exception("API key not configured for $provider"))
       }
 
@@ -91,7 +93,7 @@ class AiService(
         return@withContext Result.failure(IllegalArgumentException("$provider does not provide speech-to-text in mpvRx"))
       }
       val apiKey = getApiKey(provider)
-      if (apiKey.isBlank()) {
+      if (missingKey(provider, apiKey)) {
         return@withContext Result.failure(Exception("API key not configured for $provider"))
       }
       val client = clients[provider] ?: return@withContext Result.failure(Exception("Unknown provider: $provider"))
@@ -129,7 +131,7 @@ class AiService(
       val provider = preferences.provider.get()
 
       val apiKey = getApiKey(provider)
-      if (apiKey.isBlank()) {
+      if (missingKey(provider, apiKey)) {
         return@withContext Result.failure(Exception("API key not configured for $provider"))
       }
 
@@ -156,7 +158,7 @@ class AiService(
       val customSubtitleTranslationPrompt = preferences.customSubtitleTranslationPrompt.get()
       val customSubtitleFormatPrompt = preferences.customSubtitleFormatPrompt.get()
 
-      if (apiKey.isBlank()) {
+      if (missingKey(provider, apiKey)) {
         return@withContext Result.failure(Exception("API key not configured for $provider"))
       }
       if (model.isBlank()) {
@@ -269,7 +271,7 @@ class AiService(
       if (model.isBlank()) return@withContext Result.failure(Exception("No model selected"))
 
       val apiKey = getApiKey(provider)
-      if (apiKey.isBlank()) return@withContext Result.failure(Exception("API key not configured"))
+      if (missingKey(provider, apiKey)) return@withContext Result.failure(Exception("API key not configured"))
 
       val stored = preferences.availableModelsFor(provider).get()
       val knownModels =
@@ -324,8 +326,14 @@ class AiService(
   suspend fun isConfigured(): Boolean {
     val provider = preferences.provider.get()
     val apiKey = getApiKey(provider)
-    return preferences.enabled.get() && apiKey.isNotBlank() && preferences.selectedModelFor(provider).get().isNotBlank()
+    return preferences.enabled.get() && !missingKey(provider, apiKey) && preferences.selectedModelFor(provider).get().isNotBlank()
   }
+
+  /** Local OpenAI-compatible servers (LM Studio, Ollama) usually take no key. */
+  private fun missingKey(
+    provider: AiProvider,
+    apiKey: String,
+  ): Boolean = apiKey.isBlank() && provider != AiProvider.CUSTOM_OPENAI
 
   fun getApiKey(provider: AiProvider): String =
     when (provider) {
@@ -335,6 +343,7 @@ class AiService(
       AiProvider.ANTHROPIC -> preferences.anthropicApiKey.get()
       AiProvider.OPENROUTER -> preferences.openrouterApiKey.get()
       AiProvider.TOGETHER -> preferences.togetherApiKey.get()
+      AiProvider.CUSTOM_OPENAI -> preferences.customOpenAiApiKey.get()
     }
 
   suspend fun translateSubtitle(
@@ -536,7 +545,9 @@ class AiService(
   ): String {
     val provider = preferences.provider.get()
     val model = preferences.selectedModelFor(provider).get()
-    val input = listOf(content, targetLanguage, format.orEmpty(), provider.name, model).joinToString("\u001f")
+    // A custom provider's model names are only unique per server.
+    val endpoint = if (provider == AiProvider.CUSTOM_OPENAI) preferences.customOpenAiBaseUrl.get().trim().trimEnd('/') else ""
+    val input = listOf(content, targetLanguage, format.orEmpty(), provider.name, model, endpoint).joinToString("\u001f")
     val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray())
     return digest.joinToString("") { "%02x".format(it) }
   }

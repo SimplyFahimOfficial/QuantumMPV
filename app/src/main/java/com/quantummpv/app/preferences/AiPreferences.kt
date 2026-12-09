@@ -23,6 +23,7 @@ enum class AiProvider(
   ANTHROPIC("Anthropic"),
   OPENROUTER("OpenRouter"),
   TOGETHER("Together"),
+  CUSTOM_OPENAI("Custom (OpenAI-compatible)"),
 }
 
 class AiPreferences(
@@ -39,6 +40,10 @@ class AiPreferences(
   val openrouterApiKey = preferenceStore.getString("ai_openrouter_api_key", "").encrypted()
   val togetherApiKey = preferenceStore.getString("ai_together_api_key", "").encrypted()
 
+  /** Not a secret, so stored in the clear; the key beside it is encrypted like every other provider key. */
+  val customOpenAiBaseUrl = preferenceStore.getString("ai_custom_openai_base_url", "")
+  val customOpenAiApiKey = preferenceStore.getString("ai_custom_openai_api_key", "").encrypted()
+
   val selectedModel = preferenceStore.getString("ai_selected_model", "")
 
   val availableModels = preferenceStore.getString("ai_available_models", "[]")
@@ -49,6 +54,7 @@ class AiPreferences(
   private val anthropicSelectedModel = preferenceStore.getString("ai_selected_model_anthropic", "")
   private val openRouterSelectedModel = preferenceStore.getString("ai_selected_model_openrouter", "")
   private val togetherSelectedModel = preferenceStore.getString("ai_selected_model_together", "")
+  private val customOpenAiSelectedModel = preferenceStore.getString("ai_selected_model_custom_openai", "")
 
   private val openCodeAvailableModels = preferenceStore.getString("ai_available_models_opencode", "[]")
   private val groqAvailableModels = preferenceStore.getString("ai_available_models_groq", "[]")
@@ -56,6 +62,7 @@ class AiPreferences(
   private val anthropicAvailableModels = preferenceStore.getString("ai_available_models_anthropic", "[]")
   private val openRouterAvailableModels = preferenceStore.getString("ai_available_models_openrouter", "[]")
   private val togetherAvailableModels = preferenceStore.getString("ai_available_models_together", "[]")
+  private val customOpenAiAvailableModels = preferenceStore.getString("ai_available_models_custom_openai", "[]")
 
   val subtitleGenerationOutputFormat = preferenceStore.getString("ai_subtitle_generation_output_format", "srt")
 
@@ -119,6 +126,7 @@ class AiPreferences(
       AiProvider.ANTHROPIC -> anthropicSelectedModel
       AiProvider.OPENROUTER -> openRouterSelectedModel
       AiProvider.TOGETHER -> togetherSelectedModel
+      AiProvider.CUSTOM_OPENAI -> customOpenAiSelectedModel
     }
 
   fun availableModelsFor(provider: AiProvider): Preference<String> =
@@ -129,6 +137,7 @@ class AiPreferences(
       AiProvider.ANTHROPIC -> anthropicAvailableModels
       AiProvider.OPENROUTER -> openRouterAvailableModels
       AiProvider.TOGETHER -> togetherAvailableModels
+      AiProvider.CUSTOM_OPENAI -> customOpenAiAvailableModels
     }
 
   fun sttModelFor(provider: AiProvider): Preference<String> =

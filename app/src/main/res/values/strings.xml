@@ -1036,6 +1036,10 @@
   <string name="pref_ai_provider_section">Provider</string>
   <string name="pref_ai_provider_title">AI Provider</string>
   <string name="pref_api_config_section">API Configuration</string>
+  <string name="pref_ai_custom_base_url_title">Server URL</string>
+  <string name="pref_ai_custom_base_url_hint">The OpenAI-compatible base URL, for example https://example.com/v1 or http://192.168.1.10:1234/v1</string>
+  <string name="pref_ai_custom_key_title">API key (optional)</string>
+  <string name="pref_ai_custom_key_hint">Local servers such as LM Studio or Ollama usually need none. A key is stored encrypted.</string>
   <string name="pref_api_key_saved">API key saved on device</string>
   <string name="pref_hide_key">Hide Key</string>
   <string name="pref_show_key">Show Key</string>

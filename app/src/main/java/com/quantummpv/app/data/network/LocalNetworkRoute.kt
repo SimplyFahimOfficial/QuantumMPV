@@ -44,11 +44,16 @@ class LocalNetworkRoute(
   internal companion object {
     private val ipv4 = Regex("""\d{1,3}(\.\d{1,3}){3}""")
 
-    /** Only literals: a hostname would be resolved on the default network first, which is the problem. */
-    fun privateLiteral(host: String): InetAddress? {
+    /** The address an IP literal names without any DNS lookup, or null for a hostname. */
+    fun literalAddress(host: String): InetAddress? {
       val text = host.trim().removePrefix("[").removeSuffix("]")
       if (!ipv4.matches(text) && ':' !in text) return null
-      val address = runCatching { InetAddress.getByName(text) }.getOrNull() ?: return null
+      return runCatching { InetAddress.getByName(text) }.getOrNull()
+    }
+
+    /** Only literals: a hostname would be resolved on the default network first, which is the problem. */
+    fun privateLiteral(host: String): InetAddress? {
+      val address = literalAddress(host) ?: return null
       val ula = address.address.size == 16 && (address.address[0].toInt() and 0xfe) == 0xfc
       return address.takeIf { it.isSiteLocalAddress || it.isLinkLocalAddress || ula }
     }
