@@ -86,6 +86,22 @@ class SftpChannelStreamTest {
     }
 
   @Test
+  fun failedOpensReturnTheirPermitsEvenWhenManyRunAtOnce() =
+    runBlocking {
+      val session = mockk<Session>()
+      every { session.isConnected } returns true
+      // Half the opens fail before a channel exists, half after one does: every permit must come back.
+      val channel = mockk<ChannelSftp>(relaxed = true)
+      every { channel.get(any<String>(), any(), any<Long>()) } throws java.io.IOException("read refused")
+      var calls = 0
+      every { session.openChannel("sftp") } answers { if (synchronized(this) { calls++ } % 2 == 0) throw com.jcraft.jsch.JSchException("no channel") else channel }
+      val client = clientWith(session)
+      val results = (1..32).map { async(Dispatchers.IO) { client.getFileStream("/a.mkv", 0) } }.map { it.await() }
+      assertTrue(results.all { it.isFailure })
+      assertEquals(8, client.live!!.slots.availablePermits())
+    }
+
+  @Test
   fun eachSessionOwnsItsOwnChannelPool() {
     val old = SftpClient.Live(mockk())
     val fresh = SftpClient.Live(mockk())

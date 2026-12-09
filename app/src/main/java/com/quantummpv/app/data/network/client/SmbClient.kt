@@ -256,6 +256,22 @@ class SmbClient(
       }
     }
 
+  // First (file ID, size) seen per path by this client. The playback proxy opens a handle per range request, so without
+  // this a file replaced on the server mid-playback would be served under the first size (see SmbFileVersion).
+  private val seenVersions = java.util.concurrent.ConcurrentHashMap<String, SmbFileVersion>()
+
+  /** Records the file's identity on first sight and returns its size; throws when a later open finds another file. */
+  private fun checkVersion(
+    path: String,
+    file: com.hierynomus.smbj.share.File,
+  ): Long {
+    val info = file.fileInformation
+    val now = SmbFileVersion(info.internalInformation.indexNumber, info.standardInformation.endOfFile)
+    val first = seenVersions.putIfAbsent(path, now)
+    if (first != null && !first.stillSameFile(now)) throw IOException("The SMB file changed while it was playing")
+    return now.size
+  }
+
   override suspend fun getFileStream(
     path: String,
     offset: Long,
@@ -283,6 +299,12 @@ class SmbClient(
                   SMB2CreateDisposition.FILE_OPEN,
                   null,
                 )
+              try {
+                checkVersion(path, file)
+              } catch (e: Exception) {
+                runCatching { file.closeNoWait() }
+                throw e
+              }
 
               val inputStream =
                 object : InputStream() {
@@ -384,7 +406,7 @@ class SmbClient(
                   SMB2CreateDisposition.FILE_OPEN,
                   null,
                 )
-              file.use { it.fileInformation.standardInformation.endOfFile }
+              file.use { checkVersion(path, it) }
             } catch (e: Exception) {
               throw IOException("Failed to get SMB file size", e)
             }
@@ -438,4 +460,16 @@ class SmbClient(
     runCatching { networkConnection?.close() }
     runCatching { client?.close() }
   }
+}
+
+/**
+ * What identifies one version of an SMB file for the length of a playback: its file ID (a replaced file gets a new
+ * one) and its size. A file still being written only grows, which keeps every earlier range valid; shrinking or a new ID
+ * means different bytes behind the same path.
+ */
+internal data class SmbFileVersion(
+  val fileId: Long,
+  val size: Long,
+) {
+  fun stillSameFile(later: SmbFileVersion): Boolean = later.fileId == fileId && later.size >= size
 }
