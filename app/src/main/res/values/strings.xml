@@ -2369,6 +2369,7 @@
   <string name="downloads_location_reset">Reset to app storage</string>
   <string name="downloads_queued">Queued</string>
   <string name="downloads_failed">Failed</string>
+  <string name="downloads_name_taken">A file named %1$s is already in the download folder</string>
   <string name="downloads_paused">Paused</string>
   <string name="downloads_cancelled">Cancelled</string>
   <string name="downloads_download">Download</string>

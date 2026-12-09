@@ -229,8 +229,9 @@ class AppDownloadManager(
     onUpdate: (ActiveSnapshot) -> Unit,
   ) {
     val id = entity.id
-    cancelledIds.remove(id)
-    dao.update(entity.copy(status = AppDownloadStatus.RUNNING.name))
+    // Claim the row only while it is still queued: a Cancel that won the race leaves it CANCELLED and it is skipped.
+    // The cancel flag is not cleared here, so a Cancel tapped after the claim is still seen; retry() clears it.
+    if (dao.transition(id, AppDownloadStatus.QUEUED.name, AppDownloadStatus.RUNNING.name) == 0) return
 
     val directory = File(entity.dirPath)
     val finalFile = File(directory, entity.fileName)
@@ -302,7 +303,7 @@ class AppDownloadManager(
             }
           }
 
-          check(partFile.renameTo(finalFile)) { "Could not finalize file in download folder" }
+          finalizeWithoutReplacing(partFile, finalFile) { context.getString(R.string.downloads_name_taken, finalFile.name) }
           totalBytes.takeIf { it > 0 } ?: finalFile.length()
         }
       }
@@ -363,9 +364,7 @@ class AppDownloadManager(
           dao.findById(entity.id)?.let { dao.update(it.copy(progress = progress, totalBytes = size)) }
         }
       if (entity.id in cancelledIds) throw CancelledDownloadException()
-      // renameTo would silently replace a file that appeared meanwhile.
-      check(!finalFile.exists()) { "A file named ${finalFile.name} is already in the download folder" }
-      check(partFile.renameTo(finalFile)) { "Could not finalize file in download folder" }
+      finalizeWithoutReplacing(partFile, finalFile) { context.getString(R.string.downloads_name_taken, finalFile.name) }
       return total
     } catch (error: Throwable) {
       // A torrent download restarts rather than resumes, so a partial copy is only wasted space.
@@ -429,19 +428,20 @@ class AppDownloadManager(
   }
 
   fun cancel(id: Long) {
+    // Flag first: if the worker claims the row before the update below, it still sees the cancel.
     cancelledIds.add(id)
     scope.launch {
-      val entity = dao.findById(id) ?: return@launch
-      // The worker handles rows it is streaming; queued rows are finalized here.
-      if (entity.status == AppDownloadStatus.QUEUED.name) {
-        dao.update(entity.copy(status = AppDownloadStatus.CANCELLED.name))
-      }
+      // A queued row is cancelled here in one statement; a running one is stopped by the worker through the flag.
+      if (dao.transition(id, AppDownloadStatus.QUEUED.name, AppDownloadStatus.CANCELLED.name) == 1) cancelledIds.remove(id)
     }
   }
 
   fun retry(id: Long) {
     scope.launch {
       val entity = dao.findById(id) ?: return@launch
+      if (entity.status == AppDownloadStatus.RUNNING.name) return@launch
+      // A Cancel of a row that had already ended leaves its flag; the new attempt must not inherit it.
+      cancelledIds.remove(id)
       dao.update(
         entity.copy(
           status = AppDownloadStatus.QUEUED.name,
@@ -493,6 +493,24 @@ class AppDownloadManager(
       val path = url.substringBefore('?').substringBefore('#')
       val ext = path.substringAfterLast('.', "").lowercase()
       return if (ext in SUBTITLE_EXTENSIONS) ext else "srt"
+    }
+
+    /**
+     * Moves a finished `.part` file to [finalFile] without ever replacing another file. `renameTo` replaces silently,
+     * so the name is first reserved with an exclusive create; an empty file of that name is taken as our own reservation
+     * left by a killed process (replacing an empty file loses nothing).
+     */
+    internal fun finalizeWithoutReplacing(
+      partFile: File,
+      finalFile: File,
+      nameTaken: () -> String,
+    ) {
+      val reserved = finalFile.createNewFile() || (finalFile.isFile && finalFile.length() == 0L)
+      check(reserved, nameTaken)
+      if (!partFile.renameTo(finalFile)) {
+        finalFile.delete()
+        error("Could not finalize file in download folder")
+      }
     }
 
     /** `torrent:<info hash>:<file index>`, the identity of one torrent file in the registry; null for a non-torrent source. */
