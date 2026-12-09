@@ -104,6 +104,45 @@ class FolderListViewModel(
 
     companion object {
     private const val TAG = "FolderListViewModel"
+
+    internal fun serializeFoldersToJson(folders: List<VideoFolder>): String {
+      // Simple JSON serialization
+      return folders.joinToString(separator = "|") { folder ->
+        "${folder.bucketId}::${folder.name}::${folder.path}::${folder.videoCount}::${folder.totalSize}::${folder.totalDuration}::${folder.lastModified}::${folder.isHidden}"
+      }
+    }
+
+    internal fun parseFoldersFromJson(json: String): List<VideoFolder> =
+      try {
+        json.split("|").mapNotNull { item ->
+          val parts = item.split("::")
+          // The format has no escaping, so a name or path containing "::" must not parse as another folder:
+          // the numeric fields and the flag are validated, and an entry that fails is dropped and rescanned.
+          // Entries saved before the hidden flag have 7 parts.
+          val numbers = parts.drop(3).take(4)
+          val flag = parts.getOrNull(7)
+          val valid =
+            (parts.size == 7 || (parts.size == 8 && (flag == "true" || flag == "false"))) &&
+              numbers.size == 4 && numbers.all { it.toLongOrNull() != null }
+          if (valid) {
+            VideoFolder(
+              bucketId = parts[0],
+              name = parts[1],
+              path = parts[2],
+              videoCount = parts[3].toIntOrNull() ?: 0,
+              totalSize = parts[4].toLongOrNull() ?: 0L,
+              totalDuration = parts[5].toLongOrNull() ?: 0L,
+              lastModified = parts[6].toLongOrNull() ?: 0L,
+              isHidden = flag == "true",
+            )
+          } else {
+            null
+          }
+        }
+      } catch (e: Exception) {
+        Log.e(TAG, "Error parsing cached folders", e)
+        emptyList()
+      }
     private const val MEDIA_LIBRARY_REFRESH_DEBOUNCE_MS = 750L
 
     fun factory(
@@ -235,36 +274,6 @@ class FolderListViewModel(
     "folders_${if (audioOnly) "audioOnly" else "video"}" +
       "_${if (foldersPreferences.includeNoMediaFolders.get()) "with_nomedia" else "exclude_nomedia"}" +
       "_audio_${browserPreferences.includeAudioBrowser.get()}_${browserPreferences.minimumAudioDurationSeconds.get()}"
-
-  private fun serializeFoldersToJson(folders: List<VideoFolder>): String {
-    // Simple JSON serialization
-    return folders.joinToString(separator = "|") { folder ->
-      "${folder.bucketId}::${folder.name}::${folder.path}::${folder.videoCount}::${folder.totalSize}::${folder.totalDuration}::${folder.lastModified}"
-    }
-  }
-
-  private fun parseFoldersFromJson(json: String): List<VideoFolder> =
-    try {
-      json.split("|").mapNotNull { item ->
-        val parts = item.split("::")
-        if (parts.size == 7) {
-          VideoFolder(
-            bucketId = parts[0],
-            name = parts[1],
-            path = parts[2],
-            videoCount = parts[3].toIntOrNull() ?: 0,
-            totalSize = parts[4].toLongOrNull() ?: 0L,
-            totalDuration = parts[5].toLongOrNull() ?: 0L,
-            lastModified = parts[6].toLongOrNull() ?: 0L,
-          )
-        } else {
-          null
-        }
-      }
-    } catch (e: Exception) {
-      Log.e(TAG, "Error parsing cached folders", e)
-      emptyList()
-    }
 
   private fun calculateNewVideoCounts(folders: List<VideoFolder>) {
     newCountJob?.cancel()
@@ -471,7 +480,7 @@ class FolderListViewModel(
           _hasCompletedInitialLoad.value = true
           published?.complete(Unit)
 
-          val indexedFolders = MediaFileRepository.getIndexedNoMediaFolders()
+          val indexedFolders = MediaFileRepository.getIndexedNoMediaFolders().map { it.copy(isHidden = true) }
           var visibleFolders = mergeFolders(mediaStoreFolders, indexedFolders)
           _allVideoFolders.value = visibleFolders
           Log.d(TAG, "Published ${mediaStoreFolders.size} MediaStore and ${indexedFolders.size} indexed folders")
@@ -488,13 +497,14 @@ class FolderListViewModel(
                 context = getApplication(),
                 forceDiscovery = forceFileSystemCheck,
               ).collect { batch ->
-                visibleFolders = mergeFolders(visibleFolders, batch)
+                visibleFolders = mergeFolders(visibleFolders, batch.map { it.copy(isHidden = true) })
                 _allVideoFolders.value = visibleFolders
                 _scanStatus.value = "Found ${visibleFolders.size} folders"
               }
 
             // Replace the old indexed snapshot after the scan, removing deleted/stale folders.
-            visibleFolders = mergeFolders(mediaStoreFolders, MediaFileRepository.getIndexedNoMediaFolders())
+            visibleFolders =
+              mergeFolders(mediaStoreFolders, MediaFileRepository.getIndexedNoMediaFolders().map { it.copy(isHidden = true) })
             _allVideoFolders.value = visibleFolders
           }
 
@@ -510,7 +520,8 @@ class FolderListViewModel(
                 cached.lastModified == folder.lastModified &&
                 cachedIsComplete
               ) {
-                cached
+                // Metadata comes from the cache; the hidden flag from this scan.
+                cached.copy(isHidden = folder.isHidden)
               } else {
                 needsEnrichment = true
                 folder

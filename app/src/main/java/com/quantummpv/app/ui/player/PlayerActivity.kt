@@ -121,6 +121,7 @@ import com.quantummpv.app.ui.player.ytdlp.YtdlpManager
 import com.quantummpv.app.ui.player.ytdlp.YtdlpOptionsBuilder
 import com.quantummpv.app.ui.theme.MpvrxTheme
 import com.quantummpv.app.ui.torrent.TorrentSelectionActivity
+import com.quantummpv.app.ui.utils.startForResultOrToast
 import com.quantummpv.app.utils.device.DeviceFormFactor
 import com.quantummpv.app.utils.device.VulkanCapabilities
 import com.quantummpv.app.utils.history.RecentlyPlayedOps
@@ -273,6 +274,7 @@ class PlayerActivity :
    * Gesture preferences, used to advertise the same seek step the double-tap gesture uses.
    */
   private val gesturePreferences: GesturePreferences by inject()
+  private val backToExit = com.quantummpv.app.ui.utils.BackToExit()
 
   /**
    * Preferences for browser settings.
@@ -320,6 +322,13 @@ class PlayerActivity :
     if (extension != null) return extension in FileTypeUtils.AUDIO_EXTENSIONS
     return isKnownAudioLaunch(intent)
   }
+
+  /**
+   * Whether the item playing now is declared audio. Unlike [isCurrentMediaKnownAudio] it never falls back
+   * to the launch intent, which describes the file the session started with.
+   */
+  private fun isCurrentItemAudio(): Boolean =
+    PlaybackSession.state.value.currentItem?.declaredMediaKind() == DeclaredPlaybackMediaKind.AUDIO
 
   // ==================== State Management ====================
 
@@ -647,6 +656,13 @@ class PlayerActivity :
       }
     }
 
+  @Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
+  override fun startActivityForResult(
+    intent: Intent,
+    requestCode: Int,
+    options: Bundle?,
+  ) = startForResultOrToast(intent) { super.startActivityForResult(it, requestCode, options) }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     // Must run before anything reads the launch intent: the player is exported.
     intent = PlayerIntentSanitizer.sanitize(this, intent)
@@ -945,11 +961,28 @@ class PlayerActivity :
     )
   }
 
+  // The controls' alpha when a back preview started, restored after it; NaN while none runs (mpvRx ac54d0e8).
+  private var predictiveBackControlsAlpha = Float.NaN
+
+  /** Whether Back now leaves the player, rather than closing a sheet or panel, unlocking, or asking again. */
+  private fun backLeavesPlayer(): Boolean =
+    !pendingBackNavigationBackgroundTransition &&
+      viewModel.sheetShown.value == Sheets.None &&
+      viewModel.panelShown.value == Panels.None &&
+      !viewModel.areControlsLocked.value &&
+      !(isTelevision && viewModel.controlsShown.value) &&
+      (!gesturePreferences.confirmBackToExit.get() || backToExit.wouldLeave())
+
   private fun applyPredictiveBackProgress(backEvent: BackEventCompat) {
     val root = binding.root
     val width = root.width
     val height = root.height
     if (width == 0 || height == 0) return
+    // Only preview leaving when this Back leaves.
+    if (predictiveBackControlsAlpha.isNaN()) {
+      if (!backLeavesPlayer()) return
+      predictiveBackControlsAlpha = binding.controls.alpha
+    }
 
     val progress = backEvent.progress.coerceIn(0f, 1f)
     val fromRightEdge = backEvent.swipeEdge == BackEventCompat.EDGE_RIGHT
@@ -963,17 +996,21 @@ class PlayerActivity :
     root.scaleX = scale
     root.scaleY = scale
     root.translationX = direction * width * 0.04f * progress
-    binding.controls.alpha = 1f - (0.2f * progress)
+    binding.controls.alpha = predictiveBackControlsAlpha * (1f - (0.2f * progress))
   }
 
   private fun resetPredictiveBackProgress(animate: Boolean = true) {
+    // A Back without a preview (keys, TV remotes, a sheet closing) leaves the views alone; hidden controls stay hidden.
+    val controlsAlpha = predictiveBackControlsAlpha
+    if (controlsAlpha.isNaN()) return
+    predictiveBackControlsAlpha = Float.NaN
     binding.root.animate().cancel()
     binding.controls.animate().cancel()
     if (!animate || !ValueAnimator.areAnimatorsEnabled()) {
       binding.root.scaleX = 1f
       binding.root.scaleY = 1f
       binding.root.translationX = 0f
-      binding.controls.alpha = 1f
+      binding.controls.alpha = controlsAlpha
       return
     }
 
@@ -986,22 +1023,23 @@ class PlayerActivity :
       .start()
     binding.controls
       .animate()
-      .alpha(1f)
+      .alpha(controlsAlpha)
       .setDuration(140L)
       .start()
   }
 
   private fun handleBackPress() {
-    // Dismiss overlays first
+    // Dismiss overlays first; touch devices keep the controls hidden after closing one (mpvRx 4a71b84e),
+    // a TV remote needs them back as a focus target.
     if (viewModel.sheetShown.value != Sheets.None) {
       viewModel.sheetShown.update { Sheets.None }
-      viewModel.showControls()
+      if (isTelevision) viewModel.showControls()
       return
     }
 
     if (viewModel.panelShown.value != Panels.None) {
       viewModel.panelShown.update { Panels.None }
-      viewModel.showControls()
+      if (isTelevision) viewModel.showControls()
       return
     }
 
@@ -1009,6 +1047,11 @@ class PlayerActivity :
 
     if (isTelevision && viewModel.controlsShown.value) {
       viewModel.hideControls()
+      return
+    }
+
+    if (gesturePreferences.confirmBackToExit.get() && !backToExit.press()) {
+      Toast.makeText(this, R.string.toast_press_back_again_to_exit, Toast.LENGTH_SHORT).show()
       return
     }
 
@@ -1121,6 +1164,10 @@ class PlayerActivity :
             )
           }
           val playbackError by viewModel.playbackError.collectAsState()
+          val cookiePicker =
+            androidx.activity.compose.rememberLauncherForActivityResult(
+              androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+            ) { uri -> uri?.let(::importCookiesAndRetry) }
           playbackError?.let { error ->
             Box(Modifier.fillMaxSize().background(PlaybackErrorScrim))
             PlaybackErrorCard(
@@ -1128,6 +1175,10 @@ class PlayerActivity :
               onRetry = { retryPlaybackAfterError(softwareDecoding = false) },
               onSoftwareDecoding = { retryPlaybackAfterError(softwareDecoding = true) },
               onOpenExternally = ::openFailedMediaExternally,
+              onImportCookies = {
+                runCatching { cookiePicker.launch(arrayOf("text/plain", "application/octet-stream", "*/*")) }
+                  .onFailure { Toast.makeText(this@PlayerActivity, R.string.no_app_for_action, Toast.LENGTH_SHORT).show() }
+              },
               onClose = {
                 viewModel.clearPlaybackError()
                 finish()
@@ -1297,14 +1348,19 @@ class PlayerActivity :
     width: Int,
     height: Int,
     includeSubtitles: Boolean,
+    isHdr: Boolean = false,
   ): Bitmap? {
     if (width <= 0 || height <= 0 || !binding.player.holder.surface.isValid) return null
+    // An SDR decoder writes BT.709 pixels, which PixelCopy would otherwise convert as if they were sRGB,
+    // shifting the colours. Copying into a BT.709 bitmap and relabelling it sRGB keeps them (mpvRx 306471d8).
+    val sdrColour = !isHdr && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
     // An 8K frame is about 130 MB: a device that cannot hold it gets no screenshot instead of a crash.
-    val frame = allocateFrame(width, height) ?: return null
+    val frame = allocateFrame(width, height, if (sdrColour) android.graphics.ColorSpace.Named.BT709 else null) ?: return null
     if (!copyPixels(binding.player, frame)) {
       frame.recycle()
       return null
     }
+    if (sdrColour) runCatching { frame.setColorSpace(android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.SRGB)) }
     val overlay = osdOverlay.liveView?.takeIf { includeSubtitles && it.width > 0 && it.height > 0 } ?: return frame
     val layer = allocateFrame(overlay.width, overlay.height) ?: return frame
     try {
@@ -1331,9 +1387,14 @@ class PlayerActivity :
   private fun allocateFrame(
     width: Int,
     height: Int,
+    colourSpace: android.graphics.ColorSpace.Named? = null,
   ): Bitmap? =
     try {
-      Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+      if (colourSpace != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888, true, android.graphics.ColorSpace.get(colourSpace))
+      } else {
+        Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+      }
     } catch (_: OutOfMemoryError) {
       null
     }
@@ -1485,10 +1546,31 @@ class PlayerActivity :
     }
   }
 
+  /** The music layout is on screen: audio media, unless the user switched this file's layout (mpvRx f66e6a43). */
+  private fun isAudioLayoutShown(): Boolean =
+    (if (viewModelHostAttached) viewModel.playerPresentation.value else null)
+      ?: (viewModel.isAudioOnly.value || isKnownAudioLaunch(intent) || isCurrentMediaKnownAudio())
+
   private fun setupAudioPlayerViewObserver() {
+    // Kept across stops, so a media change while the player was in the background is still seen.
+    var wasAudioLayout = false
     lifecycleScope.launch {
       repeatOnLifecycle(Lifecycle.State.STARTED) {
-        viewModel.isAudioOnly.collect { isAudioOnly ->
+        // A layout switch moves the surface and system bars too: a video in the music player stops
+        // drawing behind it, and going back to the video layout hides the bars again.
+        combine(viewModel.isAudioOnly, viewModel.playerPresentation) { audioOnly, presentation ->
+          presentation to (presentation ?: audioOnly)
+        }.distinctUntilChanged().collect { (_, isAudioOnly) ->
+          // Leaving the music layout for video media (a switch or the next item of a mixed queue) restores
+          // video bars and brightness; an audio file, still loading or switched to the video layout, does not.
+          val leftAudioLayout = wasAudioLayout && !isAudioOnly && !isCurrentItemAudio()
+          wasAudioLayout = isAudioOnly
+          if (leftAudioLayout) {
+            hideSystemBarsForPlayback()
+            // The music layout cleared the video's remembered brightness; give it back.
+            applyPlaybackBrightnessPolicy(isAudio = false)
+          }
+          if (::pipHelper.isInitialized) pipHelper.updatePictureInPictureParams()
           if (isAudioOnly) {
             applyPlaybackBrightnessPolicy(isAudio = true)
             viewModel.showControls()
@@ -1526,7 +1608,7 @@ class PlayerActivity :
     pipHelper = MPVPipHelper(
       activity = this,
       mpvView = player,
-      isAudioPlayer = { viewModel.isAudioOnly.value || isCurrentMediaKnownAudio() },
+      isAudioPlayer = { isAudioLayoutShown() || viewModel.isAudioOnly.value || isCurrentMediaKnownAudio() },
       isVideoLoaded = { isReady },
     )
   }
@@ -1688,7 +1770,9 @@ class PlayerActivity :
     PlayerLifecyclePolicy.shouldEnterPipOnNavigation(
       autoPipEnabled = playerPreferences.autoPiPOnNavigation.get(),
       mediaReady = isReady,
-      isAudioMedia = viewModel.isAudioOnly.value || isCurrentMediaKnownAudio(),
+      // The music layout never goes to PiP, even for a video switched into it, and neither does audio
+      // switched into the video layout: there is no picture to show.
+      isAudioMedia = isAudioLayoutShown() || viewModel.isAudioOnly.value || isCurrentMediaKnownAudio(),
       isActivityUnavailable = isFinishing || isDestroyed || isUserFinishing,
       isAlreadyInPip = isInPictureInPictureMode,
     )
@@ -2072,6 +2156,8 @@ class PlayerActivity :
 
   override fun onStop() {
     playbackActivityStarted = false
+    // A back preview cut short by the activity stopping must not leave its dimmed controls behind.
+    resetPredictiveBackProgress(animate = false)
     rendererAfterUnlockJob?.cancel()
     if (viewModelHostAttached) viewModel.setAmbientLifecycleActive(false)
     if (isVideoAmbientPresentationActive) setVideoAmbientPresentationActive(false)
@@ -2289,7 +2375,7 @@ class PlayerActivity :
   }
 
   private fun handleSystemBarsVisibility(insets: WindowInsetsCompat) {
-    val isAudio = viewModel.isAudioOnly.value || isKnownAudioLaunch(intent) || isCurrentMediaKnownAudio()
+    val isAudio = isAudioLayoutShown()
     if (isAudio) {
       cancelSystemBarsAutoHide()
       try {
@@ -2317,7 +2403,7 @@ class PlayerActivity :
   }
 
   private fun shouldAutoHideSystemBars(): Boolean {
-    val isAudio = viewModel.isAudioOnly.value || isKnownAudioLaunch(intent) || isCurrentMediaKnownAudio()
+    val isAudio = isAudioLayoutShown()
     return !isInPictureInPictureMode &&
       !isAudio &&
       !viewModel.controlsShown.value &&
@@ -2349,7 +2435,7 @@ class PlayerActivity :
   @Suppress("DEPRECATION")
   private fun hideSystemBarsForPlayback() {
     cancelSystemBarsAutoHide()
-    val isAudio = viewModel.isAudioOnly.value || isKnownAudioLaunch(intent) || isCurrentMediaKnownAudio()
+    val isAudio = isAudioLayoutShown()
     if (isAudio) {
       try {
         WindowCompat.setDecorFitsSystemWindows(window, true)
@@ -3480,8 +3566,12 @@ class PlayerActivity :
   }
 
   private fun isBackgroundPlaybackEnabled(): Boolean =
-    if (isCurrentPlaybackAudio()) audioPreferences.audioBackgroundPlayback.get()
+    if (isAudioBackgroundPlayback()) audioPreferences.audioBackgroundPlayback.get()
     else audioPreferences.backgroundPlayback.get()
+
+  /** A video the user moved to the music player keeps playing like music (mpvRx d875d695). */
+  private fun isAudioBackgroundPlayback(): Boolean =
+    isCurrentPlaybackAudio() || (viewModelHostAttached && viewModel.playerPresentation.value == true)
 
   private fun isCurrentPlaybackAudio(): Boolean =
     when (currentDeclaredMediaKind()) {
@@ -5586,6 +5676,7 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
     val previouslyLoadedTorrentFileIndex = this.intent.getIntExtra("torrent_file_index", -1)
     val previousItemWasReady = isReady
 
+    viewModel.resetPlayerPresentation()
     setIntent(intent)
     applyInitialVideoOrientation(intent)
     applyPlaybackBrightnessPolicy(isAudio = isCurrentMediaKnownAudio())
@@ -6139,7 +6230,9 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
     playbackLoadWatchdogJob = null
     pendingMediaLoadRecovery = null
 
-    if (request.attempt >= MAX_PLAYBACK_LOAD_RETRIES || isFinishing || isDestroyed || player.isExiting) {
+    // A second yt-dlp run cannot pass YouTube's sign-in check; the error card offers cookies instead.
+    val signInRequired = PlaybackSession.state.value.let { it.generation == request.generation && it.youtubeAuthenticationRequired }
+    if (signInRequired || request.attempt >= MAX_PLAYBACK_LOAD_RETRIES || isFinishing || isDestroyed || player.isExiting) {
       finishPlaybackLoadFailure(request, error)
       return
     }
@@ -6219,7 +6312,27 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
       sourceUri = item.originalUri,
       localFileMissing = localPath != null && !File(localPath).exists(),
       hardwareDecodingActive = hwdec.isNotBlank() && hwdec != "no",
+      youtubeSignInRequired = PlaybackSession.state.value.youtubeAuthenticationRequired,
     )
+  }
+
+  /** Imports a cookies.txt picked from the sign-in error card, re-applies yt-dlp's options and reopens the video. */
+  private fun importCookiesAndRetry(uri: Uri) {
+    lifecycleScope.launch {
+      val kept =
+        withContext(Dispatchers.IO) {
+          runCatching { com.quantummpv.app.ui.player.ytdlp.YtdlpCookies.import(this@PlayerActivity, uri) }
+            .onFailure { Log.w(TAG, "YouTube cookie import from the error card failed: ${it.javaClass.simpleName}") }
+            .getOrNull()
+        }
+      if (kept == null) {
+        Toast.makeText(this@PlayerActivity, R.string.ytdlp_cookies_invalid, Toast.LENGTH_LONG).show()
+        return@launch
+      }
+      Toast.makeText(this@PlayerActivity, getString(R.string.ytdlp_cookies_imported, kept), Toast.LENGTH_SHORT).show()
+      withContext(Dispatchers.IO) { YtdlpManager.applyRawOptions(this@PlayerActivity, ytdlPreferences, subtitlesPreferences) }
+      retryPlaybackAfterError(softwareDecoding = false)
+    }
   }
 
   /**
@@ -7182,7 +7295,7 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
         putExtra("media_artist", artist)
         putExtra("media_uri", currentDurableMediaUri())
         putExtra("media_identifier", currentNotificationMediaIdentifier())
-        putExtra("audio_background_playback", isCurrentPlaybackAudio())
+        putExtra("audio_background_playback", isAudioBackgroundPlayback())
       }
 
     try {
@@ -7742,7 +7855,7 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
       identifier = notificationIdentifier,
     )
     // Mirror playlist state into the service so the notification tap-intent can restore it
-    service.setPlaylistInfo(isAudio = isCurrentPlaybackAudio())
+    service.setPlaylistInfo(isAudio = isAudioBackgroundPlayback())
     service.setChapters(viewModel.chapters.value.map { ChapterNode(time = it.start, title = it.name) })
 
     if (!updateThumbnail || thumbnailKey.isBlank()) return

@@ -194,6 +194,24 @@ fun FolderCard(
   val parentPath = folder.path.substringBeforeLast("/", folder.path)
 
   @Composable
+  fun HiddenFolderBadge(modifier: Modifier = Modifier) {
+    Box(
+      modifier =
+        modifier
+          .clip(AppShapeScale.extraSmall)
+          .background(Color.Black.copy(alpha = 0.65f))
+          .padding(3.dp),
+    ) {
+      Icon(
+        imageVector = Icons.RoundedFilled.VisibilityOff,
+        contentDescription = androidx.compose.ui.res.stringResource(com.quantummpv.app.R.string.ui_hidden_folder),
+        tint = Color.White,
+        modifier = Modifier.size(14.dp),
+      )
+    }
+  }
+
+  @Composable
   fun PinnedFolderBadge(modifier: Modifier = Modifier) {
     Surface(
       shape = AppShapeScale.full,
@@ -367,6 +385,9 @@ fun FolderCard(
               )
             }
 
+            // A .nomedia folder, marked in the corner the other badges leave free.
+            if (folder.isHidden) HiddenFolderBadge(Modifier.align(Alignment.BottomStart).padding(6.dp))
+
             if (showTotalDurationChip && folder.totalDuration > 0) {
               Box(
                 modifier =
@@ -471,6 +492,9 @@ fun FolderCard(
                     .padding(4.dp),
               )
             }
+
+            // A .nomedia folder, marked in the corner the other badges leave free.
+            if (folder.isHidden) HiddenFolderBadge(Modifier.align(Alignment.BottomStart).padding(4.dp))
           }
           Spacer(modifier = Modifier.width(16.dp))
           Column(

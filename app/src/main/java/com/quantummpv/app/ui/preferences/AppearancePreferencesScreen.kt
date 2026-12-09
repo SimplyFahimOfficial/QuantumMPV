@@ -525,6 +525,10 @@ object AppearancePreferencesScreen : Screen {
 
               PreferenceDivider()
 
+              ProfileSectionsPreference(preferences)
+
+              PreferenceDivider()
+
               val showUnplayedOldVideoLabel by preferences.showUnplayedOldVideoLabel.collectAsState()
               SwitchPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_appearance_show_unplayed_old_video_label_title),
@@ -580,6 +584,20 @@ object AppearancePreferencesScreen : Screen {
                 onSliderValueChange = { preferences.unplayedOldVideoDays.set(it.roundToInt()) },
                 sliderValue = unplayedOldVideoDays.toFloat(),
                 enabled = showUnplayedOldVideoLabel,
+              )
+
+              PreferenceDivider()
+
+              val gesturePreferences = koinInject<com.quantummpv.app.preferences.GesturePreferences>()
+              val mainPageSwipes by gesturePreferences.mainPageSwipesEnabled.collectAsState()
+              SwitchPreference(
+                modifier = Modifier.settingsSearchTarget(R.string.pref_main_page_swipes_title),
+                value = mainPageSwipes,
+                onValueChange = { gesturePreferences.mainPageSwipesEnabled.set(it) },
+                title = { Text(text = stringResource(R.string.pref_main_page_swipes_title)) },
+                summary = {
+                  Text(text = stringResource(R.string.pref_main_page_swipes_summary), color = MaterialTheme.colorScheme.outline)
+                },
               )
 
               PreferenceDivider()

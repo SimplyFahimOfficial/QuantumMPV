@@ -72,6 +72,7 @@ fun MoreSheet(
   onDismissRequest: () -> Unit,
   onEnterFiltersPanel: () -> Unit,
   onEnterLuaScriptsPanel: () -> Unit,
+  onEnterPlayerSettings: (() -> Unit)? = null,
   onEnterEqualizerSheet: (() -> Unit)? = null,
   anime4KUiState: Anime4KUiState,
   onAnime4KModeSelected: (Anime4KManager.Mode) -> Unit,
@@ -171,6 +172,20 @@ fun MoreSheet(
               )
               if (showActionLabels) {
                 Text(text = stringResource(id = R.string.player_sheets_filters_title))
+              }
+            }
+          }
+          if (onEnterPlayerSettings != null) {
+            TextButton(onClick = onEnterPlayerSettings) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall),
+              ) {
+                Icon(
+                  imageVector = Icons.RoundedFilled.Settings,
+                  contentDescription = stringResource(R.string.player_settings_title),
+                )
+                if (showActionLabels) Text(stringResource(R.string.player_settings_title))
               }
             }
           }

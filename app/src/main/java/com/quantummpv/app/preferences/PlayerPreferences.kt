@@ -265,4 +265,7 @@ class PlayerPreferences(
 
   /** Animation duration multiplier (0.5 = twice as fast, 2.0 = twice as slow). */
   val animationSpeed = preferenceStore.getFloat("animation_speed", 1.0f)
+
+  /** Settings pinned on the player settings panel's first page (mpvRx 26df448a), as [favoriteKey]s. */
+  val playerSettingsFavorites = preferenceStore.getStringSet("player_settings_favorites", emptySet())
 }

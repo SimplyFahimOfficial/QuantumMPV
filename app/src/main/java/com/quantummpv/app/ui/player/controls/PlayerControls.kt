@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -85,6 +86,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -108,7 +110,10 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.constraintlayout.compose.ConstraintLayout
 import androidx.constraintlayout.compose.Dimension
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.quantummpv.app.R
 import com.quantummpv.app.domain.torrent.TorrentStreamingState
@@ -118,6 +123,7 @@ import com.quantummpv.app.preferences.AdvancedPreferences
 import com.quantummpv.app.preferences.AiPreferences
 import com.quantummpv.app.preferences.AppearancePreferences
 import com.quantummpv.app.preferences.AudioPreferences
+import com.quantummpv.app.preferences.LandscapePlaybackControlsPosition
 import com.quantummpv.app.preferences.PlayerButton
 import com.quantummpv.app.preferences.PlayerPreferences
 import com.quantummpv.app.preferences.PortraitPlaybackControlsPosition
@@ -171,6 +177,7 @@ import com.quantummpv.app.ui.player.controls.components.sheets.toFixed
 import com.quantummpv.app.ui.player.controls.components.tvFocusHighlight
 import com.quantummpv.app.ui.player.controls.components.tvInitialFocus
 import com.quantummpv.app.ui.player.declaredMediaKind
+import com.quantummpv.app.ui.player.toObject
 import com.quantummpv.app.ui.theme.AppMotion
 import com.quantummpv.app.ui.theme.controlColor
 import com.quantummpv.app.ui.theme.playerRippleConfiguration
@@ -220,6 +227,7 @@ private fun transparentOverlayAnimation(
   ExperimentalMaterial3Api::class,
   ExperimentalMaterial3ExpressiveApi::class,
   ExperimentalFoundationApi::class,
+  androidx.compose.foundation.layout.ExperimentalLayoutApi::class,
 )
 @Composable
 @Suppress("CyclomaticComplexMethod", "ViewModelForwarding")
@@ -240,6 +248,8 @@ fun PlayerControls(
   val buttonsBackgroundOpacity by appearancePreferences.playerButtonsBackgroundOpacity.collectAsState()
   val portraitPlaybackControlsPosition by
     appearancePreferences.portraitPlaybackControlsPosition.collectAsState()
+  val landscapePlaybackControlsPosition by
+    appearancePreferences.landscapePlaybackControlsPosition.collectAsState()
   val playerPreferences = koinInject<PlayerPreferences>()
   val motionPolicy = rememberMotionPolicy()
   val playerReduceMotion by playerPreferences.reduceMotion.collectAsState()
@@ -292,7 +302,9 @@ fun PlayerControls(
     }
   val navigationBarBottomInsetModifier =
     if (showSystemNavigationBar) {
-      Modifier.windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
+      // The space is kept while the bar auto-hides, so the bottom cluster does not jump each time it
+      // reappears (mpvRx a1a9bd46). With the bar turned off nothing is reserved, as before.
+      Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility.only(WindowInsetsSides.Bottom))
     } else {
       Modifier
     }
@@ -358,11 +370,13 @@ fun PlayerControls(
   val isAmbientEnabled by viewModel.isAmbientEnabled.collectAsState()
   val backgroundPlaybackEnabled by audioPreferences.backgroundPlayback.collectAsState()
 
-  val onOpenSheet: (Sheets) -> Unit = remember(viewModel) {
+  // Closing a sheet or panel leaves the controls hidden on touch devices; a TV remote needs them back
+  // to keep a focus target (mpvRx 4a71b84e).
+  val onOpenSheet: (Sheets) -> Unit = remember(viewModel, isTelevision) {
     {
       viewModel.sheetShown.update { _ -> it }
       if (it == Sheets.None) {
-        viewModel.showControls()
+        if (isTelevision) viewModel.showControls()
       } else {
         viewModel.hideControls()
         viewModel.panelShown.update { Panels.None }
@@ -370,11 +384,11 @@ fun PlayerControls(
     }
   }
 
-  val onOpenPanel: (Panels) -> Unit = remember(viewModel) {
+  val onOpenPanel: (Panels) -> Unit = remember(viewModel, isTelevision) {
     {
       viewModel.panelShown.update { _ -> it }
       if (it == Panels.None) {
-        viewModel.showControls()
+        if (isTelevision) viewModel.showControls()
       } else {
         viewModel.hideControls()
         viewModel.sheetShown.update { Sheets.None }
@@ -385,13 +399,15 @@ fun PlayerControls(
   val isAudioOnly by viewModel.isAudioOnly.collectAsState()
   val activity = LocalActivity.current as? PlayerActivity
   val currentPlaybackItem = playbackQueue.currentItem
-  val useAudioPlayer =
+  val defaultAudioPlayer =
     when (currentPlaybackItem?.declaredMediaKind()) {
       null -> activity?.isCurrentMediaKnownAudio() == true
       DeclaredPlaybackMediaKind.VIDEO -> false
       DeclaredPlaybackMediaKind.AUDIO -> true
       DeclaredPlaybackMediaKind.UNKNOWN -> isAudioOnly || activity?.isCurrentMediaKnownAudio() == true
     }
+  val playerPresentation by viewModel.playerPresentation.collectAsState()
+  val useAudioPlayer = playerPresentation ?: defaultAudioPlayer
   if (useAudioPlayer) {
     val rawMediaTitle by PlaybackSession.propString["media-title"].collectAsState()
     val queuedTitle =
@@ -417,6 +433,7 @@ fun PlayerControls(
         onBackPress = onBackPress,
         onOpenSheet = onOpenSheet,
         onOpenPanel = onOpenPanel,
+        onSwitchToVideo = { viewModel.setAudioPlayerPresentation(false) },
       )
 
       PlayerSheets(
@@ -462,6 +479,10 @@ fun PlayerControls(
         viewModel = viewModel,
         onDismissRequest = { onOpenPanel(Panels.None) },
       )
+      com.quantummpv.app.ui.player.controls.components.PlayerToastHost(
+        toasts = viewModel.playerToast,
+        reduceMotion = playerReduceMotion || motionPolicy.shouldReduceAnimations,
+      )
     }
     return
   }
@@ -469,17 +490,24 @@ fun PlayerControls(
   val playerActivity = LocalActivity.current as PlayerActivity
   val configuration = LocalConfiguration.current
   val isPortrait = remember(configuration.orientation) { configuration.orientation == ORIENTATION_PORTRAIT }
+  val transportInLandscapeRow = !isPortrait && landscapePlaybackControlsPosition == LandscapePlaybackControlsPosition.WithButtons
   val aspect by viewModel.videoAspect.collectAsState()
   val currentZoom by viewModel.videoZoom.collectAsState()
   val rawMediaTitle by PlaybackSession.propString["media-title"].collectAsState()
   val queuedTitle =
     playbackQueue.currentItem?.title?.takeIf { playbackQueue.isExplicitQueue && it.isNotBlank() }
-  val mediaTitle =
+  val defaultMediaTitle =
     remember(queuedTitle, rawMediaTitle, playerActivity) {
       queuedTitle
         ?: playerActivity.getTitleForControls().takeIf { it.isNotBlank() }
         ?: rawMediaTitle
     }
+  // A `title=` set in mpv.conf replaces the title bar text, expanded by mpv (mpvRx 3f6397ee).
+  val hasLoadedVideo =
+    playbackSessionState.phase == PlaybackPhase.READY || playbackSessionState.phase == PlaybackPhase.BACKGROUND
+  val configuredTitle =
+    if (hasLoadedVideo) rememberConfiguredVideoTitle(playbackSessionState.generation, controlsShown) else null
+  val mediaTitle = configuredTitle ?: defaultMediaTitle
 
   val topRightControlsPref by appearancePreferences.topRightControls.collectAsState()
   val bottomRightControlsPref by appearancePreferences.bottomRightControls.collectAsState()
@@ -491,17 +519,19 @@ fun PlayerControls(
       topRightControlsPref,
       bottomRightControlsPref,
       bottomLeftControlsPref,
+      defaultAudioPlayer,
     ) {
       val usedButtons = mutableSetOf<com.quantummpv.app.preferences.PlayerButton>()
       val topR = appearancePreferences.parseButtons(topRightControlsPref, usedButtons)
       val bottomR = appearancePreferences.parseButtons(bottomRightControlsPref, usedButtons)
       val bottomL = appearancePreferences.parseButtons(bottomLeftControlsPref, usedButtons)
-      listOf(topR, bottomR, bottomL)
+      listOf(withWayBackToMusic(topR, usedButtons, defaultAudioPlayer), bottomR, bottomL)
     }
 
   val portraitBottomButtons =
-    remember(portraitBottomControlsPref) {
-      appearancePreferences.parseButtons(portraitBottomControlsPref, mutableSetOf())
+    remember(portraitBottomControlsPref, defaultAudioPlayer) {
+      val used = mutableSetOf<PlayerButton>()
+      withWayBackToMusic(appearancePreferences.parseButtons(portraitBottomControlsPref, used), used, defaultAudioPlayer)
     }
   val landscapeHasConfiguredQualityButton =
     remember(topRightButtons, bottomRightButtons, bottomLeftButtons) {
@@ -546,14 +576,18 @@ fun PlayerControls(
       isPlayerDrawerShown = visible
       if (visible) {
         viewModel.hideControls()
-      } else if (viewModel.sheetShown.value == Sheets.None && viewModel.panelShown.value == Panels.None) {
+      } else if (isTelevision && viewModel.sheetShown.value == Sheets.None && viewModel.panelShown.value == Panels.None) {
         viewModel.showControls()
       }
     }
   }
   val isBrightnessSliderShown by viewModel.isBrightnessSliderShown.collectAsState()
   val isVolumeSliderShown by viewModel.isVolumeSliderShown.collectAsState()
-  val areSlidersShown = isBrightnessSliderShown || isVolumeSliderShown
+  val showVolumeGestureOverlay by playerPreferences.showVolumeGestureOverlay.collectAsState()
+  val showBrightnessGestureOverlay by playerPreferences.showBrightnessGestureOverlay.collectAsState()
+  // A feedback overlay the user turned off must not hide the controls either (mpvRx 75f85d71).
+  val areSlidersShown =
+    (isBrightnessSliderShown && showBrightnessGestureOverlay) || (isVolumeSliderShown && showVolumeGestureOverlay)
 
   LaunchedEffect(
     controlsShown,
@@ -604,22 +638,38 @@ fun PlayerControls(
     label = "controls_transparent_overlay",
   )
 
-  GestureHandler(
-    viewModel = viewModel,
-    interactionSource = interactionSource,
-    externalPanelShown = showControlsDrawer && isPlayerDrawerShown,
-    onDismissExternalPanel = { setPlayerDrawerShown(false) },
-    onLockedTouchSideChanged = { isLeft ->
-      showUnlockOnLeft = isLeft
-      resetControlsTimestamp = System.currentTimeMillis()
-    },
-  )
+  // An audio file shown in the video layout has no picture of its own; show its artwork behind the controls.
+  if (defaultAudioPlayer) {
+    key(playbackSessionState.generation) { AudioArtworkVideoBackground(currentPlaybackItem) }
+  }
 
-  DoubleTapToSeekOvals(doubleTapSeekAmount, seekText, showDoubleTapOvals, showSeekTime, showSeekTime, interactionSource)
-
+  val externalPanelShown = showControlsDrawer && isPlayerDrawerShown
+  val currentExternalPanelShown by rememberUpdatedState(externalPanelShown)
+  val enableCenterSwipeUpGesture by koinInject<com.quantummpv.app.preferences.GesturePreferences>().enableCenterSwipeUpGesture.collectAsState()
+  // The root is the common ancestor of the gesture surface and the controls, so it watches the playlist swipe.
   Box(
-    modifier = modifier.fillMaxSize().clipToBounds(),
+    modifier =
+      modifier.fillMaxSize().clipToBounds().playlistSwipeUp(
+        viewModel = viewModel,
+        enabled = enableCenterSwipeUpGesture && !areControlsLocked,
+        blocked = {
+          viewModel.sheetShown.value != Sheets.None || viewModel.panelShown.value != Panels.None || currentExternalPanelShown
+        },
+      ),
   ) {
+    GestureHandler(
+      viewModel = viewModel,
+      interactionSource = interactionSource,
+      externalPanelShown = externalPanelShown,
+      onDismissExternalPanel = { setPlayerDrawerShown(false) },
+      onLockedTouchSideChanged = { isLeft ->
+        showUnlockOnLeft = isLeft
+        resetControlsTimestamp = System.currentTimeMillis()
+      },
+    )
+
+    DoubleTapToSeekOvals(doubleTapSeekAmount, seekText, showDoubleTapOvals, showSeekTime, showSeekTime, interactionSource)
+
     VideoOpenAnimationOverlay(
       style = videoOpenAnim,
       speedMultiplier = animSpeed,
@@ -716,8 +766,6 @@ fun PlayerControls(
           val mpvVolume by PlaybackSession.propInt["volume"].collectAsState()
           val swapVolumeAndBrightness by playerPreferences.swapVolumeAndBrightness.collectAsState()
           // Overlay visibility — Group 1
-          val showVolumeGestureOverlay by playerPreferences.showVolumeGestureOverlay.collectAsState()
-          val showBrightnessGestureOverlay by playerPreferences.showBrightnessGestureOverlay.collectAsState()
           val reduceMotion = playerReduceMotion || motionPolicy.shouldReduceAnimations
           val selectedControlsAnimStyle by playerPreferences.controlsAnimStyle.collectAsState()
           val controlsAnimStyle =
@@ -832,7 +880,11 @@ fun PlayerControls(
                 exitMs,
               ) { if (swapVolumeAndBrightness) -it else it },
             modifier =
-              Modifier.constrainAs(brightnessSlider) {
+              Modifier
+                .clickable {
+                  viewModel.dismissAdjustmentOverlays()
+                  viewModel.showControls()
+                }.constrainAs(brightnessSlider) {
                 if (swapVolumeAndBrightness) {
                   start.linkTo(parent.start, if (isPortrait) spacing.large else spacing.extraLarge)
                 } else {
@@ -858,7 +910,11 @@ fun PlayerControls(
                 exitMs,
               ) { if (swapVolumeAndBrightness) it else -it },
             modifier =
-              Modifier.constrainAs(volumeSlider) {
+              Modifier
+                .clickable {
+                  viewModel.dismissAdjustmentOverlays()
+                  viewModel.showControls()
+                }.constrainAs(volumeSlider) {
                 if (swapVolumeAndBrightness) {
                   end.linkTo(parent.end, if (isPortrait) spacing.large else spacing.extraLarge)
                 } else {
@@ -1476,6 +1532,15 @@ is PlayerUpdates.FrameInfo -> {
                 end.linkTo(parent.absoluteRight)
                 if (isPortrait && portraitPlaybackControlsPosition == PortraitPlaybackControlsPosition.BelowSeekbar) {
                   bottom.linkTo(bottomRightControls.top, spacing.small)
+                } else if (isPortrait && portraitPlaybackControlsPosition == PortraitPlaybackControlsPosition.AboveSeekbar) {
+                  // Above the custom-button row when it shows, so neither covers the other.
+                  if (showPortraitCustomButtons) {
+                    bottom.linkTo(customButtonsPortraitRef.top, spacing.small)
+                  } else {
+                    bottom.linkTo(seekbar.top, spacing.small)
+                  }
+                } else if (transportInLandscapeRow) {
+                  bottom.linkTo(seekbar.top, bottomControlsToSeekbarSpacing)
                 } else {
                   top.linkTo(parent.top)
                   bottom.linkTo(parent.bottom)
@@ -1548,6 +1613,15 @@ is PlayerUpdates.FrameInfo -> {
                 end.linkTo(parent.absoluteRight)
                 if (isPortrait && portraitPlaybackControlsPosition == PortraitPlaybackControlsPosition.BelowSeekbar) {
                   bottom.linkTo(bottomRightControls.top, spacing.small)
+                } else if (isPortrait && portraitPlaybackControlsPosition == PortraitPlaybackControlsPosition.AboveSeekbar) {
+                  // Above the custom-button row when it shows, so neither covers the other.
+                  if (showPortraitCustomButtons) {
+                    bottom.linkTo(customButtonsPortraitRef.top, spacing.small)
+                  } else {
+                    bottom.linkTo(seekbar.top, spacing.small)
+                  }
+                } else if (transportInLandscapeRow) {
+                  bottom.linkTo(seekbar.top, bottomControlsToSeekbarSpacing)
                 } else {
                   top.linkTo(parent.top)
                   bottom.linkTo(parent.bottom)
@@ -1998,6 +2072,12 @@ is PlayerUpdates.FrameInfo -> {
                   } else {
                     bottom.linkTo(seekbar.top, bottomControlsToSeekbarSpacing)
                     end.linkTo(parent.end, spacing.large)
+                    if (transportInLandscapeRow) {
+                      // Kept to the right of the transport; shrinks instead of covering it.
+                      start.linkTo(playerPauseButton.end, spacing.small)
+                      horizontalBias = 1f
+                      width = Dimension.preferredWrapContent
+                    }
                   }
                 }.onGloballyPositioned { coordinates ->
                   bottomRightControlsTopPx = coordinates.positionInParent().y.roundToInt()
@@ -2064,7 +2144,7 @@ is PlayerUpdates.FrameInfo -> {
                   bottom.linkTo(seekbar.top, bottomControlsToSeekbarSpacing)
                   start.linkTo(parent.start, spacing.large)
                   width = Dimension.fillToConstraints
-                  end.linkTo(bottomRightControls.start, spacing.small)
+                  end.linkTo(if (transportInLandscapeRow) playerPauseButton.start else bottomRightControls.start, spacing.small)
                 },
           ) {
             BottomLeftPlayerControlsLandscape(
@@ -2277,6 +2357,10 @@ is PlayerUpdates.FrameInfo -> {
       durationSeconds = seekbarDuration,
       playbackSpeed = playbackSpeed ?: 1f,
     )
+    com.quantummpv.app.ui.player.controls.components.PlayerToastHost(
+      toasts = viewModel.playerToast,
+      reduceMotion = playerReduceMotion || motionPolicy.shouldReduceAnimations,
+    )
   }
 }
 
@@ -2288,6 +2372,74 @@ private data class ProcessMemorySnapshot(
   val javaHeapMaxBytes: Long,
   val nativeHeapBytes: Long,
 )
+
+/**
+ * An audio file the user moved to the video layout always gets the button back to the music player,
+ * even when no layout includes it; video files keep the configured layout unchanged.
+ */
+internal fun withWayBackToMusic(
+  buttons: List<PlayerButton>,
+  used: Set<PlayerButton>,
+  isAudioMedia: Boolean,
+): List<PlayerButton> =
+  if (isAudioMedia && PlayerButton.SWITCH_PLAYER_LAYOUT !in used) listOf(PlayerButton.SWITCH_PLAYER_LAYOUT) + buttons else buttons
+
+@Composable
+private fun AudioArtworkVideoBackground(item: com.quantummpv.app.ui.player.PlaybackItem?) {
+  val path by PlaybackSession.propString["path"].collectAsStateWithLifecycle()
+  val source = item?.originalUri?.takeIf { it.isNotBlank() } ?: path
+  val artwork = rememberAudioAlbumArt(source, item?.artworkUri?.takeIf { it.isNotBlank() })
+  Box(
+    modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer),
+    contentAlignment = Alignment.Center,
+  ) {
+    if (artwork != null) {
+      androidx.compose.foundation.Image(
+        bitmap = remember(artwork) { artwork.asImageBitmap() },
+        contentDescription = null,
+        contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+        modifier = Modifier.fillMaxSize(),
+      )
+    } else {
+      Icon(
+        imageVector = Icons.RoundedFilled.Audiotrack,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.size(96.dp),
+      )
+    }
+  }
+}
+
+/**
+ * The mpv `title` option when the user changed it from mpv's default, expanded with `expand-text`.
+ * Templates can reference live properties, so it refreshes once a second, and only while visible.
+ */
+@Composable
+private fun rememberConfiguredVideoTitle(
+  playbackGeneration: Long,
+  visible: Boolean,
+): String? {
+  val format by PlaybackSession.propString["options/title"].collectAsStateWithLifecycle()
+  val defaultFormat by PlaybackSession.propString["option-info/title/default-value"].collectAsStateWithLifecycle()
+  val customFormat = format?.takeUnless { it.isBlank() || it == defaultFormat } ?: return null
+  if ('$' !in customFormat) return customFormat
+
+  val lifecycleOwner = LocalLifecycleOwner.current
+  var expandedTitle by remember(playbackGeneration, customFormat) { mutableStateOf<String?>(null) }
+  LaunchedEffect(lifecycleOwner, playbackGeneration, customFormat, visible) {
+    if (!visible) return@LaunchedEffect
+    lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+      while (PlaybackSession.state.value.generation == playbackGeneration) {
+        val title = withContext(Dispatchers.IO) { PlaybackSession.commandNode("expand-text", customFormat)?.asString() }
+        if (PlaybackSession.state.value.generation != playbackGeneration) break
+        expandedTitle = title ?: break
+        delay(1_000)
+      }
+    }
+  }
+  return expandedTitle
+}
 
 private fun readProcessMemorySnapshot(): ProcessMemorySnapshot {
   val runtime = Runtime.getRuntime()
@@ -2313,6 +2465,7 @@ private data class CustomStatsSnapshot(
   val batteryRateText: String,
   val batteryWattsText: String,
   val batteryTempText: String,
+  val batteryUsedText: String? = null,
   val hdrActive: String,
   val sessionPlayTimeText: String,
   val decoderEfficiencyText: String,
@@ -2337,6 +2490,7 @@ private fun CustomStatsPageSixOverlay(
     )
   val processMemoryFormat = stringResource(R.string.diagnostics_process_memory_value)
   val playbackCacheFormat = stringResource(R.string.diagnostics_playback_cache_value)
+  val disabledText = stringResource(R.string.generic_disabled)
   val stats by produceState(
     initialValue =
       CustomStatsSnapshot(
@@ -2369,6 +2523,7 @@ private fun CustomStatsPageSixOverlay(
     var memorySnapshot = withContext(Dispatchers.Default) { readProcessMemorySnapshot() }
 
     var startBatteryTemp: Float? = null
+    val startCharge = withContext(Dispatchers.Default) { readBatteryChargeMicroAh(context) }
     var peakBatteryTemp = 0.0f
     var totalActivePlayTimeMs = 0L
     val processorCount = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
@@ -2425,24 +2580,25 @@ private fun CustomStatsPageSixOverlay(
           .getOrNull()
           ?.takeIf { it.isFinite() && it >= 0.0 }
           ?: 0.0
-      val packetCacheBytes =
-        runCatching { PlaybackSession.getPropertyDouble("demuxer-cache-state/fw-bytes") }
-          .getOrNull()
+      // mpv has no sub-paths into demuxer-cache-state, so read the whole node (mpvRx f6abebcc).
+      val cacheState =
+        runCatching {
+          PlaybackSession.getPropertyNode("demuxer-cache-state")?.toObject<kotlinx.serialization.json.JsonObject>(
+            kotlinx.serialization.json.Json,
+          )
+        }.getOrNull()
+
+      fun cacheBytes(key: String) =
+        (cacheState?.get(key) as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull()
           ?.takeIf { it.isFinite() && it >= 0.0 }
           ?.toLong()
-          ?: 0L
-      val fileCacheBytes =
-        runCatching { PlaybackSession.getPropertyDouble("demuxer-cache-state/file-cache-bytes") }
-          .getOrNull()
-          ?.takeIf { it.isFinite() && it >= 0.0 }
-          ?.toLong()
-          ?: 0L
       val playbackCacheText =
         String.format(
           playbackCacheFormat,
           cacheDurationSeconds,
-          formatTorrentBytes(packetCacheBytes),
-          formatTorrentBytes(fileCacheBytes),
+          formatTorrentBytes(cacheBytes("fw-bytes") ?: 0L),
+          // mpv reports file-cache-bytes only while the disk cache is on.
+          cacheBytes("file-cache-bytes")?.let(::formatTorrentBytes) ?: disabledText,
         )
 
       val battery = readBatterySnapshot(context)
@@ -2514,6 +2670,7 @@ private fun CustomStatsPageSixOverlay(
           playbackCacheText = playbackCacheText,
           batteryPercentText = battery.percentageText,
           batteryRateText = battery.rateText,
+          batteryUsedText = batteryUsedText(startCharge, readBatteryChargeMicroAh(context)),
           batteryWattsText = battery.wattsText,
           batteryTempText = battery.tempText,
           hdrActive =
@@ -2697,6 +2854,9 @@ private fun CustomStatsPageSixOverlay(
       labelStyle,
       valueStyle,
     )
+    stats.batteryUsedText?.let { used ->
+      OutlinedLabeled(stringResource(R.string.diagnostics_battery_used_since_open), used, labelStyle, valueStyle)
+    }
     OutlinedLabeled(
       "Temp",
       "${stats.batteryTempText} (Peak: ${stats.peakTempText} | Rise: ${stats.tempRiseText})",

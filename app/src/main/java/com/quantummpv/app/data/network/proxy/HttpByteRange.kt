@@ -18,6 +18,9 @@ internal data class HttpByteRange(
   companion object {
     private val syntax = Regex("bytes=(\\d*)-(\\d*)", RegexOption.IGNORE_CASE)
 
+    /** A live stream of unknown length can only serve a range that starts at the beginning. */
+    fun startsAtZero(header: String): Boolean = syntax.matchEntire(header.trim())?.groupValues?.get(1)?.toLongOrNull() == 0L
+
     /** Returns null for malformed, multiple, overflowing, or unsatisfiable ranges. */
     fun parse(
       header: String,

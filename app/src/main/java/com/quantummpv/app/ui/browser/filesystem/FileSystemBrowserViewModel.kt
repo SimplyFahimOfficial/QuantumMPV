@@ -205,6 +205,13 @@ class FileSystemBrowserViewModel(
         }
     }
 
+    // ZIP archives and Images are read only during a scan, so switching either re-lists the folder.
+    viewModelScope.launch {
+      combine(browserPreferences.showZipArchives.changes(), browserPreferences.showImages.changes()) { zip, images -> zip to images }
+        .drop(1)
+        .collectLatest { loadCurrentDirectory() }
+    }
+
     // The cached media topology is reusable; only the visible flatten depth changes.
     viewModelScope.launch {
       browserPreferences.treeFlattenDepth
@@ -324,10 +331,13 @@ class FileSystemBrowserViewModel(
   }
 
   /**
-   * Delete folders (and their contents)
-   * Based on Fossify's deleteFiles() logic with folder support
+   * Delete folders (and their contents). Walks whole trees on slow storage, so it runs on IO, never on
+   * the caller's thread.
    */
-  fun deleteFolders(folders: List<FileSystemItem.Folder>): Pair<Int, Int> {
+  suspend fun deleteFolders(folders: List<FileSystemItem.Folder>): Pair<Int, Int> =
+    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { deleteFoldersBlocking(folders) }
+
+  private fun deleteFoldersBlocking(folders: List<FileSystemItem.Folder>): Pair<Int, Int> {
     var successCount = 0
     var failureCount = 0
     val deleteAll = browserPreferences.deleteFolderAllContents.get()
@@ -338,43 +348,29 @@ class FileSystemBrowserViewModel(
     folders.forEach { folder ->
       try {
         val dir = File(folder.path)
-        if (!dir.exists()) {
+        // A ZIP shown as a folder is a file; folder deletion never touches it.
+        if (!dir.isDirectory) {
           failureCount++
           Log.w(TAG, "Folder does not exist: ${folder.path}")
           return@forEach
         }
 
-        if (deleteAll) {
-          if (dir.deleteRecursively()) {
-            successCount++
-            Log.d(TAG, "Successfully deleted folder (all contents): ${folder.path}")
+        // Never follows a symbolic link, so a link inside the folder cannot empty the folder it points to.
+        val outcome =
+          if (deleteAll) {
+            com.quantummpv.app.utils.storage.FolderDeletion.deleteAll(dir)
           } else {
-            failureCount++
-            Log.w(TAG, "Failed to delete folder: ${folder.path}")
-          }
-        } else {
-          var deletedAny = false
-          dir.listFiles()?.forEach { file ->
-            if (file.isFile) {
+            com.quantummpv.app.utils.storage.FolderDeletion.deleteMatching(dir) { file ->
               val ext = file.extension.lowercase()
-              val isVideo = ext in FileTypeUtils.VIDEO_EXTENSIONS
-              val isAudio = includeAudio && ext in FileTypeUtils.AUDIO_EXTENSIONS
-              if (isVideo || isAudio) {
-                if (file.delete()) deletedAny = true
-              }
+              ext in FileTypeUtils.VIDEO_EXTENSIONS || (includeAudio && ext in FileTypeUtils.AUDIO_EXTENSIONS)
             }
           }
-          // Remove empty subdirectories
-          dir.listFiles()?.forEach { file ->
-            if (file.isDirectory) file.delete()
-          }
-          if (deletedAny) {
-            successCount++
-            Log.d(TAG, "Deleted media files from folder: ${folder.path}")
-          } else {
-            failureCount++
-            Log.w(TAG, "No media files found in folder: ${folder.path}")
-          }
+        if (outcome.deletedAny && outcome.complete) {
+          successCount++
+          Log.d(TAG, "Deleted folder ${if (deleteAll) "contents" else "media"}: ${folder.path}")
+        } else {
+          failureCount++
+          Log.w(TAG, "Folder deletion incomplete: ${folder.path} (deletedAny=${outcome.deletedAny})")
         }
       } catch (e: Exception) {
         Log.e(TAG, "Exception deleting folder: ${folder.path}", e)
@@ -423,6 +419,17 @@ class FileSystemBrowserViewModel(
     folder: FileSystemItem.Folder,
     newName: String,
   ): Boolean {
+    val source = File(folder.path)
+    // A ZIP listed as a folder is renamed as a file, keeping its extension so it stays an archive.
+    if (com.quantummpv.app.domain.archive.ZipMedia.isZip(source)) {
+      val name = newName.trim().let { if (it.endsWith(".zip", ignoreCase = true)) it else "$it.zip" }
+      if (name.length <= 4 || '/' in name || name.startsWith(".")) return false
+      val target = File(source.parentFile, name)
+      if (target.exists() || !kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { source.renameTo(target) }) return false
+      setItemsWereDeletedOrMoved()
+      return true
+    }
+    if (!source.isDirectory) return false
     val ok = StorageOps.renameFolder(getApplication(), folder.path, newName)
     if (ok) {
       setItemsWereDeletedOrMoved()
@@ -589,14 +596,7 @@ class FileSystemBrowserViewModel(
           PlaybackIdentity.forUri("file://${video.path}"),
         )
       val playbackState = playbackIdentifiers.firstNotNullOfOrNull { playbackStates[it] }
-      val progressValue =
-        if (playbackState != null && video.duration > 0) {
-          val durationSeconds = video.duration / 1000
-          val watched = durationSeconds - playbackState.timeRemaining.toLong()
-          (watched.toFloat() / durationSeconds.toFloat()).coerceIn(0f, 1f)
-        } else {
-          0f
-        }
+      val progressValue = playbackState?.let { com.quantummpv.app.ui.browser.videolist.playedFraction(video.duration, it) } ?: 0f
       val isWatched =
         playbackState?.hasBeenWatched == true ||
           (watchedThreshold > 0 && progressValue >= watchedThreshold / 100f)

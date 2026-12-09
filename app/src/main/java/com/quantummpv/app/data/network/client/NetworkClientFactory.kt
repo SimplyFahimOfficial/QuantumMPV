@@ -16,11 +16,13 @@ object NetworkClientFactory {
   fun createClient(
     connection: NetworkConnection,
     sftpKnownHosts: SftpKnownHosts,
+    localRoute: (String) -> javax.net.SocketFactory? = { null },
   ): NetworkClient =
     when (connection.protocol) {
       NetworkProtocol.SMB -> SmbClient(connection)
       NetworkProtocol.FTP -> FtpClient(connection)
       NetworkProtocol.WEBDAV -> WebDavClient(connection)
       NetworkProtocol.SFTP -> SftpClient(connection, sftpKnownHosts)
+      NetworkProtocol.DLNA -> DlnaClient(connection, localRoute)
     }
 }

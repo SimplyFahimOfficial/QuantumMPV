@@ -32,6 +32,8 @@ import java.util.PriorityQueue
  * Fast scanning using MediaStore + filesystem fallback
  */
 object FolderViewScanner {
+  private val obsoleteScansPruned = java.util.concurrent.atomic.AtomicBoolean(false)
+
   private const val TAG = "FolderViewScanner"
 
   private data class FolderCache(
@@ -48,9 +50,14 @@ object FolderViewScanner {
   /**
    * Clear cache (call when media library changes)
    */
+  @Synchronized
   fun clearCache() {
+    cacheGeneration++
     folderCache = null
   }
+
+  // A scan that started before a library change must not put its older list back in the cache.
+  private var cacheGeneration = 0L
 
   /**
    * Folder metadata
@@ -103,6 +110,7 @@ object FolderViewScanner {
   ): List<VideoFolder> =
     withContext(Dispatchers.IO) {
       val now = System.currentTimeMillis()
+      val generation = synchronized(this@FolderViewScanner) { cacheGeneration }
 
       // Return cached data if still valid
       folderCache?.let { cached ->
@@ -141,8 +149,10 @@ object FolderViewScanner {
             )
           }.sortedBy { it.name.lowercase(Locale.getDefault()) }
 
-      // Update cache
-      folderCache = FolderCache(result, now, options.cacheKey)
+      // Update cache, unless the library changed while this scan ran.
+      synchronized(this@FolderViewScanner) {
+        if (generation == cacheGeneration) folderCache = FolderCache(result, now, options.cacheKey)
+      }
 
       result
     }
@@ -173,6 +183,10 @@ object FolderViewScanner {
       if (!options.includeNoMediaFolders) return@flow
 
       val scanKey = options.cacheKey
+      // Once per process: drop rows from older key formats, so a format bump never leaves them behind.
+      if (obsoleteScansPruned.compareAndSet(false, true)) {
+        runCatching { dao.deleteObsoleteScans(MediaScanOptions.SCAN_KEY_PREFIX, MediaScanOptions.DISCOVERY_KEY_PREFIX) }
+      }
       val cached =
         dao
           .getEntries(scanKey)

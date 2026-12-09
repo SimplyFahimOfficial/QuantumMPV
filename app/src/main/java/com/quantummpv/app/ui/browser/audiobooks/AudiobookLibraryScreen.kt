@@ -45,8 +45,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -119,6 +117,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import org.koin.compose.koinInject
+import com.quantummpv.app.presentation.components.AppDropdownMenu as DropdownMenu
+import com.quantummpv.app.presentation.components.AppDropdownMenuItem as DropdownMenuItem
 
 @Serializable
 object AudiobookLibraryScreen : Screen {
@@ -331,7 +331,7 @@ object AudiobookLibraryScreen : Screen {
                   expanded = isSourceDropdownOpen,
                   onDismissRequest = { isSourceDropdownOpen = false },
                 ) {
-                  DropdownMenuItem(
+                  DropdownMenuItem(index = 0, itemCount = 2,
                     text = {
                       Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -359,7 +359,7 @@ object AudiobookLibraryScreen : Screen {
                     },
                   )
 
-                  DropdownMenuItem(
+                  DropdownMenuItem(index = 1, itemCount = 2,
                     text = {
                       Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -394,7 +394,7 @@ object AudiobookLibraryScreen : Screen {
 
                   HorizontalDivider()
 
-                  DropdownMenuItem(
+                  DropdownMenuItem(index = 0, itemCount = 1,
                     text = { Text(stringResource(R.string.pref_media_servers_title)) },
                     leadingIcon = {
                       Icon(Icons.RoundedFilled.Settings, contentDescription = null)
@@ -413,12 +413,12 @@ object AudiobookLibraryScreen : Screen {
               Box {
                 AudiobookIconButton(Icons.RoundedFilled.Add, stringResource(R.string.audiobook_import_files), importing == null) { importMenu = true }
                 DropdownMenu(importMenu, onDismissRequest = { importMenu = false }) {
-                  DropdownMenuItem(
+                  DropdownMenuItem(index = 0, itemCount = 2,
                     text = { Text(stringResource(R.string.audiobook_import_files)) },
                     leadingIcon = { Icon(Icons.RoundedFilled.Add, null) },
                     onClick = { importMenu = false; files.launch(arrayOf("*/*")) }
                   )
-                  DropdownMenuItem(
+                  DropdownMenuItem(index = 1, itemCount = 2,
                     text = { Text(stringResource(R.string.audiobook_import_folder)) },
                     leadingIcon = { Icon(Icons.RoundedFilled.FolderOpen, null) },
                     onClick = { importMenu = false; folder.launch(null) }
@@ -429,8 +429,8 @@ object AudiobookLibraryScreen : Screen {
               Box {
                 AudiobookIconButton(Icons.RoundedFilled.Folder, "Switch Library", true) { isLibDropdownOpen = true }
                 DropdownMenu(isLibDropdownOpen, onDismissRequest = { isLibDropdownOpen = false }) {
-                  absState.libraries.forEach { lib ->
-                    DropdownMenuItem(
+                  absState.libraries.forEachIndexed { index, lib ->
+                    DropdownMenuItem(index = index, itemCount = absState.libraries.size,
                       text = {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                           Text(lib.name)

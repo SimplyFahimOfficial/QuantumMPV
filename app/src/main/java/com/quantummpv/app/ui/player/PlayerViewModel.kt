@@ -71,6 +71,7 @@ import com.quantummpv.app.ui.player.anime4k.applyAnime4KShaderChain
 import com.quantummpv.app.ui.player.anime4k.applyAnime4KStabilityOptions
 import com.quantummpv.app.ui.player.anime4k.clearAnime4KShaders
 import com.quantummpv.app.ui.player.anime4k.selectRuntimeStableAnime4K
+import com.quantummpv.app.ui.player.controls.components.offer
 import com.quantummpv.app.ui.player.controls.components.sheets.EQ_MAX_DB
 import com.quantummpv.app.ui.player.controls.components.sheets.EQ_MIN_DB
 import com.quantummpv.app.ui.player.controls.components.sheets.EqualizerPreset
@@ -924,6 +925,9 @@ class PlayerViewModel : ViewModel(),
 
   val lyricsEditTarget = MutableStateFlow<LyricsEditTarget?>(null)
   val lyricsEditDraft = MutableStateFlow(com.quantummpv.app.domain.lyrics.LyricsDraft.from(null))
+
+  /** The draft has the player's sync correction applied; the correction is cleared only once the edit is saved. */
+  val lyricsSyncBaked = MutableStateFlow(false)
   val lyricsEditUiState = MutableStateFlow(LyricsEditUiState())
 
   private fun currentLyricsPath(): String? =
@@ -1006,6 +1010,8 @@ class PlayerViewModel : ViewModel(),
         lyricsEditUiState.value = LyricsEditUiState(errorMessage = appContext.getString(failureMessage))
         return@launch
       }
+      if (lyricsSyncBaked.value && !restoredOriginal && isLyricsEditTrackCurrent(target)) resetLyricsSyncOffset()
+      lyricsSyncBaked.value = false
       // forceRefresh replaces a load that started during the save instead of returning on the matching request.
       if (isLyricsEditTrackCurrent(target)) loadLyricsForCurrentTrack(forceRefresh = true)
       lyricsEditUiState.value = LyricsEditUiState(completed = true, restoredOriginal = restoredOriginal)
@@ -1015,6 +1021,7 @@ class PlayerViewModel : ViewModel(),
   fun finishLyricsEditing() {
     lyricsEditTarget.value = null
     lyricsEditDraft.value = com.quantummpv.app.domain.lyrics.LyricsDraft.from(null)
+    lyricsSyncBaked.value = false
     lyricsEditUiState.value = LyricsEditUiState()
   }
 
@@ -1126,10 +1133,22 @@ class PlayerViewModel : ViewModel(),
 
     val duration = PlaybackSession.getPropertyDouble("duration")?.toInt() ?: 0
     val request = LyricsLoadRequest(path, title, artist, duration)
-    if (!forceRefresh && request == lastLyricsLoadRequest) return
+    if (!forceRefresh && request == lastLyricsLoadRequest) {
+      // The same file loaded again is a new generation: the player follows the shared offset, which starts at zero
+      // for it, so the player and floating lyrics never disagree.
+      val offset = com.quantummpv.app.ui.player.floating.LyricsSyncOffset.forGeneration(PlaybackSession.state.value.generation)
+      if (offset != lyricsUiState.value.syncOffsetMs) {
+        lyricsUiState.value = lyricsUiState.value.copy(syncOffsetMs = offset)
+        updateLyricsActiveLine()
+      }
+      return
+    }
     lastLyricsLoadRequest = request
 
     lyricsUiState.value = lyricsUiState.value.copy(isLoading = true, errorMessage = null, syncOffsetMs = 0)
+    // The overlay drops the correction with the player, so both show the same line.
+    com.quantummpv.app.ui.player.floating.LyricsSyncOffset
+      .set(PlaybackSession.state.value.generation, 0)
 
     // Cancel any in-flight lyrics load/translate for the previous track, otherwise a slow
     // fetch for the old song can resolve after the new song's fetch and overwrite it with
@@ -1175,6 +1194,8 @@ class PlayerViewModel : ViewModel(),
         syncOffsetMs = 0,
         hasSavedEdits = result.hasSavedEdits,
       )
+      com.quantummpv.app.ui.player.floating.LyricsSyncOffset
+        .set(PlaybackSession.state.value.generation, 0)
 
       val hasSynced = result.activeLyrics?.synced?.isNotEmpty() == true
 
@@ -1267,11 +1288,16 @@ class PlayerViewModel : ViewModel(),
   fun adjustLyricsSyncOffset(deltaMs: Int) {
     val newOffset = lyricsUiState.value.syncOffsetMs + deltaMs
     lyricsUiState.value = lyricsUiState.value.copy(syncOffsetMs = newOffset)
+    // Floating lyrics run in the playback service and follow the same correction.
+    com.quantummpv.app.ui.player.floating.LyricsSyncOffset
+      .set(PlaybackSession.state.value.generation, newOffset)
     updateLyricsActiveLine()
   }
 
   fun resetLyricsSyncOffset() {
     lyricsUiState.value = lyricsUiState.value.copy(syncOffsetMs = 0)
+    com.quantummpv.app.ui.player.floating.LyricsSyncOffset
+      .set(PlaybackSession.state.value.generation, 0)
     updateLyricsActiveLine()
   }
 
@@ -1624,6 +1650,16 @@ val isBrightnessSliderShown = MutableStateFlow(false)
   val isVolumeSliderShown = MutableStateFlow(false)
   val volumeSliderTimestamp = MutableStateFlow(0L)
   val brightnessSliderTimestamp = MutableStateFlow(0L)
+
+  /** Hides volume/brightness feedback early (mpvRx 75f85d71). False when none was on screen, so the tap acts as usual. */
+  fun dismissAdjustmentOverlays(): Boolean {
+    val visible =
+      (isVolumeSliderShown.value && playerPreferences.showVolumeGestureOverlay.get()) ||
+        (isBrightnessSliderShown.value && playerPreferences.showBrightnessGestureOverlay.get())
+    isVolumeSliderShown.value = false
+    isBrightnessSliderShown.value = false
+    return visible
+  }
   val currentBrightness =
     MutableStateFlow(
       runCatching {
@@ -1677,6 +1713,21 @@ val isBrightnessSliderShown = MutableStateFlow(false)
 
   // Timer
   private var timerJob: Job? = null
+
+  // Null follows the media (music player for audio); true or false is the layout the user switched to,
+  // kept until the next file is opened from outside the player.
+  private val _playerPresentation = MutableStateFlow<Boolean?>(null)
+  val playerPresentation: StateFlow<Boolean?> = _playerPresentation.asStateFlow()
+
+  fun setAudioPlayerPresentation(audio: Boolean) {
+    _playerPresentation.value = audio
+    showControls()
+  }
+
+  fun resetPlayerPresentation() {
+    _playerPresentation.value = null
+  }
+
   private val _remainingTime = MutableStateFlow(0)
   val remainingTime: StateFlow<Int> = _remainingTime.asStateFlow()
 
@@ -6199,6 +6250,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
         tvgLogo = item.artworkUri.orEmpty(),
         networkConnectionId = item.networkSource?.connectionId,
         networkPath = item.networkSource?.relativePath.orEmpty(),
+        queueEntryId = item.queueEntryId,
       )
     }
   }
@@ -7369,8 +7421,11 @@ val isBrightnessSliderShown = MutableStateFlow(false)
 
   // ==================== Utility ====================
 
+  /** Messages for [com.quantummpv.app.ui.player.controls.components.PlayerToastHost]. */
+  val playerToast = MutableStateFlow<com.quantummpv.app.ui.player.controls.components.PlayerToast?>(null)
+
   fun showToast(message: String) {
-    Toast.makeText(appContext, message, Toast.LENGTH_SHORT).show()
+    if (!playerToast.offer(message)) Toast.makeText(appContext, message, Toast.LENGTH_SHORT).show()
   }
 
   override fun onCleared() {

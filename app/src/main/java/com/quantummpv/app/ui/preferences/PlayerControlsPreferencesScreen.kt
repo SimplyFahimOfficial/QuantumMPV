@@ -50,6 +50,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.quantummpv.app.R
 import com.quantummpv.app.preferences.AppearancePreferences
+import com.quantummpv.app.preferences.LandscapePlaybackControlsPosition
 import com.quantummpv.app.preferences.PlayerButton
 import com.quantummpv.app.preferences.PlayerClockFormat
 import com.quantummpv.app.preferences.PlayerPreferences
@@ -363,6 +364,8 @@ object PlayerControlsPreferencesScreen : Screen {
             val buttonsBackgroundOpacity = PlayerButtonAlpha.level(storedButtonsBackgroundOpacity)
             val portraitPlaybackControlsPosition by
               appearancePrefs.portraitPlaybackControlsPosition.collectAsState()
+            val landscapePlaybackControlsPosition by
+              appearancePrefs.landscapePlaybackControlsPosition.collectAsState()
             val playerTimeToDisappear by playerPrefs.playerTimeToDisappear.collectAsState()
             val clockFormat by playerPrefs.clockFormat.collectAsState()
             val predefinedTimeValues = listOf(500, 1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500, 5000)
@@ -389,6 +392,18 @@ object PlayerControlsPreferencesScreen : Screen {
 
               PreferenceDivider()
 
+              ListPreference(
+                modifier = Modifier.settingsSearchTarget(R.string.ui_landscape_playback_buttons),
+                value = landscapePlaybackControlsPosition,
+                onValueChange = { appearancePrefs.landscapePlaybackControlsPosition.set(it) },
+                values = LandscapePlaybackControlsPosition.entries,
+                valueToText = { AnnotatedString(it.displayName) },
+                title = { Text(stringResource(R.string.ui_landscape_playback_buttons)) },
+                summary = { Text(landscapePlaybackControlsPosition.displayName) },
+              )
+
+              PreferenceDivider()
+
               SliderPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_player_buttons_opacity),
                 value = buttonsBackgroundOpacity,
@@ -405,6 +420,17 @@ object PlayerControlsPreferencesScreen : Screen {
                     color = MaterialTheme.colorScheme.outline,
                   )
                 },
+              )
+
+              PreferenceDivider()
+
+              val showFormatBadges by appearancePrefs.showMediaFormatBadges.collectAsState()
+              SwitchPreference(
+                modifier = Modifier.settingsSearchTarget(R.string.pref_format_badges_title),
+                value = showFormatBadges,
+                onValueChange = { appearancePrefs.showMediaFormatBadges.set(it) },
+                title = { Text(text = stringResource(R.string.pref_format_badges_title)) },
+                summary = { Text(text = stringResource(R.string.pref_format_badges_summary)) },
               )
 
               PreferenceDivider()

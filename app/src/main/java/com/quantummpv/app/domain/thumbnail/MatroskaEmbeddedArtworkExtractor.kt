@@ -112,7 +112,7 @@ internal object MatroskaEmbeddedArtworkExtractor {
       bytes.size,
       BitmapFactory.Options().apply {
         inSampleSize = sampleSize
-        inPreferredConfig = Bitmap.Config.RGB_565
+        inPreferredConfig = Bitmap.Config.ARGB_8888
       },
     )
   }

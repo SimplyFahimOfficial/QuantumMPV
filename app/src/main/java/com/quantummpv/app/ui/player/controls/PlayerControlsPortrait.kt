@@ -130,7 +130,7 @@ fun TopPlayerControlsPortrait(
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis,
                   style = MaterialTheme.typography.bodyMedium,
-                  modifier = Modifier.weight(1f, fill = false),
+                  modifier = Modifier.weight(1f, fill = false).playerTitleMarquee(),
                 )
                 viewModel.getPlaylistInfo()?.let { playlistInfo ->
                   Text(
@@ -176,6 +176,10 @@ fun TopPlayerControlsPortrait(
           )
         }
       }
+
+      com.quantummpv.app.ui.player.controls.components.PlaybackFormatBadgeRow(
+        modifier = Modifier.padding(start = 14.dp, top = 6.dp),
+      )
 
       val syncplayManager = org.koin.compose.koinInject<com.quantummpv.app.domain.syncplay.SyncplayManager>()
       val syncplayState by syncplayManager.state.collectAsState()

@@ -63,6 +63,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
@@ -107,6 +108,7 @@ class MediaPlaybackService :
     const val ACTION_NOTIFICATION_PLAY_PAUSE = "com.quantummpv.app.action.NOTIFICATION_PLAY_PAUSE"
     const val ACTION_NOTIFICATION_NEXT = "com.quantummpv.app.action.NOTIFICATION_NEXT"
     const val ACTION_NOTIFICATION_FAVORITE = "com.quantummpv.app.action.NOTIFICATION_FAVORITE"
+    const val ACTION_WIDGET_SHUFFLE = "com.quantummpv.app.action.WIDGET_SHUFFLE"
     const val ACTION_NOTIFICATION_MEDIA_FAVORITE = "com.quantummpv.app.action.NOTIFICATION_MEDIA_FAVORITE"
     const val ACTION_NOTIFICATION_CLOSE = "com.quantummpv.app.action.NOTIFICATION_CLOSE"
     const val ACTION_NOTIFICATION_STOP = "com.quantummpv.app.action.NOTIFICATION_STOP"
@@ -232,6 +234,7 @@ class MediaPlaybackService :
   private val playerPreferences: PlayerPreferences by inject()
   private val advancedPreferences: AdvancedPreferences by inject()
   private val audioPreferences: AudioPreferences by inject()
+  private val lyricsRepository: com.quantummpv.app.repository.lyrics.LyricsRepository by inject()
   private val browserPreferences: BrowserPreferences by inject()
   private val gesturePreferences: GesturePreferences by inject()
   private val playlistRepository: PlaylistRepository by inject()
@@ -517,6 +520,17 @@ class MediaPlaybackService :
       PlaybackSession.queue.collect(::syncQueueState)
     }
 
+    // Opt-in, and it draws only with Android's "Display over other apps" grant (mpvRx 888486a3, reduced).
+    serviceScope.launch {
+      audioPreferences.floatingLyricsEnabled.changes().distinctUntilChanged().collectLatest { wanted ->
+        if (wanted && !com.quantummpv.app.utils.device.DeviceFormFactor.isTelevision(this@MediaPlaybackService)) {
+          com.quantummpv.app.ui.player.floating
+            .FloatingLyrics(this@MediaPlaybackService, lyricsRepository, { activityForeground || com.quantummpv.app.ui.player.floating.appIsVisible() }, { usesAudioBackgroundPlayback })
+            .run()
+        }
+      }
+    }
+
     serviceScope.launch {
       // The session owns the widening filter, so the switch also works with no player on screen.
       combine(audioPreferences.spatialAudio.changes(), audioPreferences.audioChannels.changes()) { _, _ -> }
@@ -614,6 +628,11 @@ class MediaPlaybackService :
         }
         ACTION_NOTIFICATION_FAVORITE -> {
           toggleCurrentItemFavorite()
+          if (foregroundReady) return START_NOT_STICKY
+        }
+        ACTION_WIDGET_SHUFFLE -> {
+          // Same path as a media controller's shuffle; the queue change refreshes the notification and widget.
+          if (canHandleDetachedTransport()) PlaybackSession.setShuffleEnabled(!PlaybackSession.queue.value.shuffleEnabled)
           if (foregroundReady) return START_NOT_STICKY
         }
         ACTION_NOTIFICATION_MEDIA_FAVORITE -> {
@@ -1280,6 +1299,20 @@ class MediaPlaybackService :
   }
 
   private fun updateNotification() {
+    com.quantummpv.app.ui.widget.MediaWidget.publish(
+      this,
+      com.quantummpv.app.ui.widget.MediaWidgetState(
+        mediaTitle,
+        mediaArtist,
+        paused,
+        thumbnail,
+        buildContentIntent(),
+        hasPrevious = PlaybackSession.hasPrevious(),
+        hasNext = PlaybackSession.hasNext(),
+        favorite = isCurrentFavorite,
+        shuffle = PlaybackSession.queue.value.takeIf { it.currentItem?.audiobook == null }?.shuffleEnabled,
+      ),
+    )
     if (!notificationsEnabled()) {
       stopForegroundNotification()
       stopSelf()
@@ -1974,6 +2007,7 @@ class MediaPlaybackService :
       }
     try {
       Log.d(TAG, "Service destroyed")
+      com.quantummpv.app.ui.widget.MediaWidget.publish(this, null)
 
       releaseMpvAccessBeforeShutdown()
       foregroundReady = false
