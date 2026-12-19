@@ -649,6 +649,50 @@ object AboutScreen : Screen {
 
               PreferenceDivider()
 
+              val isAutoInstallEnabled by updateViewModel.isAutoInstallEnabled.collectAsState()
+              Column(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+              ) {
+                Row(
+                  modifier =
+                    Modifier
+                      .fillMaxWidth()
+                      .clickable { updateViewModel.toggleAutoInstall(!isAutoInstallEnabled) }
+                      .padding(vertical = 4.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                      text = stringResource(R.string.ui_auto_install_updates),
+                      style = MaterialTheme.typography.titleMedium,
+                      fontWeight = FontWeight.SemiBold,
+                      color = cs.onSurface,
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                      text = stringResource(R.string.ui_auto_install_summary),
+                      style = MaterialTheme.typography.bodyMedium,
+                      color = cs.outline,
+                    )
+                  }
+                  IconSwitch(
+                    checked = isAutoInstallEnabled,
+                    onCheckedChange = { updateViewModel.toggleAutoInstall(it) },
+                  )
+                }
+                if (updateChannel == AppUpdateChannel.PREVIEW) {
+                  Text(
+                    text = stringResource(R.string.ui_preview_rollback_warning),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                  )
+                }
+              }
+
+              PreferenceDivider()
+
               Column(modifier = Modifier.padding(16.dp)) {
                 Button(
                   onClick = { updateViewModel.checkForUpdate(manual = true) },

@@ -27,12 +27,85 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
 import com.quantummpv.app.R
+import com.quantummpv.app.preferences.SecureFolderCheck
 import com.quantummpv.app.preferences.SecureFolderPreferences
 import com.quantummpv.app.presentation.components.ExposedTextDropDownMenu
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
 import kotlinx.collections.immutable.toImmutableList
+
+/**
+ * Fresh PIN verification before a sensitive Secure Folder change (enabling biometrics,
+ * hiding or showing the entry point). Uses the shared rate-limited [SecureFolderPreferences.checkPin].
+ */
+@Composable
+fun VerifyPinDialog(
+  isOpen: Boolean,
+  title: String,
+  preferences: SecureFolderPreferences,
+  onVerified: () -> Unit,
+  onDismiss: () -> Unit,
+) {
+  if (!isOpen) return
+  val context = LocalContext.current
+  var pin by rememberSaveable(isOpen) { mutableStateOf("") }
+  var showPin by rememberSaveable(isOpen) { mutableStateOf(false) }
+  var errorText by rememberSaveable(isOpen) { mutableStateOf<String?>(null) }
+
+  fun submit() {
+    when (val result = preferences.checkPin(pin)) {
+      SecureFolderCheck.Success -> {
+        pin = ""
+        errorText = null
+        onVerified()
+      }
+      is SecureFolderCheck.LockedOut -> {
+        val seconds = ((result.remainingMillis + 999) / 1000).toInt().coerceAtLeast(1)
+        errorText = context.resources.getQuantityString(R.plurals.secure_folder_locked_seconds, seconds, seconds)
+      }
+      is SecureFolderCheck.Incorrect -> {
+        errorText = context.getString(R.string.secure_folder_error_incorrect_pin)
+      }
+    }
+  }
+
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    icon = { Icon(Icons.RoundedFilled.Lock, contentDescription = null) },
+    title = { Text(title) },
+    text = {
+      Column {
+        PinField(
+          value = pin,
+          onValueChange = {
+            pin = it.filter(Char::isDigit).take(6)
+            errorText = null
+          },
+          showPin = showPin,
+          onToggleShowPin = { showPin = !showPin },
+          label = stringResource(R.string.secure_folder_current_pin),
+          onDone = ::submit,
+        )
+        if (errorText != null) {
+          Text(
+            errorText!!,
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(top = 8.dp),
+          )
+        }
+      }
+    },
+    confirmButton = {
+      Button(onClick = ::submit) { Text(stringResource(R.string.secure_folder_verify)) }
+    },
+    dismissButton = {
+      TextButton(onClick = onDismiss) { Text(stringResource(R.string.generic_cancel)) }
+    },
+  )
+}
 
 /**
  * "Change PIN" and "Change Security Question" dialogs for the Secure Folder overflow menu /
@@ -71,7 +144,7 @@ fun ChangePinDialog(
       }
       AccountDialogStep.ENTER_NEW -> {
         when {
-          newPin.length < 4 -> errorRes = R.string.secure_folder_error_pin_min_digits
+          newPin.length != SecureFolderPreferences.PIN_LENGTH -> errorRes = R.string.secure_folder_error_pin_min_digits
           newPin != confirmPin -> errorRes = R.string.secure_folder_error_pins_dont_match
           else -> {
             preferences.setPin(newPin)
@@ -102,7 +175,7 @@ fun ChangePinDialog(
             PinField(
               value = currentPin,
               onValueChange = {
-                currentPin = it.filter(Char::isDigit).take(4)
+                currentPin = it.filter(Char::isDigit).take(6)
                 errorRes = null
               },
               showPin = showPin,
@@ -114,7 +187,7 @@ fun ChangePinDialog(
             PinField(
               value = newPin,
               onValueChange = {
-                newPin = it.filter(Char::isDigit).take(4)
+                newPin = it.filter(Char::isDigit).take(6)
                 errorRes = null
               },
               showPin = showPin,
@@ -124,7 +197,7 @@ fun ChangePinDialog(
             PinField(
               value = confirmPin,
               onValueChange = {
-                confirmPin = it.filter(Char::isDigit).take(4)
+                confirmPin = it.filter(Char::isDigit).take(6)
                 errorRes = null
               },
               showPin = showPin,
@@ -221,7 +294,7 @@ fun ChangeSecurityQuestionDialog(
             PinField(
               value = currentPin,
               onValueChange = {
-                currentPin = it.filter(Char::isDigit).take(4)
+                currentPin = it.filter(Char::isDigit).take(6)
                 errorRes = null
               },
               showPin = showPin,

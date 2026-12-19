@@ -10,7 +10,9 @@
 package com.quantummpv.app.domain.syncplay
 
 import android.content.Context
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -31,14 +33,18 @@ data class SyncplayState(
   val users: List<String> = emptyList(),
   val error: String? = null,
   val connectionFailed: Boolean = false,
+  val connectionFailure: SyncplayConnectionFailure? = null,
 )
 
 class SyncplayManager(
   context: Context,
+  private val client: SyncplayClient = SyncplayClient(),
+  dispatcher: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1),
+  private val handshakeTimeoutMs: Long = HANDSHAKE_TIMEOUT_MS,
+  private val backgroundGracePeriodMs: Long = BACKGROUND_GRACE_PERIOD_MS,
 ) {
-  private val client = SyncplayClient()
   private val credentialsStore = SyncplayCredentialsStore(context.applicationContext)
-  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+  private val scope = CoroutineScope(SupervisorJob() + dispatcher)
 
   private val _state = MutableStateFlow(SyncplayState())
   val state: StateFlow<SyncplayState> = _state.asStateFlow()
@@ -49,10 +55,13 @@ class SyncplayManager(
   var fileInfoProvider: (() -> SyncplayFile?)? = null
 
   private var pingJob: Job? = null
+  private var connectJob: Job? = null
+  private var handshakeJob: Job? = null
   private var listenJob: Job? = null
   private var messageCollectorJob: Job? = null
   private var backgroundDisconnectJob: Job? = null
-  private var sessionGeneration = 0L
+
+  @Volatile private var sessionGeneration = 0L
   private var loggedIn = false
   private var lastLocalPlaybackState = SyncplayPlaybackState(position = 0.0, paused = true)
   private var lastLocalFile: SyncplayFile? = null
@@ -74,12 +83,22 @@ class SyncplayManager(
     password: String?,
   ) {
     if (_state.value.isConnecting) return
+    val endpoint = runCatching { SyncplayEndpoint.parse(host, port) }.getOrNull()
+    if (endpoint == null) {
+      _state.value =
+        _state.value.copy(
+          isConnecting = false,
+          connectionFailed = true,
+          connectionFailure = SyncplayConnectionFailure.INVALID_ENDPOINT,
+        )
+      return
+    }
     val credentials =
       SyncplayCredentials(
-        host = host,
-        port = port,
-        username = username,
-        room = room,
+        host = endpoint.host,
+        port = endpoint.port,
+        username = username.trim(),
+        room = room.trim(),
         password = password.orEmpty(),
       )
     if (!credentials.isValid) return
@@ -90,47 +109,55 @@ class SyncplayManager(
 
   private fun connect(credentials: SyncplayCredentials) {
     val (host, port, username, room, password) = credentials
+    stopSession()
+    val connectionGeneration = sessionGeneration
     _state.value = SyncplayState(isConnecting = true, room = room, username = username)
-    scope.launch {
-      stopSession()
-      val connectionGeneration = sessionGeneration
-
-      val success = client.connect(host, port)
-      if (!success) {
-        _state.value = SyncplayState(connectionFailed = true)
-        return@launch
-      }
-
-      _state.value = SyncplayState(isConnected = true, room = room, username = username)
-
-      messageCollectorJob =
-        scope.launch {
-          client.messages.collect { handleMessage(it) }
+    connectJob =
+      scope.launch {
+        val result = client.connect(host, port)
+        if (sessionGeneration != connectionGeneration) return@launch
+        if (result.isFailure) {
+          failConnection(SyncplayConnectionFailure.from(result.exceptionOrNull()!!))
+          return@launch
         }
-      listenJob =
-        scope.launch {
-          client.listen()
-          if (sessionGeneration == connectionGeneration) {
-            loggedIn = false
-            pingJob?.cancel()
-            _state.value = _state.value.copy(isConnected = false)
+
+        messageCollectorJob =
+          scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            client.messages.collect { if (sessionGeneration == connectionGeneration) handleMessage(it) }
           }
-        }
+        listenJob =
+          scope.launch {
+            val listening = client.listen()
+            if (sessionGeneration == connectionGeneration) {
+              failConnection(
+                listening.exceptionOrNull()?.let(SyncplayConnectionFailure::from) ?: SyncplayConnectionFailure.CLOSED,
+              )
+            }
+          }
+        handshakeJob =
+          scope.launch {
+            delay(handshakeTimeoutMs)
+            if (sessionGeneration == connectionGeneration && !loggedIn) {
+              failConnection(SyncplayConnectionFailure.HANDSHAKE_TIMEOUT)
+            }
+          }
 
-      client.sendMessage(
-        SyncplayMessage(
-          hello =
-            HelloMessage(
-              username = username,
-              room = Room(room),
-              version = SYNCPLAY_LEGACY_VERSION,
-              realversion = SYNCPLAY_PROTOCOL_VERSION,
-              password = password.md5OrNull(),
-              features = buildJsonObject {},
+        val sent =
+          client.sendMessage(
+            SyncplayMessage(
+              hello =
+                HelloMessage(
+                  username = username,
+                  room = Room(room),
+                  version = SYNCPLAY_LEGACY_VERSION,
+                  realversion = SYNCPLAY_PROTOCOL_VERSION,
+                  password = password.md5OrNull(),
+                  features = buildJsonObject {},
+                ),
             ),
-        ),
-      )
-    }
+          )
+        if (!sent && sessionGeneration == connectionGeneration) failConnection(SyncplayConnectionFailure.NETWORK)
+      }
   }
 
   fun updatePlayerState(
@@ -184,7 +211,7 @@ class SyncplayManager(
 
     backgroundDisconnectJob =
       scope.launch {
-        delay(BACKGROUND_GRACE_PERIOD_MS)
+        delay(backgroundGracePeriodMs)
         stopSession()
         _state.value =
           _state.value.copy(
@@ -193,6 +220,7 @@ class SyncplayManager(
             users = emptyList(),
             error = null,
             connectionFailed = false,
+            connectionFailure = null,
           )
       }
   }
@@ -218,15 +246,27 @@ class SyncplayManager(
     }
 
     message.hello?.let { hello ->
+      if (hello.username.isNullOrBlank() ||
+        hello.room?.name.isNullOrBlank() ||
+        (hello.realversion.isNullOrBlank() && hello.version.isNullOrBlank())
+      ) {
+        failConnection(SyncplayConnectionFailure.PROTOCOL)
+        return
+      }
+      handshakeJob?.cancel()
+      handshakeJob = null
       loggedIn = true
-      val acceptedUsername = hello.username ?: _state.value.username
-      val acceptedRoom = hello.room?.name ?: _state.value.room
+      val acceptedUsername = hello.username
+      val acceptedRoom = hello.room.name
       _state.value =
         _state.value.copy(
           isConnected = true,
+          isConnecting = false,
           username = acceptedUsername,
           room = acceptedRoom,
-          users = (_state.value.users + listOfNotNull(acceptedUsername)).distinct(),
+          users = (_state.value.users + acceptedUsername).distinct(),
+          connectionFailed = false,
+          connectionFailure = null,
         )
 
       startPingLoop()
@@ -286,12 +326,28 @@ class SyncplayManager(
     _state.value = SyncplayState(error = error)
   }
 
+  private fun failConnection(failure: SyncplayConnectionFailure) {
+    stopSession()
+    _state.value =
+      _state.value.copy(
+        isConnected = false,
+        isConnecting = false,
+        users = emptyList(),
+        connectionFailed = true,
+        connectionFailure = failure,
+      )
+  }
+
   private fun stopSession() {
     sessionGeneration += 1
     loggedIn = false
+    connectJob?.cancel()
+    handshakeJob?.cancel()
     pingJob?.cancel()
     listenJob?.cancel()
     messageCollectorJob?.cancel()
+    connectJob = null
+    handshakeJob = null
     pingJob = null
     listenJob = null
     messageCollectorJob = null
@@ -442,6 +498,7 @@ class SyncplayManager(
   private companion object {
     const val SYNCPLAY_LEGACY_VERSION = "1.2.255"
     const val SYNCPLAY_PROTOCOL_VERSION = "1.2.7"
+    const val HANDSHAKE_TIMEOUT_MS = 10_000L
     const val BACKGROUND_GRACE_PERIOD_MS = 15_000L
   }
 }

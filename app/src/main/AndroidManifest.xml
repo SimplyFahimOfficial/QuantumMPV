@@ -600,6 +600,10 @@
             </intent-filter>
         </receiver>
 
+        <receiver
+            android:name=".domain.update.UpdateActionReceiver"
+            android:exported="false" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.provider"

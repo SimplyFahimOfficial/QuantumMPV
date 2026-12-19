@@ -129,7 +129,7 @@ class SecureFolderViewModel(
     question: String,
     answer: String,
   ): Boolean {
-    if (pin.length != 4) {
+    if (pin.length != SecureFolderPreferences.PIN_LENGTH) {
       _gateError.value = getApplication<Application>().getString(R.string.secure_folder_error_pin_min_digits)
       return false
     }
@@ -147,30 +147,51 @@ class SecureFolderViewModel(
     return true
   }
 
+  /** Set only after the device screen lock was proven in the recovery flow. */
+  private var recoveryScreenLockProven = false
+
+  /** Set after the security answer matched, pending the mandatory screen-lock proof. */
+  private var questionRecoveryVerified = false
+
   fun startForgotPinFlow() {
+    recoveryScreenLockProven = false
+    questionRecoveryVerified = false
     _gateError.value = null
     _gateStep.value = GateStep.FORGOT_PIN_QUESTION
   }
 
   fun cancelForgotPinFlow() {
+    recoveryScreenLockProven = false
+    questionRecoveryVerified = false
     _gateError.value = null
     _gateStep.value = GateStep.ENTER_PIN
   }
 
-  /** Forgot-PIN flow's last step: persists the new PIN directly, no security question re-ask needed. */
+  /** Forgot-PIN flow's last step: persists the new 6-digit PIN after screen-lock proof. */
   fun finishForgotPinFlow(pin: String): Boolean {
-    if (pin.length != 4) {
+    if (!recoveryScreenLockProven) {
+      _gateError.value = getApplication<Application>().getString(R.string.secure_folder_recovery_requires_screen_lock)
+      return false
+    }
+    if (pin.length != SecureFolderPreferences.PIN_LENGTH) {
       _gateError.value = getApplication<Application>().getString(R.string.secure_folder_error_pin_min_digits)
       return false
     }
     preferences.setPin(pin)
+    recoveryScreenLockProven = false
+    questionRecoveryVerified = false
     _gateError.value = null
     _gateStep.value = GateStep.ENTER_PIN
     return true
   }
 
-  /** The owner confirmed their device screen lock, which is as strong as the recovery answer. */
+  /**
+   * The owner confirmed their device screen lock. This proof is required both when using the
+   * screen lock directly and after a security question answer matched.
+   */
   fun recoveredWithScreenLock() {
+    recoveryScreenLockProven = true
+    questionRecoveryVerified = false
     preferences.clearFailedAttempts()
     _gateError.value = null
     _gateStep.value = GateStep.FORGOT_PIN_NEW_PIN
@@ -180,18 +201,28 @@ class SecureFolderViewModel(
     val result = preferences.checkSecurityAnswer(answer)
     val ok = result == SecureFolderCheck.Success
     if (ok) {
-      // Don't clear the old PIN here — it stays valid until finishForgotPinFlow() successfully
-      // persists the new one via preferences.setPin(), which overwrites the old hash/salt
-      // atomically. Clearing it up front would leave isPinSet() == false if the user backs out
-      // or the app is killed on the new-PIN screen, letting anyone set a fresh PIN and open the
-      // existing Secure Folder contents.
+      // The answer alone never unlocks recovery: the UI must still prove the device screen lock
+      // before recoveredWithScreenLock() advances to the new-PIN screen.
+      questionRecoveryVerified = true
       _gateError.value = null
-      _gateStep.value = GateStep.FORGOT_PIN_NEW_PIN
     } else {
       report(result, R.string.secure_folder_error_recovery_no_match)
     }
     return ok
   }
+
+  fun failRecoveryWithoutScreenLock() {
+    questionRecoveryVerified = false
+    _gateError.value =
+      getApplication<Application>().getString(R.string.secure_folder_recovery_requires_screen_lock)
+  }
+
+  fun hasVerifiedRecoveryAnswer(): Boolean = questionRecoveryVerified
+
+  /** 4 for legacy accounts, 6 for new PINs. */
+  fun requiredPinLength(): Int = preferences.requiredPinLength()
+
+  fun usesLegacyPinLength(): Boolean = preferences.usesLegacyPinLength()
 
   // ============================================================================
   // Grid state (hidden media)
@@ -334,5 +365,53 @@ class SecureFolderViewModel(
 
   fun cancelCurrentOperation() {
     repository.cancelOperation()
+  }
+
+  // ============================================================================
+  // Destructive reset (requires device credential + explicit confirmation in UI)
+  // ============================================================================
+
+  private val _resetComplete = MutableStateFlow(false)
+  val resetComplete: StateFlow<Boolean> = _resetComplete.asStateFlow()
+
+  fun clearResetComplete() {
+    _resetComplete.value = false
+  }
+
+  fun resetSecureFolder() {
+    if (_isBusy.value) return
+    currentOperationJob =
+      viewModelScope.launch {
+        _isBusy.value = true
+        val result =
+          runCatching {
+            val all = repository.getAll()
+            repository.deleteForever(all)
+          }
+        result
+          .onSuccess { deleteResult ->
+            deleteResult
+              .onSuccess { batch ->
+                if (batch.failedIds.isEmpty()) {
+                  preferences.resetAll()
+                  _resetComplete.value = true
+                } else {
+                  _operationResult.value =
+                    getApplication<Application>().getString(
+                      R.string.secure_folder_delete_failed,
+                      batch.failedIds.size.toString(),
+                    )
+                }
+              }.onFailure { e ->
+                Log.e(TAG, "Reset failed", e)
+                _operationResult.value = getApplication<Application>().getString(R.string.secure_folder_delete_failed, e.message ?: "")
+              }
+          }.onFailure { e ->
+            Log.e(TAG, "Reset threw", e)
+            _operationResult.value = getApplication<Application>().getString(R.string.secure_folder_delete_failed, e.message ?: "")
+          }
+        _selectedIds.value = emptySet()
+        _isBusy.value = false
+      }
   }
 }
