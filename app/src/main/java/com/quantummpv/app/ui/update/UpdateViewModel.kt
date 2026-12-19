@@ -13,14 +13,19 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.util.Log
-import androidx.core.content.FileProvider
 import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.quantummpv.app.BuildConfig
 import com.quantummpv.app.domain.update.AppUpdateChannel
+import com.quantummpv.app.domain.update.DownloadStatus
+import com.quantummpv.app.domain.update.InstallHandoff
 import com.quantummpv.app.domain.update.Release
+import com.quantummpv.app.domain.update.UpdateDownloadStore
+import com.quantummpv.app.domain.update.UpdateInstallPolicy
 import com.quantummpv.app.domain.update.UpdateManager
+import com.quantummpv.app.domain.update.UpdatePreflightResult
+import com.quantummpv.app.domain.update.UpdateScheduler
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -33,7 +38,8 @@ import kotlinx.coroutines.launch
 class UpdateViewModel(
   application: Application,
 ) : AndroidViewModel(application) {
-  private val updateManager = UpdateManager(application)
+  private val app: Application = application
+  private val updateManager = UpdateManager(app)
 
   private val _updateState = MutableStateFlow<UpdateState>(UpdateState.Idle)
   val updateState: StateFlow<UpdateState> = _updateState.asStateFlow()
@@ -46,11 +52,22 @@ class UpdateViewModel(
   private var updateCheckJob: Job? = null
 
   private val prefs = application.getSharedPreferences("mpvrx_prefs", Context.MODE_PRIVATE)
+  private val downloadStore = UpdateDownloadStore.get(app)
+  private val _downloadError = MutableStateFlow<String?>(null)
+  val downloadError: StateFlow<String?> = _downloadError.asStateFlow()
+  private var handledReadyTag: String? = null
+
   private val _isAutoUpdateEnabled =
     MutableStateFlow(
       if (BuildConfig.ENABLE_UPDATE_FEATURE) prefs.getBoolean("auto_update", false) else false,
     )
   val isAutoUpdateEnabled: StateFlow<Boolean> = _isAutoUpdateEnabled.asStateFlow()
+
+  private val _isAutoInstallEnabled =
+    MutableStateFlow(
+      if (BuildConfig.ENABLE_UPDATE_FEATURE) UpdateInstallPolicy.isAutoInstallEnabled(app) else false,
+    )
+  val isAutoInstallEnabled: StateFlow<Boolean> = _isAutoInstallEnabled.asStateFlow()
 
   private val _updateChannel =
     MutableStateFlow(
@@ -76,6 +93,7 @@ class UpdateViewModel(
     _updateChannel.value = channel
     updateManager.clearCache()
     _updateState.value = UpdateState.Idle
+    UpdateScheduler.syncScheduledChecks(app, _isAutoUpdateEnabled.value, channel)
     checkForUpdate(manual = true)
   }
 
@@ -87,12 +105,53 @@ class UpdateViewModel(
 
     prefs.edit().putBoolean("auto_update", enabled).apply()
     _isAutoUpdateEnabled.value = enabled
+    UpdateScheduler.syncScheduledChecks(app, enabled, _updateChannel.value)
     if (enabled) {
       checkForUpdate(manual = false)
     }
   }
 
+  fun toggleAutoInstall(enabled: Boolean) {
+    if (!BuildConfig.ENABLE_UPDATE_FEATURE) return
+    UpdateInstallPolicy.setAutoInstallEnabled(app, enabled)
+    _isAutoInstallEnabled.value = enabled
+    if (enabled) {
+      (_updateState.value as? UpdateState.ReadyToInstall)?.let { installUpdate(it.release) }
+    }
+  }
+
   init {
+    viewModelScope.launch {
+      downloadStore.state.collect { snapshot ->
+        _downloadProgress.value = snapshot.progressPercent / 100f
+        _isDownloading.value = snapshot.status == DownloadStatus.DOWNLOADING
+        _downloadError.value = if (snapshot.status == DownloadStatus.FAILED) snapshot.error else null
+        when (snapshot.status) {
+          DownloadStatus.READY -> {
+            val pending = downloadStore.pendingRelease()
+            if (pending != null && pending.tagName == snapshot.tagName && handledReadyTag != pending.tagName) {
+              val current = _updateState.value
+              if (current is UpdateState.Loading || current is UpdateState.Available || _isDownloading.value) {
+                handledReadyTag = pending.tagName
+                _updateState.value = UpdateState.ReadyToInstall(pending)
+                if (_isAutoInstallEnabled.value) installUpdate(pending)
+              }
+            }
+          }
+          DownloadStatus.FAILED -> {
+            val current = _updateState.value
+            if (current is UpdateState.Loading || _isDownloading.value) {
+              val pending = downloadStore.pendingRelease()
+              _updateState.value = if (pending != null) UpdateState.Available(pending) else UpdateState.Idle
+            }
+          }
+          else -> Unit
+        }
+      }
+    }
+    if (BuildConfig.ENABLE_UPDATE_FEATURE) {
+      UpdateScheduler.syncScheduledChecks(app, _isAutoUpdateEnabled.value, _updateChannel.value)
+    }
     // Only initialize auto-update if feature is enabled.
     // The network check is deferred by a short delay so that it does not
     // race with first-frame composition of the main UI. Previously the
@@ -159,9 +218,12 @@ class UpdateViewModel(
         markChecked()
         if (release != null) {
           val existingFile = updateManager.getApkFile(release)
-          if (existingFile != null) {
+          if (existingFile != null &&
+            updateManager.validateApkForInstall(release, existingFile) is UpdatePreflightResult.Allowed
+          ) {
             _updateState.value = UpdateState.ReadyToInstall(release)
           } else {
+            if (existingFile != null) updateManager.clearCache()
             _updateState.value = UpdateState.Available(release)
           }
         } else {
@@ -190,21 +252,14 @@ class UpdateViewModel(
     if (!BuildConfig.ENABLE_UPDATE_FEATURE) {
       return
     }
+    handledReadyTag = null
+    _isDownloading.value = true
+    _downloadError.value = null
+    UpdateScheduler.enqueueDownload(app, release)
+  }
 
-    viewModelScope.launch {
-      _isDownloading.value = true
-      try {
-        updateManager.downloadUpdate(release).collect { progress ->
-          _downloadProgress.value = progress
-        }
-        _isDownloading.value = false
-        _updateState.value = UpdateState.ReadyToInstall(release)
-      } catch (e: Exception) {
-        Log.e(TAG, "Failed to download update", e)
-        _isDownloading.value = false
-        _updateState.value = UpdateState.Error
-      }
-    }
+  fun cancelDownload() {
+    UpdateScheduler.cancelDownload(app)
   }
 
   fun installUpdate(release: Release) {
@@ -223,25 +278,31 @@ class UpdateViewModel(
         _updateState.value = UpdateState.Available(release)
         return@launch
       }
-      launchInstaller(file)
+      val preflight = updateManager.validateApkForInstall(release, file)
+      if (preflight is UpdatePreflightResult.Rejected) {
+        Log.w(TAG, "Refusing installer handoff: ${preflight.reason}")
+        updateManager.clearCache()
+        _downloadError.value = preflight.reason
+        _updateState.value = UpdateState.Available(release)
+        return@launch
+      }
+      when (val handoff = UpdateInstallPolicy.planInstall(app, file)) {
+        is InstallHandoff.LaunchInstaller -> launchSafely(handoff.intent)
+        is InstallHandoff.RequestInstallPermission -> launchSafely(handoff.intent)
+        is InstallHandoff.Refused -> {
+          _downloadError.value = handoff.reason
+          _updateState.value = UpdateState.Available(release)
+        }
+      }
     }
   }
 
-  private fun launchInstaller(file: java.io.File) {
-    val context = getApplication<Application>()
-    val uri =
-      FileProvider.getUriForFile(
-        context,
-        "${context.packageName}.provider",
-        file,
-      )
-    val intent =
-      Intent(Intent.ACTION_VIEW).apply {
-        setDataAndType(uri, "application/vnd.android.package-archive")
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-      }
-    context.startActivity(intent)
+  private fun launchSafely(intent: Intent) {
+    try {
+      app.startActivity(intent)
+    } catch (e: Exception) {
+      Log.e(TAG, "Could not launch installer", e)
+    }
   }
 
   private var installCheckJob: Job? = null
@@ -250,8 +311,12 @@ class UpdateViewModel(
     // A pending install check must not reopen the sheet or launch the installer after Cancel.
     installCheckJob?.cancel()
     installCheckJob = null
-    // Clean up downloaded APK when user dismisses the dialog
-    updateManager.clearCache()
+    if (_isDownloading.value) {
+      // Cancel the transfer but keep its partial file so a later retry resumes.
+      UpdateScheduler.cancelDownload(app)
+    } else {
+      updateManager.clearCache()
+    }
     _updateState.value = UpdateState.Idle
   }
 

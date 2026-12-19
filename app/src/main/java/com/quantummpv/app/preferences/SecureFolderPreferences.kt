@@ -48,6 +48,7 @@ class SecureFolderPreferences(
   // ============================================================================
   private val pinHash = preferenceStore.getString("secure_folder_pin_hash", "")
   private val pinSalt = preferenceStore.getString("secure_folder_pin_salt", "")
+  private val pinLength = preferenceStore.getInt("secure_folder_pin_length", 0)
 
   // ============================================================================
   // Forgot-PIN security question (optional)
@@ -88,18 +89,37 @@ class SecureFolderPreferences(
 
   fun isPinSet(): Boolean = pinHash.get().isNotBlank()
 
-  /** Hashes and stores a new PIN, replacing any existing one. */
+  /** Length the stored PIN must have: 6 for new PINs, 4 for accounts created before 6-digit setup. */
+  fun requiredPinLength(): Int {
+    if (!isPinSet()) return PIN_LENGTH
+    return pinLength.get().takeIf { it in LEGACY_PIN_LENGTH..PIN_LENGTH && it != 5 } ?: LEGACY_PIN_LENGTH
+  }
+
+  /** True when an existing account still has a legacy 4-digit PIN that should be upgraded. */
+  fun usesLegacyPinLength(): Boolean = isPinSet() && requiredPinLength() < PIN_LENGTH
+
+  /** Hashes and stores a new PIN, replacing any existing one. New PINs must be 6 digits. */
   fun setPin(pin: String) {
+    require(pin.length == PIN_LENGTH) { "Secure Folder PIN must be $PIN_LENGTH digits" }
+    storePin(pin, pin.length)
+  }
+
+  private fun storePin(
+    pin: String,
+    length: Int,
+  ) {
     val salt = PinHasher.generateSalt()
     pinSalt.set(salt)
     pinHash.set(PinHasher.hash(pin, salt, keyMac))
+    pinLength.set(length)
   }
 
-  /** Rate-limited PIN check. A correct PIN stored in an older hash format is re-hashed. */
+  /** Rate-limited PIN check. A correct PIN stored in an older hash format is re-hashed without changing its length. */
   fun checkPin(pin: String): SecureFolderCheck =
     throttled {
+      if (pin.length != requiredPinLength()) return@throttled false
       val ok = PinHasher.verify(pin, pinSalt.get(), pinHash.get(), keyMac)
-      if (ok && PinHasher.needsUpgrade(pinHash.get())) setPin(pin)
+      if (ok && PinHasher.needsUpgrade(pinHash.get())) storePin(pin, pin.length)
       ok
     }
 
@@ -108,6 +128,7 @@ class SecureFolderPreferences(
   fun clearPin() {
     pinHash.delete()
     pinSalt.delete()
+    pinLength.delete()
   }
 
   fun isSecurityQuestionSet(): Boolean = securityQuestion.get().isNotBlank() && securityAnswerHash.get().isNotBlank()
@@ -207,6 +228,7 @@ class SecureFolderPreferences(
     }
     move(pinHash, legacy.getString("secure_folder_pin_hash", ""))
     move(pinSalt, legacy.getString("secure_folder_pin_salt", ""))
+    move(pinLength, legacy.getInt("secure_folder_pin_length", 0))
     move(securityQuestion, legacy.getString("secure_folder_security_question", ""))
     move(securityAnswerHash, legacy.getString("secure_folder_security_answer_hash", ""))
     move(securityAnswerSalt, legacy.getString("secure_folder_security_answer_salt", ""))
@@ -222,6 +244,12 @@ class SecureFolderPreferences(
     /** SharedPreferences file name; excluded from backup and device transfer. */
     const val FILE_NAME = "secure_folder"
     private const val KEY_PREFIX = "secure_folder_"
+
+    /** PIN length for new setup and PIN changes. */
+    const val PIN_LENGTH = 6
+
+    /** Existing accounts created before 6-digit PINs keep working until their PIN is changed. */
+    const val LEGACY_PIN_LENGTH = 4
 
     /** Failures allowed before the first lockout. */
     const val FREE_ATTEMPTS = 5
