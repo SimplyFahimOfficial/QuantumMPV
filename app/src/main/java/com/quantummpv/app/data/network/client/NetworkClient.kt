@@ -33,6 +33,12 @@ interface NetworkClient {
   fun isConnected(): Boolean
 
   /**
+   * Called by a playback proxy on the client it owns, before the first read: from now on, refuse to serve a file that
+   * changed since it was first opened (several range requests must read one version). Default: nothing to check.
+   */
+  fun pinFileVersions() {}
+
+  /**
    * List files and directories at the given path
    */
   suspend fun listFiles(path: String): Result<List<NetworkFile>>

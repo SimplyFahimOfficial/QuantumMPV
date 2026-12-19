@@ -54,8 +54,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -104,23 +102,29 @@ fun LyricsView(
   showTitleHeader: Boolean = false,
   isLyricsFullscreen: Boolean = false,
   onTap: (() -> Unit)? = null,
+  // A player sheet over the music player (mpvRx e7f90092); without it, a dialog, e.g. when lyrics are already in a sheet.
+  onOpenTranslateSheet: (() -> Unit)? = null,
 ) {
   val audioPreferences = koinInject<AudioPreferences>()
   val translationDisplayMode by audioPreferences.lyricsTranslationDisplayMode.collectAsState()
   val state by viewModel.lyricsUiState.collectAsState()
-  val precisePosition by viewModel.precisePosition.collectAsState()
+  // Read through a lambda inside effects, so position polls do not recompose the whole view (mpvRx 5a4780cd).
+  val precisePosition = viewModel.precisePosition.collectAsState()
   val listState = rememberLazyListState()
   val density = LocalDensity.current
   var lyricsViewportPx by remember { mutableIntStateOf(0) }
   var showTranslateDialog by remember { mutableStateOf(false) }
 
-  val currentPosMs = remember(precisePosition, state.syncOffsetMs) {
-    (precisePosition * 1000).toLong() + state.syncOffsetMs
-  }
+  val syncOffsetMs = state.syncOffsetMs
   val paused by PlaybackSession.propBoolean["pause"].collectAsState()
   val playbackSpeed by PlaybackSession.propFloat["speed"].collectAsState()
   // Position polls arrive every 50-500ms; per-letter animation needs a per-frame clock.
-  val smoothPositionMs = rememberSmoothedPositionMs(currentPosMs, paused == false, playbackSpeed ?: 1f)
+  val smoothPositionMs =
+    rememberSmoothedPositionMs(
+      rawPositionMs = { (precisePosition.value * 1000).toLong() + syncOffsetMs },
+      isPlaying = paused == false,
+      speed = playbackSpeed ?: 1f,
+    )
 
   // Keep the active lyric centered without snapping as playback advances.
   LaunchedEffect(state.activeLineIndex, isLyricsFullscreen, lyricsViewportPx, state.lyrics) {
@@ -376,16 +380,20 @@ fun LyricsView(
                 Column(
                   modifier = Modifier
                     .fillMaxWidth()
-                    .then(
-                      if (lineBlur > 0.dp) {
-                        Modifier.blur(
-                          lineBlur,
-                          edgeTreatment = BlurredEdgeTreatment(RoundedCornerShape(8.dp)),
-                        )
-                      } else {
-                        Modifier
-                      },
-                    )
+                    // The layer Modifier.blur builds for a shaped edge, but the animated radius is read
+                    // while drawing, so neighbouring lines do not recompose every frame (mpvRx a483ba92).
+                    .graphicsLayer {
+                      val blurPx = lineBlur.toPx()
+                      // Set or cleared every time, so the layer always matches the current radius.
+                      renderEffect =
+                        if (blurPx > 0f) {
+                          androidx.compose.ui.graphics.BlurEffect(blurPx, blurPx, androidx.compose.ui.graphics.TileMode.Clamp)
+                        } else {
+                          null
+                        }
+                      shape = LyricLineShape
+                      clip = blurPx > 0f
+                    }
                     .graphicsLayer {
                       alpha = lineAlpha
                       scaleX = lineScale
@@ -546,7 +554,7 @@ fun LyricsView(
         ) {
           // Medium size Translate button (Square with rounded corners)
           Surface(
-            onClick = { showTranslateDialog = true },
+            onClick = { onOpenTranslateSheet?.invoke() ?: run { showTranslateDialog = true } },
             shape = RoundedCornerShape(12.dp),
             color = if (state.isTranslationActive) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
             modifier = Modifier.size(40.dp),
@@ -655,29 +663,25 @@ private fun SyncOffsetButton(
 /**
  * Interpolates the polled playback position with the display frame clock so letter reveals stay
  * fluid between position updates. Backward jumps (seeks) snap; forward extrapolation is capped so
- * a stalled poll cannot run ahead.
+ * a stalled poll cannot run ahead. [rawPositionMs] is read only inside effects.
  */
 @Composable
 internal fun rememberSmoothedPositionMs(
-  rawPositionMs: Long,
+  rawPositionMs: () -> Long,
   isPlaying: Boolean,
   speed: Float,
 ): State<Long> {
-  val smoothed = remember { mutableLongStateOf(rawPositionMs) }
-  val latestRawPositionMs by rememberUpdatedState(rawPositionMs)
-
-  LaunchedEffect(rawPositionMs, isPlaying) {
-    if (!isPlaying) smoothed.longValue = rawPositionMs
-  }
+  val currentRawPositionMs by rememberUpdatedState(rawPositionMs)
+  val smoothed = remember { mutableLongStateOf(androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation(rawPositionMs)) }
 
   LaunchedEffect(isPlaying, speed) {
     val playbackRate = speed.coerceIn(0.1f, 8f).toDouble()
     if (!isPlaying) {
-      smoothed.longValue = latestRawPositionMs
+      androidx.compose.runtime.snapshotFlow { currentRawPositionMs() }.collect { smoothed.longValue = it }
       return@LaunchedEffect
     }
 
-    var observedRawMs = latestRawPositionMs
+    var observedRawMs = currentRawPositionMs()
     var anchorRawMs = observedRawMs.toDouble()
     var renderedMs =
       if (abs(smoothed.longValue - observedRawMs) > 400L) {
@@ -697,7 +701,7 @@ internal fun rememberSmoothedPositionMs(
           return@withFrameNanos
         }
 
-        val rawMs = latestRawPositionMs
+        val rawMs = currentRawPositionMs()
         var snappedToPoll = false
         if (rawMs != observedRawMs) {
           val anchorElapsedMs = (frameNanos - anchorFrameNanos) / 1_000_000.0
@@ -778,3 +782,5 @@ private fun AnimatedLyricWord(
     )
   }
 }
+
+private val LyricLineShape = RoundedCornerShape(8.dp)

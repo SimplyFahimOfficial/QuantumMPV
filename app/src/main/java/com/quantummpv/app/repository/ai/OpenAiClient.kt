@@ -9,6 +9,7 @@
 
 package com.quantummpv.app.repository.ai
 
+import com.quantummpv.app.data.network.LocalNetworkRoute
 import com.quantummpv.app.network.awaitResponse
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -16,6 +17,8 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -57,13 +60,50 @@ private data class OpenAiChatRequest(
   @SerialName("max_completion_tokens") val maxCompletionTokens: Int = 200,
 )
 
+@Serializable
+private data class CompatibleChatRequest(
+  val model: String,
+  val messages: List<OpenAiMessage>,
+  val temperature: Double,
+  @SerialName("max_tokens") val maxTokens: Int,
+)
+
+/**
+ * OpenAI, or with [compatible] any server speaking its chat API at a user-chosen [baseUrl] (mpvRx ea74d898): LM
+ * Studio, Ollama, vLLM, LiteLLM and hosted gateways. A compatible endpoint gets the classic `max_tokens` body and no
+ * reasoning-model roles, may need no key (local servers), and never follows a redirect, so the key cannot be carried
+ * to another host or downgraded to plain HTTP.
+ */
 class OpenAiClient(
   private val client: OkHttpClient,
   private val json: Json,
+  private val baseUrl: () -> String = { BASE_URL },
+  private val providerName: String = "OpenAI",
+  private val compatible: Boolean = false,
 ) : AiClient {
   companion object {
     private const val BASE_URL = "https://api.openai.com/v1"
     private val JSON_MEDIA_TYPE = "application/json".toMediaType()
+
+    /**
+     * Why [raw] cannot be used as a custom endpoint, or null when it can. HTTPS anywhere; plain HTTP only to this
+     * device or a private LAN address literal, where the key never crosses the internet. Hostnames are refused for
+     * HTTP because DNS could point them anywhere. No credentials, query or fragment in the URL.
+     */
+    fun customEndpointProblem(raw: String): String? {
+      val url = raw.trim().trimEnd('/').toHttpUrlOrNull() ?: return "Enter an http:// or https:// URL"
+      if (url.username.isNotEmpty() || url.password.isNotEmpty() || url.query != null || url.fragment != null) {
+        return "The URL must not contain a user name, password, query or fragment"
+      }
+      if (url.isHttps) return null
+      val host = url.host
+      val loopback = host == "localhost" || LocalNetworkRoute.literalAddress(host)?.isLoopbackAddress == true
+      return if (loopback || LocalNetworkRoute.privateLiteral(host) != null) {
+        null
+      } else {
+        "Plain http:// is allowed only for this device or a private LAN address such as 192.168.1.10; use https://"
+      }
+    }
   }
 
   private val apiClient: OkHttpClient =
@@ -72,22 +112,35 @@ class OpenAiClient(
       .connectTimeout(60, TimeUnit.SECONDS)
       .readTimeout(120, TimeUnit.SECONDS)
       .writeTimeout(60, TimeUnit.SECONDS)
+      .apply { if (compatible) followRedirects(false).followSslRedirects(false) }
       .build()
+
+  private fun endpoint(path: String): HttpUrl {
+    val raw = baseUrl()
+    if (compatible) customEndpointProblem(raw)?.let { throw IllegalArgumentException("$providerName: $it") }
+    val url = raw.trim().trimEnd('/').toHttpUrlOrNull() ?: throw IllegalArgumentException("$providerName: invalid base URL")
+    return url.newBuilder().addPathSegments(path).build()
+  }
+
+  private fun request(
+    path: String,
+    apiKey: String,
+  ): Request.Builder =
+    Request.Builder().url(endpoint(path)).apply {
+      if (apiKey.isNotBlank()) {
+        require(apiKey.all { it.code in 0x21..0x7e }) { "The API key must be one printable token without spaces" }
+        header("Authorization", "Bearer $apiKey")
+      }
+    }
 
   override suspend fun fetchModels(apiKey: String): Result<List<AiModelInfo>> =
     withContext(Dispatchers.IO) {
       runCatchingCancellable {
-        val request =
-          Request
-            .Builder()
-            .url("$BASE_URL/models")
-            .header("Authorization", "Bearer $apiKey")
-            .get()
-            .build()
+        val request = request("models", apiKey).get().build()
 
         apiClient.newCall(request).awaitResponse().use { response ->
           val body = response.body.string()
-          if (!response.isSuccessful) throw Exception("OpenAI API error ${response.code}: ${parseError(body)}")
+          if (!response.isSuccessful) throw Exception("$providerName API error ${response.code}: ${parseError(body, apiKey)}")
 
           val parsed = json.decodeFromString<OpenAiModelListResponse>(body)
           parsed.data.map { model ->
@@ -104,17 +157,11 @@ class OpenAiClient(
   override suspend fun verifyKey(apiKey: String): Result<String> =
     withContext(Dispatchers.IO) {
       runCatchingCancellable {
-        val request =
-          Request
-            .Builder()
-            .url("$BASE_URL/models")
-            .header("Authorization", "Bearer $apiKey")
-            .get()
-            .build()
+        val request = request("models", apiKey).get().build()
 
         apiClient.newCall(request).awaitResponse().use { response ->
           if (!response.isSuccessful) throw Exception("Invalid API key: ${response.code}")
-          "API key verified successfully"
+          if (compatible) "Endpoint reachable" else "API key verified successfully"
         }
       }
     }
@@ -128,44 +175,53 @@ class OpenAiClient(
   ): Result<AiGeneratedContent> =
     withContext(Dispatchers.IO) {
       runCatchingCancellable {
-        val requestBody =
-          json.encodeToString(
-            OpenAiChatRequest.serializer(),
-            OpenAiChatRequest(
-              model = model,
-              messages =
-                listOf(
-                  OpenAiMessage(role = if (isReasoningModel(model)) "developer" else "system", content = instruction),
-                  OpenAiMessage(role = "user", content = userInput),
-                ),
-              temperature = options.temperature.takeUnless { isReasoningModel(model) },
-              maxCompletionTokens = options.maxTokens,
-            ),
+        val reasoning = !compatible && isReasoningModel(model)
+        val messages =
+          listOf(
+            OpenAiMessage(role = if (reasoning) "developer" else "system", content = instruction),
+            OpenAiMessage(role = "user", content = userInput),
           )
+        val requestBody =
+          if (compatible) {
+            json.encodeToString(
+              CompatibleChatRequest.serializer(),
+              CompatibleChatRequest(model, messages, options.temperature, options.maxTokens),
+            )
+          } else {
+            json.encodeToString(
+              OpenAiChatRequest.serializer(),
+              OpenAiChatRequest(
+                model = model,
+                messages = messages,
+                temperature = options.temperature.takeUnless { reasoning },
+                maxCompletionTokens = options.maxTokens,
+              ),
+            )
+          }
 
-        val request =
-          Request
-            .Builder()
-            .url("$BASE_URL/chat/completions")
-            .header("Authorization", "Bearer $apiKey")
-            .post(requestBody.toRequestBody(JSON_MEDIA_TYPE))
-            .build()
+        val request = request("chat/completions", apiKey).post(requestBody.toRequestBody(JSON_MEDIA_TYPE)).build()
 
         apiClient.newCall(request).awaitResponse().use { response ->
           val body = response.body.string()
-          if (!response.isSuccessful) throw Exception("OpenAI generate error ${response.code}: ${parseError(body)}")
-          AiResponseParser.openAiCompatible(json, body, "OpenAI")
+          if (!response.isSuccessful) throw Exception("$providerName generate error ${response.code}: ${parseError(body, apiKey)}")
+          AiResponseParser.openAiCompatible(json, body, providerName)
         }
       }
     }
 
-  private fun parseError(body: String): String =
-    try {
-      val error = json.decodeFromString<OpenAiErrorBody>(body)
-      error.error?.message ?: body
-    } catch (_: Exception) {
-      body.take(200)
-    }
+  private fun parseError(
+    body: String,
+    apiKey: String,
+  ): String {
+    val message =
+      try {
+        json.decodeFromString<OpenAiErrorBody>(body).error?.message ?: body
+      } catch (_: Exception) {
+        body
+      }
+    // A misconfigured server may echo the request; the key must not reach logs or the screen.
+    return (if (apiKey.isBlank()) message else message.replace(apiKey, "[redacted]")).take(200)
+  }
 
   private fun isReasoningModel(model: String): Boolean {
     val id = model.substringAfterLast('/').lowercase()

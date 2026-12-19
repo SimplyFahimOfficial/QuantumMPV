@@ -148,7 +148,15 @@ class RecentlyPlayedViewModel(
         }
 
         val video =
-          if (isNetworkUri) {
+          if (com.quantummpv.app.domain.archive.ZipMedia.isPlaybackUri(filePath)) {
+            // A ZIP entry is kept while its ZIP exists; the playback URI itself is not a file path.
+            com.quantummpv.app.domain.archive.ZipMedia.historyVideo(filePath)?.let { zipped ->
+              entity?.videoTitle?.takeIf { it.isNotBlank() }?.let { zipped.copy(title = it) } ?: zipped
+            } ?: run {
+              recentlyPlayedRepository.deleteByFilePath(filePath)
+              null
+            }
+          } else if (isNetworkUri) {
             // For network URLs, create video object directly using parsed title from entity
             createNetworkVideoFromUrl(filePath, entity?.videoTitle, entity)
           } else {

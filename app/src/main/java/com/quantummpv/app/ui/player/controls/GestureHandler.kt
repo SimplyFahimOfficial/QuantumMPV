@@ -59,6 +59,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -115,7 +116,6 @@ private enum class GestureOwner {
   SPEED,
   VERTICAL,
   SUBTITLE_VERTICAL,
-  PLAYLIST,
   PINCH,
   HORIZONTAL_SEEK,
   SUBTITLE_SEEK,
@@ -218,6 +218,11 @@ fun GestureHandler(
   val panelShown by viewModel.panelShown.collectAsState()
   val anyPanelShown = panelShown != Panels.None || externalPanelShown
   val allowGesturesInPanels by playerPreferences.allowGesturesInPanels.collectAsState()
+  // The tap pointer block outlives compositions; it must read the panel state of the moment.
+  val currentAnyPanelShown by rememberUpdatedState(anyPanelShown)
+  val currentAllowGesturesInPanels by rememberUpdatedState(allowGesturesInPanels)
+  val currentExternalPanelShown by rememberUpdatedState(externalPanelShown)
+  val currentOnDismissExternalPanel by rememberUpdatedState(onDismissExternalPanel)
   // Subtitle tuning leaves the uncovered video seekable, so the change can be checked against other lines
   // (mpvRx 0a53cf61). A tap still closes the panel unless the preference allows gestures in panels.
   val subtitlePanelShown = panelShown == Panels.SubtitleDelay || panelShown == Panels.SubtitleSettings
@@ -230,7 +235,9 @@ fun GestureHandler(
   val areControlsLocked by viewModel.areControlsLocked.collectAsState()
   val seekState by viewModel.seekState.collectAsState()
   val seekAmount = seekState.amount
+  val useSingleTapForLeft by gesturePreferences.useSingleTapForLeft.collectAsState()
   val useSingleTapForCenter by gesturePreferences.useSingleTapForCenter.collectAsState()
+  val useSingleTapForRight by gesturePreferences.useSingleTapForRight.collectAsState()
   val doubleTapSeekAreaWidth by gesturePreferences.doubleTapSeekAreaWidth.collectAsState()
   val centerVerticalSubtitlePositionGesture by gesturePreferences.centerVerticalSubtitlePositionGesture.collectAsState()
   val enableCenterSwipeUpGesture by gesturePreferences.enableCenterSwipeUpGesture.collectAsState()
@@ -366,14 +373,26 @@ fun GestureHandler(
   val doubleTapTimeout = TapClassifier.DOUBLE_TAP_TIMEOUT_MS
   val multiTapContinueWindow = TapClassifier.MULTI_TAP_CONTINUE_WINDOW_MS
 
-  fun performSingleTap(region: String) {
-    if (useSingleTapForCenter && region == "center") {
+  // Height of the tap area, so a center single-tap action can be kept to its middle band.
+  var tapAreaHeightPx by remember { mutableStateOf(0f) }
+
+  fun performSingleTap(
+    region: String,
+    y: Float? = null,
+  ) {
+    // With a panel up and gestures in panels off, any tap (center single-tap action included) only closes it.
+    if (currentAnyPanelShown && !currentAllowGesturesInPanels) {
+      if (viewModel.panelShown.value != Panels.None) viewModel.panelShown.update { Panels.None }
+      if (currentExternalPanelShown) currentOnDismissExternalPanel()
+      // The controls stay hidden behind it.
+      if (!areControlsLocked) return
+    }
+    // The center single-tap action uses only the middle 30% of the height; taps above or below it toggle
+    // the controls, so the controls stay reachable from the center (mpvRx cbaae405).
+    val inCenterBand = y == null || tapAreaHeightPx <= 0f || TapClassifier.inCenterBand(y, tapAreaHeightPx)
+    if (useSingleTapForCenter && region == "center" && inCenterBand) {
       viewModel.handleCenterSingleTap()
     } else {
-      if (anyPanelShown && !allowGesturesInPanels) {
-        if (panelShown != Panels.None) viewModel.panelShown.update { Panels.None }
-        if (externalPanelShown) onDismissExternalPanel()
-      }
       if (areControlsLocked) {
         viewModel.showControls()
       } else if (controlsShown) {
@@ -405,7 +424,7 @@ fun GestureHandler(
       delay(doubleTapTimeout)
       // Timeout occurred, execute single tap action only if not double-tap seeking and not triggered by long press
       if (tapCount == 1 && pendingSingleTapRegion != null && !isDoubleTapSeeking && !longPressTriggeredDuringTouch) {
-        performSingleTap(pendingSingleTapRegion!!)
+        performSingleTap(pendingSingleTapRegion!!, pendingSingleTapPosition?.y)
         pendingSingleTapRegion = null
         pendingSingleTapPosition = null
       }
@@ -451,6 +470,8 @@ fun GestureHandler(
           leftDoubleTapAction,
           centerDoubleTapAction,
           rightDoubleTapAction,
+          useSingleTapForLeft,
+          useSingleTapForRight,
         ) {
           // Isolated double-tap detection that doesn't interfere with other gestures
           if (isVerticalGestureActive) return@pointerInput
@@ -465,6 +486,7 @@ fun GestureHandler(
             }
 
             // Calculate regions
+            tapAreaHeightPx = size.height.toFloat()
             val seekAreaFraction = doubleTapSeekAreaWidth / 100f
             val leftBoundary = size.width * seekAreaFraction
             val rightBoundary = size.width * (1f - seekAreaFraction)
@@ -507,6 +529,18 @@ fun GestureHandler(
                   !wasOwnedByAnotherGesture &&
                   !gestureClaimedForPointer
                 ) {
+                  // A tap while volume/brightness feedback is up only clears it and shows the controls (mpvRx 75f85d71).
+                  if (viewModel.dismissAdjustmentOverlays()) {
+                    tapCount = 0
+                    isDoubleTapSeeking = false
+                    lastSeekRegion = null
+                    lastTapRegion = null
+                    pendingSingleTapRegion = null
+                    pendingSingleTapPosition = null
+                    viewModel.showControls()
+                    pointer.consume()
+                    break
+                  }
                   val timeSinceLastTap = downTime - lastTapTime
                   val positionChange =
                     sqrt(
@@ -529,9 +563,20 @@ fun GestureHandler(
                       positionChange < doubleTapSlopPx &&
                       tapCount == 1
 
-                  if (isDoubleTap && !areControlsLocked) {
-                    // Valid double-tap detected
-                    tapCount = 2
+                  // A side set to single tap acts on the first tap, and keeps acting on each tap after it
+                  // (mpvRx f1896790). Controls are then toggled from the center.
+                  // With a panel up and gestures in panels off, the tap only closes the panel, as any tap does.
+                  val singleTapActs =
+                    ((region == "left" && useSingleTapForLeft) || (region == "right" && useSingleTapForRight)) &&
+                      (!currentAnyPanelShown || currentAllowGesturesInPanels)
+                  if ((isDoubleTap || singleTapActs) && !areControlsLocked) {
+                    // Valid double-tap (or single-tap side) detected
+                    if (!isDoubleTap) {
+                      // A tap still waiting in another region gets its own action first.
+                      pendingSingleTapRegion?.takeIf { it != region }?.let { performSingleTap(it, pendingSingleTapPosition?.y) }
+                    }
+                    // An immediate side action is not a double-tap sequence, so a center tap right after it counts.
+                    tapCount = if (isDoubleTap) 2 else 0
                     lastTapTime = downTime
                     lastTapPosition = downPosition
                     pendingSingleTapRegion = null // Cancel pending single tap
@@ -568,6 +613,9 @@ fun GestureHandler(
                         viewModel.handleCenterDoubleTap()
                       }
                     }
+                    // An immediate side seek is not a double-tap sequence; leaving the flag set would
+                    // swallow a center tap made while its feedback is still on screen.
+                    if (!isDoubleTap) isDoubleTapSeeking = false
                   } else if (isMultiTapContinuation && isDoubleTapSeeking) {
                     // Continue multi-tap seeking
                     tapCount++
@@ -610,7 +658,7 @@ fun GestureHandler(
                     pendingSingleTapPosition = null
                     wasConsumedByTapGesture = true
                     pointer.consume()
-                    if (!isDoubleTapSeeking) performSingleTap(region)
+                    if (!isDoubleTapSeeking) performSingleTap(region, downPosition.y)
                   } else if (tapCount == 0 || timeSinceLastTap >= doubleTapTimeout) {
                     // Single tap or timed out - start new tap sequence
                     tapCount = 1
@@ -768,6 +816,11 @@ fun GestureHandler(
             do {
               val event = awaitPointerEvent()
               val pointerCount = event.changes.count { it.pressed }
+              if (viewModel.isPlaylistSwipeActive.value) {
+                speedHoldPending = false
+                longPressJob.cancel()
+                continue
+              }
 
               if (pointerCount == 1) {
                 event.changes.forEach { change ->
@@ -799,8 +852,7 @@ fun GestureHandler(
                         speedHoldPending = false
                         val isCenterTouch =
                           enableCenterSwipeUpGesture &&
-                            startPosition.x in (size.width * 0.35f)..(size.width * 0.65f) &&
-                            TapClassifier.isInSwipeUpBand(startPosition.y, size.height.toFloat())
+                            TapClassifier.isInPlaylistSwipeArea(startPosition.x, startPosition.y, size.width.toFloat(), size.height.toFloat())
                         if (
                           isLongPressing &&
                             isDynamicSpeedControlActive &&
@@ -810,22 +862,9 @@ fun GestureHandler(
                           longPressJob.cancel()
                           gestureType = "speed_control"
                         } else if (isCenterTouch && isVerticalDrag) {
+                          // Modifier.playlistSwipeUp on the controls' root owns vertical drags here.
                           longPressJob.cancel()
-                          if (
-                            deltaY < -touchSlop &&
-                            viewModel.hasPlaylistSupport() &&
-                            claimGesture(GestureOwner.PLAYLIST)
-                          ) {
-                            gestureType = "playlist_swipe"
-                            viewModel.isPlaylistSwipeActive.value = true
-                            viewModel.playlistSwipeOffset.value = deltaY
-                            viewModel.sheetShown.update { Sheets.Playlist }
-                            viewModel.hideControls()
-                            viewModel.panelShown.update { Panels.None }
-                            if (externalPanelShown) onDismissExternalPanel()
-                          } else {
-                            return@forEach
-                          }
+                          return@forEach
                         } else {
                           if (isCenterSubtitleTouch && isVerticalDrag) {
                             longPressJob.cancel()
@@ -894,10 +933,6 @@ fun GestureHandler(
 
                     // Handle the appropriate gesture
                     when (gestureType) {
-                      "playlist_swipe" -> {
-                        viewModel.playlistSwipeOffset.value = deltaY
-                        change.consume()
-                      }
                       "speed_control" -> {
                         if (isLongPressing && isDynamicSpeedControlActive && paused == false) {
                           change.consume()
@@ -1083,9 +1118,6 @@ fun GestureHandler(
                 longPressJob.cancel()
                 if (gestureType != null) {
                   when (gestureType) {
-                    "playlist_swipe" -> {
-                      viewModel.isPlaylistSwipeActive.value = false
-                    }
                     "vertical",
                     "subtitle_vertical",
                     -> {
@@ -1104,7 +1136,6 @@ fun GestureHandler(
                   GestureOwner.SPEED,
                   GestureOwner.VERTICAL,
                   GestureOwner.SUBTITLE_VERTICAL,
-                  GestureOwner.PLAYLIST,
                   -> gestureOwner = null
                   else -> Unit
                 }
@@ -1148,10 +1179,6 @@ fun GestureHandler(
               viewModel.playerUpdate.update { PlayerUpdates.None }
             }
 
-            if (gestureType == "playlist_swipe") {
-              viewModel.isPlaylistSwipeActive.value = false
-            }
-
             when (gestureType) {
               "vertical",
               "subtitle_vertical",
@@ -1170,7 +1197,6 @@ fun GestureHandler(
               GestureOwner.SPEED,
               GestureOwner.VERTICAL,
               GestureOwner.SUBTITLE_VERTICAL,
-              GestureOwner.PLAYLIST,
               -> gestureOwner = null
               else -> Unit
             }
@@ -1506,6 +1532,7 @@ fun GestureHandler(
                       gestureOwner == null &&
                       !speedHoldPending &&
                       !suppressHorizontalSeekForPointer &&
+                      !viewModel.isPlaylistSwipeActive.value &&
                       horizontalSwipeToSeek &&
                       !isSubtitleTouch &&
                       !startsInEdgeDeadZone &&
@@ -1606,6 +1633,65 @@ fun GestureHandler(
         },
   )
 }
+
+/**
+ * Swipe up in the lower center opens the queue. It sits on the controls' root, an ancestor of the buttons, the title
+ * and the seekbar, so a swipe that starts on one of them works too (mpvRx 1a590cfd). Nothing is consumed until the drag
+ * is clearly upward, so taps, sideways seeks and holds still reach the controls and the other gestures; a sheet or
+ * panel on screen keeps its own drags.
+ */
+internal fun Modifier.playlistSwipeUp(
+  viewModel: PlayerViewModel,
+  enabled: Boolean,
+  blocked: () -> Boolean,
+): Modifier =
+  if (!enabled) {
+    this
+  } else {
+    pointerInput(viewModel) {
+      awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        if (blocked() ||
+          !TapClassifier.isInPlaylistSwipeArea(down.position.x, down.position.y, size.width.toFloat(), size.height.toFloat()) ||
+          !viewModel.hasPlaylistSupport()
+        ) {
+          return@awaitEachGesture
+        }
+        val slop = viewConfiguration.touchSlop
+        var started = false
+        var moved = false
+        try {
+          do {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            if (event.changes.count { it.pressed } > 1) break
+            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+            val drag = change.position - down.position
+            if (!started) {
+              // A hold that never left the slop belongs to the speed or subtitle hold.
+              if (!change.pressed || blocked() ||
+                (!moved && change.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis)
+              ) {
+                break
+              }
+              moved = moved || drag.getDistance() > slop
+              when (TapClassifier.playlistSwipeDirection(drag.x, drag.y, slop)) {
+                -1 -> break
+                0 -> continue
+              }
+              started = true
+              viewModel.isPlaylistSwipeActive.value = true
+              viewModel.sheetShown.update { Sheets.Playlist }
+              viewModel.hideControls()
+            }
+            viewModel.playlistSwipeOffset.value = drag.y
+            change.consume()
+          } while (change.pressed)
+        } finally {
+          if (started) viewModel.isPlaylistSwipeActive.value = false
+        }
+      }
+    }
+  }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

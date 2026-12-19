@@ -19,9 +19,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -45,6 +42,8 @@ import com.quantummpv.app.preferences.SortOrder
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
 import com.quantummpv.app.ui.theme.AppMotion
+import com.quantummpv.app.presentation.components.AppDropdownMenu as DropdownMenu
+import com.quantummpv.app.presentation.components.AppDropdownMenuItem as DropdownMenuItem
 
 /** The four one-tap folder orders offered next to the top bar's sort button. */
 internal enum class FolderQuickSort(
@@ -104,11 +103,10 @@ internal fun FolderQuickSortButton(
     DropdownMenu(
       expanded = expanded,
       onDismissRequest = { expanded = false },
-      shape = RoundedCornerShape(16.dp),
     ) {
-      FolderQuickSort.entries.forEach { option ->
+      FolderQuickSort.entries.forEachIndexed { index, option ->
         val selected = option == current
-        DropdownMenuItem(
+        DropdownMenuItem(index = index, itemCount = FolderQuickSort.entries.size,
           text = {
             Text(
               stringResource(option.label),
@@ -138,7 +136,7 @@ internal fun FolderQuickSortButton(
         )
       }
       HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-      DropdownMenuItem(
+      DropdownMenuItem(index = 0, itemCount = 1,
         text = { Text(stringResource(R.string.sort_more_options)) },
         leadingIcon = { Icon(Icons.RoundedFilled.Tune, contentDescription = null) },
         onClick = {

@@ -66,6 +66,9 @@ private val settingsSearchListAnchors: Map<Screen, List<SettingsSearchListAnchor
         SettingsSearchListAnchor(titleRes = R.string.pref_appearance_show_unplayed_old_video_label_title, itemIndex = 3),
         SettingsSearchListAnchor(titleRes = R.string.pref_appearance_unplayed_old_video_days_title, itemIndex = 3),
         SettingsSearchListAnchor(titleRes = R.string.pref_appearance_auto_scroll_title, itemIndex = 3),
+        SettingsSearchListAnchor(titleRes = R.string.pref_main_page_swipes_title, itemIndex = 3),
+        SettingsSearchListAnchor(titleRes = R.string.pref_appearance_recently_added_shelf_title, itemIndex = 3),
+        SettingsSearchListAnchor(titleRes = R.string.pref_profile_sections_title, itemIndex = 3),
         SettingsSearchListAnchor(titleRes = R.string.pref_appearance_show_video_thumbnails_title, itemIndex = 5),
         SettingsSearchListAnchor(titleRes = R.string.pref_appearance_thumbnail_source_title, itemIndex = 5),
         SettingsSearchListAnchor(titleRes = R.string.pref_appearance_thumbnail_generation_title, itemIndex = 5),
@@ -84,6 +87,7 @@ private val settingsSearchListAnchors: Map<Screen, List<SettingsSearchListAnchor
         SettingsSearchListAnchor(titleRes = R.string.pref_layout_restore_classic, itemIndex = 4),
         SettingsSearchListAnchor(titleRes = R.string.pref_persistent_status_title, itemIndex = 6),
         SettingsSearchListAnchor(titleRes = R.string.pref_player_buttons_opacity, itemIndex = 10),
+        SettingsSearchListAnchor(titleRes = R.string.pref_format_badges_title, itemIndex = 10),
         SettingsSearchListAnchor(titleRes = R.string.pref_appearance_hide_player_buttons_background_title, itemIndex = 10),
         SettingsSearchListAnchor(
           titleRes = R.string.pref_appearance_force_dark_player_buttons_background_title,
@@ -135,6 +139,9 @@ private val settingsSearchListAnchors: Map<Screen, List<SettingsSearchListAnchor
         SettingsSearchListAnchor(titleRes = R.string.pref_gesture_double_tap_left_title, itemIndex = 3),
         SettingsSearchListAnchor(titleRes = R.string.pref_gesture_double_tap_center_title, itemIndex = 3),
         SettingsSearchListAnchor(titleRes = R.string.pref_gesture_double_tap_right_title, itemIndex = 3),
+        SettingsSearchListAnchor(titleRes = R.string.pref_gesture_use_single_tap_for_left_title, itemIndex = 3),
+        SettingsSearchListAnchor(titleRes = R.string.pref_gesture_use_single_tap_for_right_title, itemIndex = 3),
+        SettingsSearchListAnchor(titleRes = R.string.pref_confirm_back_to_exit_title, itemIndex = 3),
         SettingsSearchListAnchor(titleRes = R.string.pref_gesture_use_single_tap_for_center_title, itemIndex = 3),
         SettingsSearchListAnchor(titleRes = R.string.pref_gesture_wait_for_double_tap_title, itemIndex = 3),
         SettingsSearchListAnchor(titleRes = R.string.pref_gesture_media_previous, itemIndex = 5),
@@ -157,6 +164,7 @@ private val settingsSearchListAnchors: Map<Screen, List<SettingsSearchListAnchor
         SettingsSearchListAnchor(titleRes = R.string.pref_audio, itemIndex = 0),
         SettingsSearchListAnchor(titleRes = R.string.pref_audio_visualizer_style_title, itemIndex = 3),
         SettingsSearchListAnchor(titleRes = R.string.pref_audio_orientation_title, itemIndex = 3),
+        SettingsSearchListAnchor(titleRes = R.string.pref_audio_dual_pane_for_tablet_title, itemIndex = 3),
         SettingsSearchListAnchor(titleRes = R.string.pref_preferred_languages, itemIndex = 5),
         SettingsSearchListAnchor(titleRes = R.string.pref_audio_pitch_correction_title, itemIndex = 5),
         SettingsSearchListAnchor(titleRes = R.string.pref_audio_volume_normalization_title, itemIndex = 5),
@@ -247,6 +255,10 @@ object SettingsSearchNavigation {
 
 val SearchablePreference.searchTargetKey: String
   get() = (targetRes ?: titleRes)?.let { "res:$it" } ?: "text:${title.orEmpty()}"
+
+/** Saved key of a pinned setting: resource entry names, because resource ids change between builds. */
+fun SearchablePreference.favoriteKey(entryName: (Int) -> String): String =
+  screen.javaClass.name + "|" + ((targetRes ?: titleRes)?.let(entryName) ?: title.orEmpty())
 
 /** Scrolls to one concrete preference row and briefly highlights only that row. */
 fun Modifier.settingsSearchTarget(

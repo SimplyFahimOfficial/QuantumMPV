@@ -43,7 +43,10 @@ class NetworkRepository(
   private val dao: NetworkConnectionDao,
   private val credentialCipher: NetworkCredentialCipher,
   private val sftpKnownHosts: SftpKnownHosts,
-  private val clientFactory: (NetworkConnection) -> NetworkClient = { NetworkClientFactory.createClient(it, sftpKnownHosts) },
+  private val localRoute: (String) -> javax.net.SocketFactory? = { null },
+  private val clientFactory: (NetworkConnection) -> NetworkClient = {
+    NetworkClientFactory.createClient(it, sftpKnownHosts, localRoute)
+  },
 ) {
   private val activeClients = ConcurrentHashMap<Long, NetworkClient>()
 

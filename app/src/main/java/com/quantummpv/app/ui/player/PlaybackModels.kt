@@ -17,6 +17,8 @@ import java.net.URI
 import java.security.MessageDigest
 import java.util.Locale
 
+private val nextPlaybackQueueEntryId = java.util.concurrent.atomic.AtomicLong(1L)
+
 enum class RepeatMode {
   OFF,
   ONE,
@@ -61,6 +63,8 @@ data class PlaybackItem(
   /** File index inside a multi-file torrent; lets a series episode restart its stream. */
   val torrentFileIndex: Int? = null,
   val audiobook: AudiobookPlaybackInfo? = null,
+  /** UI identity of this queue entry: copies and moves keep it, even for the same media twice (mpvRx 1f40eb7c). */
+  val queueEntryId: Long = nextPlaybackQueueEntryId.getAndIncrement(),
 ) {
   /** True while this torrent episode still points at its magnet/torrent source instead of a live stream URL. */
   fun requiresTorrentResolution(): Boolean = torrentFileIndex != null && playableUri == originalUri

@@ -26,7 +26,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenu
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
@@ -65,6 +64,7 @@ import com.quantummpv.app.domain.network.NetworkConnection
 import com.quantummpv.app.domain.network.NetworkProtocol
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
+import com.quantummpv.app.presentation.components.AppDropdownMenuItem as DropdownMenuItem
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -121,7 +121,7 @@ internal fun ConnectionEditorSheet(
           password = if (isAnonymous) "" else password,
           path = path.trim().ifBlank { "/" },
           isAnonymous = isAnonymous,
-          useHttps = protocol == NetworkProtocol.WEBDAV && useHttps,
+          useHttps = (protocol == NetworkProtocol.WEBDAV || protocol == NetworkProtocol.DLNA) && useHttps,
         ),
         isAnonymous || clearPassword,
       )
@@ -176,16 +176,18 @@ internal fun ConnectionEditorSheet(
               .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
         )
         ExposedDropdownMenu(
+          shape = com.quantummpv.app.ui.theme.AppShapeScale.largeIncreased,
+          containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
           expanded = protocolMenuExpanded,
           onDismissRequest = { protocolMenuExpanded = false },
         ) {
-          NetworkProtocol.entries.forEach { selectedProtocol ->
-            DropdownMenuItem(
+          NetworkProtocol.entries.forEachIndexed { index, selectedProtocol ->
+            DropdownMenuItem(index = index, itemCount = NetworkProtocol.entries.size,
               text = { Text(selectedProtocol.displayName) },
               onClick = {
                 protocol = selectedProtocol
-                port = selectedProtocol.defaultPort.toString()
-                if (selectedProtocol != NetworkProtocol.WEBDAV) useHttps = false
+                if (selectedProtocol != NetworkProtocol.WEBDAV && selectedProtocol != NetworkProtocol.DLNA) useHttps = false
+                port = if (useHttps) "443" else selectedProtocol.defaultPort.toString()
                 protocolMenuExpanded = false
               },
             )
@@ -242,7 +244,7 @@ internal fun ConnectionEditorSheet(
         label = stringResource(R.string.ui_anonymous_guest_access),
       )
 
-      if (protocol == NetworkProtocol.WEBDAV) {
+      if (protocol == NetworkProtocol.WEBDAV || protocol == NetworkProtocol.DLNA) {
         ConnectionToggle(
           checked = useHttps,
           onCheckedChange = { enabled ->

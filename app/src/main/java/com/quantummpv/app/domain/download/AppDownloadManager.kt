@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
@@ -71,6 +72,8 @@ class AppDownloadManager(
       readTimeout(60, TimeUnit.SECONDS)
     }
 
+  private val torrentEnqueueLock = kotlinx.coroutines.sync.Mutex()
+
   private val cancelledIds: MutableSet<Long> = Collections.synchronizedSet(mutableSetOf<Long>())
 
   private val _activeSnapshot = MutableStateFlow<ActiveSnapshot?>(null)
@@ -93,8 +96,8 @@ class AppDownloadManager(
           AppDownloadStatus.from(it.status).let { s -> s == AppDownloadStatus.QUEUED || s == AppDownloadStatus.RUNNING }
         }
       if (unfinished.isNotEmpty()) {
-        val updatedEntities = unfinished.map { it.copy(status = AppDownloadStatus.QUEUED.name) }
-        dao.updateAll(updatedEntities)
+        // Conditional, so a row the user cancelled since the read above is not written back to the queue.
+        unfinished.forEach { dao.transition(it.id, AppDownloadStatus.RUNNING.name, AppDownloadStatus.QUEUED.name) }
         DirectDownloadService.start(context)
       }
     }
@@ -107,7 +110,17 @@ class AppDownloadManager(
     meta: DownloadMetadata,
     headers: Map<String, String> = emptyMap(),
   ) {
-    scope.launch {
+    scope.launch { insertQueued(url, directory, fileName, meta, headers) }
+  }
+
+  private suspend fun insertQueued(
+    url: String,
+    directory: File,
+    fileName: String,
+    meta: DownloadMetadata,
+    headers: Map<String, String> = emptyMap(),
+  ) {
+    run {
       runCatching {
         if (!directory.exists()) directory.mkdirs()
         check(directory.isDirectory && directory.canWrite()) {
@@ -134,18 +147,62 @@ class AppDownloadManager(
           ),
         )
         DirectDownloadService.start(context)
-      }.onFailure { error ->
-        Log.e(TAG, "Failed to enqueue download for $url", error)
-        mainHandler.post {
-          Toast
-            .makeText(
-              context,
-              context.getString(R.string.downloads_failed) + ": " + (error.message ?: error.javaClass.simpleName),
-              Toast.LENGTH_LONG,
-            ).show()
-        }
+      }.onFailure { error -> reportEnqueueFailure(url, error) }
+    }
+  }
+
+  private fun reportEnqueueFailure(
+    url: String,
+    error: Throwable,
+  ) {
+    Log.e(TAG, "Failed to enqueue download for $url", error)
+    mainHandler.post {
+      Toast
+        .makeText(
+          context,
+          context.getString(R.string.downloads_failed) + ": " + (error.message ?: error.javaClass.simpleName),
+          Toast.LENGTH_LONG,
+        ).show()
+    }
+  }
+
+  /**
+   * Queues one file of a torrent (mpvRx ef78e6a5) into `Torrents/<title> [<hash>]/<its path in the torrent>`, so two
+   * torrents, or two files of one torrent with the same name, never share a destination. A file already queued or
+   * downloaded is not queued twice, and a name another row or file already holds gets a numbered suffix. Allocation
+   * runs under one lock, so two quick taps cannot claim the same destination.
+   */
+  fun enqueueTorrent(
+    source: String,
+    fileIndex: Int,
+    filePath: String,
+    title: String,
+  ) {
+    val key = torrentDownloadKey(source, fileIndex) ?: return
+    scope.launch {
+      // The database read and name allocation can throw too; report them like any other enqueue failure.
+      runCatching { enqueueTorrentLocked(source, key, filePath, title) }.onFailure {
+        if (it is kotlinx.coroutines.CancellationException) throw it
+        reportEnqueueFailure(key, it)
       }
     }
+  }
+
+  private suspend fun enqueueTorrentLocked(
+    source: String,
+    key: String,
+    filePath: String,
+    title: String,
+  ) {
+    torrentEnqueueLock.withLock {
+        val rows = dao.getAll()
+        val existing = rows.filter { it.source == DownloadSources.TORRENT && it.sourceUrl == key }.map(::AppDownload)
+        if (existing.any { it.isActive || it.isPlayable }) return@withLock
+        val (directory, fileName) = torrentDestination(locations.root(), title, key, filePath) { candidate ->
+          candidate.exists() || rows.any { File(it.dirPath, it.fileName) == candidate || File(it.dirPath, it.fileName + PART_SUFFIX) == candidate }
+        }
+        insertQueued(source, directory, fileName, DownloadMetadata(source = DownloadSources.TORRENT, title = title, sourceUrl = key))
+      }
   }
 
   /** Runs queued rows sequentially until the queue drains. Called from the service. */
@@ -167,13 +224,14 @@ class AppDownloadManager(
     _activeSnapshot.value?.let { cancel(it.id) }
   }
 
-  private suspend fun runDownload(
+  internal suspend fun runDownload(
     entity: DownloadItemEntity,
     onUpdate: (ActiveSnapshot) -> Unit,
   ) {
     val id = entity.id
-    cancelledIds.remove(id)
-    dao.update(entity.copy(status = AppDownloadStatus.RUNNING.name))
+    // Claim the row only while it is still queued: a Cancel that won the race leaves it CANCELLED and it is skipped.
+    // The cancel flag is not cleared here, so a Cancel tapped after the claim is still seen; retry() clears it.
+    if (dao.transition(id, AppDownloadStatus.QUEUED.name, AppDownloadStatus.RUNNING.name) == 0) return
 
     val directory = File(entity.dirPath)
     val finalFile = File(directory, entity.fileName)
@@ -182,6 +240,7 @@ class AppDownloadManager(
     val result =
       runCatching {
         if (!directory.exists()) directory.mkdirs()
+        if (entity.source == DownloadSources.TORRENT) return@runCatching downloadTorrent(entity, partFile, finalFile, onUpdate)
         var resumeFrom = if (partFile.isFile) partFile.length() else 0L
 
         val requestBuilder = Request.Builder().url(entity.url).get()
@@ -244,7 +303,7 @@ class AppDownloadManager(
             }
           }
 
-          check(partFile.renameTo(finalFile)) { "Could not finalize file in download folder" }
+          finalizeWithoutReplacing(partFile, finalFile) { context.getString(R.string.downloads_name_taken, finalFile.name) }
           totalBytes.takeIf { it > 0 } ?: finalFile.length()
         }
       }
@@ -283,6 +342,37 @@ class AppDownloadManager(
         }
       }
     cancelledIds.remove(id)
+  }
+
+  /** A torrent row: its own short-lived engine, never the playback one, and no resume (the swarm is asked again). */
+  private suspend fun downloadTorrent(
+    entity: DownloadItemEntity,
+    partFile: File,
+    finalFile: File,
+    onUpdate: (ActiveSnapshot) -> Unit,
+  ): Long {
+    val fileIndex = torrentFileIndex(entity.sourceUrl) ?: error("Invalid torrent download")
+    val engine = com.quantummpv.app.domain.torrent.TorrentStreamingEngine(context)
+    try {
+      val total =
+        engine.downloadFile(entity.url, fileIndex, partFile, isCancelled = { entity.id in cancelledIds }) { done, size, speed ->
+          if (entity.id in cancelledIds) throw CancelledDownloadException()
+          val progress = if (size > 0) ((done * 100) / size).toInt().coerceIn(0, 100) else 0
+          val snapshot = ActiveSnapshot(entity.id, entity.title.ifBlank { entity.fileName }, progress, done, size, speed)
+          _activeSnapshot.value = snapshot
+          onUpdate(snapshot)
+          dao.findById(entity.id)?.let { dao.update(it.copy(progress = progress, totalBytes = size)) }
+        }
+      if (entity.id in cancelledIds) throw CancelledDownloadException()
+      finalizeWithoutReplacing(partFile, finalFile) { context.getString(R.string.downloads_name_taken, finalFile.name) }
+      return total
+    } catch (error: Throwable) {
+      // A torrent download restarts rather than resumes, so a partial copy is only wasted space.
+      partFile.delete()
+      throw error
+    } finally {
+      engine.shutdown()
+    }
   }
 
   /**
@@ -338,19 +428,20 @@ class AppDownloadManager(
   }
 
   fun cancel(id: Long) {
+    // Flag first: if the worker claims the row before the update below, it still sees the cancel.
     cancelledIds.add(id)
     scope.launch {
-      val entity = dao.findById(id) ?: return@launch
-      // The worker handles rows it is streaming; queued rows are finalized here.
-      if (entity.status == AppDownloadStatus.QUEUED.name) {
-        dao.update(entity.copy(status = AppDownloadStatus.CANCELLED.name))
-      }
+      // A queued row is cancelled here in one statement; a running one is stopped by the worker through the flag.
+      if (dao.transition(id, AppDownloadStatus.QUEUED.name, AppDownloadStatus.CANCELLED.name) == 1) cancelledIds.remove(id)
     }
   }
 
   fun retry(id: Long) {
     scope.launch {
       val entity = dao.findById(id) ?: return@launch
+      if (entity.status == AppDownloadStatus.RUNNING.name) return@launch
+      // A Cancel of a row that had already ended leaves its flag; the new attempt must not inherit it.
+      cancelledIds.remove(id)
       dao.update(
         entity.copy(
           status = AppDownloadStatus.QUEUED.name,
@@ -403,6 +494,63 @@ class AppDownloadManager(
       val ext = path.substringAfterLast('.', "").lowercase()
       return if (ext in SUBTITLE_EXTENSIONS) ext else "srt"
     }
+
+    /**
+     * Moves a finished `.part` file to [finalFile] without ever replacing another file. `renameTo` replaces silently,
+     * so the name is first reserved with an exclusive create; an empty file of that name is taken as our own reservation
+     * left by a killed process (replacing an empty file loses nothing).
+     */
+    internal fun finalizeWithoutReplacing(
+      partFile: File,
+      finalFile: File,
+      nameTaken: () -> String,
+    ) {
+      val reserved = finalFile.createNewFile() || (finalFile.isFile && finalFile.length() == 0L)
+      check(reserved, nameTaken)
+      if (!partFile.renameTo(finalFile)) {
+        finalFile.delete()
+        error("Could not finalize file in download folder")
+      }
+    }
+
+    /** `torrent:<info hash>:<file index>`, the identity of one torrent file in the registry; null for a non-torrent source. */
+    fun torrentDownloadKey(
+      source: String,
+      fileIndex: Int,
+    ): String? =
+      com.quantummpv.app.domain.torrent
+        .canonicalInfoHash(source)
+        ?.takeIf { fileIndex >= 0 }
+        ?.let { "torrent:${it.lowercase()}:$fileIndex" }
+
+    /**
+     * Where one torrent file goes: a folder per torrent (title and the first 8 hash digits), the file's own folders inside
+     * it, each name sanitised. [taken] says a candidate is in use; then " (2)", " (3)"... is tried before the extension.
+     */
+    internal fun torrentDestination(
+      root: File,
+      title: String,
+      key: String,
+      filePath: String,
+      taken: (File) -> Boolean,
+    ): Pair<File, String> {
+      val hash = key.removePrefix("torrent:").substringBefore(':').take(8)
+      val segments = filePath.replace('\\', '/').split('/').filter { it.isNotBlank() && it != "." && it != ".." }.map(DownloadLocations::sanitizeName)
+      var directory = File(File(root, "Torrents"), DownloadLocations.sanitizeName("${title.take(80)} [$hash]"))
+      segments.dropLast(1).forEach { directory = File(directory, it) }
+      val name = segments.lastOrNull() ?: "download"
+      val base = name.substringBeforeLast('.', name)
+      val extension = name.substringAfterLast('.', "").let { if (it.isEmpty() || it == name) "" else ".$it" }
+      val chosen = (1..999).asSequence().map { if (it == 1) name else "$base ($it)$extension" }.firstOrNull { !taken(File(directory, it)) } ?: error("No free file name")
+      return directory to chosen
+    }
+
+    fun torrentFileIndex(key: String?): Int? =
+      key
+        ?.takeIf { it.startsWith("torrent:") }
+        ?.substringAfterLast(':')
+        ?.toIntOrNull()
+        ?.takeIf { it >= 0 }
 
     /** Headers are stored one per line as `name: value` in the registry row. */
     fun encodeHeaders(headers: Map<String, String>): String? =

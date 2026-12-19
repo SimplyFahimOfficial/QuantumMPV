@@ -12,12 +12,12 @@ package com.quantummpv.app.ui.player.controls.components.sheets
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalIconButton
@@ -35,8 +35,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.quantummpv.app.R
 import com.quantummpv.app.preferences.PlayerPreferences
@@ -47,6 +51,7 @@ import com.quantummpv.app.ui.components.IconSwitch
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
 import com.quantummpv.app.ui.player.PlaybackSession
+import com.quantummpv.app.ui.player.controls.components.tvFocusHighlight
 import com.quantummpv.app.ui.theme.spacing
 import org.koin.compose.koinInject
 
@@ -129,6 +134,15 @@ private fun ZoomVideoSheet(
         .padding(vertical = 8.dp),
       verticalArrangement = Arrangement.spacedBy(16.dp),
   ) {
+    // Large readout, as in the speed sheet (mpvRx 979187fb).
+    Text(
+      text = "%.2fx".format(zoom),
+      modifier = Modifier.fillMaxWidth(),
+      style = MaterialTheme.typography.headlineMedium,
+      fontWeight = FontWeight.Bold,
+      textAlign = TextAlign.Center,
+    )
+
     // Zoom slider with +/- buttons
     Row(
       modifier =
@@ -158,7 +172,7 @@ private fun ZoomVideoSheet(
       SliderItem(
         label = stringResource(id = R.string.player_sheets_zoom_slider_label),
         value = zoom,
-        valueText = "%.2fx".format(zoom),
+        valueText = "",
         onChange = onZoomChange,
         max = 3f,
         min = -1f,
@@ -197,18 +211,24 @@ private fun ZoomVideoSheet(
           .padding(horizontal = MaterialTheme.spacing.medium),
       verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small),
     ) {
-      // Pan & Zoom toggle
+      // Pan & Zoom: the whole row is one switch target with the switch trailing (mpvRx 979187fb).
       Row(
+        modifier =
+          Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(MaterialTheme.shapes.medium)
+            .toggleable(
+              value = panAndZoomEnabled,
+              enabled = panControlEnabled,
+              role = Role.Switch,
+              onValueChange = onPanAndZoomToggle,
+            ).tvFocusHighlight(MaterialTheme.shapes.medium, enabled = panControlEnabled)
+            .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        IconSwitch(
-          checked = panAndZoomEnabled,
-          onCheckedChange = onPanAndZoomToggle,
-          modifier = Modifier.scale(0.8f),
-          enabled = panControlEnabled,
-        )
-        Spacer(modifier = Modifier.width(8.dp))
         Text(
+          modifier = Modifier.weight(1f),
           text =
             androidx.compose.ui.res
               .stringResource(com.quantummpv.app.R.string.ui_pan_zoom),
@@ -221,6 +241,12 @@ private fun ZoomVideoSheet(
             } else {
               MaterialTheme.colorScheme.onSurfaceVariant
             },
+        )
+        IconSwitch(
+          checked = panAndZoomEnabled,
+          onCheckedChange = null,
+          modifier = Modifier.scale(0.8f),
+          enabled = panControlEnabled,
         )
       }
 

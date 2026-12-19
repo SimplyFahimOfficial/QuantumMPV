@@ -49,8 +49,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -116,6 +114,8 @@ import com.quantummpv.app.ui.utils.LocalBackStack
 import com.quantummpv.app.ui.utils.navigateTo
 import com.quantummpv.app.ui.utils.rememberTabNavigation
 import org.koin.compose.koinInject
+import com.quantummpv.app.presentation.components.AppDropdownMenu as DropdownMenu
+import com.quantummpv.app.presentation.components.AppDropdownMenuItem as DropdownMenuItem
 import com.quantummpv.app.ui.utils.NavigationBackHandler as BackHandler
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -502,7 +502,8 @@ fun JellyfinContent(
                       expanded = isSourceDropdownOpen,
                       onDismissRequest = { isSourceDropdownOpen = false },
                     ) {
-                      DropdownMenuItem(
+                      val sourceCount = if (navidromeServers.isNotEmpty()) 3 else 2
+                      DropdownMenuItem(index = 0, itemCount = sourceCount,
                         text = {
                           Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -530,7 +531,7 @@ fun JellyfinContent(
                         },
                       )
 
-                      DropdownMenuItem(
+                      DropdownMenuItem(index = 1, itemCount = sourceCount,
                         text = {
                           Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -564,7 +565,7 @@ fun JellyfinContent(
                       )
 
                       if (navidromeServers.isNotEmpty()) {
-                        DropdownMenuItem(
+                        DropdownMenuItem(index = 2, itemCount = sourceCount,
                           text = {
                             Row(
                               verticalAlignment = Alignment.CenterVertically,
@@ -600,7 +601,7 @@ fun JellyfinContent(
 
                       HorizontalDivider()
 
-                      DropdownMenuItem(
+                      DropdownMenuItem(index = 0, itemCount = 1,
                         text = { Text(stringResource(R.string.pref_media_servers_title)) },
                         leadingIcon = {
                           Icon(Icons.RoundedFilled.Settings, contentDescription = null)
@@ -858,6 +859,35 @@ fun JellyfinContent(
                           onItemClick = { item -> viewModel.openDetail(item) },
                           onItemLongClick = { item -> viewModel.playItem(context, item) },
                         )
+                      }
+                    }
+
+                    // Studios: tap one for its movies and series across libraries (mpvRx c2f14860).
+                    if (uiState.studios.isNotEmpty()) {
+                      item {
+                        JellyfinHorizontalSection(
+                          title = "Studios",
+                          subtitle = "Browse by studio",
+                          items = uiState.studios,
+                          server = server,
+                          onItemClick = { studio -> viewModel.openStudio(studio) },
+                          onItemLongClick = { studio -> viewModel.openStudio(studio) },
+                        )
+                      }
+                    }
+
+                    uiState.spotlightGenre?.let { genre ->
+                      if (uiState.spotlightItems.isNotEmpty()) {
+                        item {
+                          JellyfinHorizontalSection(
+                            title = stringResource(R.string.jellyfin_spotlight_title, genre),
+                            subtitle = stringResource(R.string.jellyfin_spotlight_subtitle, genre),
+                            items = uiState.spotlightItems,
+                            server = server,
+                            onItemClick = { item -> viewModel.openDetail(item) },
+                            onItemLongClick = { item -> viewModel.playItem(context, item) },
+                          )
+                        }
                       }
                     }
 
@@ -1376,8 +1406,22 @@ fun JellyfinContent(
       onDownload = { itemToDownload -> viewModel.downloadItem(itemToDownload) },
       onDownloadSeason = { viewModel.downloadSelectedSeason() },
       onDownloadSeries = { viewModel.downloadWholeSeries() },
+      onPersonClick = { person -> viewModel.openPerson(person) },
       downloadedItemIds = downloadedItemIds,
       activeDownloadItemIds = activeDownloadItemIds,
+    )
+
+    JellyfinPersonSheet(
+      person = uiState.personDetail,
+      server = server,
+      overview = uiState.personOverview,
+      media = uiState.personMedia,
+      isLoading = uiState.isPersonLoading,
+      onDismiss = { viewModel.closePerson() },
+      onItemClick = { item ->
+        viewModel.closePerson()
+        viewModel.openDetail(item)
+      },
     )
   }
 

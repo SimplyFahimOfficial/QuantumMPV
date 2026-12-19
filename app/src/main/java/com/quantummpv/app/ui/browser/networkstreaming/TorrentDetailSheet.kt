@@ -9,10 +9,6 @@
 
 package com.quantummpv.app.ui.browser.networkstreaming
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -413,10 +409,8 @@ fun TorrentDetailSheet(
             // Copy Magnet Action
             FilledTonalIconButton(
               onClick = {
-                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                val clip = ClipData.newPlainText("Magnet URI", group.canonicalSourceUri)
-                clipboard.setPrimaryClip(clip)
-                Toast.makeText(context, "Magnet URL copied to clipboard", Toast.LENGTH_SHORT).show()
+                com.quantummpv.app.utils.clipboard.SafeClipboard
+                  .copyPlainText(context, "Magnet URI", group.canonicalSourceUri)
               },
               modifier = Modifier.size(48.dp),
               shape = RoundedCornerShape(14.dp),

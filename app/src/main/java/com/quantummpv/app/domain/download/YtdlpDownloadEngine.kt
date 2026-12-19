@@ -274,6 +274,7 @@ class YtdlpDownloadEngine(
         preferences.cookiesFile.get().takeIf(String::isNotBlank)
           ?.let(::File)
           ?.takeIf(File::isFile)
+          ?: com.quantummpv.app.ui.player.ytdlp.YtdlpCookies.imported(context)
           ?: AndroidCookieJar.playbackCookieFile(context).takeIf(File::isFile)
       cookiesFile?.let { file ->
         add("--cookies")

@@ -21,7 +21,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontStyle
@@ -42,14 +42,9 @@ fun ChaptersSheet(
   onDismissRequest: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val listState = rememberLazyListState()
-
-  LaunchedEffect(currentChapter, chapters) {
-    val index = if (currentChapter != null) chapters.indexOf(currentChapter) else -1
-    if (index >= 0) {
-      listState.scrollToItem(index)
-    }
-  }
+  // Playback moves the highlight, not the scroll position of an open sheet (mpvRx 4f825937).
+  val initialChapterIndex = remember { currentChapter?.let(chapters::indexOf)?.coerceAtLeast(0) ?: 0 }
+  val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialChapterIndex)
 
   PlayerSheet(onDismissRequest) {
     Column(

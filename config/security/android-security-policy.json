@@ -12,10 +12,13 @@
     ".ui.mediainfo.MediaInfoActivityAlias": "SEND/VIEW entry point for MediaInfoActivity.",
     "androidx.mediarouter.media.MediaTransferReceiver": "AndroidX MediaRouter library component required for Cast output switching.",
     "androidx.media.session.MediaButtonReceiver": "AndroidX media button receiver (MEDIA_BUTTON).",
+    ".ui.widget.MediaWidgetProvider": "Home-screen playback widget (APPWIDGET_UPDATE, sent only by the system). It reads no extras; its buttons are immutable PendingIntents to the non-exported playback service.",
     ".utils.media.MediaScanReceiver": "Listens for system media-scanner broadcasts; the only effect is a library refresh."
   },
   "permissions": {
     "android.permission.INTERNET": "Network playback, network shares, subtitle search, updater.",
+    "android.permission.ACCESS_NETWORK_STATE": "Normal permission, no prompt. Lets the DLNA scan (started by the user) bind to each Wi-Fi or Ethernet network instead of only the default route.",
+    "android.permission.SYSTEM_ALERT_WINDOW": "Opt-in floating lyrics (off by default). The user grants Display over other apps in system settings; the window is not touchable or focusable, so it cannot intercept input. Used by ui/player/floating/FloatingLyrics.kt.",
     "android.permission.READ_EXTERNAL_STORAGE": "Local media library on Android 12L and lower (maxSdkVersion 32).",
     "android.permission.READ_MEDIA_VIDEO": "Local video library on Android 13+.",
     "android.permission.READ_MEDIA_AUDIO": "Local audio library on Android 13+.",

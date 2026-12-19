@@ -72,6 +72,9 @@ object TreeViewScanner {
     var hasDirectSubfolders: Boolean = false,
     var isFlattened: Boolean = false,
     var recursiveVideoCount: Int = 0,
+    // Pictures and ZIPs (when shown): they keep a folder in the tree without counting as media.
+    var directExtraCount: Int = 0,
+    var recursiveExtraCount: Int = 0,
     var recursiveSize: Long = 0L,
     var recursiveDuration: Long = 0L,
     var recursiveLastModified: Long = 0L,
@@ -204,7 +207,7 @@ object TreeViewScanner {
         0
       }
 
-    return "${options.cacheKey}|new=$showNewLabels|days=$thresholdDays|played=$playedTitlesHash"
+    return "${options.treeCacheKey}|new=$showNewLabels|days=$thresholdDays|played=$playedTitlesHash"
   }
 
   private suspend fun buildTreeViewData(
@@ -238,6 +241,7 @@ object TreeViewScanner {
           options,
         )
       }
+      if (options.includeImages || options.includeZipArchives) scanExtrasMediaStore(context, allFolders, noMediaPathFilter, options)
       scanFileSystemRoots(
         context = context,
         folders = allFolders,
@@ -250,7 +254,7 @@ object TreeViewScanner {
       buildParentHierarchy(allFolders)
       markFlattenedFolders(allFolders, storageRootKeys)
 
-      allFolders.entries.removeIf { it.value.recursiveVideoCount <= 0 && !it.value.isFlattened }
+      allFolders.entries.removeIf { it.value.recursiveVideoCount <= 0 && it.value.recursiveExtraCount <= 0 && !it.value.isFlattened }
       allFolders
     }
 
@@ -321,6 +325,40 @@ object TreeViewScanner {
         }
     } catch (e: Exception) {
       Log.e(TAG, "MediaStore scan error", e)
+    }
+  }
+
+  /**
+   * Pictures (MediaStore.Images) and ZIPs (MediaStore.Files, which lists them with all-files access) per folder, so
+   * folders holding only those stay in the tree without walking storage. A filesystem walk, when one runs for other
+   * reasons, recounts the folders it visits.
+   */
+  private fun scanExtrasMediaStore(
+    context: Context,
+    folders: MutableMap<String, FolderNode>,
+    noMediaPathFilter: NoMediaPathFilter,
+    options: MediaScanOptions,
+  ) {
+    fun count(
+      uri: android.net.Uri,
+      selection: String?,
+      args: Array<String>?,
+    ) = runCatching {
+      context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DATA), selection, args, null)?.use { cursor ->
+        val data = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATA)
+        while (cursor.moveToNext()) {
+          val file = File(cursor.getString(data) ?: continue)
+          val parent = file.parentFile ?: continue
+          if (!options.isBrowsableExtra(file) || FileFilterUtils.shouldSkipFolder(parent, options, noMediaPathFilter)) continue
+          val folderPath = normalizeStoragePath(file.parent) ?: continue
+          val folderKey = storagePathKey(folderPath) ?: continue
+          folders.getOrPut(folderKey) { FolderNode(path = folderPath, name = leafStorageName(folderPath)) }.directExtraCount++
+        }
+      }
+    }.onFailure { Log.w(TAG, "MediaStore extras scan failed", it) }
+    if (options.includeImages) count(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, null, null)
+    if (options.includeZipArchives) {
+      count(MediaStore.Files.getContentUri("external"), "${MediaStore.MediaColumns.DATA} LIKE ?", arrayOf("%.zip"))
     }
   }
 
@@ -505,6 +543,7 @@ object TreeViewScanner {
     try {
       val files = directory.listFiles() ?: return
       val mediaFiles = mutableListOf<File>()
+      var extraCount = 0
       val subdirectories = mutableListOf<File>()
 
       for (file in files) {
@@ -526,6 +565,8 @@ object TreeViewScanner {
                 if (!isAudio || options.includesAudioDuration(duration)) {
                   mediaFiles.add(file)
                 }
+              } else if (options.isBrowsableExtra(file)) {
+                extraCount++
               }
             }
           }
@@ -536,7 +577,10 @@ object TreeViewScanner {
       val folderPath = normalizeStoragePath(directory.absolutePath) ?: return
       val folderKey = storagePathKey(folderPath) ?: return
 
-      if (mediaFiles.isNotEmpty()) {
+      // The walk is fresher than MediaStore's extras count: a folder it visits keeps only the extras it finds, so a
+      // deleted picture or ZIP that MediaStore still lists does not keep an empty folder in the tree.
+      if (mediaFiles.isEmpty() && extraCount == 0) folders[folderKey]?.directExtraCount = 0
+      if (mediaFiles.isNotEmpty() || extraCount > 0) {
         val existingNode = folders[folderKey]
         val directNewCount =
           if (newBadgeConfig.enabled) {
@@ -563,8 +607,10 @@ object TreeViewScanner {
               directLastModified = (mediaFiles.maxOfOrNull { it.lastModified() } ?: 0L) / 1000L,
               directNewCount = directNewCount,
               hasDirectSubfolders = subdirectories.isNotEmpty(),
+              directExtraCount = extraCount,
             )
         } else {
+          existingNode.directExtraCount = extraCount
           existingNode.path = choosePreferredStoragePath(existingNode.path, folderPath)
           existingNode.name = leafStorageName(existingNode.path)
           existingNode.hasDirectSubfolders = existingNode.hasDirectSubfolders || subdirectories.isNotEmpty()
@@ -612,6 +658,7 @@ object TreeViewScanner {
       node.recursiveDuration = node.directDuration
       node.recursiveLastModified = node.directLastModified
       node.recursiveNewCount = node.directNewCount
+      node.recursiveExtraCount = node.directExtraCount
     }
 
     val sortedPaths =
@@ -634,6 +681,7 @@ object TreeViewScanner {
       parentData.recursiveLastModified =
         maxOf(parentData.recursiveLastModified, childData.recursiveLastModified)
       parentData.recursiveNewCount += childData.recursiveNewCount
+      parentData.recursiveExtraCount += childData.recursiveExtraCount
       parentData.hasDirectSubfolders = true
     }
   }
@@ -650,13 +698,13 @@ object TreeViewScanner {
 
     for (pathKey in sortedPaths) {
       val node = folders[pathKey] ?: continue
-      if (node.directVideoCount > 0) {
+      if (node.directVideoCount > 0 || node.directExtraCount > 0) {
         continue
       }
 
       val childrenWithMedia =
         getDirectChildren(node.path, folders)
-          .filter { it.recursiveVideoCount > 0 }
+          .filter { it.recursiveVideoCount > 0 || it.recursiveExtraCount > 0 }
 
       if (childrenWithMedia.size == 1 && pathKey !in storageRootKeys) {
         node.isFlattened = true

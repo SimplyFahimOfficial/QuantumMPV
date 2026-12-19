@@ -52,6 +52,9 @@ enum class PlayerButton(
   TIME_NETWORK(Icons.RoundedFilled.AccessTime),
   EQUALIZER(Icons.RoundedFilled.Equalizer),
   SCOPES(Icons.RoundedFilled.Mystery),
+
+  /** Shows the current file in the music player (mpvRx 38333856, 774b9eb7). Not in any default layout. */
+  SWITCH_PLAYER_LAYOUT(Icons.RoundedFilled.QueueMusic),
   NONE(Icons.RoundedFilled.Bookmarks),
 }
 
@@ -102,5 +105,6 @@ fun getPlayerButtonLabel(button: PlayerButton): String =
     PlayerButton.TIME_NETWORK -> stringResource(R.string.btn_label_time_network)
     PlayerButton.EQUALIZER -> stringResource(R.string.btn_label_equalizer)
     PlayerButton.SCOPES -> stringResource(R.string.btn_label_scopes)
+    PlayerButton.SWITCH_PLAYER_LAYOUT -> stringResource(R.string.player_switch_to_audio)
     PlayerButton.NONE -> stringResource(R.string.btn_label_none)
   }

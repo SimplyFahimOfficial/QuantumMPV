@@ -48,6 +48,9 @@ enum class NetworkProtocol(
   FTP("FTP", 21),
   WEBDAV("WebDAV", 80),
   SFTP("SFTP", 22),
+
+  /** UPnP/DLNA media server; [NetworkConnection.path] is its device description document. */
+  DLNA("DLNA", 80),
 }
 
 /**

@@ -21,11 +21,13 @@ internal class ParticleVisualizerView(
   palette: VisualizerPalette,
   reducedMotion: Boolean = false,
 ) : GLSurfaceView(context), PaletteConsumer {
+  private val interaction = VisualizerInteraction()
   private val renderer = ParticleFeedbackRenderer(
     context.applicationContext,
     features,
     palette,
     reducedMotion,
+    interaction,
   )
 
   init {
@@ -50,21 +52,29 @@ internal class ParticleVisualizerView(
 
   override fun onTouchEvent(event: MotionEvent): Boolean {
     when (event.actionMasked) {
-      MotionEvent.ACTION_DOWN -> {
+      MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
         parent?.requestDisallowInterceptTouchEvent(true)
+        interaction.update(event.x / width.coerceAtLeast(1), event.y / height.coerceAtLeast(1), active = true, pressed = true)
         return true
       }
       MotionEvent.ACTION_UP -> {
         parent?.requestDisallowInterceptTouchEvent(false)
+        interaction.release()
         performClick()
         return true
       }
       MotionEvent.ACTION_CANCEL -> {
         parent?.requestDisallowInterceptTouchEvent(false)
+        interaction.release()
         return true
       }
     }
     return super.onTouchEvent(event)
+  }
+
+  override fun onDetachedFromWindow() {
+    interaction.release()
+    super.onDetachedFromWindow()
   }
 
   override fun performClick(): Boolean {

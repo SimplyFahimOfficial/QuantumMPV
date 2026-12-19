@@ -78,6 +78,7 @@ vec4 spawn(vec2 fc, float t, float seed){
 
 uniform highp sampler2D uState;
 uniform float uTime, uDt, uSubBass, uBass, uLowMid, uMid, uHighMid, uTreble, uBeat, uEnergy, uFlux;
+uniform vec3 uPointer; // Aspect-correct position and smoothly released influence (mpvRx 51a0df5a).
 out vec4 o;
 
 void main(){
@@ -118,6 +119,12 @@ void main(){
   float r = length(p) + 1e-4;
   float beatForce = (uBeat * 1.4 + uFlux * 0.8);
   v += (p/r) * (beatForce * beatForce) * 0.032 * exp(-r * 2.5);
+
+  /* Follow input across the viewport; nearby particles curl gently around the pointer. */
+  vec2 toPointer = uPointer.xy - p;
+  float influence = exp(-dot(toPointer, toPointer) * 5.0) * uPointer.z;
+  vec2 tangent = vec2(-toPointer.y, toPointer.x);
+  v += toPointer * (0.003 * uPointer.z) + (toPointer * 0.026 + tangent * 0.018) * influence;
 
   float sp = 0.55 + 0.95*fract(seed*5.19);
   p += v * sp * (uDt*60.0);

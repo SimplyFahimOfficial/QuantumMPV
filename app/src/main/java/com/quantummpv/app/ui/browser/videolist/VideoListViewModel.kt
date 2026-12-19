@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -62,6 +63,25 @@ internal fun videoPlaybackIdentifiers(video: Video): Set<String> =
     PlaybackIdentity.forUri("file://${video.path}"),
   )
 
+/**
+ * How much of the video was played, or null without a known length. A ZIP entry is never probed, so its length comes
+ * from the saved position plus the time left (mpvRx 3912b3a5).
+ */
+internal fun playedFraction(
+  durationMs: Long,
+  state: PlaybackStateEntity,
+): Float? {
+  // A state saved without a known length records no time left; it says nothing about how much was played.
+  val totalSeconds =
+    when {
+      durationMs > 0 -> durationMs / 1000L
+      state.timeRemaining > 0 -> state.lastPosition.toLong() + state.timeRemaining.toLong()
+      else -> 0L
+    }
+  if (totalSeconds <= 0L) return null
+  return ((totalSeconds - state.timeRemaining.toLong()).toFloat() / totalSeconds.toFloat()).coerceIn(0f, 1f)
+}
+
 internal fun buildVideoWithPlaybackInfo(
   video: Video,
   playbackState: PlaybackStateEntity?,
@@ -69,14 +89,7 @@ internal fun buildVideoWithPlaybackInfo(
   newLabelDays: Int,
   watchedThreshold: Int,
 ): VideoWithPlaybackInfo {
-  val durationSeconds = video.duration / 1000L
-  val progressValue =
-    if (playbackState != null && durationSeconds > 0L) {
-      val watchedSeconds = durationSeconds - playbackState.timeRemaining.toLong()
-      (watchedSeconds.toFloat() / durationSeconds.toFloat()).coerceIn(0f, 1f)
-    } else {
-      null
-    }
+  val progressValue = playbackState?.let { playedFraction(video.duration, it) }
   val isWatched =
     playbackState?.hasBeenWatched == true ||
       (watchedThreshold > 0 && progressValue != null && progressValue >= watchedThreshold / 100f)
@@ -134,28 +147,10 @@ class VideoListViewModel(
   private val _videosWereDeletedOrMoved = MutableStateFlow(false)
   val videosWereDeletedOrMoved: StateFlow<Boolean> = _videosWereDeletedOrMoved.asStateFlow()
 
+  // Follows both the listing and history, so the marker appears once the folder has loaded (mpvRx 49b7cb50).
   val lastPlayedInFolderPath: StateFlow<String?> =
-    recentlyPlayedRepository
-      .observeRecentlyPlayed(limit = 100)
-      .map { recentlyPlayedList ->
-        val folderPath =
-          _videos.value
-            .firstOrNull()
-            ?.path
-            ?.let { File(it).parent }
-        if (folderPath != null) {
-          recentlyPlayedList
-            .firstOrNull { entity ->
-              try {
-                File(entity.filePath).parent == folderPath
-              } catch (_: Exception) {
-                false
-              }
-            }?.filePath
-        } else {
-          null
-        }
-      }.distinctUntilChanged()
+    combine(_videos, recentlyPlayedRepository.observeRecentlyPlayed(limit = 100), ::lastPlayedInFolder)
+      .distinctUntilChanged()
       .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
   // Track previous video count to detect if folder became empty
@@ -498,4 +493,13 @@ class VideoListViewModel(
         VideoListViewModel(application, bucketId, includeAudio) as T
     }
   }
+}
+
+/** The most recent history entry in the listed folder, or null before the folder has loaded. */
+internal fun lastPlayedInFolder(
+  videos: List<Video>,
+  history: List<com.quantummpv.app.database.entities.RecentlyPlayedEntity>,
+): String? {
+  val folderPath = videos.firstOrNull()?.path?.let { File(it).parent } ?: return null
+  return history.firstOrNull { File(it.filePath).parent == folderPath }?.filePath
 }

@@ -14,7 +14,7 @@ import org.robolectric.RuntimeEnvironment
 
 @RunWith(RobolectricTestRunner::class)
 class LyricsEditKeyTest {
-  private val repository = LyricsRepository(RuntimeEnvironment.getApplication(), mockk<LrcLibApiService>(relaxed = true))
+  private val repository = LyricsRepository(RuntimeEnvironment.getApplication(), mockk<LrcLibApiService>(relaxed = true), mockk(relaxed = true), mockk(relaxed = true))
 
   @Test
   fun editsStayWithTheirSourceEvenWhenTheRuntimePathIsReused() = runBlocking {

@@ -335,6 +335,7 @@ fun VideoSortDialog(
   val showFramerateInResolution by browserPreferences.showFramerateInResolution.collectAsState()
   val showCodecSupportIndicator by browserPreferences.showCodecSupportIndicator.collectAsState()
   val showProgressBar by browserPreferences.showProgressBar.collectAsState()
+  val grayscaleWatched by browserPreferences.grayscaleWatchedThumbnails.collectAsState()
   val showDateChip by browserPreferences.showDateChip.collectAsState()
   val showSubtitleIndicator by browserPreferences.showSubtitleIndicator.collectAsState()
   val showExtensionField by browserPreferences.showExtensionField.collectAsState()
@@ -590,6 +591,13 @@ fun VideoSortDialog(
             onCheckedChange = { browserPreferences.showProgressBar.set(it) },
           ),
         )
+        add(
+          VisibilityToggle(
+            label = "Grey Watched Thumbnails",
+            checked = grayscaleWatched,
+            onCheckedChange = { browserPreferences.grayscaleWatchedThumbnails.set(it) },
+          ),
+        )
         if (mediaLayoutMode == MediaLayoutMode.GRID) {
           add(
             VisibilityToggle(
@@ -643,6 +651,9 @@ fun FileSystemSortDialog(
   val showFramerateInResolution by browserPreferences.showFramerateInResolution.collectAsState()
   val showCodecSupportIndicator by browserPreferences.showCodecSupportIndicator.collectAsState()
   val showProgressBar by browserPreferences.showProgressBar.collectAsState()
+  val grayscaleWatched by browserPreferences.grayscaleWatchedThumbnails.collectAsState()
+  val showZipArchives by browserPreferences.showZipArchives.collectAsState()
+  val showImages by browserPreferences.showImages.collectAsState()
   val showSubtitleIndicator by browserPreferences.showSubtitleIndicator.collectAsState()
   val showExtensionField by browserPreferences.showExtensionField.collectAsState()
   val showDurationField by browserPreferences.showDurationField.collectAsState()
@@ -884,6 +895,27 @@ fun FileSystemSortDialog(
             label = "Progress Bar",
             checked = showProgressBar,
             onCheckedChange = { browserPreferences.showProgressBar.set(it) },
+          ),
+        )
+        add(
+          VisibilityToggle(
+            label = "Grey Watched Thumbnails",
+            checked = grayscaleWatched,
+            onCheckedChange = { browserPreferences.grayscaleWatchedThumbnails.set(it) },
+          ),
+        )
+        add(
+          VisibilityToggle(
+            label = "ZIP Archives",
+            checked = showZipArchives,
+            onCheckedChange = { browserPreferences.showZipArchives.set(it) },
+          ),
+        )
+        add(
+          VisibilityToggle(
+            label = "Images",
+            checked = showImages,
+            onCheckedChange = { browserPreferences.showImages.set(it) },
           ),
         )
         if (mediaLayoutMode == MediaLayoutMode.GRID) {

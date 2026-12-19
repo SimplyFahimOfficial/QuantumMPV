@@ -114,6 +114,8 @@ internal fun RecentVideoCard(
   progress: Float?,
   onClick: () -> Unit,
   onLongClick: () -> Unit,
+  /** Watched items lose their colour like on the screens the shelf opens (mpvRx d909e459). */
+  greyed: Boolean = false,
 ) {
   val thumbnailRepository = koinInject<ThumbnailRepository>()
   val density = LocalDensity.current
@@ -129,7 +131,7 @@ internal fun RecentVideoCard(
   }
 
   ShelfCard(title = video.displayName, onClick = onClick, onLongClick = onLongClick, isAudio = isAudio) {
-    RecentVideoFrame(thumbnail, isAudio, video.durationFormatted, progress)
+    RecentVideoFrame(thumbnail, isAudio, video.durationFormatted, progress, greyed)
   }
 }
 
@@ -139,9 +141,10 @@ private fun BoxScope.RecentVideoFrame(
   isAudio: Boolean,
   duration: String,
   progress: Float?,
+  greyed: Boolean,
 ) {
   val presentation = recentVideoFramePresentation(thumbnail != null, isAudio, duration, progress)
-  RecentVideoArtwork(thumbnail, presentation.fallback)
+  RecentVideoArtwork(thumbnail, presentation.fallback, greyed)
   RecentVideoDuration(presentation.durationLabel)
   RecentVideoProgress(presentation.progress)
 }
@@ -174,9 +177,16 @@ internal fun recentVideoFramePresentation(
 private fun BoxScope.RecentVideoArtwork(
   thumbnail: Bitmap?,
   fallback: RecentMediaFallback?,
+  greyed: Boolean,
 ) {
   if (thumbnail != null) {
-    Image(thumbnail.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+    Image(
+      thumbnail.asImageBitmap(),
+      contentDescription = null,
+      contentScale = ContentScale.Crop,
+      modifier = Modifier.fillMaxSize(),
+      colorFilter = if (greyed) com.quantummpv.app.ui.browser.cards.WatchedThumbnailFilter else null,
+    )
   } else {
     Icon(
       if (fallback == RecentMediaFallback.AUDIO) Icons.RoundedFilled.Audiotrack else Icons.RoundedFilled.PlayArrow,

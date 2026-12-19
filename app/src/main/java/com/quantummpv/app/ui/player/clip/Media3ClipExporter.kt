@@ -14,6 +14,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.effect.Crop
+import androidx.media3.effect.OverlayEffect
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.DefaultDecoderFactory
@@ -55,6 +56,7 @@ internal object Media3ClipExporter {
     cropFrameWidth: Int,
     cropFrameHeight: Int,
     headers: Map<String, String>,
+    subtitles: List<ClipCue>?,
     onProgress: (Double) -> Unit,
   ): String? =
     withContext(Dispatchers.Main.immediate) {
@@ -76,7 +78,7 @@ internal object Media3ClipExporter {
 
         val editedMediaItem =
           EditedMediaItem.Builder(mediaItem)
-            .setEffects(buildEffects(crop, cropFrameWidth, cropFrameHeight))
+            .setEffects(buildEffects(crop, cropFrameWidth, cropFrameHeight, subtitles, (startSeconds * 1000).roundToLong()))
             .build()
 
         transformer.start(editedMediaItem, output)
@@ -165,10 +167,23 @@ internal object Media3ClipExporter {
     crop: ClipCrop?,
     frameWidth: Int,
     frameHeight: Int,
+    subtitles: List<ClipCue>?,
+    clipStartMs: Long,
   ): Effects {
-    crop ?: return Effects.EMPTY
+    // Drawn after the crop, so the subtitles sit inside the exported frame.
+    val subtitleEffect = subtitles?.let { listOf(OverlayEffect(listOf(ClipSubtitleOverlay(it, clipStartMs)))) }.orEmpty()
+    val cropEffect = cropEffect(crop, frameWidth, frameHeight)
+    return if (cropEffect == null && subtitleEffect.isEmpty()) Effects.EMPTY else Effects(emptyList(), listOfNotNull(cropEffect) + subtitleEffect)
+  }
+
+  private fun cropEffect(
+    crop: ClipCrop?,
+    frameWidth: Int,
+    frameHeight: Int,
+  ): Effect? {
+    crop ?: return null
     if (crop.width <= 0 || crop.height <= 0 || frameWidth <= 0 || frameHeight <= 0) {
-      return Effects.EMPTY
+      return null
     }
 
     // CropSelectionView reports coordinates in the same oriented frame the user sees. Media3
@@ -180,10 +195,8 @@ internal object Media3ClipExporter {
     val right = (-1f + 2f * (crop.x + crop.width) / width).coerceIn(-1f, 1f)
     val top = (1f - 2f * crop.y / height).coerceIn(-1f, 1f)
     val bottom = (1f - 2f * (crop.y + crop.height) / height).coerceIn(-1f, 1f)
-    if (right <= left || top <= bottom) return Effects.EMPTY
-
-    val videoEffects: List<Effect> = listOf(Crop(left, right, bottom, top))
-    return Effects(emptyList(), videoEffects)
+    if (right <= left || top <= bottom) return null
+    return Crop(left, right, bottom, top)
   }
 
   private fun toMediaUri(source: String): Uri {

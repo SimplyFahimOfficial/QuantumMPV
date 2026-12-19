@@ -10,8 +10,11 @@
 package com.quantummpv.app.utils.media
 
 import android.content.Context
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Process
 import android.util.LruCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -346,6 +349,9 @@ object MediaInfoOps {
 
       val result =
         runCatching {
+          // Background scans must not hand untrusted files to libmediainfo on 32-bit: its AAC/MP4
+          // parser can SIGSEGV there (mpvRx 9c9c089f). The framework parsers cover the browser chips.
+          if (!Process.is64Bit()) return@runCatching platformMetadata(context, uri)
           val contentResolver = context.contentResolver
           val pfd =
             contentResolver.openFileDescriptor(uri, "r")
@@ -450,9 +456,14 @@ object MediaInfoOps {
       result.getOrNull()?.let { metadata ->
         // Do not make a transient open/parse failure sticky. Successful metadata with at least one
         // useful field is safe to reuse for the remainder of this process.
+        // A framework probe that found no duration failed to parse; its size alone must not stick.
+        val parsed = Process.is64Bit() || metadata.durationMs > 0L
         if (
-          metadata.sizeBytes > 0L || metadata.durationMs > 0L || metadata.width > 0 ||
-          metadata.height > 0 || metadata.fps > 0f || metadata.hasEmbeddedSubtitles
+          parsed &&
+          (
+            metadata.sizeBytes > 0L || metadata.durationMs > 0L || metadata.width > 0 ||
+              metadata.height > 0 || metadata.fps > 0f || metadata.hasEmbeddedSubtitles
+          )
         ) {
           synchronized(basicMetadataCache) {
             basicMetadataCache.put(cacheKey, metadata)
@@ -483,6 +494,7 @@ object MediaInfoOps {
 
       val descriptor =
         runCatching {
+          if (!Process.is64Bit()) return@runCatching platformVideoCodec(context, uri)
           val pfd = context.contentResolver.openFileDescriptor(uri, "r")
             ?: return@runCatching VideoCodecDescriptor("UNKNOWN", "")
           val fd = pfd.detachFd()
@@ -504,6 +516,90 @@ object MediaInfoOps {
       }
       descriptor
     }
+
+  /** Framework MIME types, spelled the way libmediainfo names formats, for [VideoCodecSupportInspector]. */
+  private fun frameworkCodec(mime: String): VideoCodecDescriptor {
+    val format =
+      when (mime) {
+        "video/mpeg2" -> "MPEG Video"
+        "video/3gpp" -> "H.263"
+        "video/mp4v-es" -> "MPEG-4 Visual"
+        "video/x-vnd.on2.vp9" -> "VP9"
+        "video/x-vnd.on2.vp8" -> "VP8"
+        "video/dolby-vision" -> "DOLBY VISION"
+        else -> mime
+      }
+    return VideoCodecSupportInspector.descriptor(format, format)
+  }
+
+  private fun subtitleLabel(mime: String): String =
+    when {
+      "subrip" in mime || "srt" in mime -> "SRT"
+      "ssa" in mime || "ass" in mime -> "ASS"
+      "pgs" in mime || "hdmv" in mime -> "PGS"
+      "vtt" in mime -> "VTT"
+      "tx3g" in mime || "quicktime-text" in mime || mime == "text/3gpp-tt" -> "TX3G"
+      else -> "TEXT"
+    }
+
+  /** Framework-only probe: size, duration, resolution, frame rate, codec and subtitles without native MediaInfo. */
+  private fun platformMetadata(
+    context: Context,
+    uri: Uri,
+  ): VideoMetadata {
+    val base = extractRetrieverMetadata(context, uri) ?: VideoMetadata(0L, 0L, 0, 0, 0f, false)
+    val size = runCatching { context.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } }.getOrNull() ?: 0L
+    var result = base.copy(sizeBytes = size.coerceAtLeast(0L))
+    // An extractor failure fails the whole probe, so a result missing codec or subtitles is never cached.
+    run {
+      val extractor = MediaExtractor()
+      try {
+        extractor.setDataSource(context, uri, null)
+        val subtitles = linkedSetOf<String>()
+        for (index in 0 until extractor.trackCount) {
+          val format = extractor.getTrackFormat(index)
+          val mime = format.getString(MediaFormat.KEY_MIME).orEmpty().lowercase()
+          when {
+            mime.startsWith("video/") && result.videoCodecMimeType.isBlank() -> {
+              val codec = frameworkCodec(mime)
+              val rate = runCatching { format.getInteger(MediaFormat.KEY_FRAME_RATE).toFloat() }.getOrDefault(0f)
+              result =
+                result.copy(
+                  videoCodec = codec.label.takeIf { codec.mimeType.isNotBlank() }.orEmpty(),
+                  videoCodecMimeType = codec.mimeType,
+                  fps = result.fps.takeIf { it > 0f } ?: rate,
+                )
+            }
+            mime.startsWith("text/") || mime.startsWith("application/") &&
+              ("sub" in mime || "ssa" in mime || "pgs" in mime || "text" in mime) -> subtitles += subtitleLabel(mime)
+          }
+        }
+        if (subtitles.isNotEmpty()) {
+          result = result.copy(hasEmbeddedSubtitles = true, subtitleCodec = subtitles.joinToString(" "))
+        }
+      } finally {
+        extractor.release()
+      }
+    }
+    return result
+  }
+
+  private fun platformVideoCodec(
+    context: Context,
+    uri: Uri,
+  ): VideoCodecDescriptor =
+    runCatching {
+      val extractor = MediaExtractor()
+      try {
+        extractor.setDataSource(context, uri, null)
+        (0 until extractor.trackCount)
+          .map { extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME).orEmpty().lowercase() }
+          .firstOrNull { it.startsWith("video/") }
+          ?.let(::frameworkCodec)
+      } finally {
+        extractor.release()
+      }
+    }.getOrNull() ?: VideoCodecDescriptor("UNKNOWN", "")
 
   private fun extractRetrieverMetadata(
     context: Context,

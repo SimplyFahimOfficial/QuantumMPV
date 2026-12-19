@@ -55,14 +55,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -125,6 +127,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.palette.graphics.Palette
 import com.quantummpv.app.R
 import com.quantummpv.app.database.repository.PlaylistRepository
@@ -144,7 +147,9 @@ import com.quantummpv.app.ui.browser.dialogs.AddToPlaylistDialog
 import com.quantummpv.app.ui.browser.music.MatroskaAudioTagReader
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
+import com.quantummpv.app.ui.player.DeclaredPlaybackMediaKind
 import com.quantummpv.app.ui.player.Panels
+import com.quantummpv.app.ui.player.PlaybackQueueReducer
 import com.quantummpv.app.ui.player.PlaybackSession
 import com.quantummpv.app.ui.player.PlayerActivity
 import com.quantummpv.app.ui.player.PlayerViewModel
@@ -156,6 +161,7 @@ import com.quantummpv.app.ui.player.controls.components.MiniAudioVisualizer
 import com.quantummpv.app.ui.player.controls.components.SeekbarWithTimers
 import com.quantummpv.app.ui.player.controls.components.sheets.PlaylistItem
 import com.quantummpv.app.ui.player.controls.components.tvFocusHighlight
+import com.quantummpv.app.ui.player.declaredMediaKind
 import com.quantummpv.app.ui.player.resolveUri
 import com.quantummpv.app.ui.player.visualizer.AudioFeatures
 import com.quantummpv.app.ui.player.visualizer.AudioSpectrumAnalyzer
@@ -335,7 +341,7 @@ private fun rememberAudioPresentationMetadata(
 }
 
 @Composable
-private fun rememberAudioAlbumArt(
+internal fun rememberAudioAlbumArt(
   pathOrUri: String?,
   artworkUri: String? = null,
 ): Bitmap? = rememberAudioPresentationMetadata(pathOrUri, artworkUri)?.artwork
@@ -491,6 +497,7 @@ private fun AudioVisualizerViewport(
 @Composable
 private fun AudioSpectrumCaptureEffect(
   enabled: Boolean,
+  visualizerOn: Boolean,
   features: AudioFeatures,
 ) {
   val context = LocalContext.current
@@ -507,15 +514,28 @@ private fun AudioSpectrumCaptureEffect(
       hasRecordPermission = granted
     }
 
-  LaunchedEffect(enabled, hasRecordPermission) {
-    if (enabled && !hasRecordPermission) {
+  // Opening the player never asks. Only turning the visualizer on asks, once per tap; without the
+  // permission the visualizer stays still (mpvRx 18334573).
+  var visualizerWasOn by remember { mutableStateOf(visualizerOn) }
+  LaunchedEffect(visualizerOn) {
+    hasRecordPermission =
+      ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+    if (visualizerOn && !visualizerWasOn && !hasRecordPermission) {
       recordPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
+    visualizerWasOn = visualizerOn
   }
 
   // Nothing draws the spectrum while the player is in the background, so stop capturing (mpvRx 1ab3ef3d).
   val visible =
     LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.STARTED)
+  // A grant made in system settings applies on return, without asking again.
+  LaunchedEffect(visible) {
+    if (visible) {
+      hasRecordPermission =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+    }
+  }
 
   DisposableEffect(enabled, hasRecordPermission, features, visible) {
     val analyzer = if (enabled && hasRecordPermission && visible) AudioSpectrumAnalyzer(features) else null
@@ -585,6 +605,7 @@ fun AudioPlayerControls(
   onBackPress: () -> Unit,
   onOpenSheet: (Sheets) -> Unit,
   onOpenPanel: (Panels) -> Unit,
+  onSwitchToVideo: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val speedConfigOwned = isMpvOptionOwnedByConfig("speed")
@@ -599,9 +620,20 @@ fun AudioPlayerControls(
   val currentItem = playbackState.currentItem ?: queueState.currentItem
   val playlistItems by viewModel.playlistItems.collectAsState()
   val isAudioOnly by viewModel.isAudioOnly.collectAsState()
+  val switchedToAudio = viewModel.playerPresentation.collectAsState().value == true
+  // A video shown here stays a video for favourites and playlists; the layout does not change what it is.
+  val favouriteAsAudio =
+    when (currentItem?.declaredMediaKind()) {
+      DeclaredPlaybackMediaKind.AUDIO -> true
+      DeclaredPlaybackMediaKind.VIDEO -> false
+      // Undeclared media: mpv's track decision once it has one; until then the music layout itself
+      // is the audio evidence (extension or mpv), unless the user switched a video into it.
+      else -> isAudioOnly || !switchedToAudio
+    }
+  // A video the user switched to the music player stays in its own queue.
   val filteredPlaylist =
-    remember(playlistItems, isAudioOnly) {
-      if (isAudioOnly) playlistItems else playlistItems.filter { it.isAudio }
+    remember(playlistItems, isAudioOnly, switchedToAudio) {
+      if (isAudioOnly || switchedToAudio) playlistItems else playlistItems.filter { it.isAudio }
     }
 
   var showInPlaceLyrics by rememberSaveable { mutableStateOf(false) }
@@ -714,7 +746,13 @@ fun AudioPlayerControls(
       pathOrUri = mediaPath?.takeIf { it.isNotBlank() } ?: currentMediaSource,
       artworkUri = currentArtworkUri,
     )
-  val albumArtBitmap = currentAudioPresentation?.artwork
+  // Asked only once the file's own artwork is known to be missing, and only when the user turned it on.
+  val onlineCover =
+    rememberOnlineCover(
+      key = currentItem?.stableId,
+      missing = currentAudioPresentation != null && currentAudioPresentation.artwork == null,
+    )
+  val albumArtBitmap = currentAudioPresentation?.artwork ?: onlineCover
 
   fun cleanSongTitle(
     title: String,
@@ -804,12 +842,16 @@ fun AudioPlayerControls(
    val visualizerFeatures = rememberAudioVisualizerFeatures(isPlaying, volumeScale)
 
   // Hardware buttons, Bluetooth devices and system panels can change STREAM_MUSIC without
-  // going through the player's volume callbacks. Keep the visualizer's gain synchronized.
-  LaunchedEffect(viewModel, isPlaying) {
-    viewModel.syncCurrentVolumeState()
-    while (isPlaying && isActive) {
-      kotlinx.coroutines.delay(200L)
+  // going through the player's volume callbacks. Keep the visualizer's gain synchronized while the
+  // player is on screen; nothing draws it during background playback (mpvRx 3c54fb11).
+  val volumeSyncLifecycle = LocalLifecycleOwner.current
+  LaunchedEffect(viewModel, isPlaying, volumeSyncLifecycle) {
+    volumeSyncLifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
       viewModel.syncCurrentVolumeState()
+      while (isPlaying && isActive) {
+        kotlinx.coroutines.delay(200L)
+        viewModel.syncCurrentVolumeState()
+      }
     }
   }
 
@@ -826,6 +868,7 @@ fun AudioPlayerControls(
         !isSheetOpen &&
         ((showVisualizer && !showInPlaceLyrics) ||
           (audioWavySeekbar && !isLyricsFullscreen)),
+    visualizerOn = showVisualizer,
     features = visualizerFeatures,
   )
 
@@ -948,8 +991,8 @@ fun AudioPlayerControls(
     }
   }
 
-  val isCurrentTrackFavoriteLocal by remember(activeTrackPath, mediaPath) {
-    playlistRepository.observeIsFavorite((mediaPath?.takeIf { it.isNotBlank() } ?: activeTrackPath).orEmpty(), isAudio = true)
+  val isCurrentTrackFavoriteLocal by remember(activeTrackPath, mediaPath, favouriteAsAudio) {
+    playlistRepository.observeIsFavorite((mediaPath?.takeIf { it.isNotBlank() } ?: activeTrackPath).orEmpty(), isAudio = favouriteAsAudio)
   }.collectAsState(initial = false)
 
   val isCurrentTrackFavorite = jellyfinFavoriteOverride ?: navidromeFavoriteOverride ?: isCurrentTrackFavoriteLocal
@@ -970,7 +1013,8 @@ fun AudioPlayerControls(
   val configuration = LocalConfiguration.current
   val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
   val isTablet = configuration.smallestScreenWidthDp >= 600
-  val isTabletLandscape = !isPortrait && isTablet
+  val dualPaneForTablet by koinInject<AudioPreferences>().dualPaneForTablet.collectAsState()
+  val isTabletLandscape = !isPortrait && isTablet && dualPaneForTablet
   val isTabletPortrait = isPortrait && isTablet
 
   LaunchedEffect(isTabletLandscape) {
@@ -1080,7 +1124,9 @@ fun AudioPlayerControls(
             onDrawBehind {}
           }
         }
-        .windowInsetsPadding(WindowInsets.safeDrawing)
+        // The music layout always shows the system bars; insets that ignore their visibility keep the layout still
+        // while the bars re-dispatch on return from the background (mpvRx 4f0b913a).
+        .windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout))
         .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 12.dp),
   ) {
     val headerBar = @Composable {
@@ -1109,6 +1155,22 @@ fun AudioPlayerControls(
           modifier = Modifier.align(Alignment.CenterEnd),
           verticalAlignment = Alignment.CenterVertically,
         ) {
+          ReactiveIconButton(onClick = onSwitchToVideo) {
+            Icon(
+              imageVector = Icons.RoundedFilled.Movie,
+              contentDescription = stringResource(R.string.player_switch_to_video),
+              tint = MaterialTheme.colorScheme.onSurface,
+              modifier = Modifier.size(26.dp),
+            )
+          }
+          ReactiveIconButton(onClick = { onOpenSheet(Sheets.AudioOutput) }) {
+            Icon(
+              imageVector = Icons.RoundedFilled.MediaOutput,
+              contentDescription = stringResource(R.string.pref_audio_output_title),
+              tint = MaterialTheme.colorScheme.onSurface,
+              modifier = Modifier.size(26.dp),
+            )
+          }
           ReactiveIconButton(onClick = { onOpenSheet(Sheets.AudioProperties) }) {
             Icon(
               imageVector = Icons.RoundedFilled.Info,
@@ -1214,6 +1276,7 @@ fun AudioPlayerControls(
             modifier = Modifier.fillMaxSize(),
             isLyricsFullscreen = isLyricsFullscreen,
             onTap = resetInactivityTimer,
+            onOpenTranslateSheet = { onOpenSheet(Sheets.LyricsTranslate) },
           )
         } else {
           AnimatedContent(
@@ -1580,7 +1643,7 @@ fun AudioPlayerControls(
 
                 coroutineScope.launch {
                   // Toggle local Room favorite state
-                  playlistRepository.toggleFavorite(filePath = path, fileName = displayTitle, isAudio = true)
+                  playlistRepository.toggleFavorite(filePath = path, fileName = displayTitle, isAudio = favouriteAsAudio)
                   // Toggle Jellyfin server favorite status via API if playing from Jellyfin
                   if (server != null && !itemId.isNullOrBlank()) {
                     jellyfinFavoriteOverride = newFavState
@@ -1662,7 +1725,11 @@ fun AudioPlayerControls(
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        ReactiveIconButton(onClick = { viewModel.playPrevious() }, enabled = playlistModeEnabled) {
+        // The queue's own ends (repeat and shuffle included) decide; matches the artwork swipe (mpvRx 92d004d9).
+        ReactiveIconButton(
+          onClick = { viewModel.playPrevious() },
+          enabled = playlistModeEnabled && remember(queueState) { PlaybackQueueReducer.hasPrevious(queueState) },
+        ) {
           Icon(
             imageVector = Icons.RoundedFilled.SkipPrevious,
             contentDescription = androidx.compose.ui.res.stringResource(com.quantummpv.app.R.string.pref_gesture_media_previous),
@@ -1711,7 +1778,10 @@ fun AudioPlayerControls(
             modifier = Modifier.size(34.dp),
           )
         }
-        ReactiveIconButton(onClick = { viewModel.playNext() }, enabled = playlistModeEnabled) {
+        ReactiveIconButton(
+          onClick = { viewModel.playNext() },
+          enabled = playlistModeEnabled && remember(queueState) { PlaybackQueueReducer.hasNext(queueState) },
+        ) {
           Icon(
             imageVector = Icons.RoundedFilled.SkipNext,
             contentDescription = androidx.compose.ui.res.stringResource(com.quantummpv.app.R.string.pref_gesture_media_next),
@@ -2088,7 +2158,7 @@ fun AudioPlayerControls(
             height = 0,
             fps = 0f,
             resolution = "",
-            isAudio = true,
+            isAudio = favouriteAsAudio,
           )
         }
 
@@ -2254,10 +2324,10 @@ private fun UpNextPlaylistContent(
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         // A queue can contain the same URI more than once.
-        items(displayPlaylist.size, key = { index -> displayPlaylist[index].index }) { index ->
+        items(displayPlaylist.size, key = { index -> displayPlaylist[index].queueEntryId }) { index ->
           val item = displayPlaylist[index]
           if (showDragHandle) {
-            ReorderableItem(reorderableLazyListState, key = item.index) { isDragging ->
+            ReorderableItem(reorderableLazyListState, key = item.queueEntryId) { isDragging ->
               val isDraggingPrev = remember { mutableStateOf(false) }
               LaunchedEffect(isDragging) {
                 if (isDraggingPrev.value && !isDragging) {
@@ -2552,4 +2622,25 @@ private fun String.stripAudioExtension(): String {
   if (dotIndex <= 0) return this
   val ext = substring(dotIndex + 1)
   return if (ext.length in 2..5 && ext.none { it.isWhitespace() }) substring(0, dotIndex) else this
+}
+
+/** A cover from [com.quantummpv.app.data.artwork.OnlineCoverArt] for a track without one, when "Online cover art" is on. */
+@Composable
+private fun rememberOnlineCover(
+  key: String?,
+  missing: Boolean,
+): Bitmap? {
+  val enabled by koinInject<AudioPreferences>().onlineCoverArt.collectAsState()
+  val coverArt = koinInject<com.quantummpv.app.data.artwork.OnlineCoverArt>()
+  var cover by remember(key) { mutableStateOf<Bitmap?>(null) }
+  // Observed, so a lookup that ran before mpv read the tags runs again once they arrive.
+  val title by PlaybackSession.propString["metadata/by-key/Title"].collectAsState()
+  val trackArtist by PlaybackSession.propString["metadata/by-key/Artist"].collectAsState()
+  val albumArtist by PlaybackSession.propString["metadata/by-key/album_artist"].collectAsState()
+  LaunchedEffect(key, missing, enabled, title, trackArtist, albumArtist) {
+    if (!enabled || !missing || key == null) return@LaunchedEffect
+    val artist = trackArtist ?: albumArtist ?: return@LaunchedEffect
+    cover = coverArt.cover(title ?: return@LaunchedEffect, artist, PlaybackSession.getPropertyString("metadata/by-key/Album"), maxDimension = 1280)
+  }
+  return cover.takeIf { enabled }
 }

@@ -145,7 +145,7 @@ object ScreenshotSaver {
       rotate = PlaybackSession.getPropertyInt("video-params/rotate"),
     ) ?: return null
     val bitmap =
-      withContext(Dispatchers.Main) { activity.captureDirectOutputFrame(width, height, includeSubtitles) } ?: return null
+      withContext(Dispatchers.Main) { activity.captureDirectOutputFrame(width, height, includeSubtitles, isHdrVideo()) } ?: return null
     val output = File(context.cacheDir, "mpvrx_snapshot_direct.${settings.format.extension}")
     output.delete()
     try {
@@ -156,6 +156,16 @@ object ScreenshotSaver {
       bitmap.recycle()
     }
     return output.takeIf { it.exists() && it.length() > 0L }
+  }
+
+  /** PQ, HLG and Dolby Vision frames keep their own colour handling (mpvRx fe518cff). */
+  private fun isHdrVideo(): Boolean {
+    val gamma =
+      (PlaybackSession.getPropertyString("video-params/gamma") ?: PlaybackSession.getPropertyString("video-out-params/gamma"))
+        ?.lowercase(java.util.Locale.US)
+    if (gamma in setOf("pq", "hlg", "st2084", "arib-std-b67")) return true
+    if (PlaybackSession.getPropertyString("video-params/colormatrix")?.lowercase(java.util.Locale.US) == "dolbyvision") return true
+    return (PlaybackSession.getPropertyDouble("video-params/sig-peak") ?: 0.0) > 1.0
   }
 
   /** The displayed size of the video: its display dimensions, swapped for a quarter-turn rotation. */

@@ -250,15 +250,20 @@ fun FileSystemBrowserScreen(path: String? = null) {
   // Animation duration for responsive slide animations
   val animationDuration = 200
 
-  val videos = items.filterIsInstance<FileSystemItem.VideoFile>().map { it.video }
+  // Pictures open in the image viewer; they are never queued for the player.
+  val videos = items.filterIsInstance<FileSystemItem.VideoFile>().map { it.video }.filterNot(com.quantummpv.app.domain.media.LocalImages::isImage)
 
   val selectionManager =
     rememberSelectionManager(
       items = items,
       getId = ::fileSystemSelectionId,
       onDeleteItems = { selectedItems, _ ->
-        val selectedFolders = selectedItems.filterIsInstance<FileSystemItem.Folder>()
-        val selectedVideos = selectedItems.filterIsInstance<FileSystemItem.VideoFile>().map { it.video }
+        // A ZIP is deleted as the single file it is.
+        val (archives, selectedFolders) =
+          selectedItems.filterIsInstance<FileSystemItem.Folder>().partition { com.quantummpv.app.domain.archive.ZipMedia.isZip(File(it.path)) }
+        val selectedVideos =
+          selectedItems.filterIsInstance<FileSystemItem.VideoFile>().map { it.video } +
+            archives.map { com.quantummpv.app.domain.media.plainFileVideo(File(it.path), "application/zip") }
         var deleted = 0
         var failed = 0
 
@@ -292,16 +297,22 @@ fun FileSystemBrowserScreen(path: String? = null) {
     )
 
   val selectedItems = selectionManager.getSelectedItems()
-  val selectedFolders = selectedItems.filterIsInstance<FileSystemItem.Folder>()
+  // A ZIP is listed as a folder but copied and moved as one file, never as a directory of its entries.
+  val (selectedArchives, selectedFolders) =
+    selectedItems.filterIsInstance<FileSystemItem.Folder>().partition { com.quantummpv.app.domain.archive.ZipMedia.isZip(File(it.path)) }
   val selectedVideos = selectedItems.filterIsInstance<FileSystemItem.VideoFile>().map { it.video }
+  val selectedArchiveFiles = selectedArchives.map { com.quantummpv.app.domain.media.plainFileVideo(File(it.path), "application/zip") }
   val isInSelectionMode = selectionManager.isInSelectionMode
   val selectedCount = selectionManager.selectedCount
   val totalCount = items.size
-  val onlyVideosSelected = selectedVideos.isNotEmpty() && selectedFolders.isEmpty()
+  // Playlists hold playable media only, so a selection with a picture or a ZIP offers no Add to playlist.
+  val onlyVideosSelected =
+    selectedVideos.isNotEmpty() && selectedFolders.isEmpty() && selectedArchives.isEmpty() &&
+      selectedVideos.none(com.quantummpv.app.domain.media.LocalImages::isImage)
 
   suspend fun selectedPlayableVideos(): List<com.quantummpv.app.domain.media.model.Video> {
     val videosFromFolders =
-      selectedFolders.flatMap { folder ->
+      (selectedFolders + selectedArchives).flatMap { folder ->
         collectVideosRecursively(context, folder.path)
       }
     return (selectedVideos + videosFromFolders).distinctBy { it.path }
@@ -369,6 +380,7 @@ fun FileSystemBrowserScreen(path: String? = null) {
     }
 
   // Tree picker for Play Store-safe copy/move destinations
+  val folderNotCreated = stringResource(R.string.file_op_folder_not_created)
   val treePickerLauncher =
     rememberLauncherForActivityResult(
       contract = OpenDocumentTreeContract(),
@@ -383,15 +395,34 @@ fun FileSystemBrowserScreen(path: String? = null) {
       }
 
       progressDialogOpen.value = true
+      val op = operationType.value
+      CopyPasteOps.beginTransfer()
       coroutineScope.launch {
-        val videosToTransfer = selectedPlayableVideos()
-        if (videosToTransfer.isNotEmpty()) {
-          when (operationType.value) {
-            is CopyPasteOps.OperationType.Copy -> CopyPasteOps.copyFilesToTreeUri(context, videosToTransfer, uri)
-            is CopyPasteOps.OperationType.Move -> CopyPasteOps.moveFilesToTreeUri(context, videosToTransfer, uri)
-            else -> {}
+        // Same contents as a direct copy: loose files and ZIPs as files, folders rebuilt below the picked folder.
+        suspend fun transfer(
+          files: List<com.quantummpv.app.domain.media.model.Video>,
+          target: android.net.Uri?,
+        ) = CopyPasteOps.runBatch {
+          when {
+            target == null -> Result.failure(java.io.IOException(folderNotCreated))
+            op is CopyPasteOps.OperationType.Copy -> CopyPasteOps.copyFilesToTreeUri(context, files, target)
+            op is CopyPasteOps.OperationType.Move -> CopyPasteOps.moveFilesToTreeUri(context, files, target)
+            else -> Result.success(Unit)
           }
         }
+        val loose = selectedVideos + selectedArchiveFiles
+        if (loose.isNotEmpty() && !transfer(loose, uri)) return@launch
+        for (folder in selectedFolders) {
+          val contents = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { transferContents(File(folder.path)) }
+          for ((relative, files) in contents) {
+            val target =
+              kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                CopyPasteOps.treeSubfolder(context, uri, transferFolderNames(folder.name, relative))
+              }
+            if (!transfer(files, target)) return@launch
+          }
+        }
+        CopyPasteOps.finishTransfer()
       }
     }
 
@@ -598,7 +629,8 @@ fun FileSystemBrowserScreen(path: String? = null) {
               },
               onPlayClick = {
                 coroutineScope.launch {
-                  val videosToPlay = selectedPlayableVideos()
+                  // Pictures never reach the queue; copy and share keep them.
+                  val videosToPlay = selectedPlayableVideos().filterNot(com.quantummpv.app.domain.media.LocalImages::isImage)
                   if (videosToPlay.isNotEmpty()) {
                     playVideosAsPlaylist(context, videosToPlay)
                   }
@@ -772,12 +804,17 @@ fun FileSystemBrowserScreen(path: String? = null) {
                 isLoading = isSearchLoading,
                 videoFilesWithPlayback = videoFilesWithPlayback,
                 newVideoIds = newVideoIds,
+                watchedVideoIds = watchedVideoIds,
                 showSubtitleIndicator = showSubtitleIndicator,
                 isAtRoot = isAtRoot,
                 navigationBarHeight = navigationBarHeight,
                 isFabVisible = isFabVisible, // Pass FAB visibility state
                 onVideoClick = { video ->
-                  MediaUtils.playFile(video, context, "search")
+                  if (com.quantummpv.app.domain.media.LocalImages.isImage(video)) {
+                    backstack.navigateTo(com.quantummpv.app.ui.imageviewer.ImageViewerScreen(listOf(video.path), 0))
+                  } else {
+                    MediaUtils.playFile(video, context, "search")
+                  }
                 },
                 onFolderClick = { folder ->
                   backstack.navigateTo(FileSystemDirectoryScreen(folder.path))
@@ -818,6 +855,14 @@ fun FileSystemBrowserScreen(path: String? = null) {
                   val video = videoFile.video
                   if (isInSelectionMode) {
                     selectionManager.toggle(videoFile)
+                  } else if (com.quantummpv.app.domain.media.LocalImages.isImage(video)) {
+                    val images =
+                      items
+                        .filterIsInstance<FileSystemItem.VideoFile>()
+                        .map { it.video }
+                        .filter(com.quantummpv.app.domain.media.LocalImages::isImage)
+                        .map { it.path }
+                    backstack.navigateTo(com.quantummpv.app.ui.imageviewer.ImageViewerScreen(images, images.indexOf(video.path)))
                   } else {
                     // If playlist mode is enabled, play all videos in current folder starting from clicked one
                     if (playlistMode) {
@@ -923,7 +968,8 @@ fun FileSystemBrowserScreen(path: String? = null) {
         onDeleteClick = { deleteDialogOpen = true },
         onAddToPlaylistClick = { addToPlaylistDialogOpen.value = true },
         showDownscale =
-          selectedVideos.isNotEmpty() && selectedVideos.none { it.isAudio } && selectedFolders.isEmpty(),
+          selectedVideos.isNotEmpty() && selectedVideos.none { it.isAudio || com.quantummpv.app.domain.media.LocalImages.isImage(it) } &&
+            selectedFolders.isEmpty() && selectedArchives.isEmpty(),
         showRename = selectionManager.isSingleSelection,
         showAddToPlaylist = onlyVideosSelected,
         modifier = Modifier.padding(bottom = 0.dp),
@@ -953,7 +999,8 @@ fun FileSystemBrowserScreen(path: String? = null) {
         },
         itemType =
           when {
-            selectedFolders.isNotEmpty() && selectedVideos.isNotEmpty() -> "item"
+            (selectedFolders.isNotEmpty() || selectedArchives.isNotEmpty()) && selectedVideos.isNotEmpty() -> "item"
+            selectedArchives.isNotEmpty() && selectedFolders.isEmpty() -> "file"
             selectedFolders.isNotEmpty() -> "folder"
             else -> "video"
           },
@@ -1065,7 +1112,11 @@ fun FileSystemBrowserScreen(path: String? = null) {
       onFolderSelected = { destinationPath ->
         folderPickerOpen.value = false
         val op = operationType.value
-        if (op != null) {
+        if (op != null && selectedFolders.any { isTransferIntoItself(File(destinationPath), File(it.path)) }) {
+          android.widget.Toast.makeText(context, R.string.file_op_into_itself, android.widget.Toast.LENGTH_SHORT).show()
+        } else if (op != null) {
+          // Before launch: a Cancel tapped before the coroutine runs must still count.
+          CopyPasteOps.beginTransfer()
           coroutineScope.launch {
             when (op) {
               is CopyPasteOps.OperationType.Move -> {
@@ -1075,23 +1126,25 @@ fun FileSystemBrowserScreen(path: String? = null) {
                   if (!File(folder.path).renameTo(dst)) needFallback.add(folder)
                 }
 
-                if (selectedVideos.isNotEmpty()) {
+                if (selectedVideos.isNotEmpty() || selectedArchiveFiles.isNotEmpty()) {
                   progressDialogOpen.value = true
-                  CopyPasteOps.moveFiles(context, selectedVideos, destinationPath)
+                  if (!CopyPasteOps.runBatch { CopyPasteOps.moveFiles(context, selectedVideos + selectedArchiveFiles, destinationPath) }) {
+                    return@launch
+                  }
                 }
 
                 if (needFallback.isNotEmpty()) {
                   progressDialogOpen.value = true
                   for (folder in needFallback) {
-                    val videos = collectVideosRecursively(context, folder.path)
-                    if (videos.isNotEmpty()) {
-                      val subDest = File(destinationPath, folder.name).also { it.mkdirs() }.absolutePath
-                      CopyPasteOps.moveFiles(context, videos, subDest)
+                    val contents = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { transferContents(File(folder.path)) }
+                    for ((relative, files) in contents) {
+                      val subDest = File(File(destinationPath, folder.name), relative).also { it.mkdirs() }.absolutePath
+                      if (!CopyPasteOps.runBatch { CopyPasteOps.moveFiles(context, files, subDest) }) return@launch
                     }
                   }
                 }
 
-                if (selectedVideos.isEmpty() && needFallback.isEmpty()) {
+                if (selectedVideos.isEmpty() && selectedArchiveFiles.isEmpty() && needFallback.isEmpty()) {
                   viewModel.setItemsWereDeletedOrMoved()
                   selectionManager.clear()
                   viewModel.refresh()
@@ -1099,23 +1152,26 @@ fun FileSystemBrowserScreen(path: String? = null) {
               }
 
               is CopyPasteOps.OperationType.Copy -> {
-                if (selectedVideos.isNotEmpty()) {
+                if (selectedVideos.isNotEmpty() || selectedArchiveFiles.isNotEmpty()) {
                   progressDialogOpen.value = true
-                  CopyPasteOps.copyFiles(context, selectedVideos, destinationPath)
+                  if (!CopyPasteOps.runBatch { CopyPasteOps.copyFiles(context, selectedVideos + selectedArchiveFiles, destinationPath) }) {
+                    return@launch
+                  }
                 }
 
                 if (selectedFolders.isNotEmpty()) {
                   progressDialogOpen.value = true
                   for (folder in selectedFolders) {
-                    val videos = collectVideosRecursively(context, folder.path)
-                    if (videos.isNotEmpty()) {
-                      val subDest = File(destinationPath, folder.name).also { it.mkdirs() }.absolutePath
-                      CopyPasteOps.copyFiles(context, videos, subDest)
+                    val contents = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { transferContents(File(folder.path)) }
+                    for ((relative, files) in contents) {
+                      val subDest = File(File(destinationPath, folder.name), relative).also { it.mkdirs() }.absolutePath
+                      if (!CopyPasteOps.runBatch { CopyPasteOps.copyFiles(context, files, subDest) }) return@launch
                     }
                   }
                 }
               }
             }
+            CopyPasteOps.finishTransfer()
           }
         }
       },
@@ -1215,9 +1271,7 @@ private fun fileSystemSelectionId(item: FileSystemItem): String =
     is FileSystemItem.VideoFile -> "video:${item.path}"
   }
 
-/**
- * Recursively collects all videos from a folder and its subfolders
- */
+/** Recursively collects the playable media of a folder and its subfolders; pictures are dropped and ZIPs are opened. */
 private suspend fun collectVideosRecursively(
   context: Context,
   folderPath: String,
@@ -1231,15 +1285,12 @@ private suspend fun collectVideosRecursively(
         .scanDirectory(context, folderPath, showAllFileTypes = false)
         .getOrNull() ?: emptyList()
 
-    // Add videos from current folder
     items.filterIsInstance<FileSystemItem.VideoFile>().forEach { videoFile ->
-      videos.add(videoFile.video)
+      if (!com.quantummpv.app.domain.media.LocalImages.isImage(videoFile.video)) videos.add(videoFile.video)
     }
 
-    // Recursively scan subfolders
     items.filterIsInstance<FileSystemItem.Folder>().forEach { folder ->
-      val subVideos = collectVideosRecursively(context, folder.path)
-      videos.addAll(subVideos)
+      videos.addAll(collectVideosRecursively(context, folder.path))
     }
   } catch (e: Exception) {
     Log.e("FileSystemBrowserScreen", "Error collecting videos from $folderPath", e)
@@ -1247,6 +1298,61 @@ private suspend fun collectVideosRecursively(
 
   return videos
 }
+
+/**
+ * The media, pictures and ZIPs under [root], grouped by their folder relative to it, for folder copy and move. Unlike
+ * playback this ignores what the browser shows (a hidden-pictures setting must not drop pictures from a copy), keeps
+ * nested folders, and carries a ZIP as one file. Hidden files and folders are skipped, as before.
+ *
+ * Like folder deletion it never follows a symbolic link: a linked root gives nothing, a linked folder is not entered and
+ * a linked file is not carried, and anything whose real path is outside [root] is dropped.
+ */
+internal fun transferContents(root: File): Map<String, List<com.quantummpv.app.domain.media.model.Video>> {
+  val isLink = com.quantummpv.app.utils.storage.FolderDeletion::isLink
+  if (!root.isDirectory || isLink(root)) return emptyMap()
+  val base = runCatching { root.canonicalFile }.getOrNull() ?: return emptyMap()
+  return root
+    .walkTopDown()
+    .onEnter { it == root || (!it.isHidden && !isLink(it)) }
+    .mapNotNull { file ->
+      val ext = file.extension.lowercase(java.util.Locale.ROOT)
+      val carried =
+        file.isFile && !file.isHidden && !isLink(file) &&
+          (
+            ext == "zip" || ext in com.quantummpv.app.domain.media.LocalImages.EXTENSIONS ||
+              ext in com.quantummpv.app.utils.storage.FileTypeUtils.VIDEO_EXTENSIONS ||
+              ext in com.quantummpv.app.utils.storage.FileTypeUtils.AUDIO_EXTENSIONS
+          )
+      // Paths stay as the browser shows them (history keys on them); only the containment check uses real paths.
+      file.takeIf { carried && runCatching { isWithin(it.canonicalFile.parentFile!!, base) }.getOrDefault(false) }
+    }.groupBy(
+      { it.parentFile!!.relativeTo(root).path },
+      { file ->
+        val ext = file.extension.lowercase(java.util.Locale.ROOT)
+        com.quantummpv.app.domain.media.plainFileVideo(
+          file,
+          android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream",
+        )
+      },
+    )
+}
+
+private fun isWithin(
+  file: File,
+  folder: File,
+): Boolean = generateSequence(file) { it.parentFile }.any { it == folder }
+
+/** True when [destination] is [source] or inside it, where a folder copy or move would write into what it reads. */
+internal fun isTransferIntoItself(
+  destination: File,
+  source: File,
+): Boolean = runCatching { isWithin(destination.canonicalFile, source.canonicalFile) }.getOrDefault(true)
+
+/** The folders to create below a destination for one [transferContents] group: the selected folder, then the group path. */
+internal fun transferFolderNames(
+  folderName: String,
+  relative: String,
+): List<String> = listOf(folderName) + relative.split(File.separatorChar).filter { it.isNotEmpty() }
 
 /**
  * Plays a list of videos as a playlist
@@ -1306,6 +1412,7 @@ private fun FileSystemBrowserContent(
   val showResolutionChip by browserPreferences.showResolutionChip.collectAsState()
   val showFramerateInResolution by browserPreferences.showFramerateInResolution.collectAsState()
   val showProgressBar by browserPreferences.showProgressBar.collectAsState()
+  val grayscaleWatchedThumbnails by browserPreferences.grayscaleWatchedThumbnails.collectAsState()
   val showDateChip by browserPreferences.showDateChip.collectAsState()
   val showCodecSupportIndicator by browserPreferences.showCodecSupportIndicator.collectAsState()
   val showUnplayedOldVideoLabel by appearancePreferences.showUnplayedOldVideoLabel.collectAsState()
@@ -1323,6 +1430,7 @@ private fun FileSystemBrowserContent(
       showResolutionChip,
       showFramerateInResolution,
       showProgressBar,
+      grayscaleWatchedThumbnails,
       showDateChip,
       showUnplayedOldVideoLabel,
       unplayedOldVideoDays,
@@ -1341,6 +1449,7 @@ private fun FileSystemBrowserContent(
         showFramerateInResolution = showFramerateInResolution,
         showCodecSupportIndicator = showCodecSupportIndicator,
         showProgressBar = showProgressBar,
+        grayscaleWatchedThumbnails = grayscaleWatchedThumbnails,
         showDateChip = showDateChip,
         showUnplayedOldVideoLabel = showUnplayedOldVideoLabel,
         unplayedOldVideoDays = unplayedOldVideoDays,
@@ -1720,6 +1829,7 @@ private fun FileSystemSearchContent(
   isLoading: Boolean,
   videoFilesWithPlayback: Map<Long, Float>,
   newVideoIds: Set<Long>,
+  watchedVideoIds: Set<Long>,
   showSubtitleIndicator: Boolean,
   isAtRoot: Boolean,
   navigationBarHeight: Dp,
@@ -1737,6 +1847,7 @@ private fun FileSystemSearchContent(
   val showResolutionChip by browserPreferences.showResolutionChip.collectAsState()
   val showFramerateInResolution by browserPreferences.showFramerateInResolution.collectAsState()
   val showProgressBar by browserPreferences.showProgressBar.collectAsState()
+  val grayscaleWatchedThumbnails by browserPreferences.grayscaleWatchedThumbnails.collectAsState()
   val showDateChip by browserPreferences.showDateChip.collectAsState()
   val showCodecSupportIndicator by browserPreferences.showCodecSupportIndicator.collectAsState()
   val unlimitedNameLines by appearancePreferences.unlimitedNameLines.collectAsState()
@@ -1755,6 +1866,7 @@ private fun FileSystemSearchContent(
       showResolutionChip,
       showFramerateInResolution,
       showProgressBar,
+      grayscaleWatchedThumbnails,
       showDateChip,
       showUnplayedOldVideoLabel,
       unplayedOldVideoDays,
@@ -1773,6 +1885,7 @@ private fun FileSystemSearchContent(
         showFramerateInResolution = showFramerateInResolution,
         showCodecSupportIndicator = showCodecSupportIndicator,
         showProgressBar = showProgressBar,
+        grayscaleWatchedThumbnails = grayscaleWatchedThumbnails,
         showDateChip = showDateChip,
         showUnplayedOldVideoLabel = showUnplayedOldVideoLabel,
         unplayedOldVideoDays = unplayedOldVideoDays,
@@ -1945,6 +2058,7 @@ private fun FileSystemSearchContent(
                     onLongClick = { },
                     onThumbClick = { onVideoClick(videoFile.video) },
                     isOldAndUnplayed = newVideoIds.contains(videoFile.video.id),
+                    isWatched = watchedVideoIds.contains(videoFile.video.id),
                     isGridMode = true,
                     showSubtitleIndicator = showSubtitleIndicator,
                     overrideShowSizeChip = null,
@@ -2025,6 +2139,7 @@ private fun FileSystemSearchContent(
                   onLongClick = { },
                   onThumbClick = { onVideoClick(videoFile.video) },
                   isOldAndUnplayed = newVideoIds.contains(videoFile.video.id),
+                  isWatched = watchedVideoIds.contains(videoFile.video.id),
                   isGridMode = false,
                   showSubtitleIndicator = showSubtitleIndicator,
                   overrideShowSizeChip = null,

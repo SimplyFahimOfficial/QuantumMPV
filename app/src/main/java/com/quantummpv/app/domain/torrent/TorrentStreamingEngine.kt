@@ -6,6 +6,7 @@ package com.quantummpv.app.domain.torrent
 
 import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
 import android.util.Log
 import com.quantummpv.app.utils.media.MediaInfoParser
 import kotlinx.coroutines.CancellationException
@@ -14,7 +15,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -60,6 +63,7 @@ class TorrentStreamingEngine(
     private const val MAX_METADATA_BYTES = 16L * 1024L * 1024L
     private const val MAX_TORRENT_FILES = 100_000
     private const val STATUS_INTERVAL_MS = 1_000L
+    private const val DOWNLOAD_IDLE_TIMEOUT_MS = 120_000L
 
     private val playableMimeTypes =
       mapOf(
@@ -179,6 +183,7 @@ class TorrentStreamingEngine(
 
   @Volatile
   private var closed = false
+  private val retainedMetadata = RetainedTorrentMetadata(File(appContext.cacheDir, "torrent_metadata"))
 
   /**
    * Resolves and validates torrent metadata without downloading a media file.
@@ -306,6 +311,85 @@ class TorrentStreamingEngine(
       }
     }
 
+  /**
+   * Downloads one file of the torrent into [destination] (mpvRx ef78e6a5). Meant for an engine of its own, owned by the
+   * download worker, never the playback engine. The whole file is fetched in rarest-first order, checked piece by
+   * piece, then copied out once the native session has stopped writing. Two minutes without new data fail the
+   * download. [onProgress] gets bytes done, file size and download speed once a second, and may throw to stop.
+   */
+  suspend fun downloadFile(
+    source: String,
+    fileIndex: Int,
+    destination: File,
+    isCancelled: () -> Boolean = { false },
+    onProgress: suspend (Long, Long, Long) -> Unit,
+  ): Long =
+    withContext(Dispatchers.IO) {
+      val hash = parseMagnet(source)?.infoHash ?: throw streamError("Invalid torrent download source.")
+      if (isCancelled()) throw streamError("Download cancelled.")
+      // shortcut: a Cancel during the metadata exchange is seen once it ends (at most 90 s); interrupt it if users wait.
+      val prepared = createPreparedSession(source, fileIndex, generation.get())
+      try {
+        if (isCancelled()) throw streamError("Download cancelled.")
+        if (!prepared.infoHash.equals(hash, ignoreCase = true)) throw streamError("Torrent metadata changed.")
+        val selected =
+          prepared.playableFiles.firstOrNull { it.index == fileIndex && it.size > 0 }
+            ?: throw streamError("The selected torrent file is not playable.")
+        val file = safeCacheFile(prepared.cacheDir, selected.path)
+        val handle = prepared.handle
+        monitorTorrentErrors(prepared.session) { failure ->
+          val storage = prepared.info.files()
+          val pieceLength = prepared.info.pieceLength().toLong()
+          val offset = storage.fileOffset(selected.index)
+          val pieces = (offset / pieceLength).toInt()..((offset + selected.size - 1L) / pieceLength).toInt()
+          val priorities = Array(storage.numFiles()) { Priority.IGNORE }
+          priorities[selected.index] = Priority.TOP_PRIORITY
+          handle.prioritizeFiles(priorities)
+          handle.unsetFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
+          handle.unsetFlags(TorrentFlags.UPLOAD_MODE)
+          handle.resume()
+
+          var lastBytes = -1L
+          var lastProgressAt = SystemClock.elapsedRealtime()
+          while (true) {
+            currentCoroutineContext().ensureActive()
+            failure.get()?.let { throw it }
+            if (!handle.isValid) throw streamError("The torrent session stopped before the download finished.")
+            val bytes = handle.fileProgress().getOrNull(selected.index)?.coerceIn(0L, selected.size) ?: 0L
+            val now = SystemClock.elapsedRealtime()
+            if (bytes > lastBytes) {
+              lastBytes = bytes
+              lastProgressAt = now
+            } else if (now - lastProgressAt >= DOWNLOAD_IDLE_TIMEOUT_MS) {
+              throw streamError("No torrent data received for two minutes. Check that peers are available and try again.")
+            }
+            onProgress(bytes, selected.size, handle.status().downloadPayloadRate().toLong())
+            if (bytes == selected.size && pieces.all(handle::havePiece)) break
+            delay(STATUS_INTERVAL_MS)
+          }
+        }
+        // Native writes finish before the verified payload is copied out.
+        prepared.session.stop()
+        if (!file.isFile || file.length() != selected.size) throw streamError("The downloaded file is incomplete.")
+        file.inputStream().use { input ->
+          java.io.FileOutputStream(destination).use { output ->
+            val buffer = ByteArray(128 * 1024)
+            while (true) {
+              currentCoroutineContext().ensureActive()
+              // The copy of a large file takes long enough that a Cancel must stop it too.
+              if (isCancelled()) throw streamError("Download cancelled.")
+              val read = input.read(buffer)
+              if (read < 0) break
+              output.write(buffer, 0, read)
+            }
+          }
+        }
+        selected.size
+      } finally {
+        cleanupPreparedSession(prepared)
+      }
+    }
+
   private suspend fun createPreparedSession(
     sourceValue: String,
     requestedFileIndex: Int?,
@@ -343,11 +427,14 @@ class TorrentStreamingEngine(
       startedSession.start(SessionParams(settings))
       ensureCurrent(startGeneration)
 
+      val magnet = normalized.startsWith("magnet:?", ignoreCase = true)
+      val retained = if (magnet) retainedPayload(normalized) else null
       val torrent =
-        if (normalized.startsWith("magnet:?", ignoreCase = true)) {
-          prepareMagnet(startedSession, cacheDir, normalized, requestedFileIndex, startGeneration)
-        } else {
-          prepareMetadata(startedSession, cacheDir, normalized, requestedFileIndex, startGeneration)
+        when {
+          retained != null ->
+            prepareMetadata(startedSession, cacheDir, normalized, requestedFileIndex ?: parseMagnet(normalized)?.fileIdx, startGeneration, retained)
+          magnet -> prepareMagnet(startedSession, cacheDir, normalized, requestedFileIndex, startGeneration)
+          else -> prepareMetadata(startedSession, cacheDir, normalized, requestedFileIndex, startGeneration)
         }
       handle = torrent.handle
 
@@ -480,9 +567,10 @@ class TorrentStreamingEngine(
     source: String,
     requestedFileIndex: Int?,
     startGeneration: Long,
+    retained: ByteArray? = null,
   ): PreparedTorrent {
     _state.value = TorrentStreamingState.Connecting("Reading torrent metadata...")
-    val payload = readMetadata(source)
+    val payload = retained ?: readMetadata(source)
     val endpoints = runCatching { extractTorrentMetadataEndpoints(payload) }.getOrElse {
       throw streamError("The selected file contains invalid torrent metadata.")
     }
@@ -511,8 +599,20 @@ class TorrentStreamingEngine(
           displayName = safeDisplayName(info.name(), hashHex),
           webSeeds = endpoints.webSeeds,
         )
+      if (retained == null) {
+        runCatching { retainedMetadata.remember(durableSource, payload) }
+          .onFailure { Log.w(TAG, "Torrent metadata could not be kept for reopening (${it::class.java.simpleName})") }
+      }
       PreparedTorrent(handle, info, requestedFileIndex, durableSource, hashHex)
     }
+  }
+
+  /** Metadata kept when this magnet's .torrent was opened, used only while it still hashes to the magnet's info hash. */
+  private fun retainedPayload(magnet: String): ByteArray? {
+    val hash = parseMagnet(magnet)?.infoHash ?: return null
+    val payload = retainedMetadata.read(magnetWithoutFileSelection(magnet)) ?: return null
+    val matches = runCatching { TorrentInfo(payload).let { it.isValid && it.infoHash().toHex().equals(hash, ignoreCase = true) } }.getOrDefault(false)
+    return payload.takeIf { matches }
   }
 
   private suspend fun <T> monitorTorrentErrors(

@@ -85,10 +85,15 @@ class NetworkStreamingProxy private constructor() :
   ) {
     // Cache sizes for the primary media and sibling resources (HLS segments, keys, maps, etc.).
     // A seek can otherwise issue repeated serialized size probes before every range request.
+    val failedSizeProbes: MutableSet<NetworkPath> = ConcurrentHashMap.newKeySet()
     val knownSizes = ConcurrentHashMap<NetworkPath, Long>().apply {
       if (fileSize >= 0L) put(primaryPath, fileSize)
     }
     val clientMutex = Mutex()
+
+    /** Set on unregistration: a request still in flight must not reconnect an orphan session (mpvRx f42c35cb). */
+    @Volatile
+    var closed = false
 
     @Volatile
     var client: NetworkClient? = null
@@ -99,6 +104,16 @@ class NetworkStreamingProxy private constructor() :
     mimeType: String,
     contentLength: Long,
   ) : Response(status, mimeType, ByteArrayInputStream(ByteArray(0)), contentLength)
+
+  /** HEAD for a stream of unknown length: NanoHTTPD would otherwise send "Content-Length: -1". */
+  private class UnknownLengthHeadResponse(
+    mimeType: String,
+  ) : Response(Response.Status.OK, mimeType, ByteArrayInputStream(ByteArray(0)), 0L) {
+    override fun sendContentLengthHeaderIfNotAlreadyPresent(
+      pw: java.io.PrintWriter,
+      defaultSize: Long,
+    ): Long = 0L
+  }
 
   private val repository by inject<NetworkRepository>()
   private val random = SecureRandom()
@@ -149,7 +164,11 @@ class NetworkStreamingProxy private constructor() :
 
     streamsByToken[token] = streamInfo
     tokenByRegistration.put(streamId, token)?.let { previousToken ->
-      streamsByToken.remove(previousToken)?.let(::closeAsync)
+      // Like unregisterStream: a range request still in flight on the replaced stream must not reconnect it.
+      streamsByToken.remove(previousToken)?.let { replaced ->
+        replaced.closed = true
+        closeAsync(replaced)
+      }
     }
 
     val route = "/$token${path.value}"
@@ -160,7 +179,10 @@ class NetworkStreamingProxy private constructor() :
   @Synchronized
   fun unregisterStream(streamId: String) {
     val token = tokenByRegistration.remove(streamId) ?: return
-    streamsByToken.remove(token)?.let(::closeAsync)
+    streamsByToken.remove(token)?.let { streamInfo ->
+      streamInfo.closed = true
+      closeAsync(streamInfo)
+    }
   }
 
   override fun serve(session: IHTTPSession): Response {
@@ -202,8 +224,15 @@ class NetworkStreamingProxy private constructor() :
     path: NetworkPath,
     rangeHeader: String,
   ): Response {
-    val fileSize = getFileSize(streamInfo, path)
-    if (fileSize < 0L) return upstreamFailure(headOnly)
+    // A failed size probe still serves a GET from the start unseekable, as a plain GET does; the stream open
+    // itself fails if the resource is really gone. HEAD and other offsets need a known answer.
+    val fileSize =
+      getFileSize(streamInfo, path)
+        ?: if (!headOnly && HttpByteRange.startsAtZero(rangeHeader)) -1L else return upstreamFailure(headOnly)
+    // Unknown length (a DLNA live channel): no seeking, so only "bytes=0-" is served, as the whole stream.
+    if (fileSize < 0L) {
+      return if (HttpByteRange.startsAtZero(rangeHeader)) unknownLengthResponse(headOnly, streamInfo, path) else rangeNotSatisfiable(-1L)
+    }
     val range = HttpByteRange.parse(rangeHeader, fileSize) ?: return rangeNotSatisfiable(fileSize)
     val mimeType = mimeTypeFor(streamInfo, path)
 
@@ -231,10 +260,11 @@ class NetworkStreamingProxy private constructor() :
     streamInfo: StreamInfo,
     path: NetworkPath,
   ): Response {
-    val fileSize = getFileSize(streamInfo, path)
+    // A failed size probe still streams a plain GET, as before; only HEAD needs a known answer.
+    val fileSize = getFileSize(streamInfo, path) ?: if (headOnly) return upstreamFailure(headOnly) else -1L
     val mimeType = mimeTypeFor(streamInfo, path)
 
-    if (headOnly && fileSize < 0L) return upstreamFailure(headOnly)
+    if (fileSize < 0L) return unknownLengthResponse(headOnly, streamInfo, path)
     if (headOnly) {
       return HeadResponse(Response.Status.OK, mimeType, fileSize).apply {
         addHeader("Accept-Ranges", "bytes")
@@ -245,25 +275,39 @@ class NetworkStreamingProxy private constructor() :
     }
 
     val inputStream = getStream(streamInfo, path, 0L) ?: return upstreamFailure(headOnly)
-    return if (fileSize >= 0L) {
-      newFixedLengthResponse(Response.Status.OK, mimeType, inputStream, fileSize).apply {
-        addHeader("Accept-Ranges", "bytes")
-      }
-    } else {
-      newChunkedResponse(Response.Status.OK, mimeType, inputStream)
+    return newFixedLengthResponse(Response.Status.OK, mimeType, inputStream, fileSize).apply {
+      addHeader("Accept-Ranges", "bytes")
     }
   }
 
+  /** A chunked 200 with no Accept-Ranges, so the player treats the stream as unseekable. */
+  private fun unknownLengthResponse(
+    headOnly: Boolean,
+    streamInfo: StreamInfo,
+    path: NetworkPath,
+  ): Response {
+    val mimeType = mimeTypeFor(streamInfo, path)
+    if (headOnly) return UnknownLengthHeadResponse(mimeType)
+    val inputStream = getStream(streamInfo, path, 0L) ?: return upstreamFailure(headOnly)
+    return newChunkedResponse(Response.Status.OK, mimeType, inputStream)
+  }
+
+  /** The size, -1 when the server reports none (a live stream), or null when the probe failed. */
   private fun getFileSize(
     streamInfo: StreamInfo,
     path: NetworkPath,
-  ): Long {
+  ): Long? {
     streamInfo.knownSizes[path]?.let { return it }
+    // A server that rejected the probe once is not asked again for every range of the same stream.
+    if (path in streamInfo.failedSizeProbes) return null
 
+    val probe = awaitProxyIo { withConnectedClient(streamInfo) { client -> client.getFileSize(path.value) } }
     val discovered =
-      awaitProxyIo {
-        withConnectedClient(streamInfo) { client -> client.getFileSize(path.value) }
-      }.getOrNull() ?: -1L
+      probe.getOrNull() ?: run {
+        // Only a definite answer is remembered; a stalled or cancelled probe may succeed on the next range.
+        if (!isTransientProbeFailure(probe.exceptionOrNull())) streamInfo.failedSizeProbes += path
+        return null
+      }
 
     if (discovered >= 0L) {
       streamInfo.knownSizes.putIfAbsent(path, discovered)
@@ -314,7 +358,7 @@ class NetworkStreamingProxy private constructor() :
     return try {
       if (!latch.await(PROXY_OPERATION_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
         discardLateResult()
-        Result.failure(IOException("Upstream proxy operation timed out"))
+        Result.failure(java.io.InterruptedIOException("Upstream proxy operation timed out"))
       } else {
         result.get() ?: Result.failure(IOException("Upstream proxy operation produced no result"))
       }
@@ -330,6 +374,8 @@ class NetworkStreamingProxy private constructor() :
     operation: suspend (NetworkClient) -> Result<T>,
   ): Result<T> =
     streamInfo.clientMutex.withLock {
+      // close() takes this lock too, so once it has run nothing can open a new session here.
+      if (streamInfo.closed) return@withLock Result.failure(IOException("Network stream is no longer registered"))
       var client = streamInfo.client
       if (client == null) {
         val candidate =
@@ -338,6 +384,7 @@ class NetworkStreamingProxy private constructor() :
             return@withLock Result.failure(error)
           }
         try {
+          candidate.pinFileVersions()
           candidate.connect().getOrThrow()
           streamInfo.client = candidate
           client = candidate
@@ -432,8 +479,11 @@ class NetworkStreamingProxy private constructor() :
 
   private fun rangeNotSatisfiable(fileSize: Long): Response =
     emptyResponse(Response.Status.RANGE_NOT_SATISFIABLE, "application/octet-stream").apply {
-      addHeader("Content-Range", "bytes */$fileSize")
-      addHeader("Accept-Ranges", "bytes")
+      // An unknown length has no valid "bytes */length" form, so the header is left out.
+      if (fileSize >= 0L) {
+        addHeader("Content-Range", "bytes */$fileSize")
+        addHeader("Accept-Ranges", "bytes")
+      }
     }
 
   private fun notFound(headOnly: Boolean): Response =
@@ -478,6 +528,7 @@ class NetworkStreamingProxy private constructor() :
       synchronized(this) {
         tokenByRegistration.clear()
         (streamsByToken.values + closingStreams).distinct().also {
+          it.forEach { stream -> stream.closed = true }
           streamsByToken.clear()
           closingStreams.clear()
         }
@@ -489,3 +540,22 @@ class NetworkStreamingProxy private constructor() :
     }
   }
 }
+
+/**
+ * Timeouts (the proxy's own and socket ones), a dropping network (socket errors, failed lookups), interruption and
+ * cancellation say nothing about the server's answer.
+ */
+internal fun isTransientProbeFailure(error: Throwable?): Boolean =
+  // Clients wrap the cause (SmbClient: "Failed to get SMB file size"), so the whole chain is examined.
+  generateSequence(error) { it.cause }.take(8).any(::isTransientCause)
+
+private fun isTransientCause(error: Throwable?): Boolean =
+  error is java.io.InterruptedIOException ||
+    error is java.net.SocketException ||
+    error is java.net.UnknownHostException ||
+    error is InterruptedException ||
+    error is kotlinx.coroutines.CancellationException ||
+    (error is com.quantummpv.app.data.network.client.DlnaProbeHttpException && isBusyHttpStatus(error.code))
+
+/** 408, 425, 429 and server errors other than 501/505 are a busy or restarting server, not a refusal to answer. */
+private fun isBusyHttpStatus(code: Int): Boolean = code == 408 || code == 425 || code == 429 || (code in 500..599 && code != 501 && code != 505)

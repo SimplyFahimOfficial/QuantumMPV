@@ -22,8 +22,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -79,6 +77,8 @@ import kotlinx.serialization.Serializable
 import me.zhanghai.compose.preference.Preference
 import me.zhanghai.compose.preference.ProvidePreferenceLocals
 import org.koin.compose.koinInject
+import com.quantummpv.app.presentation.components.AppDropdownMenu as DropdownMenu
+import com.quantummpv.app.presentation.components.AppDropdownMenuItem as DropdownMenuItem
 
 @Serializable
 object MediaServersPreferencesScreen : Screen {
@@ -274,7 +274,7 @@ object MediaServersPreferencesScreen : Screen {
                           onDismissRequest = { menuExpanded = false },
                         ) {
                           if (!isActive) {
-                            DropdownMenuItem(
+                            DropdownMenuItem(index = 0, itemCount = 3,
                               text = { Text(stringResource(R.string.pref_server_set_active)) },
                               leadingIcon = {
                                 Icon(
@@ -288,7 +288,7 @@ object MediaServersPreferencesScreen : Screen {
                               },
                             )
                           }
-                          DropdownMenuItem(
+                          DropdownMenuItem(index = if (isActive) 0 else 1, itemCount = if (isActive) 2 else 3,
                             text = { Text(stringResource(R.string.ui_edit)) },
                             leadingIcon = {
                               Icon(
@@ -302,7 +302,7 @@ object MediaServersPreferencesScreen : Screen {
                               isAddServerOpen = true
                             },
                           )
-                          DropdownMenuItem(
+                          DropdownMenuItem(index = if (isActive) 1 else 2, itemCount = if (isActive) 2 else 3,
                             text = {
                               Text(
                                 text = stringResource(R.string.ui_disconnect),
@@ -426,7 +426,7 @@ object MediaServersPreferencesScreen : Screen {
                         expanded = menuExpanded,
                         onDismissRequest = { menuExpanded = false },
                       ) {
-                        DropdownMenuItem(
+                        DropdownMenuItem(index = 0, itemCount = 2,
                           text = { Text(stringResource(R.string.ui_edit)) },
                           leadingIcon = {
                             Icon(
@@ -439,7 +439,7 @@ object MediaServersPreferencesScreen : Screen {
                             isSeerrConnectionDialogOpen = true
                           },
                         )
-                        DropdownMenuItem(
+                        DropdownMenuItem(index = 1, itemCount = 2,
                           text = {
                             Text(
                               text = stringResource(R.string.ui_disconnect),
@@ -584,7 +584,7 @@ object MediaServersPreferencesScreen : Screen {
                           onDismissRequest = { menuExpanded = false },
                         ) {
                           if (!isActive) {
-                            DropdownMenuItem(
+                            DropdownMenuItem(index = 0, itemCount = 3,
                               text = { Text(stringResource(R.string.pref_server_set_active)) },
                               leadingIcon = {
                                 Icon(
@@ -598,7 +598,7 @@ object MediaServersPreferencesScreen : Screen {
                               },
                             )
                           }
-                          DropdownMenuItem(
+                          DropdownMenuItem(index = if (isActive) 0 else 1, itemCount = if (isActive) 2 else 3,
                             text = { Text(stringResource(R.string.ui_edit)) },
                             leadingIcon = {
                               Icon(
@@ -612,7 +612,7 @@ object MediaServersPreferencesScreen : Screen {
                               isAddNavidromeServerOpen = true
                             },
                           )
-                          DropdownMenuItem(
+                          DropdownMenuItem(index = if (isActive) 1 else 2, itemCount = if (isActive) 2 else 3,
                             text = {
                               Text(
                                 text = stringResource(R.string.delete),
@@ -704,9 +704,9 @@ object MediaServersPreferencesScreen : Screen {
                       Box {
                         IconButton(onClick = { menuExpanded = true }) { Icon(Icons.RoundedFilled.MoreVert, contentDescription = stringResource(R.string.pref_server_more_options)) }
                         DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                          if (!isActive) DropdownMenuItem(text = { Text(stringResource(R.string.pref_server_set_active)) }, onClick = { menuExpanded = false; audiobookshelfViewModel.selectServer(server) })
-                          DropdownMenuItem(text = { Text(stringResource(R.string.ui_edit)) }, onClick = { menuExpanded = false; audiobookshelfServerToEdit = server; isAddAudiobookshelfServerOpen = true })
-                          DropdownMenuItem(text = { Text(stringResource(R.string.ui_disconnect), color = MaterialTheme.colorScheme.error) }, onClick = { menuExpanded = false; audiobookshelfViewModel.deleteServer(server) })
+                          if (!isActive) DropdownMenuItem(index = 0, itemCount = 3, text = { Text(stringResource(R.string.pref_server_set_active)) }, onClick = { menuExpanded = false; audiobookshelfViewModel.selectServer(server) })
+                          DropdownMenuItem(index = if (isActive) 0 else 1, itemCount = if (isActive) 2 else 3, text = { Text(stringResource(R.string.ui_edit)) }, onClick = { menuExpanded = false; audiobookshelfServerToEdit = server; isAddAudiobookshelfServerOpen = true })
+                          DropdownMenuItem(index = if (isActive) 1 else 2, itemCount = if (isActive) 2 else 3, text = { Text(stringResource(R.string.ui_disconnect), color = MaterialTheme.colorScheme.error) }, onClick = { menuExpanded = false; audiobookshelfViewModel.deleteServer(server) })
                         }
                       }
                     },

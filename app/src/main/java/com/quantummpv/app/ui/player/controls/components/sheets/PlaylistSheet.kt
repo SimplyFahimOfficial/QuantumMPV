@@ -117,6 +117,8 @@ fun PlaylistItem.toVideo(): Video {
   )
 }
 
+// Immutable, so queue rows with unchanged items skip recomposition when the queue is republished.
+@androidx.compose.runtime.Immutable
 data class PlaylistItem(
   val uri: Uri,
   val title: String,
@@ -132,6 +134,8 @@ data class PlaylistItem(
   val tvgLogo: String = "", // M3U channel logo URL for fallback
   val networkConnectionId: Long? = null,
   val networkPath: String = "",
+  /** Row identity that survives reordering; the queue position ([index]) changes on every move. */
+  val queueEntryId: Long = index.toLong(),
 )
 
 @Composable
@@ -259,9 +263,20 @@ fun PlaylistSheet(
   isSwipeActive: Boolean = false,
   swipeOffset: Float = 0f,
   isAudioOnly: Boolean = false,
+  sleepTimerRemaining: Int = 0,
+  /** Set for music: the queue is where a listener looks for "stop after a while" (mpvRx 7770c641). */
+  onStartSleepTimer: ((Int) -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
   val configuration = LocalConfiguration.current
+  var showSleepTimer by remember { mutableStateOf(false) }
+  if (showSleepTimer && onStartSleepTimer != null) {
+    TimePickerDialog(
+      remainingTime = sleepTimerRemaining,
+      onDismissRequest = { showSleepTimer = false },
+      onTimeSelect = onStartSleepTimer,
+    )
+  }
   val thumbnailRepository = koinInject<ThumbnailRepository>()
 
   val accentColor = MaterialTheme.colorScheme.primary
@@ -291,12 +306,14 @@ fun PlaylistSheet(
 
   // Find the currently playing item index - tracks changes in playlist items
   val playingItemIndex = remember(playlist) { playlist.indexOfFirst { it.isPlaying } }
+  val playingItemKey = playlist.getOrNull(playingItemIndex)?.queueEntryId
 
   var hasPositionedInitialPlayingItem by remember { mutableStateOf(false) }
 
   // Position the initial item without competing with the sheet entrance animation. Animate only
   // later track changes, when the sheet is already settled and visible.
-  LaunchedEffect(playingItemIndex) {
+  // Keyed on the playing entry, not its position: moving the playing row must not scroll the list to it.
+  LaunchedEffect(playingItemKey) {
     if (playingItemIndex >= 0) {
       if (hasPositionedInitialPlayingItem) {
         val distanceFromVisibleItem = playingItemIndex - lazyListState.firstVisibleItemIndex
@@ -415,6 +432,17 @@ fun PlaylistSheet(
               )
             }
 
+            if (onStartSleepTimer != null) {
+              IconButton(onClick = { showSleepTimer = true }) {
+                Icon(
+                  imageVector = Icons.RoundedFilled.Timer,
+                  contentDescription = stringResource(R.string.timer_title),
+                  tint =
+                    if (sleepTimerRemaining > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+            }
+
             // Toggle button for list/grid view (only in landscape)
             if (!isPortrait) {
               IconButton(
@@ -461,10 +489,10 @@ fun PlaylistSheet(
             modifier = Modifier.fillMaxWidth(),
             contentPadding = PaddingValues(bottom = 16.dp),
           ) {
-            items(displayPlaylist.size, key = { index -> displayPlaylist[index].index }) { index ->
+            items(displayPlaylist.size, key = { index -> displayPlaylist[index].queueEntryId }) { index ->
               val item = displayPlaylist[index]
               if (showDragHandle) {
-                ReorderableItem(reorderableLazyListState, key = item.index) { isDragging ->
+                ReorderableItem(reorderableLazyListState, key = item.queueEntryId) { isDragging ->
                   val isDraggingPrev = remember { mutableStateOf(false) }
                   LaunchedEffect(isDragging) {
                     if (isDraggingPrev.value && !isDragging) {
@@ -512,7 +540,7 @@ fun PlaylistSheet(
               ),
             horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small),
           ) {
-              items(playlist, key = { it.index }) { item ->
+              items(playlist, key = { it.queueEntryId }) { item ->
               PlaylistTrackGridItem(
                 item = item,
                 thumbnailRepository = thumbnailRepository,

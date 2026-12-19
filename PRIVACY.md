@@ -43,7 +43,8 @@ QuantumMPV makes network requests when you use a feature that needs them:
   (IntroDB, TheIntroDB, AniSkip, Anime Skip)
 - AI features (subtitle translation, speech-to-subtitles, renaming), which send
   the relevant subtitle text, audio or file names to the provider you configured
-  with your own API key
+  with your own API key, or to the OpenAI-compatible server whose address you
+  entered (renaming and subtitle text only; speech stays on the built-in providers)
 - choosing a headphone in the equalizer's AutoEq section, which downloads that
   headphone's small correction preset (a text file of filter settings) from the
   public AutoEq project through the jsDelivr CDN (`cdn.jsdelivr.net`). Nothing

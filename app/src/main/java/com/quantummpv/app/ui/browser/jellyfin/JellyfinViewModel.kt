@@ -70,6 +70,8 @@ data class JellyfinLibraryView(
   val itemTypes: String,
   val collectionType: String? = null,
   val isMusic: Boolean = false,
+  /** Set for a studio's titles across all libraries; then [id] is not a parent folder. */
+  val studioId: String? = null,
 )
 
 data class JellyfinHomeSection(
@@ -91,6 +93,10 @@ data class JellyfinUiState(
   val latestShows: List<JellyfinItem> = emptyList(),
   val latestMusic: List<JellyfinItem> = emptyList(),
   val recommendations: List<JellyfinItem> = emptyList(),
+  val studios: List<JellyfinItem> = emptyList(),
+  /** The genre most of the home's titles share, and its best-rated movies and series (mpvRx c2f14860 genre spotlight). */
+  val spotlightGenre: String? = null,
+  val spotlightItems: List<JellyfinItem> = emptyList(),
   val currentItems: List<JellyfinItem> = emptyList(),
   val openLibrary: JellyfinLibraryView? = null,
   val selectedLibraryId: String? = null,
@@ -132,6 +138,11 @@ data class JellyfinUiState(
   val detailSimilarItems: List<JellyfinItem> = emptyList(),
   val isDetailLoading: Boolean = false,
   val isDetailEpisodesLoading: Boolean = false,
+  // Cast and crew member opened from a detail sheet (mpvRx 25706b6d)
+  val personDetail: com.quantummpv.app.domain.jellyfin.JellyfinPerson? = null,
+  val personOverview: String? = null,
+  val personMedia: List<JellyfinItem> = emptyList(),
+  val isPersonLoading: Boolean = false,
 ) {
   val hasMusicLibrary: Boolean
     get() = activeServer != null && libraries.any { JellyfinViewModel.isMusicLibrary(it) }
@@ -152,6 +163,7 @@ class JellyfinViewModel(
   private var loadItemsJob: Job? = null
   private var searchJob: Job? = null
   private var detailJob: Job? = null
+  private var personJob: Job? = null
   private var seasonEpisodesJob: Job? = null
   private var musicLoadJob: Job? = null
   private var loadedMusicHomeLibraryId: String? = null
@@ -265,6 +277,7 @@ class JellyfinViewModel(
               limit = 20,
             )
           }
+        val studiosDeferred = async { jellyfinRepository.getStudios(server) }
         val heroDeferred =
           async {
             jellyfinRepository.getItems(
@@ -283,6 +296,13 @@ class JellyfinViewModel(
         val topRatedResult = topRatedDeferred.await()
         val musicResult = musicDeferred.await()
         val heroResult = heroDeferred.await()
+        // Only studios with a picture make a useful row.
+        val studios =
+          studiosDeferred
+            .await()
+            .onFailure { Log.w("JellyfinViewModel", "Studios unavailable; the row is hidden: ${it.javaClass.simpleName}") }
+            .getOrDefault(emptyList())
+            .filter { !it.primaryImageTag.isNullOrBlank() }
 
         val libs = sortJellyfinLibraries(libsResult.getOrDefault(emptyList()))
         val resumeRaw = resumeResult.getOrDefault(emptyList())
@@ -397,11 +417,32 @@ class JellyfinViewModel(
             latestShows = latestShows,
             latestMusic = latestMusic,
             recommendations = recommendations,
+            studios = studios,
+            spotlightGenre = null,
+            spotlightItems = emptyList(),
             heroItems = finalHero,
             isLoading = false,
             error = if (libs.isEmpty() && latestRaw.isEmpty() && resumeRaw.isEmpty() && librarySections.isEmpty()) libsResult.exceptionOrNull()?.message else null,
           )
         }
+
+        // One more request, after the home is shown: the best-rated titles of the genre the home already leans to.
+        val genre = spotlightGenre(resume + recommendations + latestMovies + latestShows) ?: return@launch
+        val spotlight =
+          jellyfinRepository
+            .getItems(
+              server = server,
+              genres = genre,
+              includeItemTypes = "Movie,Series",
+              sortBy = com.quantummpv.app.domain.jellyfin.JellyfinSortBy.RATING,
+              sortOrder = com.quantummpv.app.domain.jellyfin.JellyfinSortOrder.DESCENDING,
+              limit = 20,
+            ).onFailure { Log.w("JellyfinViewModel", "Genre spotlight unavailable: ${it.javaClass.simpleName}") }
+            .getOrNull()
+            ?.items
+            .orEmpty()
+            .filter { isVideoMedia(it) && (!it.backdropImageTag.isNullOrBlank() || !it.primaryImageTag.isNullOrBlank()) }
+        if (spotlight.size >= MIN_SPOTLIGHT_ITEMS) _uiState.update { it.copy(spotlightGenre = genre, spotlightItems = spotlight) }
       }
   }
 
@@ -548,6 +589,8 @@ class JellyfinViewModel(
       loadMusicHomeDashboard(server, library)
     } else {
       loadLibraryItems(server, library, resetPagination = true)
+      // A studio view spans libraries, so it has no parent folder to read genres from.
+      if (library.studioId != null) return
       viewModelScope.launch {
         jellyfinRepository.getGenres(server, library.id).onSuccess { genres ->
           if (_uiState.value.openLibrary?.id == library.id) {
@@ -556,6 +599,12 @@ class JellyfinViewModel(
         }
       }
     }
+  }
+
+  /** Movies and series from one studio, across all libraries (mpvRx c2f14860). */
+  fun openStudio(studio: JellyfinItem) {
+    val server = _uiState.value.activeServer ?: return
+    openLibrary(server, JellyfinLibraryView(id = "studio:${studio.id}", title = studio.name, itemTypes = "Movie,Series", studioId = studio.id))
   }
 
   fun ensureMusicLibraryOpened() {
@@ -933,8 +982,9 @@ class JellyfinViewModel(
         jellyfinRepository
           .getItems(
             server = server,
-            parentId = library.id,
+            parentId = library.id.takeIf { library.studioId == null },
             includeItemTypes = library.itemTypes,
+            studioIds = library.studioId,
             sortBy = currentState.sortBy,
             sortOrder = currentState.sortOrder,
             isPlayed = if (currentState.isUnplayedOnly) false else null,
@@ -1015,9 +1065,11 @@ class JellyfinViewModel(
         val result =
           jellyfinRepository.getItems(
             server = active,
-            parentId = library?.id,
+            // A studio view has a synthetic id; it is scoped by StudioIds instead (mpvRx c2f14860).
+            parentId = library?.id?.takeIf { library.studioId == null },
+            studioIds = library?.studioId,
             searchTerm = query,
-            includeItemTypes = includeTypes,
+            includeItemTypes = includeTypes ?: library?.studioId?.let { library.itemTypes },
             sortBy = _uiState.value.sortBy,
             sortOrder = _uiState.value.sortOrder,
             startIndex = 0,
@@ -1269,6 +1321,31 @@ class JellyfinViewModel(
           )
         }
       }
+  }
+
+  /** A cast or crew member's biography and their movies and series on this server. */
+  fun openPerson(person: com.quantummpv.app.domain.jellyfin.JellyfinPerson) {
+    val active = _uiState.value.activeServer ?: return
+    personJob?.cancel()
+    _uiState.update { it.copy(personDetail = person, personOverview = null, personMedia = emptyList(), isPersonLoading = true) }
+    personJob =
+      viewModelScope.launch {
+        val bio = async { jellyfinRepository.getItem(active, person.id) }
+        val media =
+          async {
+            jellyfinRepository.getItems(server = active, includeItemTypes = "Movie,Series", personIds = person.id, sortBy = JellyfinSortBy.PREMIERE_DATE, sortOrder = JellyfinSortOrder.DESCENDING, limit = 100)
+          }
+        val overview = bio.await().getOrNull()?.overview?.takeIf { it.isNotBlank() }
+        val items = media.await().getOrNull()?.items.orEmpty().distinctBy { it.id }
+        _uiState.update {
+          if (it.personDetail?.id != person.id) it else it.copy(personOverview = overview, personMedia = items, isPersonLoading = false)
+        }
+      }
+  }
+
+  fun closePerson() {
+    personJob?.cancel()
+    _uiState.update { it.copy(personDetail = null, personOverview = null, personMedia = emptyList(), isPersonLoading = false) }
   }
 
   fun closeDetail() {
@@ -2086,3 +2163,21 @@ class JellyfinViewModel(
       }
   }
 }
+
+private const val MIN_SPOTLIGHT_ITEMS = 4
+
+/**
+ * The genre the most [items] share, counted once per title; ties go to the name that sorts first, so the row is stable
+ * between loads. Null when no genre is shared by at least two titles. A name holding '|' is skipped: the API splits on it.
+ */
+internal fun spotlightGenre(items: List<JellyfinItem>): String? =
+  items
+    .distinctBy { it.id }
+    .flatMap { item -> item.genres.map(String::trim).filter { it.isNotEmpty() && '|' !in it }.distinct() }
+    .groupingBy { it }
+    .eachCount()
+    .filterValues { it >= 2 }
+    .entries
+    .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+    .firstOrNull()
+    ?.key

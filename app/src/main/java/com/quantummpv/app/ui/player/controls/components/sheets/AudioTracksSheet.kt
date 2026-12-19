@@ -59,6 +59,7 @@ fun AudioTracksSheet(
   onAddAudioTrack: () -> Unit,
   onOpenDelayPanel: () -> Unit,
   onOpenEqualizerSheet: (() -> Unit)? = null,
+  onOpenAudioOutputSheet: (() -> Unit)? = null,
   onDismissRequest: () -> Unit,
   delayControlEnabled: Boolean = true,
   equalizerControlEnabled: Boolean = true,
@@ -85,6 +86,11 @@ fun AudioTracksSheet(
           if (onOpenEqualizerSheet != null) {
             IconButton(onClick = onOpenEqualizerSheet, enabled = equalizerControlEnabled) {
               Icon(Icons.RoundedFilled.Equalizer, stringResource(R.string.btn_label_equalizer))
+            }
+          }
+          if (onOpenAudioOutputSheet != null) {
+            IconButton(onClick = onOpenAudioOutputSheet) {
+              Icon(Icons.RoundedFilled.MediaOutput, stringResource(R.string.pref_audio_output_title))
             }
           }
           IconButton(onClick = onOpenDelayPanel, enabled = delayControlEnabled) {

@@ -72,6 +72,10 @@ val domainModule =
     single<AiClient>(named("anthropic")) { AnthropicClient(get(), get()) }
     single<AiClient>(named("openrouter")) { OpenRouterClient(get(), get()) }
     single<AiClient>(named("together")) { TogetherClient(get(), get()) }
+    single<AiClient>(named("custom_openai")) {
+      val preferences = get<AiPreferences>()
+      OpenAiClient(get(), get(), baseUrl = { preferences.customOpenAiBaseUrl.get() }, providerName = "Custom endpoint", compatible = true)
+    }
     single { SubtitleGenerationService(androidContext(), get(), get(), get(), get(), get()) }
     single { RealtimeSubtitleService(androidContext(), get(), get(), get(), get(), get(), get()) }
     single {
@@ -84,6 +88,7 @@ val domainModule =
         get<AiClient>(named("anthropic")),
         get<AiClient>(named("openrouter")),
         get<AiClient>(named("together")),
+        get<AiClient>(named("custom_openai")),
         get<Json>(),
       )
     }
@@ -93,7 +98,9 @@ val domainModule =
     }
     single { com.quantummpv.app.data.lyrics.LrcLibApiService(get()) }
     single { com.quantummpv.app.data.lyrics.LyricsTranslationService(get()) }
-    single { com.quantummpv.app.repository.lyrics.LyricsRepository(androidContext(), get()) }
+    single { com.quantummpv.app.data.lyrics.ExtraLyricsProviders() }
+    single { com.quantummpv.app.data.artwork.OnlineCoverArt(androidContext()) }
+    single { com.quantummpv.app.repository.lyrics.LyricsRepository(androidContext(), get(), get(), get()) }
     single { TorrentStreamingEngine(androidContext()) }
     single { com.quantummpv.app.repository.SeerrRepository(get(), get(), get()) }
   }

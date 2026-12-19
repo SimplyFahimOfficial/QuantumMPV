@@ -48,6 +48,9 @@ class AudioPreferences(
   val showAudioVisualizer = preferenceStore.getBoolean("show_audio_visualizer", true)
   val audioVisualizerStyle = preferenceStore.getEnum("audio_visualizer_style", AudioVisualizerStyle.Blob)
   val audioOrientation = preferenceStore.getEnum("audio_player_orientation", AudioPlayerOrientation.Auto)
+
+  /** Queue and lyrics beside the music player in tablet landscape (mpvRx 5f9584b6). On by default, as before. */
+  val dualPaneForTablet = preferenceStore.getBoolean("audio_dual_pane_for_tablet", true)
   val audioAmbientMode = preferenceStore.getBoolean("audio_ambient_mode", true)
   val audioWavySeekbar = preferenceStore.getBoolean("audio_wavy_seekbar", true)
   val enabledMusicTabs = preferenceStore.getStringSet(
@@ -65,6 +68,14 @@ class AudioPreferences(
     },
   )
 
+  /** A cover from Apple's iTunes Search for tracks with none. Off by default: each lookup sends the title, artist and album there. */
+  val onlineCoverArt = preferenceStore.getBoolean("online_cover_art", false)
+
+  /** One lyric line over other apps while music plays in the background. Off by default; needs "Display over other apps". */
+  val floatingLyricsEnabled = preferenceStore.getBoolean("floating_lyrics_enabled", false)
+
+  /** LRC.red and Better Lyrics after LRCLIB finds nothing. Off by default: each lookup sends the title and artist there. */
+  val lyricsMoreSources = preferenceStore.getBoolean("lyrics_more_sources", false)
   val lyricsAutoTranslate = preferenceStore.getBoolean("lyrics_auto_translate", false)
   val lyricsTargetLanguage = preferenceStore.getString("lyrics_target_language", "en")
   val lyricsTranslationDisplayMode = preferenceStore.getEnum("lyrics_translation_display_mode", LyricsTranslationDisplayMode.DualLine)
