@@ -110,6 +110,17 @@ class YtdlpDownloadEngine(
     return id
   }
 
+  /** Foreground-service timeout: cancel only the active job and leave it recoverable via retry. */
+  fun onTimeout() {
+    val id = activeJobId
+    if (id < 0) return
+    cancelRequested = true
+    activeProcess?.destroyForcibly()
+    updateJob(id) { job ->
+      if (job.state == JobState.RUNNING) job.copy(state = JobState.FAILED, error = "Download timed out") else job
+    }
+  }
+
   fun cancel(id: Int) {
     _jobs.update { current ->
       current.map { job ->

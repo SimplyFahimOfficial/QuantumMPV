@@ -20,11 +20,14 @@ import com.quantummpv.app.database.entities.DownloadItemEntity
 import com.quantummpv.app.network.SharedHttpClient
 import com.quantummpv.app.network.awaitResponse
 import com.quantummpv.app.utils.media.PlaybackSubtitleTrack
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -34,7 +37,10 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import okhttp3.Call
 import okhttp3.Request
+import okhttp3.Response
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -44,9 +50,10 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /**
- * In-app direct-file download engine: streams with OkHttp straight into the selected
- * download folder (`<name>.part` in place, renamed on completion), resumes interrupted
- * transfers with Range requests, and reports live progress/speed. Runs inside
+ * In-app direct-file download engine: streams with OkHttp into a job-owned hidden partial
+ * in the selected download folder (renamed on completion without overwriting), resumes
+ * interrupted transfers only after validating the persisted strong validator and
+ * Content-Range, and reports live progress/speed. Runs inside
  * [DirectDownloadService] so transfers survive backgrounding, with the same
  * notification treatment as the yt-dlp engine.
  *
@@ -87,6 +94,10 @@ class AppDownloadManager(
     Collections.synchronizedSet(mutableSetOf<String>())
 
   private val cancelledIds: MutableSet<Long> = Collections.synchronizedSet(mutableSetOf<Long>())
+
+  @Volatile private var activeHttpCall: Call? = null
+
+  @Volatile private var activeHttpId: Long = -1L
 
   private val _activeSnapshot = MutableStateFlow<ActiveSnapshot?>(null)
 
@@ -224,14 +235,18 @@ class AppDownloadManager(
 
   /** Runs queued rows sequentially until the queue drains. Called from the service. */
   suspend fun drainQueue(onUpdate: (ActiveSnapshot) -> Unit) {
-    while (true) {
-      val next =
-        dao.getAll()
-          .filter { it.status == AppDownloadStatus.QUEUED.name }
-          .minByOrNull { it.timeQueued } ?: break
-      runDownload(next, onUpdate)
+    try {
+      while (true) {
+        currentCoroutineContext().ensureActive()
+        val next =
+          dao.getAll()
+            .filter { it.status == AppDownloadStatus.QUEUED.name }
+            .minByOrNull { it.timeQueued } ?: break
+        runDownload(next, onUpdate)
+      }
+    } finally {
+      _activeSnapshot.value = null
     }
-    _activeSnapshot.value = null
   }
 
   fun queuedCount(): Int = downloads.value.count { it.status == AppDownloadStatus.QUEUED }
@@ -239,6 +254,11 @@ class AppDownloadManager(
   /** Cancels whatever transfer the service is currently running. */
   fun cancelActive() {
     _activeSnapshot.value?.let { cancel(it.id) }
+  }
+
+  /** Closes the socket of the active transfer without marking it as a user cancellation. */
+  fun interruptActiveTransfer() {
+    activeHttpCall?.cancel()
   }
 
   internal suspend fun runDownload(
@@ -258,71 +278,7 @@ class AppDownloadManager(
       runCatching {
         if (!directory.exists()) directory.mkdirs()
         if (entity.source == DownloadSources.TORRENT) return@runCatching downloadTorrent(entity, partFile, finalFile, onUpdate)
-        var resumeFrom = if (partFile.isFile) partFile.length() else 0L
-
-        val requestBuilder = Request.Builder().url(entity.url).get()
-        decodeHeaders(entity.stagingPath).forEach { (key, value) -> requestBuilder.header(key, value) }
-        if (resumeFrom > 0) requestBuilder.header("Range", "bytes=$resumeFrom-")
-
-        httpClient.newCall(requestBuilder.build()).awaitResponse().use { response ->
-          if (resumeFrom > 0 && response.code != 206) {
-            // Server ignored the range; start over.
-            partFile.delete()
-            resumeFrom = 0
-          }
-          check(response.isSuccessful) { "HTTP ${response.code}" }
-          val body = response.body
-          val totalBytes =
-            body.contentLength().takeIf { it > 0 }?.plus(resumeFrom) ?: 0L
-
-          var downloaded = resumeFrom
-          var windowBytes = 0L
-          var windowStart = System.currentTimeMillis()
-          var lastDbWrite = 0L
-
-          body.byteStream().use { input ->
-            FileOutputStream(partFile, resumeFrom > 0).use { output ->
-              val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-              while (true) {
-                if (id in cancelledIds) throw CancelledDownloadException()
-                val read = input.read(buffer)
-                if (read < 0) break
-                output.write(buffer, 0, read)
-                downloaded += read
-                windowBytes += read
-
-                val now = System.currentTimeMillis()
-                if (now - windowStart >= PROGRESS_INTERVAL_MS) {
-                  val speed = windowBytes * 1000 / (now - windowStart).coerceAtLeast(1)
-                  windowBytes = 0
-                  windowStart = now
-                  val progress =
-                    if (totalBytes > 0) ((downloaded * 100) / totalBytes).toInt().coerceIn(0, 100) else 0
-                  val snapshot =
-                    ActiveSnapshot(
-                      id = id,
-                      title = entity.title.ifBlank { entity.fileName },
-                      progress = progress,
-                      downloadedBytes = downloaded,
-                      totalBytes = totalBytes,
-                      speedBytesPerSec = speed,
-                    )
-                  _activeSnapshot.value = snapshot
-                  onUpdate(snapshot)
-                  if (now - lastDbWrite >= DB_WRITE_INTERVAL_MS) {
-                    lastDbWrite = now
-                    dao.findById(id)?.let {
-                      dao.update(it.copy(progress = progress, totalBytes = totalBytes))
-                    }
-                  }
-                }
-              }
-            }
-          }
-
-          finalizeOwned(entity, partFile, finalFile)
-          totalBytes.takeIf { it > 0 } ?: finalFile.length()
-        }
+        downloadDirect(entity, partFile, finalFile, onUpdate)
       }
 
     result
@@ -331,6 +287,7 @@ class AppDownloadManager(
           runCatching { finalFile.delete() }
           dao.findById(id)?.let { dao.update(it.copy(status = AppDownloadStatus.CANCELLED.name)) }
         } else {
+          runCatching { resumeFileFor(partFile).delete() }
           dao.findById(id)?.let {
             dao.update(
               it.copy(
@@ -346,25 +303,296 @@ class AppDownloadManager(
       }.onFailure { error ->
         when {
           error is CancelledDownloadException || id in cancelledIds -> {
-            runCatching { deleteJobArtifacts(entity) }
-            dao.findById(id)?.let { dao.update(it.copy(status = AppDownloadStatus.CANCELLED.name)) }
+            withContext(NonCancellable) {
+              runCatching { deleteJobArtifacts(entity) }
+              dao.findById(id)?.let { dao.update(it.copy(status = AppDownloadStatus.CANCELLED.name)) }
+            }
+          }
+          error is CancellationException -> {
+            // Service shutdown or foreground timeout: keep the owned partial and resume state for retry.
+            withContext(NonCancellable) {
+              dao.findById(id)?.let {
+                dao.update(
+                  it.copy(
+                    status = AppDownloadStatus.FAILED.name,
+                    failureReason = "Download interrupted; retry to resume",
+                  ),
+                )
+              }
+            }
+            cancelledIds.remove(id)
+            throw error
           }
           else -> {
-            Log.e(TAG, "Download failed for ${entity.url}", error)
-            // Keep the job-owned partial so retry resumes from where it stopped.
-            dao.findById(id)?.let {
-              dao.update(
-                it.copy(
-                  status = AppDownloadStatus.FAILED.name,
-                  failureReason = error.message ?: error.javaClass.simpleName,
-                ),
-              )
+            Log.e(TAG, "Download failed for ${redactUrl(entity.url)}", error)
+            val reason =
+              when (error) {
+                is TransientDownloadException -> "Temporary failure: ${error.message}"
+                is RestartRequiredDownloadException -> "Restart required: ${error.message}"
+                else -> error.message ?: error.javaClass.simpleName
+              }
+            // Keep the job-owned partial (and its validated resume state) so retry resumes from where it stopped.
+            withContext(NonCancellable) {
+              dao.findById(id)?.let {
+                dao.update(it.copy(status = AppDownloadStatus.FAILED.name, failureReason = reason))
+              }
             }
           }
         }
       }
     cancelledIds.remove(id)
   }
+
+  private suspend fun downloadDirect(
+    entity: DownloadItemEntity,
+    partFile: File,
+    finalFile: File,
+    onUpdate: (ActiveSnapshot) -> Unit,
+  ): Long {
+    var restarts = 0
+    while (true) {
+      try {
+        return executeHttpAttempt(entity, partFile, finalFile, onUpdate)
+      } catch (error: RestartRequiredDownloadException) {
+        if (restarts >= 1) throw error
+        restarts++
+      }
+    }
+  }
+
+  private suspend fun executeHttpAttempt(
+    entity: DownloadItemEntity,
+    partFile: File,
+    finalFile: File,
+    onUpdate: (ActiveSnapshot) -> Unit,
+  ): Long {
+    val id = entity.id
+    currentCoroutineContext().ensureActive()
+    if (id in cancelledIds) throw CancelledDownloadException()
+    val resumeFile = resumeFileFor(partFile)
+    val partialLength = if (partFile.isFile) partFile.length() else 0L
+    val saved =
+      if (partialLength > 0 && resumeFile.isFile) {
+        runCatching { HttpResumeMetadata.parse(resumeFile.readText()) }.getOrNull()
+      } else {
+        null
+      }
+    val resumable = saved != null && saved.canResume(entity.url, partialLength)
+    if (!resumable && resumeFile.exists()) runCatching { resumeFile.delete() }
+
+    val requestBuilder = Request.Builder().url(entity.url).get()
+    decodeHeaders(entity.stagingPath).forEach { (key, value) -> requestBuilder.header(key, value) }
+    if (resumable) {
+      requestBuilder.header("Range", "bytes=$partialLength-")
+      requestBuilder.header("If-Range", saved.strongEtag)
+    }
+
+    val call = httpClient.newCall(requestBuilder.build())
+    val callJob = currentCoroutineContext()[Job]
+    val cancellationHandle = cancelOnCompletion(callJob) { call.cancel() }
+    activeHttpCall = call
+    activeHttpId = id
+    try {
+      return call.awaitResponse().use { response ->
+        val code = response.code
+        when {
+          code == 416 -> {
+            discardPartial(partFile, resumeFile)
+            throw RestartRequiredDownloadException("Server rejected the resume range (HTTP 416)")
+          }
+          code == 206 -> {
+            val range =
+              if (resumable) {
+                HttpResumeValidation.validatePartial(
+                  saved,
+                  partialLength,
+                  response.header("ETag"),
+                  response.header("Content-Range"),
+                  response.body.contentLength(),
+                )
+              } else {
+                null
+              }
+            if (range == null) {
+              discardPartial(partFile, resumeFile)
+              throw RestartRequiredDownloadException("Partial response could not be verified")
+            }
+            val total = range.total!!
+            copyBody(
+              entity = entity,
+              response = response,
+              partFile = partFile,
+              append = true,
+              startOffset = partialLength,
+              expectedTotal = total,
+              expectedBytes = range.end - range.start + 1,
+              onUpdate = onUpdate,
+            )
+            total
+          }
+          code == 200 -> {
+            val contentLength = response.body.contentLength()
+            val total = contentLength.takeIf { it > 0 } ?: 0L
+            val etag = HttpResumeValidation.strongEtag(response.header("ETag"))
+            if (etag != null && total > 0) {
+              writeResumeMetadata(
+                resumeFile,
+                HttpResumeMetadata(etag, total, HttpResumeMetadata.hashUrl(entity.url), response.header("Last-Modified")),
+              )
+            } else {
+              runCatching { resumeFile.delete() }
+            }
+            copyBody(
+              entity = entity,
+              response = response,
+              partFile = partFile,
+              append = false,
+              startOffset = 0,
+              expectedTotal = total,
+              expectedBytes = total,
+              onUpdate = onUpdate,
+            )
+            total.takeIf { it > 0 } ?: partFile.length()
+          }
+          code in 500..599 || code == 408 || code == 429 -> {
+            throw TransientDownloadException("HTTP $code")
+          }
+          !response.isSuccessful -> throw IOException("HTTP $code")
+          else -> throw IOException("Unexpected HTTP $code")
+        }
+      }
+    } catch (error: IOException) {
+      if (error is CancelledDownloadException || error is TransientDownloadException || error is RestartRequiredDownloadException) {
+        throw error
+      }
+      if (id in cancelledIds) throw CancelledDownloadException()
+      currentCoroutineContext().ensureActive()
+      throw TransientDownloadException(error.message ?: "Network error", error)
+    } finally {
+      if (activeHttpCall === call) {
+        activeHttpCall = null
+        activeHttpId = -1L
+      }
+      cancellationHandle?.dispose()
+    }
+  }
+
+  private suspend fun copyBody(
+    entity: DownloadItemEntity,
+    response: Response,
+    partFile: File,
+    append: Boolean,
+    startOffset: Long,
+    expectedTotal: Long,
+    expectedBytes: Long,
+    onUpdate: (ActiveSnapshot) -> Unit,
+  ) {
+    val id = entity.id
+    val totalBytes = expectedTotal.takeIf { it > 0 } ?: 0L
+    var downloaded = startOffset
+    var windowBytes = 0L
+    var windowStart = System.currentTimeMillis()
+    var lastDbWrite = 0L
+
+    response.body.byteStream().use { input ->
+      FileOutputStream(partFile, append).use { output ->
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        while (true) {
+          currentCoroutineContext().ensureActive()
+          if (id in cancelledIds) throw CancelledDownloadException()
+          val read =
+            try {
+              input.read(buffer)
+            } catch (error: IOException) {
+              if (id in cancelledIds) throw CancelledDownloadException()
+              currentCoroutineContext().ensureActive()
+              if (expectedBytes > 0 && downloaded - startOffset < expectedBytes) {
+                throw TransientDownloadException(
+                  "Truncated response (${downloaded - startOffset} of $expectedBytes bytes)",
+                  error,
+                )
+              }
+              throw TransientDownloadException(error.message ?: "Network read failed", error)
+            }
+          if (read < 0) break
+          if (expectedBytes > 0 && downloaded - startOffset + read > expectedBytes) {
+            throw TransientDownloadException("Response exceeded the expected length")
+          }
+          output.write(buffer, 0, read)
+          downloaded += read
+          windowBytes += read
+
+          val now = System.currentTimeMillis()
+          if (now - windowStart >= PROGRESS_INTERVAL_MS) {
+            val speed = windowBytes * 1000 / (now - windowStart).coerceAtLeast(1)
+            windowBytes = 0
+            windowStart = now
+            val progress =
+              if (totalBytes > 0) ((downloaded * 100) / totalBytes).toInt().coerceIn(0, 100) else 0
+            val snapshot =
+              ActiveSnapshot(
+                id = id,
+                title = entity.title.ifBlank { entity.fileName },
+                progress = progress,
+                downloadedBytes = downloaded,
+                totalBytes = totalBytes,
+                speedBytesPerSec = speed,
+              )
+            _activeSnapshot.value = snapshot
+            onUpdate(snapshot)
+            if (now - lastDbWrite >= DB_WRITE_INTERVAL_MS) {
+              lastDbWrite = now
+              dao.findById(id)?.let { dao.update(it.copy(progress = progress, totalBytes = totalBytes)) }
+            }
+          }
+        }
+      }
+    }
+
+    if (expectedBytes > 0 && downloaded - startOffset < expectedBytes) {
+      throw TransientDownloadException("Truncated response (${downloaded - startOffset} of $expectedBytes bytes)")
+    }
+    val finalFile = File(entity.dirPath, entity.fileName)
+    finalizeOwned(entity, partFile, finalFile)
+  }
+
+  @OptIn(kotlinx.coroutines.InternalCoroutinesApi::class)
+  private fun cancelOnCompletion(
+    job: Job?,
+    onCancel: () -> Unit,
+  ): kotlinx.coroutines.DisposableHandle? =
+    job?.invokeOnCompletion(onCancelling = true, invokeImmediately = true) { cause ->
+      if (cause != null) onCancel()
+    }
+
+  private fun discardPartial(
+    partFile: File,
+    resumeFile: File,
+  ) {
+    runCatching { partFile.delete() }
+    runCatching { resumeFile.delete() }
+  }
+
+  private fun writeResumeMetadata(
+    resumeFile: File,
+    metadata: HttpResumeMetadata,
+  ) {
+    runCatching {
+      resumeFile.parentFile?.mkdirs()
+      val temp = File(resumeFile.parentFile, ".${resumeFile.name}.${System.nanoTime()}.tmp")
+      try {
+        temp.writeText(metadata.encode())
+        if (!temp.renameTo(resumeFile)) {
+          resumeFile.delete()
+          temp.renameTo(resumeFile)
+        }
+      } finally {
+        if (temp.exists()) temp.delete()
+      }
+    }
+  }
+
+  private fun resumeFileFor(partFile: File): File = File(partFile.parentFile, partFile.name + RESUME_SUFFIX)
 
   private fun finalizeOwned(
     entity: DownloadItemEntity,
@@ -544,6 +772,7 @@ class AppDownloadManager(
   fun cancel(id: Long) {
     // Flag first: if the worker claims the row before the update below, it still sees the cancel.
     cancelledIds.add(id)
+    if (activeHttpId == id) activeHttpCall?.cancel()
     scope.launch {
       // A queued row is cancelled here in one statement; a running one is stopped by the worker through the flag.
       if (dao.transition(id, AppDownloadStatus.QUEUED.name, AppDownloadStatus.CANCELLED.name) == 1) cancelledIds.remove(id)
