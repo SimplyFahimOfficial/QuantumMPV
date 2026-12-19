@@ -171,3 +171,23 @@ no-Vulkan and FongMi. `motion-interpolation`, `android-vulkan-aimagereader-backe
 exist only in the FongMi library, and the app sets them only behind `BuildConfig.MPV_SUPPORTS_FONGMI_EXTENSIONS`.
 `vo=mediacodec_embed` exists in all three, but the app offers it only on FongMi, whose OSD overlay Surface
 carries the subtitles.
+
+### mpvlib v1.1.9 repin
+
+`v1.1.9` ("keep hwdec padding out of the picture in vo_gpu") replaces the three AARs. Full SHA-256 digests were
+taken from the release's `release-notes-v1.1.9.md` checksum block, each asset's matching `.sha256` file and the
+GitHub release API digest, and matched the downloaded files:
+
+- `mpvlib.aar` (`mpvlib-1.1.9.aar`): `98ee048a6269d329e47decc57da82578dfb56190c48da8ba70cf929a3a6d9529`
+  (source `416321cf2ac73e6be98c8d2bc61823333f062894`, binary strings: mpv `v0.42.0-dirty`, FFmpeg `n9.1`)
+- `mpvlib-no-vulkan.aar` (`mpvlib-no-vulkan-1.1.9.aar`):
+  `3da584f45857c70bad4624fc99c8996547cc94e349d411c532216ebc6f2cc3d5`
+  (source `c8f0a9e2f1f31597f138d27ad6b6f74aba85c124`, same mpv/FFmpeg strings)
+- `mpvlib-fongmi.aar` (`mpvlib-fongmi-1.1.9.aar`):
+  `53d7a08481576b9796f9b99bbd98da157eed2b8d31aedce80b14ac24113302f2`
+  (source `7f733aa5ab7cfae6d91ff5f91378f47d3aad6c4e`, binary strings: mpv
+  `v0.42.0-dev-gc81f7df04-dirty`, FFmpeg `48940b1`)
+
+`tools/verify_native_artifacts.py` passes for all three AARs and `tools/test_native_artifacts.py` passes.
+Packaged APK/AAB ABI alignment, JNI loading, padded-edge rendering, Vulkan frame import, rotation, HDR/SDR
+capture, 16 KiB devices and renderer fallback need a device or emulator build and remain unverified here.
