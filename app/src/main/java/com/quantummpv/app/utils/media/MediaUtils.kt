@@ -283,6 +283,7 @@ object MediaUtils {
     )
     intent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
     intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    intent.putExtra("internal_launch", true).also { com.quantummpv.app.ui.player.InternalPlayerLaunch.mark(it) }
     localPath?.let { intent.putExtra("local_media_path", it) }
     applyPlaybackExtras(
       intent = intent,
@@ -399,6 +400,7 @@ object MediaUtils {
               playlistArtworkUrls.getOrNull(index)?.takeIf(String::isNotBlank)
                 ?: posterUrl?.takeIf { index == selectedIndex },
             durationSeconds = playlistDurationsSeconds.getOrNull(index)?.takeIf { it > 0 },
+            jellyfinIdentity = if (index == selectedIndex) jellyfinIdentity else null,
           )
         }
       val launchToken =

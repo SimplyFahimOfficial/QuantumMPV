@@ -20,8 +20,15 @@ object JellyfinPendingOps {
   fun operationKey(
     identity: JellyfinResourceIdentity,
     operation: String,
-  ): String =
-    "${identity.serverId}|${identity.accountId.trim()}|${identity.itemId.trim()}|${identity.editionId?.trim().orEmpty()}|$operation"
+  ): String {
+    val group =
+      when (operation) {
+        JellyfinPendingOperation.PLAYED, JellyfinPendingOperation.UNPLAYED -> "played"
+        JellyfinPendingOperation.FAVORITE, JellyfinPendingOperation.UNFAVORITE -> "favorite"
+        else -> operation
+      }
+    return "${identity.serverId}|${identity.accountId.trim()}|${identity.itemId.trim()}|${identity.editionId?.trim().orEmpty()}|$group"
+  }
 
   fun pendingOp(
     identity: JellyfinResourceIdentity,
@@ -47,7 +54,7 @@ object JellyfinPendingOps {
 
   /**
    * Applies locally queued edits in timestamp order and returns null when the item is queued for
-   * deletion. [newerServerExists] drops pending progress/played state when the server has a newer
+   * deletion. [serverLastPlayedEpochMillis] drops pending progress/played state when the server has a newer
    * `lastPlayedDate` than the queued operation.
    */
   fun overlay(

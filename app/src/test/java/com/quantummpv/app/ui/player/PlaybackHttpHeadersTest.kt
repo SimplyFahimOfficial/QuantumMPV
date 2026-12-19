@@ -91,6 +91,16 @@ class PlaybackHttpHeadersTest {
   }
 
   @Test
+  fun jellyfinCredentialPolicyStripsPercentEncodedCredentialParameters() {
+    assertEquals(
+      "https://jf.example/Videos/42/stream?static=true",
+      JellyfinRequestPolicy.stripCredentialQuery(
+        "https://jf.example/Videos/42/stream?api%5Fkey=SECRET&static=true",
+      ),
+    )
+  }
+
+  @Test
   fun jellyfinCredentialPolicyBlocksCrossOriginAndCleartextAndStripsQuery() {
     assertTrue(
       runCatching {

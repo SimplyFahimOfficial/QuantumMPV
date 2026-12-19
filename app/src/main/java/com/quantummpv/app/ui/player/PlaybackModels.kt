@@ -10,6 +10,7 @@
 package com.quantummpv.app.ui.player
 
 import android.net.Uri
+import com.quantummpv.app.domain.jellyfin.JellyfinResourceIdentity
 import com.quantummpv.app.utils.media.HttpUtils
 import com.quantummpv.app.utils.media.fileExtension
 import com.quantummpv.app.utils.storage.FileTypeUtils
@@ -63,6 +64,8 @@ data class PlaybackItem(
   /** File index inside a multi-file torrent; lets a series episode restart its stream. */
   val torrentFileIndex: Int? = null,
   val audiobook: AudiobookPlaybackInfo? = null,
+  /** Jellyfin identity for this queue item only; other queue items never inherit it. */
+  val jellyfinIdentity: JellyfinResourceIdentity? = null,
   /** UI identity of this queue entry: copies and moves keep it, even for the same media twice (mpvRx 1f40eb7c). */
   val queueEntryId: Long = nextPlaybackQueueEntryId.getAndIncrement(),
 ) {
@@ -83,6 +86,7 @@ data class PlaybackItem(
       playlistItemId: Int? = null,
       artworkUri: String? = null,
       durationSeconds: Int? = null,
+      jellyfinIdentity: JellyfinResourceIdentity? = null,
     ): PlaybackItem =
       PlaybackItem(
         stableId =
@@ -100,6 +104,7 @@ data class PlaybackItem(
         playlistItemId = playlistItemId,
         artworkUri = artworkUri,
         durationSeconds = durationSeconds,
+        jellyfinIdentity = jellyfinIdentity,
       )
   }
 }

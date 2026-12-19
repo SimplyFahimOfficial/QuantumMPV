@@ -53,6 +53,8 @@ class JellyfinClient(
   private val httpClient =
     baseHttpClient
       .newBuilder()
+      .followRedirects(false)
+      .followSslRedirects(false)
       .addInterceptor { chain ->
         val request = chain.request()
         if (!request.url.isHttps && !allowCleartext.get()) {
@@ -928,7 +930,9 @@ class JellyfinClient(
           .post(payload.toRequestBody(JSON_MEDIA_TYPE))
           .build()
 
-      httpClient.newCall(request).awaitResponse().close()
+      httpClient.newCall(request).awaitResponse().use { response ->
+        if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+      }
     }.onFailure { Log.w(TAG, "Failed reporting playback start: ${CredentialRedaction.redactMessage(it.message.orEmpty())}") }
   }
 
@@ -960,7 +964,9 @@ class JellyfinClient(
           .post(payload.toRequestBody(JSON_MEDIA_TYPE))
           .build()
 
-      httpClient.newCall(request).awaitResponse().close()
+      httpClient.newCall(request).awaitResponse().use { response ->
+        if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+      }
     }.onFailure { Log.w(TAG, "Failed reporting playback progress: ${CredentialRedaction.redactMessage(it.message.orEmpty())}") }
   }
 
@@ -990,7 +996,9 @@ class JellyfinClient(
           .post(payload.toRequestBody(JSON_MEDIA_TYPE))
           .build()
 
-      httpClient.newCall(request).awaitResponse().close()
+      httpClient.newCall(request).awaitResponse().use { response ->
+        if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+      }
     }.onFailure { Log.w(TAG, "Failed reporting playback stop: ${CredentialRedaction.redactMessage(it.message.orEmpty())}") }
   }
 
@@ -1355,7 +1363,7 @@ class JellyfinClient(
 
         httpClient.newCall(request).awaitResponse().use { response ->
           if (!response.isSuccessful && response.code != 204) {
-            return@withContext Result.failure(IOException("Delete item failed: ${response.code} ${response.message}"))
+            return@withContext Result.failure(IOException("Delete item failed: HTTP ${response.code} ${response.message}"))
           }
           Result.success(Unit)
         }

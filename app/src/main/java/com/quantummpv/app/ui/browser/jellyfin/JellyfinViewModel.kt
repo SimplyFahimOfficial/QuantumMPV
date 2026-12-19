@@ -253,7 +253,9 @@ class JellyfinViewModel(
     loadDashboardJob =
       viewModelScope.launch {
         _uiState.update { it.copy(isLoading = true, error = null) }
-        runCatching { jellyfinRepository.syncPending(server) }
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+          runCatching { jellyfinRepository.syncPending(server) }
+        }
 
         val libsDeferred = async { jellyfinRepository.getLibraries(server) }
         val resumeDeferred = async { jellyfinRepository.getResumeItems(server, limit = 16) }
@@ -1493,12 +1495,14 @@ class JellyfinViewModel(
       meta = meta,
       // Jellyfin credentials are resolved from the secure store at request time.
       headers = emptyMap(),
-    )
-    downloadManager.enqueueSubtitleSidecars(
-      directory = directory,
-      videoFileName = fileName,
-      tracks = subtitleTracks,
-      jellyfinIdentity = identity,
+      onQueued = { reservedName ->
+        downloadManager.enqueueSubtitleSidecars(
+          directory = directory,
+          videoFileName = reservedName,
+          tracks = subtitleTracks,
+          jellyfinIdentity = identity,
+        )
+      },
     )
     return true
   }

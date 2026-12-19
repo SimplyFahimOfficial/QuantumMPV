@@ -92,10 +92,15 @@ internal object HttpResumeValidation {
     val range = parseContentRange(contentRangeHeader) ?: return null
     if (range.start != partialLength) return null
     if (range.total == null || range.total != saved.totalBytes) return null
-    if (contentLength < 0 || contentLength != range.end - range.start + 1) return null
+    if (range.end + 1 != range.total) return null
+    if (contentLength <= 0 || contentLength != range.end - range.start + 1) return null
     return range
   }
 }
+
+internal class PermanentDownloadException(
+  message: String,
+) : IOException(message)
 
 internal class TransientDownloadException(
   message: String,

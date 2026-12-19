@@ -75,6 +75,24 @@ class DownloadOwnershipTest {
     }
 
   @Test
+  fun heldReservationsAndLanguageSidecarsBlockTheVideoBasename() =
+    withDb { manager, dao ->
+      val dir = tmp.newFolder("basename-collision")
+      File(dir, "Show.en.srt").writeText("subtitle")
+      val reservations = DownloadOutputReservations(dao)
+
+      val sidecarBlocked = reservations.reserve(dir, "Show.mkv")
+      assertEquals("Show (2).mkv", sidecarBlocked.fileName)
+      val held = reservations.reserve(dir, "Film.mkv")
+      val differentExtension = reservations.reserve(dir, "Film.mp4")
+      assertEquals("Film.mkv", held.fileName)
+      assertEquals("Film (2).mp4", differentExtension.fileName)
+      reservations.release(sidecarBlocked)
+      reservations.release(held)
+      reservations.release(differentExtension)
+    }
+
+  @Test
   fun reservationsAreUniqueAcrossConcurrentRequestsAndRegistryRows() =
     withDb { manager, dao ->
       val dir = tmp.newFolder("concurrent")
@@ -91,6 +109,48 @@ class DownloadOwnershipTest {
       assertEquals(names.size, names.toSet().size)
       assertTrue("Clip.mp4" !in names)
       names.forEach { assertTrue(it.startsWith("Clip (") && it.endsWith(").mp4")) }
+    }
+
+  @Test
+  fun reserveAndPublishSerializesAllocationAndInsertionUnderTheSameLock() =
+    withDb { manager, dao ->
+      val dir = tmp.newFolder("atomic-reserve")
+      val reservations = DownloadOutputReservations(dao)
+      val first =
+        reservations.reserveAndPublish(dir, "Film.mkv") { reservation ->
+          dao.insert(
+            DownloadItemEntity(
+              url = "u",
+              dirPath = dir.absolutePath,
+              fileName = reservation.fileName,
+              status = "QUEUED",
+            ),
+          )
+          reservation.fileName
+        }
+      val second = reservations.reserve(dir, "Film.mkv")
+      assertEquals("Film.mkv", first)
+      assertEquals("Film (2).mkv", second.fileName)
+      reservations.release(second)
+    }
+
+  @Test
+  fun removeFailedDownloadPreservesUnownedFinalFile() =
+    withDb { manager, dao ->
+      val dir = tmp.newFolder("unowned-final")
+      val unrelatedFinal = File(dir, "Film.mkv").apply { writeText("other writer") }
+      val entity =
+        DownloadItemEntity(
+          url = "u",
+          dirPath = dir.absolutePath,
+          fileName = "Film.mkv",
+          status = AppDownloadStatus.FAILED.name,
+        )
+      val id = dao.insert(entity)
+      manager.remove(AppDownload(dao.findById(id)!!), deleteFile = true)
+      withTimeout(5_000) { while (dao.findById(id) != null) kotlinx.coroutines.delay(10) }
+      assertTrue("failed row must not delete a destination it did not publish", unrelatedFinal.exists())
+      assertEquals("other writer", unrelatedFinal.readText())
     }
 
   @Test

@@ -89,6 +89,9 @@ class YtdlpDownloadEngine(
   @Volatile
   private var cancelRequested = false
 
+  @Volatile
+  private var timedOutJobId: Int = -1
+
   fun enqueue(
     url: String,
     title: String,
@@ -114,7 +117,7 @@ class YtdlpDownloadEngine(
   fun onTimeout() {
     val id = activeJobId
     if (id < 0) return
-    cancelRequested = true
+    timedOutJobId = id
     activeProcess?.destroyForcibly()
     updateJob(id) { job ->
       if (job.state == JobState.RUNNING) job.copy(state = JobState.FAILED, error = "Download timed out") else job
@@ -150,9 +153,9 @@ class YtdlpDownloadEngine(
 
   fun remove(id: Int, deleteFiles: Boolean = true) {
     val job = _jobs.value.firstOrNull { it.id == id } ?: return
-    if (job.isActive) {
-      cancel(id)
+    if (job.state == JobState.RUNNING) {
       if (deleteFiles) deleteAfterExit.add(id)
+      cancel(id)
     } else if (deleteFiles) {
       cleanupFiles(job)
     }
@@ -167,7 +170,13 @@ class YtdlpDownloadEngine(
     ready.await()
     while (true) {
       val job = _jobs.value.firstOrNull { it.state == JobState.QUEUED } ?: return
-      if (jobDao.claimQueued(job.id) == 0) continue
+      if (jobDao.claimQueued(job.id) == 0) {
+        _jobs.update { current ->
+          current.map { if (it.id == job.id) it.copy(state = JobState.CANCELLED, detail = "") else it }
+        }
+        currentJob(job.id)?.let(onJobUpdate)
+        continue
+      }
       updateJob(job.id) { it.copy(state = JobState.RUNNING) }
       currentJob(job.id)?.let(onJobUpdate)
       runJob(job.id, onJobUpdate)
@@ -180,12 +189,15 @@ class YtdlpDownloadEngine(
   ) {
     val job = currentJob(id) ?: return
     cancelRequested = false
+    if (timedOutJobId == id) timedOutJobId = -1
     activeJobId = id
 
     val ready = YtdlpManager.ensureRuntimeInstalled(context)
     if (!ready) {
       updateJob(id) { it.copy(state = JobState.FAILED, error = "yt-dlp runtime is not installed") }
       currentJob(id)?.let(onJobUpdate)
+      activeJobId = -1
+      if (deleteAfterExit.remove(id)) cleanupFiles(currentJob(id) ?: job)
       return
     }
 
@@ -201,6 +213,7 @@ class YtdlpDownloadEngine(
         runCatching {
           val process = startProcess(command)
           activeProcess = process
+          if (timedOutJobId == id || cancelRequested) process.destroyForcibly()
           var destination: String? = null
           BufferedReader(InputStreamReader(process.inputStream)).useLines { lines ->
             lines.forEach { line ->
@@ -223,9 +236,15 @@ class YtdlpDownloadEngine(
       cleanupFiles(job)
     }
 
+    val timedOut = timedOutJobId == id
+    if (timedOut) timedOutJobId = -1
     result
       .onSuccess { (exitCode, destination) ->
         when {
+          timedOut ->
+            updateJob(id) {
+              it.copy(state = JobState.FAILED, error = "Download timed out", detail = "")
+            }
           cancelRequested -> updateJob(id) { it.copy(state = JobState.CANCELLED, detail = "") }
           exitCode == 0 -> {
             val resolved = destination ?: findNewestOutput(job)
@@ -241,9 +260,11 @@ class YtdlpDownloadEngine(
       }.onFailure { error ->
         if (error is CancellationException) throw error
         Log.e(TAG, "yt-dlp download failed", error)
-        updateJob(id) { it.copy(state = JobState.FAILED, error = error.message ?: "Unknown error") }
+        val message = if (timedOut) "Download timed out" else error.message ?: "Unknown error"
+        updateJob(id) { it.copy(state = JobState.FAILED, error = message) }
       }
     currentJob(id)?.let(onJobUpdate)
+    if (deleteAfterExit.remove(id)) cleanupFiles(currentJob(id) ?: job)
   }
 
   private fun buildCommand(

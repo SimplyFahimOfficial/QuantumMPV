@@ -41,6 +41,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.Call
@@ -108,6 +109,8 @@ class AppDownloadManager(
 
   private val cancelledIds: MutableSet<Long> = Collections.synchronizedSet(mutableSetOf<Long>())
 
+  private val publicationMutex = Mutex()
+
   @Volatile private var activeHttpCall: Call? = null
 
   @Volatile private var activeHttpId: Long = -1L
@@ -145,8 +148,9 @@ class AppDownloadManager(
     fileName: String,
     meta: DownloadMetadata,
     headers: Map<String, String> = emptyMap(),
+    onQueued: ((String) -> Unit)? = null,
   ) {
-    scope.launch { insertQueued(url, directory, fileName, meta, headers) }
+    scope.launch { insertQueued(url, directory, fileName, meta, headers, onQueued) }
   }
 
   private suspend fun insertQueued(
@@ -155,6 +159,7 @@ class AppDownloadManager(
     fileName: String,
     meta: DownloadMetadata,
     headers: Map<String, String> = emptyMap(),
+    onQueued: ((String) -> Unit)? = null,
   ) {
     run {
       runCatching {
@@ -162,44 +167,44 @@ class AppDownloadManager(
         check(directory.isDirectory && directory.canWrite()) {
           context.getString(R.string.downloads_location_invalid)
         }
-        val reservation = outputReservations.reserve(directory, fileName)
-        val safeUrl = if (meta.source == DownloadSources.JELLYFIN) JellyfinRequestPolicy.stripCredentialQuery(url) else url
-        val safeSourceUrl = meta.sourceUrl?.let { JellyfinRequestPolicy.stripCredentialQuery(it) }
-        val safePosterUrl = meta.posterUrl?.let { JellyfinRequestPolicy.stripCredentialQuery(it) }
-        val safeHeaders =
-          if (meta.source == DownloadSources.JELLYFIN) {
-            headers.filterKeys { it.lowercase() !in CREDENTIAL_HEADER_NAMES }
-          } else {
-            headers
+        val reservedName =
+          outputReservations.reserveAndPublish(directory, fileName) { reservation ->
+            val safeUrl = if (meta.source == DownloadSources.JELLYFIN) JellyfinRequestPolicy.stripCredentialQuery(url) else url
+            val safeSourceUrl = meta.sourceUrl?.let { JellyfinRequestPolicy.stripCredentialQuery(it) }
+            val safePosterUrl = meta.posterUrl?.let { JellyfinRequestPolicy.stripCredentialQuery(it) }
+            val safeHeaders =
+              if (meta.source == DownloadSources.JELLYFIN) {
+                headers.filterKeys { it.lowercase() !in CREDENTIAL_HEADER_NAMES }
+              } else {
+                headers
+              }
+            dao.insert(
+              DownloadItemEntity(
+                url = safeUrl,
+                dirPath = directory.absolutePath,
+                fileName = reservation.fileName,
+                // Auth headers for other sources ride along for the worker. Jellyfin credentials are
+                // resolved from the secure store at request time and never persisted.
+                stagingPath = encodeHeaders(safeHeaders)?.takeIf { it.isNotBlank() },
+                status = AppDownloadStatus.QUEUED.name,
+                source = meta.source,
+                title = meta.title,
+                posterUrl = safePosterUrl,
+                sourceUrl = safeSourceUrl,
+                jellyfinServerId = meta.jellyfinServerId,
+                jellyfinAccountId = meta.jellyfinAccountId,
+                jellyfinItemId = meta.jellyfinItemId,
+                jellyfinEditionId = meta.jellyfinEditionId,
+                jellyfinSeriesName = meta.jellyfinSeriesName,
+                seasonNumber = meta.seasonNumber,
+                episodeNumber = meta.episodeNumber,
+                isAudio = meta.isAudio,
+              ),
+            )
+            reservation.fileName
           }
-        try {
-          dao.insert(
-            DownloadItemEntity(
-              url = safeUrl,
-              dirPath = directory.absolutePath,
-              fileName = reservation.fileName,
-              // Auth headers for other sources ride along for the worker. Jellyfin credentials are
-              // resolved from the secure store at request time and never persisted.
-              stagingPath = encodeHeaders(safeHeaders)?.takeIf { it.isNotBlank() },
-              status = AppDownloadStatus.QUEUED.name,
-              source = meta.source,
-              title = meta.title,
-              posterUrl = safePosterUrl,
-              sourceUrl = safeSourceUrl,
-              jellyfinServerId = meta.jellyfinServerId,
-              jellyfinAccountId = meta.jellyfinAccountId,
-              jellyfinItemId = meta.jellyfinItemId,
-              jellyfinEditionId = meta.jellyfinEditionId,
-              jellyfinSeriesName = meta.jellyfinSeriesName,
-              seasonNumber = meta.seasonNumber,
-              episodeNumber = meta.episodeNumber,
-              isAudio = meta.isAudio,
-            ),
-          )
-        } finally {
-          outputReservations.release(reservation)
-        }
         DirectDownloadService.start(context)
+        onQueued?.invoke(reservedName)
       }.onFailure { error -> reportEnqueueFailure(url, error) }
     }
   }
@@ -307,22 +312,14 @@ class AppDownloadManager(
       }
 
     result
-      .onSuccess { total ->
+      .onSuccess {
         if (id in cancelledIds) {
-          runCatching { finalFile.delete() }
-          dao.findById(id)?.let { dao.update(it.copy(status = AppDownloadStatus.CANCELLED.name)) }
-        } else {
-          runCatching { resumeFileFor(partFile).delete() }
-          dao.findById(id)?.let {
-            dao.update(
-              it.copy(
-                status = AppDownloadStatus.SUCCESS.name,
-                progress = 100,
-                totalBytes = total,
-                failureReason = null,
-                stagingPath = null,
-              ),
-            )
+          publicationMutex.withLock {
+            val current = dao.findById(id)
+            if (current != null && current.status != AppDownloadStatus.SUCCESS.name) {
+              runCatching { finalFile.delete() }
+              dao.update(current.copy(status = AppDownloadStatus.CANCELLED.name))
+            }
           }
         }
       }.onFailure { error ->
@@ -460,15 +457,23 @@ class AppDownloadManager(
           }
           code == 200 -> {
             val contentLength = response.body.contentLength()
-            val total = contentLength.takeIf { it > 0 } ?: 0L
+            if (contentLength <= 0) {
+              discardPartial(partFile, resumeFile)
+              throw PermanentDownloadException("Response is missing a valid Content-Length")
+            }
+            val total = contentLength
             val etag = HttpResumeValidation.strongEtag(response.header("ETag"))
-            if (etag != null && total > 0) {
+            runCatching { resumeFile.delete() }
+            try {
+              FileOutputStream(partFile, false).close()
+            } catch (error: IOException) {
+              throw IOException("Could not reset partial download", error)
+            }
+            if (etag != null) {
               writeResumeMetadata(
                 resumeFile,
                 HttpResumeMetadata(etag, total, HttpResumeMetadata.hashUrl(entity.url), response.header("Last-Modified")),
               )
-            } else {
-              runCatching { resumeFile.delete() }
             }
             copyBody(
               entity = entity,
@@ -480,20 +485,23 @@ class AppDownloadManager(
               expectedBytes = total,
               onUpdate = onUpdate,
             )
-            total.takeIf { it > 0 } ?: partFile.length()
+            total
           }
           code in 300..399 && entity.source == DownloadSources.JELLYFIN -> {
-            throw IOException("Refusing to forward Jellyfin credentials through a redirect")
+            throw PermanentDownloadException("Refusing to forward Jellyfin credentials through a redirect")
           }
           code in 500..599 || code == 408 || code == 429 -> {
             throw TransientDownloadException("HTTP $code")
           }
+          code in 400..499 -> throw PermanentDownloadException("HTTP $code")
           !response.isSuccessful -> throw IOException("HTTP $code")
           else -> throw IOException("Unexpected HTTP $code")
         }
       }
     } catch (error: IOException) {
-      if (error is CancelledDownloadException || error is TransientDownloadException || error is RestartRequiredDownloadException) {
+      if (error is CancelledDownloadException || error is PermanentDownloadException ||
+        error is TransientDownloadException || error is RestartRequiredDownloadException
+      ) {
         throw error
       }
       if (id in cancelledIds) throw CancelledDownloadException()
@@ -580,11 +588,14 @@ class AppDownloadManager(
       }
     }
 
-    if (expectedBytes > 0 && downloaded - startOffset < expectedBytes) {
+    if (expectedBytes <= 0) {
+      throw PermanentDownloadException("Response is missing a valid resource length")
+    }
+    if (downloaded - startOffset != expectedBytes) {
       throw TransientDownloadException("Truncated response (${downloaded - startOffset} of $expectedBytes bytes)")
     }
     val finalFile = File(entity.dirPath, entity.fileName)
-    finalizeOwned(entity, partFile, finalFile)
+    finalizeOwned(entity, partFile, finalFile, downloaded)
   }
 
   @OptIn(kotlinx.coroutines.InternalCoroutinesApi::class)
@@ -625,16 +636,31 @@ class AppDownloadManager(
 
   private fun resumeFileFor(partFile: File): File = File(partFile.parentFile, partFile.name + RESUME_SUFFIX)
 
-  private fun finalizeOwned(
+  private suspend fun finalizeOwned(
     entity: DownloadItemEntity,
     partFile: File,
     finalFile: File,
+    totalBytes: Long,
   ) {
-    if (entity.id in cancelledIds) throw CancelledDownloadException()
-    finalizeWithoutReplacing(partFile, finalFile) { context.getString(R.string.downloads_name_taken, finalFile.name) }
-    if (entity.id in cancelledIds) {
-      runCatching { finalFile.delete() }
-      throw CancelledDownloadException()
+    publicationMutex.withLock {
+      if (entity.id in cancelledIds) throw CancelledDownloadException()
+      finalizeWithoutReplacing(partFile, finalFile) { context.getString(R.string.downloads_name_taken, finalFile.name) }
+      if (entity.id in cancelledIds) {
+        runCatching { finalFile.delete() }
+        throw CancelledDownloadException()
+      }
+      runCatching { resumeFileFor(partFile).delete() }
+      dao.findById(entity.id)?.let {
+        dao.update(
+          it.copy(
+            status = AppDownloadStatus.SUCCESS.name,
+            progress = 100,
+            totalBytes = totalBytes,
+            failureReason = null,
+            stagingPath = null,
+          ),
+        )
+      }
     }
   }
 
@@ -664,7 +690,7 @@ class AppDownloadManager(
           dao.findById(entity.id)?.let { dao.update(it.copy(progress = progress, totalBytes = size)) }
         }
       if (entity.id in cancelledIds) throw CancelledDownloadException()
-      finalizeOwned(entity, partFile, finalFile)
+      finalizeOwned(entity, partFile, finalFile, total)
       return total
     } catch (error: Throwable) {
       // A torrent download restarts rather than resumes, so a partial copy is only wasted space.
@@ -727,11 +753,14 @@ class AppDownloadManager(
                 if (key in cancelledSidecarKeys || !currentCoroutineContext().isActive) return@launch
                 val temp = File(directory, ".quantummpv-sidecar-${System.nanoTime()}-$index.part")
                 try {
-                  if (!temp.createNewFile()) error("Could not reserve subtitle temp file")
-                  temp.writeBytes(body)
-                  if (key in cancelledSidecarKeys || !currentCoroutineContext().isActive) return@launch
-                  finalizeWithoutReplacing(temp, target) { "Subtitle sidecar already exists" }
-                  recordOwnedSidecar(directory, videoFileName, target.name)
+                  publicationMutex.withLock {
+                    if (key in cancelledSidecarKeys || !currentCoroutineContext().isActive) return@launch
+                    if (!temp.createNewFile()) error("Could not reserve subtitle temp file")
+                    temp.writeBytes(body)
+                    if (key in cancelledSidecarKeys || !currentCoroutineContext().isActive) return@launch
+                    finalizeWithoutReplacing(temp, target) { "Subtitle sidecar already exists" }
+                    recordOwnedSidecar(directory, videoFileName, target.name)
+                  }
                 } finally {
                   if (temp.exists() && temp != target) runCatching { temp.delete() }
                 }
@@ -847,17 +876,23 @@ class AppDownloadManager(
     deleteFile: Boolean,
   ) {
     scope.launch {
-      val entity = download.entity
-      val directory = File(entity.dirPath)
-      cancelSidecarWork(directory, entity.fileName)
-      if (download.isActive) cancelledIds.add(entity.id)
-      runCatching { deleteJobArtifacts(entity) }
-      if (deleteFile) {
-        ownedSidecarFiles(download).forEach { runCatching { it.delete() } }
-        runCatching { download.file.delete() }
+      publicationMutex.withLock {
+        val entity = dao.findById(download.entity.id) ?: download.entity
+        val directory = File(entity.dirPath)
+        cancelSidecarWork(directory, entity.fileName)
+        if (entity.status == AppDownloadStatus.QUEUED.name || entity.status == AppDownloadStatus.RUNNING.name) {
+          cancelledIds.add(entity.id)
+        }
+        runCatching { deleteJobArtifacts(entity) }
+        if (deleteFile) {
+          ownedSidecarFiles(download).forEach { runCatching { it.delete() } }
+          if (entity.status == AppDownloadStatus.SUCCESS.name) {
+            runCatching { File(entity.dirPath, entity.fileName).delete() }
+          }
+        }
+        runCatching { sidecarManifestFile(directory, entity.fileName).delete() }
+        dao.delete(entity.id)
       }
-      runCatching { sidecarManifestFile(directory, entity.fileName).delete() }
-      dao.delete(entity.id)
     }
   }
 

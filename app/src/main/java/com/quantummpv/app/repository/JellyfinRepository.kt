@@ -32,6 +32,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.IOException
 
 class JellyfinRepository(
@@ -101,10 +103,16 @@ class JellyfinRepository(
   suspend fun getSimilarItems(server: JellyfinServer, itemId: String, limit: Int = 12): Result<List<JellyfinItem>> =
     client.getSimilarItems(server.serverUrl, server.userId, itemId, limit, server.accessToken).mapItems(server)
 
-  suspend fun getItem(server: JellyfinServer, itemId: String): Result<JellyfinItem> =
-    client.getItem(server.serverUrl, server.userId, itemId, server.accessToken).map { item ->
-      overlayLocalItem(server, item) ?: item.copy(isPlayed = false)
+  suspend fun getItem(server: JellyfinServer, itemId: String): Result<JellyfinItem> {
+    val result = client.getItem(server.serverUrl, server.userId, itemId, server.accessToken)
+    if (result.isFailure) return result
+    val overlaid = overlayLocalItem(server, result.getOrThrow())
+    return if (overlaid == null) {
+      Result.failure(IOException("HTTP 404 Jellyfin item is pending deletion"))
+    } else {
+      Result.success(overlaid)
     }
+  }
 
   suspend fun deleteItem(server: JellyfinServer, itemId: String): Result<Unit> =
     withOfflineQueue(
@@ -253,7 +261,9 @@ class JellyfinRepository(
   suspend fun addToPlaylist(server: JellyfinServer, playlistId: String, itemIds: List<String>): Result<Unit> = client.addToPlaylist(serverUrl = server.serverUrl, userId = server.userId, token = server.accessToken, playlistId = playlistId, itemIds = itemIds)
 
   /** Replays queued edits for this server account only; each op is removed by its snapshot key. */
-  suspend fun syncPending(server: JellyfinServer): Int {
+  suspend fun syncPending(server: JellyfinServer): Int = syncPendingMutex.withLock { syncPendingLocked(server) }
+
+  private suspend fun syncPendingLocked(server: JellyfinServer): Int {
     val pending = pendingDao ?: return 0
     val ops = pending.getForAccount(server.id, server.userId.trim())
     var completed = 0
@@ -263,6 +273,28 @@ class JellyfinRepository(
       if (credential == null) {
         pending.markFailed(op.opKey, op.updatedAt, "Jellyfin credentials unavailable")
         continue
+      }
+      if (op.operation in SERVER_PROGRESS_OPERATIONS) {
+        val fetched = client.getItem(credential.serverUrl, identity.accountId, identity.itemId, credential.token)
+        if (fetched.isSuccess) {
+          val serverLastPlayed = JellyfinPendingOps.parseServerLastPlayedMillis(fetched.getOrNull()?.lastPlayedDate)
+          if (serverLastPlayed != null && serverLastPlayed > op.updatedAt) {
+            pending.deleteIfUnchanged(op.opKey, op.updatedAt)
+            completed++
+            continue
+          }
+        } else {
+          val error = fetched.exceptionOrNull()
+          pending.markFailed(
+            op.opKey,
+            op.updatedAt,
+            CredentialRedaction.redactMessage(error?.message.orEmpty()),
+          )
+          if (!isOfflineFailure(error) || op.attempts + 1 >= MAX_PENDING_ATTEMPTS) {
+            pending.deleteIfUnchanged(op.opKey, op.updatedAt)
+          }
+          continue
+        }
       }
       val result: Result<Unit> =
         when (op.operation) {
@@ -284,11 +316,15 @@ class JellyfinRepository(
         pending.deleteIfUnchanged(op.opKey, op.updatedAt)
         completed++
       } else {
+        val error = result.exceptionOrNull()
         pending.markFailed(
           op.opKey,
           op.updatedAt,
-          CredentialRedaction.redactMessage(result.exceptionOrNull()?.message.orEmpty()),
+          CredentialRedaction.redactMessage(error?.message.orEmpty()),
         )
+        if (!isOfflineFailure(error) || op.attempts + 1 >= MAX_PENDING_ATTEMPTS) {
+          pending.deleteIfUnchanged(op.opKey, op.updatedAt)
+        }
       }
     }
     return completed
@@ -331,13 +367,24 @@ class JellyfinRepository(
     operation: String,
     remote: suspend () -> Result<Unit>,
   ): Result<Unit> {
+    val key = JellyfinPendingOps.operationKey(identity, operation)
+    val existing = pendingDao?.getByKey(key)
     val result = remote()
-    if (result.isSuccess) return result
+    if (result.isSuccess) {
+      if (existing != null) pendingDao?.deleteIfUnchanged(key, existing.updatedAt)
+      return result
+    }
     val error = result.exceptionOrNull()
     return if (isOfflineFailure(error)) {
       val pending = pendingDao
       if (pending != null) {
-        pending.upsert(JellyfinPendingOps.pendingOp(identity, operation))
+        pending.upsert(
+          JellyfinPendingOps.pendingOp(
+            identity = identity,
+            operation = operation,
+            updatedAt = maxOf(System.currentTimeMillis(), existing?.updatedAt?.plus(1) ?: 0L),
+          ),
+        )
         Result.success(Unit)
       } else {
         result
@@ -358,22 +405,27 @@ class JellyfinRepository(
         ?: return Result.failure(IOException("Jellyfin credentials unavailable"))
     val key = JellyfinPendingOps.operationKey(identity, JellyfinPendingOperation.PROGRESS)
     val existing = pendingDao?.getByKey(key)
+    val reportedAt = maxOf(System.currentTimeMillis(), existing?.updatedAt?.plus(1) ?: 0L)
     val result = remote(credential)
     if (result.isSuccess) {
+      progressWatermarks[key] = maxOf(progressWatermarks[key] ?: Long.MIN_VALUE, reportedAt)
       if (existing != null) pendingDao?.deleteIfUnchanged(key, existing.updatedAt)
       return result
     }
     val error = result.exceptionOrNull()
     if (isOfflineFailure(error)) {
+      if ((progressWatermarks[key] ?: Long.MIN_VALUE) > reportedAt) return result
       val pending = pendingDao
       if (pending != null) {
+        val current = pending.getByKey(key)
+        if (current != null && current.updatedAt >= reportedAt) return result
         pending.upsert(
           JellyfinPendingOps.pendingOp(
             identity = identity,
             operation = JellyfinPendingOperation.PROGRESS,
             positionTicks = positionTicks.coerceAtLeast(0L),
             isPaused = isPaused,
-            updatedAt = maxOf(System.currentTimeMillis(), existing?.updatedAt?.plus(1) ?: 0L),
+            updatedAt = maxOf(System.currentTimeMillis(), reportedAt, current?.updatedAt?.plus(1) ?: 0L),
           ),
         )
         return Result.success(Unit)
@@ -385,7 +437,7 @@ class JellyfinRepository(
   private fun isOfflineFailure(error: Throwable?): Boolean {
     if (error !is IOException) return false
     val message = error.message.orEmpty()
-    return !Regex("HTTP 4\\d\\d").containsMatchIn(message)
+    return !Regex("\\bHTTP 4\\d\\d\\b|\\bDelete item failed: 4\\d\\d\\b").containsMatchIn(message)
   }
 
   private fun JellyfinItem.identity(server: JellyfinServer): JellyfinResourceIdentity =
@@ -421,7 +473,17 @@ class JellyfinRepository(
       throw NetworkCredentialStorageException(e)
     }
 
+  private val progressWatermarks = java.util.concurrent.ConcurrentHashMap<String, Long>()
+  private val syncPendingMutex = Mutex()
+
   private companion object {
     const val TAG = "JellyfinRepository"
+    const val MAX_PENDING_ATTEMPTS = 5
+    val SERVER_PROGRESS_OPERATIONS =
+      setOf(
+        JellyfinPendingOperation.PROGRESS,
+        JellyfinPendingOperation.PLAYED,
+        JellyfinPendingOperation.UNPLAYED,
+      )
   }
 }

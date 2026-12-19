@@ -2659,7 +2659,7 @@ class PlayerActivity :
   /** Restores a process-local queue prepared by an internal browser without Binder-sized arrays. */
   private fun restorePreparedPlaybackQueue(sourceIntent: Intent): Boolean {
     if (!sourceIntent.getBooleanExtra(EXTRA_PREPARED_PLAYBACK_QUEUE, false) ||
-      !sourceIntent.getBooleanExtra("internal_launch", false)
+      !InternalPlayerLaunch.isInternal(sourceIntent)
     ) {
       return false
     }
@@ -4668,7 +4668,13 @@ class PlayerActivity :
     currentUri?.let { viewModel.calculateVideoHash(it) }
 
     reportJellyfinStop()
-    val jellyfinIdentity = jellyfinIdentityFromIntent(intent)
+    val currentQueueItem = PlaybackSession.queue.value.currentItem
+    val jellyfinIdentity =
+      if (currentQueueItem != null) {
+        currentQueueItem.jellyfinIdentity
+      } else {
+        jellyfinIdentityFromIntent(intent)
+      }
     if (jellyfinIdentity != null) {
       jellyfinSessionReporter = JellyfinSessionReporter.create(jellyfinIdentity, jellyfinRepository, lifecycleScope)
       jellyfinSessionReporter?.reportPlaybackStart((viewModel.pos ?: 0).toLong() * 1000L)
@@ -5161,6 +5167,7 @@ class PlayerActivity :
   }
 
   private fun jellyfinIdentityFromIntent(intent: Intent?): JellyfinResourceIdentity? {
+    if (!InternalPlayerLaunch.isInternal(intent)) return null
     val serverId = intent?.getLongExtra(EXTRA_JELLYFIN_SERVER_ID, -1L) ?: -1L
     val accountId = intent?.getStringExtra(EXTRA_JELLYFIN_ACCOUNT_ID).orEmpty()
     val itemId = intent?.getStringExtra(EXTRA_JELLYFIN_ITEM_ID).orEmpty()
@@ -8301,6 +8308,7 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
               ?: existingItem?.artworkUri
               ?: (if (index == playlistIndex) launchPosterUrl else null),
           durationSeconds = existingItem?.durationSeconds,
+          jellyfinIdentity = if (index == playlistIndex) jellyfinIdentityFromIntent(intent) else null,
         )
       }
 

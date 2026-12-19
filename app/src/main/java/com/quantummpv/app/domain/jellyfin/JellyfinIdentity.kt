@@ -6,6 +6,7 @@ package com.quantummpv.app.domain.jellyfin
 
 import java.io.IOException
 import java.net.URI
+import java.net.URLDecoder
 
 /** Identifies one Jellyfin resource for one server, account, item and edition. */
 data class JellyfinResourceIdentity(
@@ -98,18 +99,25 @@ object JellyfinRequestPolicy {
 
   /** Removes legacy credential query parameters so URLs can be stored safely. */
   fun stripCredentialQuery(url: String): String {
-    val clean = url.substringBefore('#')
+    val hashIndex = url.indexOf('#')
+    val fragment = if (hashIndex >= 0) url.substring(hashIndex) else ""
+    val clean = if (hashIndex >= 0) url.substring(0, hashIndex) else url
     val index = clean.indexOf('?')
-    if (index < 0) return clean
+    if (index < 0) return clean + fragment
     val base = clean.substring(0, index)
     val kept =
       clean
         .substring(index + 1)
         .split('&')
         .filter { part ->
-          val key = part.substringBefore('=').lowercase()
+          val rawKey = part.substringBefore('=')
+          val key =
+            runCatching { URLDecoder.decode(rawKey, Charsets.UTF_8.name()) }
+              .getOrDefault(rawKey)
+              .lowercase()
           part.isNotEmpty() && key !in CREDENTIAL_QUERY_KEYS
         }
-    return if (kept.isEmpty()) base else base + "?" + kept.joinToString("&")
+    val query = if (kept.isEmpty()) base else base + "?" + kept.joinToString("&")
+    return query + fragment
   }
 }

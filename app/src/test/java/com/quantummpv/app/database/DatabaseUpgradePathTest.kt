@@ -112,6 +112,14 @@ class DatabaseUpgradePathTest {
           "'https://jf.example/Items/42/Images/Primary?api_key=SECRET', " +
           "'https://jf.example/Videos/42/stream?api_key=SECRET', '7', '42', 0)",
       )
+      db.execSQL(
+        "INSERT INTO download_items (systemDownloadId, url, dirPath, fileName, stagingPath, status, " +
+          "progress, totalBytes, timeQueued, source, title, posterUrl, sourceUrl, jellyfinServerId, " +
+          "jellyfinItemId, isAudio) VALUES (0, " +
+          "'https://cdn.example/file.mp4?token=abc&x=1', '/tmp', 'link.mp4', " +
+          "'Authorization: Bearer keep-me', 'QUEUED', 0, 0, 0, 'link', 'Link', " +
+          "NULL, NULL, NULL, NULL, 0)",
+      )
     }
 
     withCurrentDatabase { db ->
@@ -128,6 +136,15 @@ class DatabaseUpgradePathTest {
         assertNull("legacy persisted credentials must be removed", cursor.getString(3))
         assertEquals("acct", cursor.getString(4))
         assertNull(cursor.getString(5))
+      }
+      db.query(
+        androidx.sqlite.db.SimpleSQLiteQuery(
+          "SELECT url, stagingPath FROM download_items WHERE fileName = 'link.mp4'",
+        ),
+      ).use { cursor ->
+        assertTrue(cursor.moveToFirst())
+        assertEquals("https://cdn.example/file.mp4?token=abc&x=1", cursor.getString(0))
+        assertEquals("Authorization: Bearer keep-me", cursor.getString(1))
       }
       runBlocking {
         val op =

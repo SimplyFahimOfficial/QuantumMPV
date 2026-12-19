@@ -210,6 +210,28 @@ class HttpDownloadResumeTest {
     }
 
   @Test
+  fun fresh200WithoutValidatedContentLengthIsRejectedBeforePublication() =
+    withDb { manager, dao ->
+      val dir = tmp.newFolder("missing-length")
+      TestHttpServer { _, out ->
+          respond(
+            out,
+            200,
+            mapOf("ETag" to "\"v1\""),
+            "hello world".toByteArray(),
+            omitContentLength = true,
+          )
+        }
+        .use { server ->
+          val entity = insertQueued(dao, server.url, dir)
+          runCatching { manager.runDownload(entity) {} }
+          assertFalse("unvalidated response must not be published", java.io.File(dir, "file.bin").exists())
+          assertEquals(AppDownloadStatus.FAILED.name, dao.findById(entity.id)?.status)
+          assertFalse(partialFile(entity).exists())
+        }
+    }
+
+  @Test
   fun valid206AppendsAfterValidatingEtagRangeAndLength() =
     withDb { manager, dao ->
       val dir = tmp.newFolder("resume")
@@ -462,6 +484,7 @@ class HttpDownloadResumeTest {
     assertEquals(null, HttpResumeValidation.validatePartial(saved, 40, "\"v1\"", "bytes 40-99/100", 59))
     assertEquals(null, HttpResumeValidation.validatePartial(saved, 40, "\"v1\"", "bytes 40-99/101", 60))
     assertEquals(null, HttpResumeValidation.validatePartial(saved, 40, "\"v1\"", "bytes 40-99/*", 60))
+    assertEquals(null, HttpResumeValidation.validatePartial(saved, 40, "\"v1\"", "bytes 40-89/100", 50))
     assertEquals(null, HttpResumeValidation.validatePartial(saved, 40, "\"v1\"", null, 60))
     assertEquals(null, HttpResumeMetadata.parse("etag=W/\"weak\"\ntotal=100\nurlHash=${saved.urlHash}\n"))
   }

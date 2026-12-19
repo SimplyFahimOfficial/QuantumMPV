@@ -6,8 +6,10 @@ import com.quantummpv.app.data.network.credentials.NetworkCredentialCipher
 import com.quantummpv.app.database.dao.JellyfinPendingOpDao
 import com.quantummpv.app.database.dao.JellyfinServerDao
 import com.quantummpv.app.database.dao.NavidromeServerDao
+import com.quantummpv.app.database.entities.JellyfinPendingOpEntity
 import com.quantummpv.app.database.entities.JellyfinServerEntity
 import com.quantummpv.app.database.entities.NavidromeServerEntity
+import com.quantummpv.app.domain.jellyfin.JellyfinItem
 import com.quantummpv.app.domain.jellyfin.JellyfinPendingOperation
 import com.quantummpv.app.domain.jellyfin.JellyfinPendingOps
 import com.quantummpv.app.domain.jellyfin.JellyfinResourceIdentity
@@ -16,8 +18,11 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -121,6 +126,8 @@ class MediaServerCredentialRecoveryTest {
     val dao = mockk<JellyfinServerDao>(relaxed = true)
     coEvery { dao.getServerById(5) } returns entity
     val client = mockk<JellyfinClient>(relaxed = true)
+    coEvery { client.getItem(any(), any(), any(), any()) } returns
+      Result.success(JellyfinItem(id = "item", name = "Item", type = "Movie"))
     coEvery { client.markPlayed(any(), any(), any(), any()) } returns Result.success(Unit)
     val pendingDao = mockk<JellyfinPendingOpDao>(relaxed = true)
     val op =
@@ -136,6 +143,79 @@ class MediaServerCredentialRecoveryTest {
 
     assertEquals(1, synced)
     coVerify(exactly = 1) { pendingDao.deleteIfUnchanged(op.opKey, 42L) }
+  }
+
+  @Test
+  fun jellyfinPendingReplayDropsProgressSupersededByNewerServerUpdate() {
+    val entity =
+      JellyfinServerEntity(5, "Home", "https://jf.example", "acct", "me", currentCipher.encrypt("secret"))
+    val dao = mockk<JellyfinServerDao>(relaxed = true)
+    coEvery { dao.getServerById(5) } returns entity
+    val client = mockk<JellyfinClient>(relaxed = true)
+    coEvery { client.getItem(any(), any(), any(), any()) } returns
+      Result.success(
+        JellyfinItem(
+          id = "item",
+          name = "Item",
+          type = "Movie",
+          lastPlayedDate = "1970-01-01T00:00:02Z",
+        ),
+      )
+    val pendingDao = mockk<JellyfinPendingOpDao>(relaxed = true)
+    val op =
+      JellyfinPendingOps.pendingOp(
+        JellyfinResourceIdentity(5, "acct", "item"),
+        JellyfinPendingOperation.PROGRESS,
+        positionTicks = 9_000L,
+        updatedAt = 1_000L,
+      )
+    coEvery { pendingDao.getForAccount(5, "acct") } returns listOf(op)
+    val repository = JellyfinRepository(dao, client, currentCipher, pendingDao)
+
+    val synced =
+      runBlocking {
+        repository.syncPending(JellyfinServer(5, "Home", "https://jf.example", "acct", "me", "secret", 0L))
+      }
+
+    assertEquals(1, synced)
+    coVerify(exactly = 0) { client.reportPlaybackProgress(any(), any(), any(), any(), any()) }
+    coVerify(exactly = 1) { pendingDao.deleteIfUnchanged(op.opKey, 1_000L) }
+  }
+
+  @Test
+  fun lateOlderProgressFailureDoesNotOverwriteNewerQueuedProgress() {
+    val entity =
+      JellyfinServerEntity(5, "Home", "https://jf.example", "acct", "me", currentCipher.encrypt("secret"))
+    val dao = mockk<JellyfinServerDao>(relaxed = true)
+    coEvery { dao.getServerById(5) } returns entity
+    val client = mockk<JellyfinClient>(relaxed = true)
+    val olderStarted = CompletableDeferred<Unit>()
+    val releaseOlder = CompletableDeferred<Unit>()
+    coEvery { client.reportPlaybackProgress(any(), any(), any(), eq(100L), any()) } coAnswers
+      {
+        olderStarted.complete(Unit)
+        releaseOlder.await()
+        Result.failure(IOException("offline"))
+      }
+    coEvery { client.reportPlaybackProgress(any(), any(), any(), eq(200L), any()) } returns
+      Result.failure(IOException("offline"))
+    val pendingDao = mockk<JellyfinPendingOpDao>(relaxed = true)
+    var stored: JellyfinPendingOpEntity? = null
+    coEvery { pendingDao.getByKey(any()) } coAnswers { stored }
+    coEvery { pendingDao.upsert(any()) } coAnswers { stored = firstArg() }
+    val repository = JellyfinRepository(dao, client, currentCipher, pendingDao)
+    val identity = JellyfinResourceIdentity(5, "acct", "item")
+
+    runBlocking {
+      val older = launch(Dispatchers.Default) { repository.reportPlaybackProgress(identity, 100L) }
+      olderStarted.await()
+      repository.reportPlaybackProgress(identity, 200L)
+      val newerQueued = stored!!
+      releaseOlder.complete(Unit)
+      older.join()
+      assertEquals(200L, stored?.positionTicks)
+      assertEquals(newerQueued.updatedAt, stored?.updatedAt)
+    }
   }
 
   @Test

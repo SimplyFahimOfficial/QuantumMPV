@@ -1038,9 +1038,15 @@ val MIGRATION_27_28 =
 private fun scrubLegacyJellyfinRows(db: SupportSQLiteDatabase) {
   val accounts =
     mutableMapOf<String, String>()
+  val jellyfinOrigins = mutableListOf<String>()
   db.query("SELECT `id`, `userId` FROM `jellyfin_servers`").use { cursor ->
     while (cursor.moveToNext()) {
       accounts[cursor.getLong(0).toString()] = cursor.getString(1).orEmpty()
+    }
+  }
+  db.query("SELECT `serverUrl` FROM `jellyfin_servers`").use { cursor ->
+    while (cursor.moveToNext()) {
+      cursor.getString(0)?.trimEnd('/')?.takeIf { it.isNotBlank() }?.let { jellyfinOrigins += it }
     }
   }
   val downloadUpdates = mutableListOf<Pair<Int, List<Any?>>>()
@@ -1050,17 +1056,23 @@ private fun scrubLegacyJellyfinRows(db: SupportSQLiteDatabase) {
   ).use { cursor ->
     while (cursor.moveToNext()) {
       val id = cursor.getInt(0)
-      val url = JellyfinRequestPolicy.stripCredentialQuery(cursor.getString(1).orEmpty())
-      val sourceUrl = cursor.getString(2)?.let { JellyfinRequestPolicy.stripCredentialQuery(it) }
-      val posterUrl = cursor.getString(3)?.let { JellyfinRequestPolicy.stripCredentialQuery(it) }
       val source = cursor.getString(5).orEmpty()
+      val originalUrl = cursor.getString(1).orEmpty()
+      val originalSourceUrl = cursor.getString(2)
+      val originalPosterUrl = cursor.getString(3)
+      val url =
+        if (source == "jellyfin") JellyfinRequestPolicy.stripCredentialQuery(originalUrl) else originalUrl
+      val sourceUrl =
+        if (source == "jellyfin") originalSourceUrl?.let { JellyfinRequestPolicy.stripCredentialQuery(it) } else originalSourceUrl
+      val posterUrl =
+        if (source == "jellyfin") originalPosterUrl?.let { JellyfinRequestPolicy.stripCredentialQuery(it) } else originalPosterUrl
       val serverId = cursor.getString(6)
       val accountId = cursor.getString(7) ?: serverId?.let { accounts[it] }
       val stagingPath =
         if (source == "jellyfin") {
           null
         } else {
-          cursor.getString(4)?.let { CredentialRedaction.redactMessage(it) }
+          cursor.getString(4)
         }
       downloadUpdates +=
         id to listOf(url, sourceUrl, posterUrl, stagingPath, accountId)
@@ -1081,8 +1093,18 @@ private fun scrubLegacyJellyfinRows(db: SupportSQLiteDatabase) {
       val title = cursor.getString(0)
       val location = cursor.getString(1)
       val subtitles = cursor.getString(2)
-      val cleanLocation = location?.let { JellyfinRequestPolicy.stripCredentialQuery(it) }
-      val cleanSubtitles = subtitles?.let { CredentialRedaction.redactMessage(it) }
+      val belongsToJellyfin =
+        location != null &&
+          jellyfinOrigins.any { origin ->
+            location == origin ||
+              location.startsWith("$origin/") ||
+              location.startsWith("$origin?") ||
+              location.startsWith("$origin#")
+          }
+      val cleanLocation =
+        if (belongsToJellyfin) JellyfinRequestPolicy.stripCredentialQuery(location) else location
+      val cleanSubtitles =
+        if (belongsToJellyfin) subtitles?.let { CredentialRedaction.redactMessage(it) } else subtitles
       if (cleanLocation != location || cleanSubtitles != subtitles) {
         playbackUpdates += title to listOf(cleanLocation, cleanSubtitles)
       }

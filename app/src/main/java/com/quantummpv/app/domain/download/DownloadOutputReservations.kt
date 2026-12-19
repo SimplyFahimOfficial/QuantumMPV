@@ -31,36 +31,57 @@ class DownloadOutputReservations(
   suspend fun reserve(
     directory: File,
     requestedFileName: String,
-  ): Reservation =
+  ): Reservation = mutex.withLock { allocateLocked(directory, requestedFileName) }
+
+  /** Allocates a name and keeps the reservation lock until [block] completes, so the row insert is atomic with allocation. */
+  suspend fun <T> reserveAndPublish(
+    directory: File,
+    requestedFileName: String,
+    block: suspend (Reservation) -> T,
+  ): T =
     mutex.withLock {
-      if (!directory.exists()) directory.mkdirs()
-      if (!directory.isDirectory || !directory.canWrite()) {
-        throw IOException("Download directory is not writable")
+      val reservation = allocateLocked(directory, requestedFileName)
+      try {
+        block(reservation)
+      } finally {
+        held.remove(heldKey(canonical(reservation.directory), reservation.fileName))
       }
-      val safeRequested =
-        requestedFileName
-          .substringAfterLast('/')
-          .substringAfterLast('\\')
-          .trim()
-          .ifBlank { "download" }
-      val directoryKey = canonical(directory)
-      val rows = dao.getAll()
-      val existing =
-        directory.listFiles()?.map { it.name }
-          ?: throw IOException("Could not inspect download directory")
-      val reservedName =
-        nextAvailable(
-          safeRequested,
-          directoryKey,
-          rows.map { canonical(File(it.dirPath)) to it.fileName },
-          existing,
-        )
-      held.add(heldKey(directoryKey, reservedName))
-      Reservation(directory, reservedName)
     }
 
-  fun release(reservation: Reservation) {
-    held.remove(heldKey(canonical(reservation.directory), reservation.fileName))
+  suspend fun release(reservation: Reservation) {
+    mutex.withLock {
+      held.remove(heldKey(canonical(reservation.directory), reservation.fileName))
+    }
+  }
+
+  private suspend fun allocateLocked(
+    directory: File,
+    requestedFileName: String,
+  ): Reservation {
+    if (!directory.exists()) directory.mkdirs()
+    if (!directory.isDirectory || !directory.canWrite()) {
+      throw IOException("Download directory is not writable")
+    }
+    val safeRequested =
+      requestedFileName
+        .substringAfterLast('/')
+        .substringAfterLast('\\')
+        .trim()
+        .ifBlank { "download" }
+    val directoryKey = canonical(directory)
+    val rows = dao.getAll()
+    val existing =
+      directory.listFiles()?.map { it.name }
+        ?: throw IOException("Could not inspect download directory")
+    val reservedName =
+      nextAvailable(
+        safeRequested,
+        directoryKey,
+        rows.map { canonical(File(it.dirPath)) to it.fileName },
+        existing,
+      )
+    held.add(heldKey(directoryKey, reservedName))
+    return Reservation(directory, reservedName)
   }
 
   private fun nextAvailable(
@@ -87,13 +108,29 @@ class DownloadOutputReservations(
   ): Boolean {
     val lower = candidate.lowercase()
     val candidateBase = candidate.substringBeforeLast('.', candidate).lowercase()
-    if (heldKey(directoryKey, candidate) in held) return true
+    if (
+      held.any { entry ->
+        val directoryPrefix = "$directoryKey\u0000"
+        if (!entry.startsWith(directoryPrefix)) return@any false
+        val name = entry.removePrefix(directoryPrefix)
+        val base = name.substringBeforeLast('.', name)
+        name == lower ||
+          name.startsWith("$lower.") ||
+          base == candidateBase ||
+          (name.startsWith("$candidateBase.") &&
+            name.substringAfterLast('.', "") in SUBTITLE_EXTENSIONS)
+      }
+    ) {
+      return true
+    }
     if (
       existing.any { name ->
         val nameLower = name.lowercase()
         nameLower == lower ||
           nameLower.startsWith("$lower.") ||
-          name.substringBeforeLast('.', name).lowercase() == candidateBase
+          name.substringBeforeLast('.', name).lowercase() == candidateBase ||
+          (nameLower.startsWith("$candidateBase.") &&
+            nameLower.substringAfterLast('.', "") in SUBTITLE_EXTENSIONS)
       }
     ) {
       return true
@@ -112,4 +149,8 @@ class DownloadOutputReservations(
 
   private fun canonical(file: File): String =
     runCatching { file.canonicalPath }.getOrDefault(file.absolutePath)
+
+  private companion object {
+    val SUBTITLE_EXTENSIONS = setOf("srt", "ass", "ssa", "vtt", "sub", "sup", "idx", "txt")
+  }
 }
