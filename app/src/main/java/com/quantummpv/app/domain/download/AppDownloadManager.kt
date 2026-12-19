@@ -22,20 +22,25 @@ import com.quantummpv.app.network.awaitResponse
 import com.quantummpv.app.utils.media.PlaybackSubtitleTrack
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.security.MessageDigest
 import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /**
@@ -73,6 +78,13 @@ class AppDownloadManager(
     }
 
   private val torrentEnqueueLock = kotlinx.coroutines.sync.Mutex()
+
+  private val outputReservations = DownloadOutputReservations(dao)
+
+  private val sidecarJobs = ConcurrentHashMap<String, Job>()
+
+  private val cancelledSidecarKeys: MutableSet<String> =
+    Collections.synchronizedSet(mutableSetOf<String>())
 
   private val cancelledIds: MutableSet<Long> = Collections.synchronizedSet(mutableSetOf<Long>())
 
@@ -126,26 +138,31 @@ class AppDownloadManager(
         check(directory.isDirectory && directory.canWrite()) {
           context.getString(R.string.downloads_location_invalid)
         }
-        dao.insert(
-          DownloadItemEntity(
-            url = url,
-            dirPath = directory.absolutePath,
-            fileName = fileName,
-            // Auth headers ride along for the worker, encoded as simple lines.
-            stagingPath = encodeHeaders(headers),
-            status = AppDownloadStatus.QUEUED.name,
-            source = meta.source,
-            title = meta.title,
-            posterUrl = meta.posterUrl,
-            sourceUrl = meta.sourceUrl,
-            jellyfinServerId = meta.jellyfinServerId,
-            jellyfinItemId = meta.jellyfinItemId,
-            jellyfinSeriesName = meta.jellyfinSeriesName,
-            seasonNumber = meta.seasonNumber,
-            episodeNumber = meta.episodeNumber,
-            isAudio = meta.isAudio,
-          ),
-        )
+        val reservation = outputReservations.reserve(directory, fileName)
+        try {
+          dao.insert(
+            DownloadItemEntity(
+              url = url,
+              dirPath = directory.absolutePath,
+              fileName = reservation.fileName,
+              // Auth headers ride along for the worker, encoded as simple lines.
+              stagingPath = encodeHeaders(headers),
+              status = AppDownloadStatus.QUEUED.name,
+              source = meta.source,
+              title = meta.title,
+              posterUrl = meta.posterUrl,
+              sourceUrl = meta.sourceUrl,
+              jellyfinServerId = meta.jellyfinServerId,
+              jellyfinItemId = meta.jellyfinItemId,
+              jellyfinSeriesName = meta.jellyfinSeriesName,
+              seasonNumber = meta.seasonNumber,
+              episodeNumber = meta.episodeNumber,
+              isAudio = meta.isAudio,
+            ),
+          )
+        } finally {
+          outputReservations.release(reservation)
+        }
         DirectDownloadService.start(context)
       }.onFailure { error -> reportEnqueueFailure(url, error) }
     }
@@ -235,7 +252,7 @@ class AppDownloadManager(
 
     val directory = File(entity.dirPath)
     val finalFile = File(directory, entity.fileName)
-    val partFile = File(directory, entity.fileName + PART_SUFFIX)
+    val partFile = jobPartialFile(entity)
 
     val result =
       runCatching {
@@ -303,33 +320,38 @@ class AppDownloadManager(
             }
           }
 
-          finalizeWithoutReplacing(partFile, finalFile) { context.getString(R.string.downloads_name_taken, finalFile.name) }
+          finalizeOwned(entity, partFile, finalFile)
           totalBytes.takeIf { it > 0 } ?: finalFile.length()
         }
       }
 
     result
       .onSuccess { total ->
-        dao.findById(id)?.let {
-          dao.update(
-            it.copy(
-              status = AppDownloadStatus.SUCCESS.name,
-              progress = 100,
-              totalBytes = total,
-              failureReason = null,
-              stagingPath = null,
-            ),
-          )
+        if (id in cancelledIds) {
+          runCatching { finalFile.delete() }
+          dao.findById(id)?.let { dao.update(it.copy(status = AppDownloadStatus.CANCELLED.name)) }
+        } else {
+          dao.findById(id)?.let {
+            dao.update(
+              it.copy(
+                status = AppDownloadStatus.SUCCESS.name,
+                progress = 100,
+                totalBytes = total,
+                failureReason = null,
+                stagingPath = null,
+              ),
+            )
+          }
         }
       }.onFailure { error ->
         when {
           error is CancelledDownloadException || id in cancelledIds -> {
-            runCatching { partFile.delete() }
+            runCatching { deleteJobArtifacts(entity) }
             dao.findById(id)?.let { dao.update(it.copy(status = AppDownloadStatus.CANCELLED.name)) }
           }
           else -> {
             Log.e(TAG, "Download failed for ${entity.url}", error)
-            // Keep the .part file so retry resumes from where it stopped.
+            // Keep the job-owned partial so retry resumes from where it stopped.
             dao.findById(id)?.let {
               dao.update(
                 it.copy(
@@ -342,6 +364,25 @@ class AppDownloadManager(
         }
       }
     cancelledIds.remove(id)
+  }
+
+  private fun finalizeOwned(
+    entity: DownloadItemEntity,
+    partFile: File,
+    finalFile: File,
+  ) {
+    if (entity.id in cancelledIds) throw CancelledDownloadException()
+    finalizeWithoutReplacing(partFile, finalFile) { context.getString(R.string.downloads_name_taken, finalFile.name) }
+    if (entity.id in cancelledIds) {
+      runCatching { finalFile.delete() }
+      throw CancelledDownloadException()
+    }
+  }
+
+  private fun deleteJobArtifacts(entity: DownloadItemEntity) {
+    val directory = File(entity.dirPath)
+    runCatching { jobPartialFile(entity).delete() }
+    runCatching { File(directory, jobPartialFile(entity).name + RESUME_SUFFIX).delete() }
   }
 
   /** A torrent row: its own short-lived engine, never the playback one, and no resume (the swarm is asked again). */
@@ -364,7 +405,7 @@ class AppDownloadManager(
           dao.findById(entity.id)?.let { dao.update(it.copy(progress = progress, totalBytes = size)) }
         }
       if (entity.id in cancelledIds) throw CancelledDownloadException()
-      finalizeWithoutReplacing(partFile, finalFile) { context.getString(R.string.downloads_name_taken, finalFile.name) }
+      finalizeOwned(entity, partFile, finalFile)
       return total
     } catch (error: Throwable) {
       // A torrent download restarts rather than resumes, so a partial copy is only wasted space.
@@ -385,30 +426,99 @@ class AppDownloadManager(
     tracks: List<PlaybackSubtitleTrack>,
   ) {
     if (tracks.isEmpty()) return
+    val key = sidecarKey(directory, videoFileName)
+    cancelledSidecarKeys.remove(key)
+    sidecarJobs.remove(key)?.cancel()
     val baseName = videoFileName.substringBeforeLast('.')
-    scope.launch {
-      tracks.forEachIndexed { index, track ->
-        runCatching {
-          val extension = subtitleExtension(track.url)
-          val label =
-            DownloadLocations
-              .sanitizeName(track.languageCode ?: track.label.ifBlank { "sub${index + 1}" })
-              .replace(' ', '_')
-              .take(24)
-          val target = File(directory, "$baseName.$label.$extension")
-          if (target.isFile && target.length() > 0) return@forEachIndexed
-          val request = Request.Builder().url(track.url).get().build()
-          httpClient.newCall(request).awaitResponse().use { response ->
-            check(response.isSuccessful) { "HTTP ${response.code}" }
-            val body = response.body.bytes()
-            check(body.isNotEmpty()) { "Empty subtitle body" }
-            if (!directory.exists()) directory.mkdirs()
-            target.writeBytes(body)
+    val job =
+      scope.launch {
+        try {
+          tracks.forEachIndexed { index, track ->
+            if (!currentCoroutineContext().isActive || key in cancelledSidecarKeys) return@launch
+            runCatching {
+              val extension = subtitleExtension(track.url)
+              val label =
+                DownloadLocations
+                  .sanitizeName(track.languageCode ?: track.label.ifBlank { "sub${index + 1}" })
+                  .replace(' ', '_')
+                  .take(24)
+              val target = File(directory, "$baseName.$label.$extension")
+              if (target.exists()) return@forEachIndexed
+              val request = Request.Builder().url(track.url).get().build()
+              httpClient.newCall(request).awaitResponse().use { response ->
+                check(response.isSuccessful) { "HTTP ${response.code}" }
+                val body = response.body.bytes()
+                check(body.isNotEmpty()) { "Empty subtitle body" }
+                if (!directory.exists()) directory.mkdirs()
+                if (key in cancelledSidecarKeys || !currentCoroutineContext().isActive) return@launch
+                val temp = File(directory, ".quantummpv-sidecar-${System.nanoTime()}-$index.part")
+                try {
+                  if (!temp.createNewFile()) error("Could not reserve subtitle temp file")
+                  temp.writeBytes(body)
+                  if (key in cancelledSidecarKeys || !currentCoroutineContext().isActive) return@launch
+                  finalizeWithoutReplacing(temp, target) { "Subtitle sidecar already exists" }
+                  recordOwnedSidecar(directory, videoFileName, target.name)
+                } finally {
+                  if (temp.exists() && temp != target) runCatching { temp.delete() }
+                }
+              }
+              Log.d(TAG, "Saved subtitle sidecar: ${target.name}")
+            }.onFailure { error ->
+              if (error is kotlinx.coroutines.CancellationException) throw error
+              Log.w(TAG, "Subtitle sidecar failed for ${redactUrl(track.url)}: ${error.message}")
+            }
           }
-          Log.d(TAG, "Saved subtitle sidecar: ${target.name}")
-        }.onFailure { error ->
-          Log.w(TAG, "Subtitle sidecar failed for ${track.url}: ${error.message}")
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+          throw cancelled
         }
+      }
+    sidecarJobs[key] = job
+    job.invokeOnCompletion { sidecarJobs.remove(key, job) }
+  }
+
+  private fun cancelSidecarWork(
+    directory: File,
+    videoFileName: String,
+  ) {
+    val key = sidecarKey(directory, videoFileName)
+    cancelledSidecarKeys.add(key)
+    sidecarJobs.remove(key)?.cancel()
+  }
+
+  private fun sidecarKey(
+    directory: File,
+    videoFileName: String,
+  ): String {
+    val canonical = runCatching { directory.canonicalPath }.getOrDefault(directory.absolutePath)
+    return "$canonical\u0000$videoFileName"
+  }
+
+  @Synchronized
+  private fun recordOwnedSidecar(
+    directory: File,
+    videoFileName: String,
+    sidecarName: String,
+  ) {
+    val manifest = sidecarManifestFile(directory, videoFileName)
+    val existing =
+      if (manifest.isFile) manifest.readLines() else emptyList()
+    if (sidecarName in existing) return
+    manifest.appendText(sidecarName + "\n")
+  }
+
+  private fun ownedSidecarFiles(download: AppDownload): List<File> {
+    val directory = download.file.parentFile ?: return emptyList()
+    val manifest = sidecarManifestFile(directory, download.entity.fileName)
+    if (!manifest.isFile) return emptyList()
+    val baseName = download.entity.fileName.substringBeforeLast('.')
+    val directoryPath = runCatching { directory.canonicalPath }.getOrDefault(directory.absolutePath)
+    return manifest.readLines().mapNotNull { name ->
+      val file = File(directory, name)
+      val parent = file.parentFile?.let { runCatching { it.canonicalPath }.getOrDefault(it.absolutePath) }
+      file.takeIf {
+        it.isFile &&
+          parent == directoryPath &&
+          isSidecarName(it.name, baseName)
       }
     }
   }
@@ -420,12 +530,16 @@ class AppDownloadManager(
       ?.listFiles()
       ?.filter { file ->
         file.isFile &&
+          !file.name.startsWith(".") &&
           file.name != download.entity.fileName &&
-          !file.name.endsWith(PART_SUFFIX) &&
-          file.nameWithoutExtension.startsWith(baseName) &&
-          file.extension.lowercase() in SUBTITLE_EXTENSIONS
+          isSidecarName(file.name, baseName)
       }.orEmpty()
   }
+
+  private fun isSidecarName(
+    name: String,
+    baseName: String,
+  ): Boolean = name.startsWith("$baseName.") && name.substringAfterLast('.', "").lowercase() in SUBTITLE_EXTENSIONS
 
   fun cancel(id: Long) {
     // Flag first: if the worker claims the row before the update below, it still sees the cancel.
@@ -459,12 +573,15 @@ class AppDownloadManager(
   ) {
     scope.launch {
       val entity = download.entity
+      val directory = File(entity.dirPath)
+      cancelSidecarWork(directory, entity.fileName)
       if (download.isActive) cancelledIds.add(entity.id)
-      runCatching { File(entity.dirPath, entity.fileName + PART_SUFFIX).delete() }
+      runCatching { deleteJobArtifacts(entity) }
       if (deleteFile) {
-        sidecarSubtitles(download).forEach { runCatching { it.delete() } }
+        ownedSidecarFiles(download).forEach { runCatching { it.delete() } }
         runCatching { download.file.delete() }
       }
+      runCatching { sidecarManifestFile(directory, entity.fileName).delete() }
       dao.delete(entity.id)
     }
   }
@@ -484,8 +601,30 @@ class AppDownloadManager(
   companion object {
     private const val TAG = "AppDownloadManager"
     private const val PART_SUFFIX = ".part"
+    private const val RESUME_SUFFIX = ".resume"
+    private const val JOB_PREFIX = ".quantummpv-download-"
+    private const val SIDECAR_MANIFEST_PREFIX = ".quantummpv-sidecars-"
     private const val PROGRESS_INTERVAL_MS = 750L
     private const val DB_WRITE_INTERVAL_MS = 1_500L
+
+    internal fun jobPartialFile(entity: DownloadItemEntity): File =
+      File(File(entity.dirPath), "$JOB_PREFIX${entity.id}-${entity.timeQueued}$PART_SUFFIX")
+
+    internal fun sidecarManifestFile(
+      directory: File,
+      videoFileName: String,
+    ): File {
+      val baseName = videoFileName.substringBeforeLast('.')
+      val digest =
+        MessageDigest
+          .getInstance("SHA-256")
+          .digest(baseName.toByteArray(Charsets.UTF_8))
+          .joinToString("") { "%02x".format(it) }
+          .take(16)
+      return File(directory, "$SIDECAR_MANIFEST_PREFIX$digest.txt")
+    }
+
+    internal fun redactUrl(url: String): String = com.quantummpv.app.utils.CredentialRedaction.redactUrl(url)
 
     val SUBTITLE_EXTENSIONS = setOf("srt", "ass", "ssa", "vtt", "sub", "sup", "idx", "txt")
 

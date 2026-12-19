@@ -65,6 +65,7 @@ class YtdlpDownloadEngine(
   val jobs: StateFlow<List<Job>> = _jobs.asStateFlow()
   private val persistenceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
   private val ready = CompletableDeferred<Unit>()
+  private val deleteAfterExit: MutableSet<Int> = java.util.Collections.synchronizedSet(mutableSetOf())
 
   init {
     persistenceScope.launch {
@@ -138,11 +139,13 @@ class YtdlpDownloadEngine(
 
   fun remove(id: Int, deleteFiles: Boolean = true) {
     val job = _jobs.value.firstOrNull { it.id == id } ?: return
-    if (job.isActive) cancel(id)
-    _jobs.update { current -> current.filterNot { it.id == id } }
-    if (deleteFiles) {
+    if (job.isActive) {
+      cancel(id)
+      if (deleteFiles) deleteAfterExit.add(id)
+    } else if (deleteFiles) {
       cleanupFiles(job)
     }
+    _jobs.update { current -> current.filterNot { it.id == id } }
     persistenceScope.launch { jobDao.delete(id) }
   }
 
@@ -205,6 +208,9 @@ class YtdlpDownloadEngine(
 
     activeProcess = null
     activeJobId = -1
+    if (deleteAfterExit.remove(id)) {
+      cleanupFiles(job)
+    }
 
     result
       .onSuccess { (exitCode, destination) ->
@@ -241,6 +247,7 @@ class YtdlpDownloadEngine(
       add("--no-playlist")
       add("--newline")
       add("--no-warnings")
+      add("--no-overwrites")
       add("-f")
       add(formatSelector)
       add("--retries")
