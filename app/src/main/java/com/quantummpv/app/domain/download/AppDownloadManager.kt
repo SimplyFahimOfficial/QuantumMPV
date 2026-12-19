@@ -48,6 +48,11 @@ import java.security.MessageDigest
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import com.quantummpv.app.data.jellyfin.JellyfinClient
+import com.quantummpv.app.domain.jellyfin.JellyfinRequestPolicy
+import com.quantummpv.app.domain.jellyfin.JellyfinResourceIdentity
+import com.quantummpv.app.repository.JellyfinRepository
+import com.quantummpv.app.utils.CredentialRedaction
 
 /**
  * In-app direct-file download engine: streams with OkHttp into a job-owned hidden partial
@@ -64,6 +69,7 @@ class AppDownloadManager(
   private val context: Context,
   private val dao: DownloadItemDao,
   val locations: DownloadLocations,
+  private val jellyfinRepository: JellyfinRepository? = null,
 ) {
   /** Live notification/UI info for the transfer currently on the wire. */
   data class ActiveSnapshot(
@@ -77,6 +83,13 @@ class AppDownloadManager(
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val mainHandler = Handler(Looper.getMainLooper())
+
+  private val noRedirectClient by lazy {
+    httpClient.newBuilder().followRedirects(false).followSslRedirects(false).build()
+  }
+
+  private fun clientFor(source: String): okhttp3.OkHttpClient =
+    if (source == DownloadSources.JELLYFIN) noRedirectClient else httpClient
 
   private val httpClient =
     SharedHttpClient.derive {
@@ -150,21 +163,33 @@ class AppDownloadManager(
           context.getString(R.string.downloads_location_invalid)
         }
         val reservation = outputReservations.reserve(directory, fileName)
+        val safeUrl = if (meta.source == DownloadSources.JELLYFIN) JellyfinRequestPolicy.stripCredentialQuery(url) else url
+        val safeSourceUrl = meta.sourceUrl?.let { JellyfinRequestPolicy.stripCredentialQuery(it) }
+        val safePosterUrl = meta.posterUrl?.let { JellyfinRequestPolicy.stripCredentialQuery(it) }
+        val safeHeaders =
+          if (meta.source == DownloadSources.JELLYFIN) {
+            headers.filterKeys { it.lowercase() !in CREDENTIAL_HEADER_NAMES }
+          } else {
+            headers
+          }
         try {
           dao.insert(
             DownloadItemEntity(
-              url = url,
+              url = safeUrl,
               dirPath = directory.absolutePath,
               fileName = reservation.fileName,
-              // Auth headers ride along for the worker, encoded as simple lines.
-              stagingPath = encodeHeaders(headers),
+              // Auth headers for other sources ride along for the worker. Jellyfin credentials are
+              // resolved from the secure store at request time and never persisted.
+              stagingPath = encodeHeaders(safeHeaders)?.takeIf { it.isNotBlank() },
               status = AppDownloadStatus.QUEUED.name,
               source = meta.source,
               title = meta.title,
-              posterUrl = meta.posterUrl,
-              sourceUrl = meta.sourceUrl,
+              posterUrl = safePosterUrl,
+              sourceUrl = safeSourceUrl,
               jellyfinServerId = meta.jellyfinServerId,
+              jellyfinAccountId = meta.jellyfinAccountId,
               jellyfinItemId = meta.jellyfinItemId,
+              jellyfinEditionId = meta.jellyfinEditionId,
               jellyfinSeriesName = meta.jellyfinSeriesName,
               seasonNumber = meta.seasonNumber,
               episodeNumber = meta.episodeNumber,
@@ -183,7 +208,7 @@ class AppDownloadManager(
     url: String,
     error: Throwable,
   ) {
-    Log.e(TAG, "Failed to enqueue download for $url", error)
+    Log.e(TAG, "Failed to enqueue download for ${redactUrl(url)}: ${CredentialRedaction.redactMessage(error.message.orEmpty())}")
     mainHandler.post {
       Toast
         .makeText(
@@ -324,7 +349,10 @@ class AppDownloadManager(
             throw error
           }
           else -> {
-            Log.e(TAG, "Download failed for ${redactUrl(entity.url)}", error)
+            Log.e(
+              TAG,
+              "Download failed for ${redactUrl(entity.url)}: ${CredentialRedaction.redactMessage(error.message.orEmpty())}",
+            )
             val reason =
               when (error) {
                 is TransientDownloadException -> "Temporary failure: ${error.message}"
@@ -381,13 +409,13 @@ class AppDownloadManager(
     if (!resumable && resumeFile.exists()) runCatching { resumeFile.delete() }
 
     val requestBuilder = Request.Builder().url(entity.url).get()
-    decodeHeaders(entity.stagingPath).forEach { (key, value) -> requestBuilder.header(key, value) }
+    resolveRequestHeaders(entity, entity.url).forEach { (key, value) -> requestBuilder.header(key, value) }
     if (resumable) {
       requestBuilder.header("Range", "bytes=$partialLength-")
       requestBuilder.header("If-Range", saved.strongEtag)
     }
 
-    val call = httpClient.newCall(requestBuilder.build())
+    val call = clientFor(entity.source).newCall(requestBuilder.build())
     val callJob = currentCoroutineContext()[Job]
     val cancellationHandle = cancelOnCompletion(callJob) { call.cancel() }
     activeHttpCall = call
@@ -453,6 +481,9 @@ class AppDownloadManager(
               onUpdate = onUpdate,
             )
             total.takeIf { it > 0 } ?: partFile.length()
+          }
+          code in 300..399 && entity.source == DownloadSources.JELLYFIN -> {
+            throw IOException("Refusing to forward Jellyfin credentials through a redirect")
           }
           code in 500..599 || code == 408 || code == 429 -> {
             throw TransientDownloadException("HTTP $code")
@@ -652,6 +683,7 @@ class AppDownloadManager(
     directory: File,
     videoFileName: String,
     tracks: List<PlaybackSubtitleTrack>,
+    jellyfinIdentity: JellyfinResourceIdentity? = null,
   ) {
     if (tracks.isEmpty()) return
     val key = sidecarKey(directory, videoFileName)
@@ -672,8 +704,22 @@ class AppDownloadManager(
                   .take(24)
               val target = File(directory, "$baseName.$label.$extension")
               if (target.exists()) return@forEachIndexed
-              val request = Request.Builder().url(track.url).get().build()
-              httpClient.newCall(request).awaitResponse().use { response ->
+              val requestBuilder = Request.Builder().url(track.url).get()
+              if (jellyfinIdentity != null) {
+                val credential =
+                  jellyfinRepository?.resolveCredential(jellyfinIdentity)
+                    ?: error("Jellyfin credentials unavailable")
+                JellyfinRequestPolicy
+                  .headersFor(
+                    serverUrl = credential.serverUrl,
+                    requestUrl = track.url,
+                    token = credential.token,
+                    allowCleartext = jellyfinRepository.isCleartextAllowed(),
+                  ).forEach { (key, value) -> requestBuilder.header(key, value) }
+                requestBuilder.header("X-Emby-Authorization", JellyfinClient.authHeader(credential.token))
+              }
+              val request = requestBuilder.build()
+              (if (jellyfinIdentity != null) noRedirectClient else httpClient).newCall(request).awaitResponse().use { response ->
                 check(response.isSuccessful) { "HTTP ${response.code}" }
                 val body = response.body.bytes()
                 check(body.isNotEmpty()) { "Empty subtitle body" }
@@ -693,7 +739,7 @@ class AppDownloadManager(
               Log.d(TAG, "Saved subtitle sidecar: ${target.name}")
             }.onFailure { error ->
               if (error is kotlinx.coroutines.CancellationException) throw error
-              Log.w(TAG, "Subtitle sidecar failed for ${redactUrl(track.url)}: ${error.message}")
+              Log.w(TAG, "Subtitle sidecar failed for ${redactUrl(track.url)}: ${CredentialRedaction.redactMessage(error.message.orEmpty())}")
             }
           }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -815,15 +861,51 @@ class AppDownloadManager(
     }
   }
 
-  /** Completed, still-on-disk download for a Jellyfin item, if any. */
-  fun playableForJellyfinItem(itemId: String): AppDownload? =
-    downloads.value.firstOrNull { it.entity.jellyfinItemId == itemId && it.isPlayable }
+  private suspend fun resolveRequestHeaders(
+    entity: DownloadItemEntity,
+    requestUrl: String,
+  ): Map<String, String> {
+    if (entity.source != DownloadSources.JELLYFIN) return decodeHeaders(entity.stagingPath)
+    val stored = decodeHeaders(entity.stagingPath).filterKeys { it.lowercase() !in CREDENTIAL_HEADER_NAMES }
+    val serverId = entity.jellyfinServerId?.toLongOrNull()
+      ?: throw IOException("Jellyfin download is missing its server identity")
+    val identity =
+      JellyfinResourceIdentity(
+        serverId = serverId,
+        accountId = entity.jellyfinAccountId.orEmpty(),
+        itemId = entity.jellyfinItemId.orEmpty(),
+        editionId = entity.jellyfinEditionId,
+      )
+    val repository = jellyfinRepository ?: throw IOException("Jellyfin credential resolver unavailable")
+    val credential =
+      repository.resolveCredential(identity)
+        ?: throw IOException("Jellyfin credentials unavailable")
+    val headers =
+      JellyfinRequestPolicy.headersFor(
+        serverUrl = credential.serverUrl,
+        requestUrl = requestUrl,
+        token = credential.token,
+        allowCleartext = repository.isCleartextAllowed(),
+      ) + mapOf("X-Emby-Authorization" to JellyfinClient.authHeader(credential.token))
+    return stored + headers
+  }
 
-  /** Any live or completed entry for a Jellyfin item, used to avoid duplicates. */
-  fun entryForJellyfinItem(itemId: String): AppDownload? =
+  /** Completed, still-on-disk download bound to the same server/account/item/edition identity. */
+  fun playableForJellyfinItem(identity: JellyfinResourceIdentity): AppDownload? =
+    downloads.value.firstOrNull { it.matchesJellyfinIdentity(identity) && it.isPlayable }
+
+  /** Any live or completed entry for a Jellyfin item identity, used to avoid duplicates. */
+  fun entryForJellyfinItem(identity: JellyfinResourceIdentity): AppDownload? =
     downloads.value.firstOrNull {
-      it.entity.jellyfinItemId == itemId && (it.isActive || it.isPlayable)
+      it.matchesJellyfinIdentity(identity) && (it.isActive || it.isPlayable)
     }
+
+  private fun AppDownload.matchesJellyfinIdentity(identity: JellyfinResourceIdentity): Boolean =
+    entity.source == DownloadSources.JELLYFIN &&
+      entity.jellyfinServerId == identity.serverId.toString() &&
+      entity.jellyfinAccountId == identity.accountId.trim() &&
+      entity.jellyfinItemId == identity.itemId.trim() &&
+      entity.jellyfinEditionId == identity.editionId?.trim()
 
   private class CancelledDownloadException : IOException("Cancelled")
 
@@ -835,6 +917,8 @@ class AppDownloadManager(
     private const val SIDECAR_MANIFEST_PREFIX = ".quantummpv-sidecars-"
     private const val PROGRESS_INTERVAL_MS = 750L
     private const val DB_WRITE_INTERVAL_MS = 1_500L
+    private val CREDENTIAL_HEADER_NAMES =
+      setOf("x-emby-token", "x-emby-authorization", "authorization", "x-mediabrowser-token")
 
     internal fun jobPartialFile(entity: DownloadItemEntity): File =
       File(File(entity.dirPath), "$JOB_PREFIX${entity.id}-${entity.timeQueued}$PART_SUFFIX")

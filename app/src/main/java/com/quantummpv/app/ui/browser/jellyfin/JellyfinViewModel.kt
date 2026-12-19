@@ -26,6 +26,7 @@ import com.quantummpv.app.domain.download.DownloadMetadata
 import com.quantummpv.app.domain.download.DownloadSources
 import com.quantummpv.app.domain.jellyfin.JellyfinAuthMode
 import com.quantummpv.app.domain.jellyfin.JellyfinItem
+import com.quantummpv.app.domain.jellyfin.JellyfinResourceIdentity
 import com.quantummpv.app.domain.jellyfin.JellyfinSearchCategory
 import com.quantummpv.app.domain.jellyfin.JellyfinServer
 import com.quantummpv.app.domain.jellyfin.JellyfinSortBy
@@ -252,6 +253,7 @@ class JellyfinViewModel(
     loadDashboardJob =
       viewModelScope.launch {
         _uiState.update { it.copy(isLoading = true, error = null) }
+        runCatching { jellyfinRepository.syncPending(server) }
 
         val libsDeferred = async { jellyfinRepository.getLibraries(server) }
         val resumeDeferred = async { jellyfinRepository.getResumeItems(server, limit = 16) }
@@ -1432,7 +1434,8 @@ class JellyfinViewModel(
     server: JellyfinServer,
     item: JellyfinItem,
   ): Boolean {
-    if (downloadManager.entryForJellyfinItem(item.id) != null) return false
+    val identity = JellyfinResourceIdentity(server.id, server.userId, item.id, item.editionId)
+    if (downloadManager.entryForJellyfinItem(identity) != null) return false
 
     val streamUrl = jellyfinRepository.getStreamUrl(server, item)
     if (streamUrl.isBlank()) return false
@@ -1474,7 +1477,9 @@ class JellyfinViewModel(
         posterUrl = jellyfinRepository.getImageUrl(server, item),
         sourceUrl = streamUrl,
         jellyfinServerId = server.id.toString(),
+        jellyfinAccountId = server.userId,
         jellyfinItemId = item.id,
+        jellyfinEditionId = item.editionId,
         jellyfinSeriesName = item.seriesName,
         seasonNumber = item.parentIndexNumber,
         episodeNumber = item.indexNumber,
@@ -1486,10 +1491,15 @@ class JellyfinViewModel(
       directory = directory,
       fileName = fileName,
       meta = meta,
-      // Belt and braces for reverse proxies that strip query-string auth.
-      headers = mapOf("X-Emby-Token" to server.accessToken),
+      // Jellyfin credentials are resolved from the secure store at request time.
+      headers = emptyMap(),
     )
-    downloadManager.enqueueSubtitleSidecars(directory = directory, videoFileName = fileName, tracks = subtitleTracks)
+    downloadManager.enqueueSubtitleSidecars(
+      directory = directory,
+      videoFileName = fileName,
+      tracks = subtitleTracks,
+      jellyfinIdentity = identity,
+    )
     return true
   }
 
@@ -1500,8 +1510,9 @@ class JellyfinViewModel(
     title: String,
     posterUrl: String?,
     backdropUrl: String?,
+    identity: JellyfinResourceIdentity,
   ): Boolean {
-    val download = downloadManager.playableForJellyfinItem(item.id) ?: return false
+    val download = downloadManager.playableForJellyfinItem(identity) ?: return false
     MediaUtils.playFile(
       source = download.file.absolutePath,
       context = context,
@@ -1511,6 +1522,8 @@ class JellyfinViewModel(
       posterUrl = posterUrl,
       backdropUrl = backdropUrl,
       isAudio = item.isAudio,
+      mediaIdentifier = PlaybackIdentity.forJellyfin(identity.serverId, identity.accountId, identity.itemId, identity.editionId),
+      jellyfinIdentity = identity,
     )
     return true
   }
@@ -1697,7 +1710,9 @@ class JellyfinViewModel(
 
       val isAudio = targetItem.isAudio || targetItem.type == "Audio" || targetItem.type == "Song" || item.type == "MusicAlbum" || item.type == "MusicArtist" || item.collectionType == "music"
       val streamUrl = jellyfinRepository.getStreamUrl(server, targetItem)
-      val mediaIdentifier = PlaybackIdentity.forUri(streamUrl)
+      val identity = JellyfinResourceIdentity(server.id, server.userId, targetItem.id, targetItem.editionId)
+      val mediaIdentifier =
+        PlaybackIdentity.forJellyfin(identity.serverId, identity.accountId, identity.itemId, identity.editionId)
       val posterUrl = jellyfinRepository.getImageUrl(server, targetItem)
       val backdropUrl = jellyfinRepository.getBackdropUrl(server, targetItem)
 
@@ -1709,10 +1724,11 @@ class JellyfinViewModel(
 
       // Offline-first: a completed download plays locally with its sidecar subtitles.
       if (!isAudio) {
-        val localDownload = downloadManager.playableForJellyfinItem(targetItem.id)
+        val localDownload = downloadManager.playableForJellyfinItem(identity)
         if (localDownload != null) {
           if (startFromBeginning) {
             runCatching {
+              playbackStateRepository.deleteByTitle(mediaIdentifier)
               playbackStateRepository.deleteByTitle(PlaybackIdentity.forUri(localDownload.file.absolutePath))
               playbackStateRepository.deleteByTitle(
                 PlaybackIdentity.forUri(Uri.fromFile(localDownload.file).toString()),
@@ -1726,6 +1742,7 @@ class JellyfinViewModel(
               title = itemTitle,
               posterUrl = posterUrl,
               backdropUrl = backdropUrl,
+              identity = identity,
             )
           }
           return@launch
@@ -1796,9 +1813,7 @@ class JellyfinViewModel(
       // Fire scrobble start non-blocking in background
       launch {
         jellyfinRepository.reportPlaybackStart(
-          serverUrl = server.serverUrl,
-          token = server.accessToken,
-          itemId = targetItem.id,
+          identity = identity,
           positionTicks = effectivePositionTicks,
         )
       }
@@ -1892,11 +1907,17 @@ class JellyfinViewModel(
       val (playlistUris, playlistTitles, playlistIndex) = playlistData.first
       val playlistArtworkUrls = playlistData.second
 
+      val credential =
+        jellyfinRepository.resolveCredential(identity)
+          ?: run {
+            showDownloadToast("Jellyfin sign-in required to play this item")
+            return@launch
+          }
       val headers =
-        mapOf(
-          "X-Emby-Token" to server.accessToken,
-          "X-Emby-Authorization" to JellyfinClient.authHeader(server.accessToken),
-        )
+        runCatching { jellyfinRepository.credentialHeaders(credential, streamUrl) }.getOrElse { error ->
+          showDownloadToast(com.quantummpv.app.utils.CredentialRedaction.redactMessage(error.message.orEmpty()).orEmpty())
+          return@launch
+        }
 
       withContext(Dispatchers.Main) {
         MediaUtils.playFile(
@@ -1915,6 +1936,8 @@ class JellyfinViewModel(
           playlistArtists = playlistArtists,
           playlistArtworkUrls = playlistArtworkUrls,
           isAudio = isAudio,
+          mediaIdentifier = mediaIdentifier,
+          jellyfinIdentity = identity,
         )
       }
     }
@@ -1933,7 +1956,9 @@ class JellyfinViewModel(
 
     val firstItem = playable.first()
     val streamUrl = jellyfinRepository.getStreamUrl(server, firstItem)
-    val mediaIdentifier = PlaybackIdentity.forUri(streamUrl)
+    val firstIdentity = JellyfinResourceIdentity(server.id, server.userId, firstItem.id, firstItem.editionId)
+    val mediaIdentifier =
+      PlaybackIdentity.forJellyfin(firstIdentity.serverId, firstIdentity.accountId, firstIdentity.itemId, firstIdentity.editionId)
     val posterUrl = jellyfinRepository.getImageUrl(server, firstItem)
     val backdropUrl = jellyfinRepository.getBackdropUrl(server, firstItem)
 
@@ -1957,13 +1982,18 @@ class JellyfinViewModel(
       )
     }
 
-    val headers =
-      mapOf(
-        "X-Emby-Token" to server.accessToken,
-        "X-Emby-Authorization" to JellyfinClient.authHeader(server.accessToken),
-      )
-
     viewModelScope.launch(Dispatchers.IO) {
+      val credential =
+        jellyfinRepository.resolveCredential(firstIdentity)
+          ?: run {
+            showDownloadToast("Jellyfin sign-in required to play this item")
+            return@launch
+          }
+      val headers =
+        runCatching { jellyfinRepository.credentialHeaders(credential, streamUrl) }.getOrElse { error ->
+          showDownloadToast(com.quantummpv.app.utils.CredentialRedaction.redactMessage(error.message.orEmpty()).orEmpty())
+          return@launch
+        }
       val freshItem = jellyfinRepository.getItem(server, firstItem.id).getOrNull() ?: firstItem
       val effectivePositionTicks = freshItem.playbackPositionTicks ?: firstItem.playbackPositionTicks ?: 0L
       val positionSeconds = (effectivePositionTicks / JellyfinClient.TICKS_PER_SECOND).toInt()
@@ -1995,9 +2025,7 @@ class JellyfinViewModel(
 
       launch {
         jellyfinRepository.reportPlaybackStart(
-          serverUrl = server.serverUrl,
-          token = server.accessToken,
-          itemId = firstItem.id,
+          identity = firstIdentity,
           positionTicks = effectivePositionTicks,
         )
       }
@@ -2019,6 +2047,8 @@ class JellyfinViewModel(
           playlistArtists = if (isAudio) playable.map { it.seriesName.orEmpty() } else emptyList(),
           playlistArtworkUrls = playlistArtworks,
           isAudio = isAudio,
+          mediaIdentifier = mediaIdentifier,
+          jellyfinIdentity = firstIdentity,
         )
       }
     }

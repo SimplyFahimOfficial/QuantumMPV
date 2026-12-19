@@ -17,7 +17,9 @@ import com.quantummpv.app.BuildConfig
 import com.quantummpv.app.data.network.ServerUrlUtils
 import com.quantummpv.app.domain.jellyfin.JellyfinAuthResult
 import com.quantummpv.app.domain.jellyfin.JellyfinItem
+import com.quantummpv.app.domain.jellyfin.JellyfinRequestPolicy
 import com.quantummpv.app.domain.jellyfin.JellyfinUser
+import com.quantummpv.app.utils.CredentialRedaction
 import com.quantummpv.app.network.awaitResponse
 import com.quantummpv.app.preferences.preference.Preference
 import com.quantummpv.app.utils.media.PlaybackSubtitleTrack
@@ -44,8 +46,10 @@ import java.util.UUID
 class JellyfinClient(
   baseHttpClient: OkHttpClient,
   private val json: Json,
-  allowCleartext: Preference<Boolean>,
+  private val allowCleartext: Preference<Boolean>,
 ) {
+  fun isCleartextAllowed(): Boolean = allowCleartext.get()
+
   private val httpClient =
     baseHttpClient
       .newBuilder()
@@ -130,7 +134,7 @@ class JellyfinClient(
       token: String? = null,
       context: Context? = null,
     ): Request.Builder {
-      val auth = authHeader(token, context)
+      val auth = authHeader(null, context)
       header("X-Emby-Authorization", auth)
       header("Authorization", auth)
       if (!token.isNullOrBlank()) {
@@ -143,12 +147,12 @@ class JellyfinClient(
     fun getStreamUrl(
       serverUrl: String,
       itemId: String,
-      token: String,
+      @Suppress("UNUSED_PARAMETER") token: String? = null,
       isAudio: Boolean = false,
     ): String {
       val base = normalizeUrl(serverUrl)
       val endpoint = if (isAudio) "Audio" else "Videos"
-      return "$base/$endpoint/$itemId/stream?static=true&api_key=$token"
+      return "$base/$endpoint/$itemId/stream?static=true"
     }
 
     fun getImageUrl(
@@ -161,8 +165,7 @@ class JellyfinClient(
     ): String {
       val base = normalizeUrl(serverUrl)
       val tagParam = if (!imageTag.isNullOrBlank()) "&tag=$imageTag" else ""
-      val tokenParam = if (!token.isNullOrBlank()) "&api_key=$token" else ""
-      return "$base/Items/$itemId/Images/$imageType?maxWidth=$maxWidth&quality=90$tagParam$tokenParam"
+      return "$base/Items/$itemId/Images/$imageType?maxWidth=$maxWidth&quality=90$tagParam"
     }
 
     fun getBackdropUrl(
@@ -174,8 +177,7 @@ class JellyfinClient(
     ): String {
       val base = normalizeUrl(serverUrl)
       val tagParam = if (!imageTag.isNullOrBlank()) "&tag=$imageTag" else ""
-      val tokenParam = if (!token.isNullOrBlank()) "&api_key=$token" else ""
-      return "$base/Items/$itemId/Images/Backdrop/0?maxWidth=$maxWidth&quality=80$tagParam$tokenParam"
+      return "$base/Items/$itemId/Images/Backdrop/0?maxWidth=$maxWidth&quality=80$tagParam"
     }
   }
 
@@ -879,14 +881,19 @@ class JellyfinClient(
 
             val subUrl =
               if (!deliveryUrl.isNullOrBlank()) {
-                if (deliveryUrl.startsWith("http")) deliveryUrl else "$base$deliveryUrl"
+                val candidate =
+                  if (deliveryUrl.startsWith("http")) deliveryUrl else "$base$deliveryUrl"
+                val stripped = JellyfinRequestPolicy.stripCredentialQuery(candidate)
+                if (!JellyfinRequestPolicy.sameOrigin(base, stripped)) {
+                  return@mapNotNull null
+                }
+                stripped
               } else {
                 "$base/Videos/$itemId/$mediaSourceId/Subtitles/$index/Stream.$codec"
               }
 
-            val finalUrl = if (subUrl.contains("?")) "$subUrl&api_key=$token" else "$subUrl?api_key=$token"
             PlaybackSubtitleTrack(
-              url = finalUrl,
+              url = subUrl,
               label = displayTitle,
               languageCode = language,
             )
@@ -900,7 +907,7 @@ class JellyfinClient(
     token: String,
     itemId: String,
     positionTicks: Long = 0L,
-  ) = withContext(Dispatchers.IO) {
+  ): Result<Unit> = withContext(Dispatchers.IO) {
     runCatching {
       val base = normalizeUrl(serverUrl)
       val endpoint = "$base/Sessions/Playing"
@@ -922,7 +929,7 @@ class JellyfinClient(
           .build()
 
       httpClient.newCall(request).awaitResponse().close()
-    }.onFailure { Log.w(TAG, "Failed reporting playback start: ${it.message}") }
+    }.onFailure { Log.w(TAG, "Failed reporting playback start: ${CredentialRedaction.redactMessage(it.message.orEmpty())}") }
   }
 
   suspend fun reportPlaybackProgress(
@@ -931,7 +938,7 @@ class JellyfinClient(
     itemId: String,
     positionTicks: Long,
     isPaused: Boolean = false,
-  ) = withContext(Dispatchers.IO) {
+  ): Result<Unit> = withContext(Dispatchers.IO) {
     runCatching {
       val base = normalizeUrl(serverUrl)
       val endpoint = "$base/Sessions/Playing/Progress"
@@ -954,7 +961,7 @@ class JellyfinClient(
           .build()
 
       httpClient.newCall(request).awaitResponse().close()
-    }.onFailure { Log.w(TAG, "Failed reporting playback progress: ${it.message}") }
+    }.onFailure { Log.w(TAG, "Failed reporting playback progress: ${CredentialRedaction.redactMessage(it.message.orEmpty())}") }
   }
 
   suspend fun reportPlaybackStopped(
@@ -962,7 +969,7 @@ class JellyfinClient(
     token: String,
     itemId: String,
     positionTicks: Long,
-  ) = withContext(Dispatchers.IO) {
+  ): Result<Unit> = withContext(Dispatchers.IO) {
     runCatching {
       val base = normalizeUrl(serverUrl)
       val endpoint = "$base/Sessions/Playing/Stopped"
@@ -984,7 +991,7 @@ class JellyfinClient(
           .build()
 
       httpClient.newCall(request).awaitResponse().close()
-    }.onFailure { Log.w(TAG, "Failed reporting playback stop: ${it.message}") }
+    }.onFailure { Log.w(TAG, "Failed reporting playback stop: ${CredentialRedaction.redactMessage(it.message.orEmpty())}") }
   }
 
   suspend fun markPlayed(
@@ -1228,6 +1235,15 @@ class JellyfinClient(
       albumPrimaryImageTag = albumPrimaryImageTag,
       childCount = childCount,
       container = container,
+      editionId =
+        obj["MediaSources"]
+          ?.jsonArray
+          ?.firstOrNull()
+          ?.jsonObject
+          ?.get("Id")
+          ?.jsonPrimitive
+          ?.contentOrNull,
+
       videoCodec = videoCodec,
       videoResolution = videoResolution,
       videoHdrType = videoHdrType,
