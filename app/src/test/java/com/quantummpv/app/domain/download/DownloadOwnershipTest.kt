@@ -5,8 +5,8 @@ import com.quantummpv.app.database.MpvRxDatabase
 import com.quantummpv.app.database.entities.DownloadItemEntity
 import io.mockk.mockk
 import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals

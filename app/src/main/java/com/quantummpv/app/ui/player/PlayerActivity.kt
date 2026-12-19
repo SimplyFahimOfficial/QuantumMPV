@@ -79,10 +79,9 @@ import com.quantummpv.app.database.entities.PlaylistItemEntity
 import com.quantummpv.app.database.repository.NetworkStreamEntryRepository
 import com.quantummpv.app.databinding.PlayerLayoutBinding
 import com.quantummpv.app.domain.anime4k.Anime4KManager
-import com.quantummpv.app.domain.network.NetworkPlaybackUri
 import com.quantummpv.app.domain.jellyfin.JellyfinResourceIdentity
+import com.quantummpv.app.domain.network.NetworkPlaybackUri
 import com.quantummpv.app.domain.playbackstate.repository.PlaybackStateRepository
-import com.quantummpv.app.repository.JellyfinRepository
 import com.quantummpv.app.domain.torrent.TorrentStreamException
 import com.quantummpv.app.domain.torrent.TorrentStreamRequest
 import com.quantummpv.app.domain.torrent.TorrentStreamResult
@@ -105,6 +104,7 @@ import com.quantummpv.app.preferences.PlayerPreferences
 import com.quantummpv.app.preferences.SubtitlesPreferences
 import com.quantummpv.app.preferences.VideoSortType
 import com.quantummpv.app.preferences.YtdlPreferences
+import com.quantummpv.app.repository.JellyfinRepository
 import com.quantummpv.app.ui.browser.playlist.ALL_VIDEOS_PLAYLIST_ID
 import com.quantummpv.app.ui.browser.playlist.buildAllVideosPlaylistEntity
 import com.quantummpv.app.ui.browser.playlist.isAllVideosPlaylist

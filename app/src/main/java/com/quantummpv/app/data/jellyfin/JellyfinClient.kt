@@ -19,9 +19,9 @@ import com.quantummpv.app.domain.jellyfin.JellyfinAuthResult
 import com.quantummpv.app.domain.jellyfin.JellyfinItem
 import com.quantummpv.app.domain.jellyfin.JellyfinRequestPolicy
 import com.quantummpv.app.domain.jellyfin.JellyfinUser
-import com.quantummpv.app.utils.CredentialRedaction
 import com.quantummpv.app.network.awaitResponse
 import com.quantummpv.app.preferences.preference.Preference
+import com.quantummpv.app.utils.CredentialRedaction
 import com.quantummpv.app.utils.media.PlaybackSubtitleTrack
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -1243,7 +1243,6 @@ class JellyfinClient(
           ?.get("Id")
           ?.jsonPrimitive
           ?.contentOrNull,
-
       videoCodec = videoCodec,
       videoResolution = videoResolution,
       videoHdrType = videoHdrType,

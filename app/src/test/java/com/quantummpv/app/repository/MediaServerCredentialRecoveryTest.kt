@@ -5,15 +5,14 @@ import com.quantummpv.app.data.navidrome.NavidromeClient
 import com.quantummpv.app.data.network.credentials.NetworkCredentialCipher
 import com.quantummpv.app.database.dao.JellyfinPendingOpDao
 import com.quantummpv.app.database.dao.JellyfinServerDao
+import com.quantummpv.app.database.dao.NavidromeServerDao
+import com.quantummpv.app.database.entities.JellyfinServerEntity
+import com.quantummpv.app.database.entities.NavidromeServerEntity
 import com.quantummpv.app.domain.jellyfin.JellyfinPendingOperation
 import com.quantummpv.app.domain.jellyfin.JellyfinPendingOps
 import com.quantummpv.app.domain.jellyfin.JellyfinResourceIdentity
 import com.quantummpv.app.domain.jellyfin.JellyfinServer
 import io.mockk.coEvery
-import io.mockk.coVerify
-import com.quantummpv.app.database.dao.NavidromeServerDao
-import com.quantummpv.app.database.entities.JellyfinServerEntity
-import com.quantummpv.app.database.entities.NavidromeServerEntity
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
@@ -25,10 +24,10 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.IOException
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.IOException
 import javax.crypto.KeyGenerator
 
 /**

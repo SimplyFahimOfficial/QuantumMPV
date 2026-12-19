@@ -23,10 +23,10 @@ import com.quantummpv.app.database.repository.PlaylistRepository
 import com.quantummpv.app.database.repository.RecentlyPlayedRepositoryImpl
 import com.quantummpv.app.domain.jellyfin.JellyfinRequestPolicy
 import com.quantummpv.app.domain.playbackstate.repository.PlaybackStateRepository
-import com.quantummpv.app.utils.CredentialRedaction
 import com.quantummpv.app.domain.recentlyplayed.repository.RecentlyPlayedRepository
 import com.quantummpv.app.domain.thumbnail.ThumbnailRepository
 import com.quantummpv.app.preferences.MediaServerPreferences
+import com.quantummpv.app.utils.CredentialRedaction
 import kotlinx.serialization.json.Json
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.dsl.singleOf

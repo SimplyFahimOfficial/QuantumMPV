@@ -15,19 +15,24 @@ import android.os.Looper
 import android.util.Log
 import android.widget.Toast
 import com.quantummpv.app.R
+import com.quantummpv.app.data.jellyfin.JellyfinClient
 import com.quantummpv.app.database.dao.DownloadItemDao
 import com.quantummpv.app.database.entities.DownloadItemEntity
+import com.quantummpv.app.domain.jellyfin.JellyfinRequestPolicy
+import com.quantummpv.app.domain.jellyfin.JellyfinResourceIdentity
 import com.quantummpv.app.network.SharedHttpClient
 import com.quantummpv.app.network.awaitResponse
+import com.quantummpv.app.repository.JellyfinRepository
+import com.quantummpv.app.utils.CredentialRedaction
 import com.quantummpv.app.utils.media.PlaybackSubtitleTrack
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -48,11 +53,6 @@ import java.security.MessageDigest
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
-import com.quantummpv.app.data.jellyfin.JellyfinClient
-import com.quantummpv.app.domain.jellyfin.JellyfinRequestPolicy
-import com.quantummpv.app.domain.jellyfin.JellyfinResourceIdentity
-import com.quantummpv.app.repository.JellyfinRepository
-import com.quantummpv.app.utils.CredentialRedaction
 
 /**
  * In-app direct-file download engine: streams with OkHttp into a job-owned hidden partial
