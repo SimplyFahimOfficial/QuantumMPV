@@ -173,7 +173,7 @@ private fun getOrCreateScreenLockKey(): SecretKey {
 }
 
 /** Makes sure a usable screen-lock key exists before the user authenticates; one invalidated by a lock change is replaced. */
-private fun prepareScreenLockKey(): Boolean =
+internal fun prepareScreenLockKey(): Boolean =
   runCatching {
     try {
       Cipher.getInstance(SECURE_FOLDER_BIOMETRIC_TRANSFORMATION).init(Cipher.ENCRYPT_MODE, getOrCreateScreenLockKey())
@@ -186,7 +186,7 @@ private fun prepareScreenLockKey(): Boolean =
   }.isSuccess
 
 /** True only when the keystore accepts the screen-lock key, that is, the user confirmed the lock moments ago. */
-private fun screenLockProven(): Boolean =
+internal fun screenLockProven(): Boolean =
   runCatching {
     Cipher.getInstance(SECURE_FOLDER_BIOMETRIC_TRANSFORMATION).apply {
       init(Cipher.ENCRYPT_MODE, getOrCreateScreenLockKey())
@@ -483,6 +483,7 @@ data object SecureFolderGateScreen : Screen {
                 SecureFolderViewModel.GateStep.ENTER_PIN ->
                   EnterPinContent(
                     error = gateError,
+                    pinLength = viewModel.requiredPinLength(),
                     onSubmit = { pin ->
                       val ok = viewModel.verifyPin(pin)
                       if (ok) backstack.replaceTop(SecureFolderScreen)
@@ -512,7 +513,17 @@ data object SecureFolderGateScreen : Screen {
                         .get()
                         .takeIf { viewModel.preferences.isSecurityQuestionSet() },
                     error = gateError,
-                    onSubmit = { answer -> viewModel.verifySecurityAnswerForRecovery(answer) },
+                    onSubmit = { answer ->
+                      val ok = viewModel.verifySecurityAnswerForRecovery(answer)
+                      if (ok) {
+                        if (canUseScreenLock) {
+                          showScreenLockRecoveryPrompt()
+                        } else {
+                          viewModel.failRecoveryWithoutScreenLock()
+                        }
+                      }
+                      ok
+                    },
                     onUseScreenLock = ::showScreenLockRecoveryPrompt.takeIf { canUseScreenLock },
                     onCancel = { viewModel.cancelForgotPinFlow() },
                   )
@@ -540,6 +551,7 @@ data object SecureFolderGateScreen : Screen {
 @Composable
 private fun EnterPinContent(
   error: String?,
+  pinLength: Int,
   onSubmit: (String) -> Boolean,
   onForgotPin: () -> Unit,
   isBiometricAvailable: Boolean,
@@ -583,9 +595,9 @@ private fun EnterPinContent(
     return ok
   }
 
-  // PIN is fixed at 4 digits now, so there's no ambiguity — verify the instant it's complete.
-  LaunchedEffect(pin) {
-    if (pin.length == 4) {
+  // Verify the instant the stored PIN length is complete (4 for legacy accounts, 6 for new PINs).
+  LaunchedEffect(pin, pinLength) {
+    if (pin.length == pinLength) {
       submit()
     }
   }
@@ -648,11 +660,11 @@ private fun EnterPinContent(
           .height(32.dp)
           .offset { IntOffset(shakeOffset.value.toInt(), 0) },
     ) {
-      PinDots(filledCount = pin.length)
+      PinDots(filledCount = pin.length, count = pinLength)
 
       BasicTextField(
         value = pin,
-        onValueChange = { pin = it.filter(Char::isDigit).take(4) },
+        onValueChange = { pin = it.filter(Char::isDigit).take(pinLength) },
         modifier =
           Modifier
             .matchParentSize()
@@ -714,10 +726,11 @@ private fun EnterPinContent(
   }
 }
 
-/** Row of 4 dot placeholders — filled solid as each digit of the (fixed 4-digit) PIN is typed. */
+/** Row of dot placeholders — filled solid as each digit of the PIN is typed. */
 @Composable
 private fun PinDots(
   filledCount: Int,
+  count: Int,
   modifier: Modifier = Modifier,
 ) {
   Row(
@@ -725,7 +738,7 @@ private fun PinDots(
     horizontalArrangement = Arrangement.spacedBy(20.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    repeat(4) { index ->
+    repeat(count) { index ->
       val filled = index < filledCount
       Box(
         modifier =
@@ -816,7 +829,7 @@ private fun SetupContent(
     PinField(
       value = pin,
       onValueChange = {
-        pin = it.filter(Char::isDigit).take(4)
+        pin = it.filter(Char::isDigit).take(6)
         validationErrorRes = null
       },
       showPin = showPin,
@@ -827,7 +840,7 @@ private fun SetupContent(
     PinField(
       value = confirmPin,
       onValueChange = {
-        confirmPin = it.filter(Char::isDigit).take(4)
+        confirmPin = it.filter(Char::isDigit).take(6)
         validationErrorRes = null
       },
       showPin = showPin,
@@ -879,7 +892,7 @@ private fun SetupContent(
     Button(
       onClick = {
         when {
-          pin.length < 4 -> validationErrorRes = R.string.secure_folder_error_pin_min_digits
+          pin.length != 6 -> validationErrorRes = R.string.secure_folder_error_pin_min_digits
           pin != confirmPin -> validationErrorRes = R.string.secure_folder_error_pins_dont_match
           else -> onSubmit(pin, question, answer)
         }
@@ -962,7 +975,7 @@ private fun ChoosePinContent(
     PinField(
       value = pin,
       onValueChange = {
-        pin = it.filter(Char::isDigit).take(4)
+        pin = it.filter(Char::isDigit).take(6)
         mismatchErrorRes = null
       },
       showPin = showPin,
@@ -973,7 +986,7 @@ private fun ChoosePinContent(
     PinField(
       value = confirmPin,
       onValueChange = {
-        confirmPin = it.filter(Char::isDigit).take(4)
+        confirmPin = it.filter(Char::isDigit).take(6)
         mismatchErrorRes = null
       },
       showPin = showPin,
@@ -997,7 +1010,7 @@ private fun ChoosePinContent(
     Button(
       onClick = {
         when {
-          pin.length < 4 -> mismatchErrorRes = R.string.secure_folder_error_pin_min_digits
+          pin.length != 6 -> mismatchErrorRes = R.string.secure_folder_error_pin_min_digits
           pin != confirmPin -> mismatchErrorRes = R.string.secure_folder_error_pins_dont_match
           else -> onSubmit(pin)
         }

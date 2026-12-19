@@ -237,10 +237,12 @@ class UpdateManager(
   }
 
   /**
-   * Streams into a `.part` file while hashing, then renames it into place only after the size and
-   * SHA-256 match the release metadata. This catches interrupted, truncated or corrupted downloads;
-   * it is not an authenticity check, because the hash comes from the same feed as the download URL.
-   * Authenticity still rests on HTTPS and Android's installer requiring the same signing certificate.
+   * Streams into a `.part` file while hashing, resuming from a previous partial file with an HTTP
+   * Range request, then renames into place only after the size and SHA-256 match the release
+   * metadata. Interrupted transfers keep their partial bytes for retry or process-death resume;
+   * mismatched payloads drop them. This is an integrity check, not an authenticity check: the hash
+   * comes from the same feed as the download URL, and authenticity rests on HTTPS plus the package
+   * and signer preflight before installation.
    */
   private fun downloadApk(
     asset: Asset,
@@ -248,20 +250,48 @@ class UpdateManager(
     destination: File,
   ): Flow<Float> =
     flow {
-      val partial = File(destination.parentFile, destination.name + PARTIAL_SUFFIX)
-      partial.delete()
+      val partial = partialFile(destination)
       destination.delete()
+      if (asset.size > 0 && partial.length() >= asset.size) partial.delete()
       try {
-        val request = Request.Builder().url(asset.downloadUrl).build()
-        val digest = MessageDigest.getInstance("SHA-256")
-        var totalBytesRead = 0L
+        var offset = if (partial.isFile) partial.length() else 0L
+        var digest = MessageDigest.getInstance("SHA-256")
+        if (offset > 0) {
+          partial.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+              val read = input.read(buffer)
+              if (read == -1) break
+              digest.update(buffer, 0, read)
+            }
+          }
+        }
+        var totalBytesRead = offset
         var lastPercent = Int.MIN_VALUE
-        client.newCall(request).execute().use { response ->
+        if (offset > 0 && asset.size > 0) {
+          lastPercent = (offset * 100 / asset.size).toInt()
+          emit(lastPercent.toFloat())
+        }
+        val requestBuilder = Request.Builder().url(asset.downloadUrl)
+        if (offset > 0) requestBuilder.header("Range", "bytes=$offset-")
+        client.newCall(requestBuilder.build()).execute().use { response ->
+          if (response.code == 416 && offset > 0) {
+            partial.delete()
+            throw IOException("Server rejected resume offset $offset for ${asset.name}")
+          }
           if (!response.isSuccessful) throw IOException("Unexpected code $response")
+          val resumed = offset > 0 && response.code == 206 && response.header("Content-Range")?.startsWith("bytes $offset-") == true
+          if (offset > 0 && !resumed) {
+            // Server ignored the Range request; restart from the beginning.
+            offset = 0L
+            totalBytesRead = 0L
+            digest = MessageDigest.getInstance("SHA-256")
+            lastPercent = Int.MIN_VALUE
+          }
           val body = response.body
-          val contentLength = body.contentLength().takeIf { it > 0 } ?: asset.size
+          val contentLength = if (resumed) body.contentLength().takeIf { it > 0 } ?: (asset.size - offset) else body.contentLength().takeIf { it > 0 } ?: asset.size
           body.byteStream().use { input ->
-            FileOutputStream(partial).use { output ->
+            FileOutputStream(partial, resumed).use { output ->
               val buffer = ByteArray(64 * 1024)
               while (true) {
                 val bytesRead = input.read(buffer)
@@ -283,20 +313,33 @@ class UpdateManager(
           }
         }
         if (asset.size > 0 && totalBytesRead != asset.size) {
+          if (totalBytesRead > asset.size) partial.delete()
           throw IOException("Downloaded ${asset.name} is $totalBytesRead bytes, expected ${asset.size}")
         }
         val actualSha256 = digest.digest().joinToString("") { "%02x".format(it) }
         if (!actualSha256.equals(expectedSha256, ignoreCase = true)) {
+          partial.delete()
           throw IOException("SHA-256 mismatch for ${asset.name}")
         }
         if (!partial.renameTo(destination)) throw IOException("Could not finalize ${asset.name}")
         emit(100f)
-      } catch (error: Throwable) {
-        partial.delete()
-        destination.delete()
+      } catch (error: kotlinx.coroutines.CancellationException) {
+        // Keep partial bytes so a later retry or scheduled worker resumes where this left off.
         throw error
       }
     }.flowOn(Dispatchers.IO)
+
+  private fun partialFile(destination: File): File =
+    File(destination.parentFile, destination.name + PARTIAL_SUFFIX)
+
+  /** Validates package name, version/channel, signer lineage and native ABI before installer handoff. */
+  suspend fun validateApkForInstall(
+    release: Release,
+    file: File,
+  ): UpdatePreflightResult =
+    withContext(Dispatchers.IO) {
+      UpdatePreflight.validateDownloadedApk(context, file, release)
+    }
 
   /**
    * Returns the cached APK only if it still matches the release's published size and SHA-256.

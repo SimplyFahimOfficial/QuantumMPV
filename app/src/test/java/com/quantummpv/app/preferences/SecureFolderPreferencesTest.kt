@@ -50,47 +50,47 @@ class SecureFolderPreferencesTest {
   @Test
   fun correctPinUnlocksAndStoredHashIsDeviceBound() {
     val prefs = preferences()
-    prefs.setPin("4821")
+    prefs.setPin("482100")
 
-    assertEquals(SecureFolderCheck.Success, prefs.checkPin("4821"))
+    assertEquals(SecureFolderCheck.Success, prefs.checkPin("482100"))
     val stored = context.getSharedPreferences("secure_folder", Context.MODE_PRIVATE).getString("secure_folder_pin_hash", "")!!
     assertTrue(stored.startsWith("v2\$km\$"))
     assertFalse(PinHasher.needsUpgrade(stored))
 
     // The same preferences file on another device (different key) does not verify.
     val otherDevice = preferences(keyMac = { data -> MessageDigest.getInstance("SHA-256").digest(data) })
-    assertFalse(otherDevice.verifyPin("4821"))
+    assertFalse(otherDevice.verifyPin("482100"))
   }
 
   @Test
   fun repeatedFailuresLockOutAndTheLockoutGrows() {
     val prefs = preferences()
-    prefs.setPin("4821")
+    prefs.setPin("482100")
 
     repeat(SecureFolderPreferences.FREE_ATTEMPTS - 1) { attempt ->
-      val result = prefs.checkPin("0000")
+      val result = prefs.checkPin("000000")
       assertTrue(result is SecureFolderCheck.Incorrect)
       assertEquals(SecureFolderPreferences.FREE_ATTEMPTS - attempt - 1, (result as SecureFolderCheck.Incorrect).attemptsBeforeLockout)
     }
-    val locked = prefs.checkPin("0000")
+    val locked = prefs.checkPin("000000")
     assertEquals(SecureFolderCheck.LockedOut(30_000L), locked)
 
     // While locked even the correct PIN is not checked.
     now += 10_000L
-    assertTrue(prefs.checkPin("4821") is SecureFolderCheck.LockedOut)
+    assertTrue(prefs.checkPin("482100") is SecureFolderCheck.LockedOut)
 
     now += 21_000L
-    assertEquals(SecureFolderCheck.LockedOut(60_000L), prefs.checkPin("1111"))
+    assertEquals(SecureFolderCheck.LockedOut(60_000L), prefs.checkPin("111111"))
     now += 61_000L
-    assertEquals(SecureFolderCheck.Success, prefs.checkPin("4821"))
+    assertEquals(SecureFolderCheck.Success, prefs.checkPin("482100"))
     assertEquals(0L, prefs.lockoutRemainingMillis())
   }
 
   @Test
   fun lockoutSurvivesRestartsAndIsCapped() {
     preferences().apply {
-      setPin("4821")
-      repeat(SecureFolderPreferences.FREE_ATTEMPTS) { checkPin("0000") }
+      setPin("482100")
+      repeat(SecureFolderPreferences.FREE_ATTEMPTS) { checkPin("000000") }
     }
     assertTrue("a new instance (app restart) keeps the lockout", preferences().lockoutRemainingMillis() > 0L)
 
@@ -130,29 +130,54 @@ class SecureFolderPreferencesTest {
   @Test
   fun recoveryAnswerIsOptionalAndThrottledWithThePin() {
     val prefs = preferences()
-    prefs.setPin("4821")
+    prefs.setPin("482100")
     assertFalse(prefs.isSecurityQuestionSet())
     assertTrue(prefs.checkSecurityAnswer("anything") is SecureFolderCheck.Incorrect)
 
     prefs.setSecurityQuestion("City?", "  Lisbon ")
     assertEquals(SecureFolderCheck.Success, prefs.checkSecurityAnswer("lisbon"))
     repeat(SecureFolderPreferences.FREE_ATTEMPTS) { prefs.checkSecurityAnswer("porto") }
-    assertTrue(prefs.checkPin("4821") is SecureFolderCheck.LockedOut)
+    assertTrue(prefs.checkPin("482100") is SecureFolderCheck.LockedOut)
 
     prefs.clearFailedAttempts()
-    assertEquals(SecureFolderCheck.Success, prefs.checkPin("4821"))
+    assertEquals(SecureFolderCheck.Success, prefs.checkPin("482100"))
   }
 
   @Test
   fun withoutADeviceKeyAPbkdf2HashIsStoredAndUpgradedLater() {
     val noKeystore = preferences(keyMac = { null })
-    noKeystore.setPin("4821")
+    noKeystore.setPin("482100")
     val stored = context.getSharedPreferences("secure_folder", Context.MODE_PRIVATE).getString("secure_folder_pin_hash", "")!!
     assertTrue(stored.startsWith("v2\$pb\$"))
-    assertTrue(noKeystore.verifyPin("4821"))
+    assertTrue(noKeystore.verifyPin("482100"))
 
     // Once the Keystore is available again, the next unlock moves to the device-bound format.
-    assertTrue(preferences().verifyPin("4821"))
+    assertTrue(preferences().verifyPin("482100"))
     assertTrue(context.getSharedPreferences("secure_folder", Context.MODE_PRIVATE).getString("secure_folder_pin_hash", "")!!.startsWith("v2\$km\$"))
+  }
+
+  @Test
+  fun legacyFourDigitAccountUnlocksAndChangingToSixDigitsRetiresTheOldPin() {
+    val salt = PinHasher.generateSalt()
+    val stored = store("secure_folder")
+    stored.getString("secure_folder_pin_salt").set(salt)
+    stored.getString("secure_folder_pin_hash").set(PinHasher.hash("4821", salt, deviceKey))
+
+    val legacy = preferences()
+    assertTrue("existing 4-digit accounts are detected", legacy.usesLegacyPinLength())
+    assertEquals(SecureFolderPreferences.LEGACY_PIN_LENGTH, legacy.requiredPinLength())
+    assertEquals(SecureFolderCheck.Success, legacy.checkPin("4821"))
+    assertTrue("unlock does not force a new PIN", legacy.usesLegacyPinLength())
+
+    try {
+      legacy.setPin("1234")
+      throw AssertionError("setPin accepted a 4-digit PIN")
+    } catch (_: IllegalArgumentException) {
+    }
+    legacy.setPin("135790")
+    assertFalse(legacy.usesLegacyPinLength())
+    assertEquals(SecureFolderPreferences.PIN_LENGTH, legacy.requiredPinLength())
+    assertFalse(legacy.verifyPin("4821"))
+    assertEquals(SecureFolderCheck.Success, legacy.checkPin("135790"))
   }
 }
