@@ -1,7 +1,6 @@
 package com.quantummpv.app.ui.player
 
 import android.content.pm.ActivityInfo
-import com.quantummpv.app.preferences.PlayerOrientation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -12,7 +11,7 @@ class PlayerOrientationPolicyTest {
     assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, PlayerOrientationPolicy.videoOrientationFor(1920, 1080, 0))
     assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT, PlayerOrientationPolicy.videoOrientationFor(1920, 1080, 90))
     assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, PlayerOrientationPolicy.videoOrientationFor(1080, 1920, 270))
-    assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT, PlayerOrientationPolicy.videoOrientationFor(1080, 1920, -90))
+    assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, PlayerOrientationPolicy.videoOrientationFor(1080, 1920, -90))
     assertNull(PlayerOrientationPolicy.orientationForVideoAspect(null))
     assertNull(PlayerOrientationPolicy.orientationForVideoAspect(Double.NaN))
     assertNull(PlayerOrientationPolicy.orientationForVideoAspect(0.0))
