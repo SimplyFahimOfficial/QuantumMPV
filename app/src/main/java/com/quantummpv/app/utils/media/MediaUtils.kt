@@ -140,6 +140,8 @@ object MediaUtils {
     playlistArtworkUrls: List<String> = emptyList(),
     isAudio: Boolean = false,
     playlistDurationsSeconds: List<Int> = emptyList(),
+    mediaIdentifier: String? = null,
+    jellyfinIdentity: com.quantummpv.app.domain.jellyfin.JellyfinResourceIdentity? = null,
   ) {
     val uri =
       when (source) {
@@ -211,6 +213,8 @@ object MediaUtils {
             playlistArtworkUrls = playlistArtworkUrls,
             isAudio = isAudio,
             playlistDurationsSeconds = playlistDurationsSeconds,
+            mediaIdentifier = mediaIdentifier,
+            jellyfinIdentity = jellyfinIdentity,
           )
           PlaybackPerformanceTrace.mark("OPEN_REQUEST", "source=${launchSource ?: "library"} kind=video")
           // Clip-reveals the player from the tapped thumbnail when one was just recorded.
@@ -302,6 +306,8 @@ object MediaUtils {
       playlistArtworkUrls = playlistArtworkUrls,
       isAudio = isAudio,
       playlistDurationsSeconds = playlistDurationsSeconds,
+      mediaIdentifier = mediaIdentifier,
+      jellyfinIdentity = jellyfinIdentity,
     )
     PlaybackPerformanceTrace.mark("OPEN_REQUEST", "source=${launchSource ?: "direct"} kind=${uri.scheme ?: "path"}")
     startPlayer(context, intent)
@@ -365,7 +371,16 @@ object MediaUtils {
     playlistArtworkUrls: List<String> = emptyList(),
     isAudio: Boolean = false,
     playlistDurationsSeconds: List<Int> = emptyList(),
+    mediaIdentifier: String? = null,
+    jellyfinIdentity: com.quantummpv.app.domain.jellyfin.JellyfinResourceIdentity? = null,
   ) {
+    mediaIdentifier?.takeIf { it.isNotBlank() }?.let { intent.putExtra("media_identifier", it) }
+    jellyfinIdentity?.let { identity ->
+      intent.putExtra(PlayerActivity.EXTRA_JELLYFIN_SERVER_ID, identity.serverId)
+      intent.putExtra(PlayerActivity.EXTRA_JELLYFIN_ACCOUNT_ID, identity.accountId)
+      intent.putExtra(PlayerActivity.EXTRA_JELLYFIN_ITEM_ID, identity.itemId)
+      identity.editionId?.let { intent.putExtra(PlayerActivity.EXTRA_JELLYFIN_EDITION_ID, it) }
+    }
     if (isAudio) {
       intent.putExtra("is_audio", true)
       intent.putExtra("media_library_audio", true)

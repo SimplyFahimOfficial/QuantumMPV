@@ -14,23 +14,32 @@ import com.quantummpv.app.data.jellyfin.JellyfinClient
 import com.quantummpv.app.data.network.credentials.AndroidNetworkCredentialKey
 import com.quantummpv.app.data.network.credentials.NetworkCredentialCipher
 import com.quantummpv.app.data.network.credentials.NetworkCredentialStorageException
+import com.quantummpv.app.database.dao.JellyfinPendingOpDao
 import com.quantummpv.app.database.dao.JellyfinServerDao
 import com.quantummpv.app.database.entities.JellyfinServerEntity
 import com.quantummpv.app.domain.jellyfin.JellyfinAuthResult
+import com.quantummpv.app.domain.jellyfin.JellyfinCredential
 import com.quantummpv.app.domain.jellyfin.JellyfinItem
+import com.quantummpv.app.domain.jellyfin.JellyfinPendingOperation
+import com.quantummpv.app.domain.jellyfin.JellyfinPendingOps
+import com.quantummpv.app.domain.jellyfin.JellyfinRequestPolicy
+import com.quantummpv.app.domain.jellyfin.JellyfinResourceIdentity
 import com.quantummpv.app.domain.jellyfin.JellyfinServer
 import com.quantummpv.app.domain.jellyfin.JellyfinUser
+import com.quantummpv.app.utils.CredentialRedaction
 import com.quantummpv.app.utils.media.PlaybackSubtitleTrack
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import java.io.IOException
 
 class JellyfinRepository(
   private val dao: JellyfinServerDao,
   private val client: JellyfinClient,
   private val credentialCipher: NetworkCredentialCipher =
   NetworkCredentialCipher(AndroidNetworkCredentialKey::getOrCreate),
+  private val pendingDao: JellyfinPendingOpDao? = null,
 ) {
   val allServers: Flow<List<JellyfinServer>> =
     dao.getAllServers().map { list -> list.map { decryptAndMigrate(it) } }.flowOn(Dispatchers.IO)
@@ -41,7 +50,10 @@ class JellyfinRepository(
 
   suspend fun updateServer(server: JellyfinServer) = dao.update(server.toStorageEntity())
 
-  suspend fun deleteServer(server: JellyfinServer) = dao.deleteById(server.id)
+  suspend fun deleteServer(server: JellyfinServer) {
+    pendingDao?.deleteForServer(server.id)
+    dao.deleteById(server.id)
+  }
 
   suspend fun authenticate(serverUrl: String, username: String, password: String): Result<JellyfinAuthResult> =
     client.authenticate(serverUrl, username, password)
@@ -49,26 +61,57 @@ class JellyfinRepository(
   suspend fun validateToken(serverUrl: String, token: String): Result<JellyfinUser> =
     client.validateToken(serverUrl, token)
 
+  /**
+   * Resolves the decrypted credential from the secure store only when a request needs it, and
+   * refuses to hand it to a request bound to a different server account.
+   */
+  suspend fun resolveCredential(identity: JellyfinResourceIdentity): JellyfinCredential? {
+    val server = getServerById(identity.serverId) ?: return null
+    if (server.userId.trim() != identity.accountId.trim()) return null
+    if (server.accessToken.isBlank()) return null
+    return JellyfinCredential(server.serverUrl, server.accessToken)
+  }
+
+  fun isCleartextAllowed(): Boolean = client.isCleartextAllowed()
+
+  fun credentialHeaders(credential: JellyfinCredential, requestUrl: String): Map<String, String> {
+    val policyHeaders =
+      JellyfinRequestPolicy.headersFor(
+        serverUrl = credential.serverUrl,
+        requestUrl = requestUrl,
+        token = credential.token,
+        allowCleartext = client.isCleartextAllowed(),
+      )
+    val authorization = JellyfinClient.authHeader(credential.token)
+    return policyHeaders + mapOf("X-Emby-Authorization" to authorization)
+  }
+
   suspend fun getLibraries(server: JellyfinServer): Result<List<JellyfinItem>> =
-    client.getUserLibraries(server.serverUrl, server.userId, server.accessToken)
+    client.getUserLibraries(server.serverUrl, server.userId, server.accessToken).mapItems(server)
 
   suspend fun getResumeItems(server: JellyfinServer, limit: Int = 16): Result<List<JellyfinItem>> =
-    client.getResumeItems(server.serverUrl, server.userId, server.accessToken, limit)
+    client.getResumeItems(server.serverUrl, server.userId, server.accessToken, limit).mapItems(server)
 
   suspend fun getLatestMedia(server: JellyfinServer, parentId: String? = null, limit: Int = 16, groupItems: Boolean = true): Result<List<JellyfinItem>> =
-    client.getLatestMedia(server.serverUrl, server.userId, parentId, limit, server.accessToken, groupItems)
+    client.getLatestMedia(server.serverUrl, server.userId, parentId, limit, server.accessToken, groupItems).mapItems(server)
 
   suspend fun getSuggestions(server: JellyfinServer, limit: Int = 16): Result<List<JellyfinItem>> =
-    client.getSuggestions(server.serverUrl, server.userId, limit, server.accessToken)
+    client.getSuggestions(server.serverUrl, server.userId, limit, server.accessToken).mapItems(server)
 
   suspend fun getSimilarItems(server: JellyfinServer, itemId: String, limit: Int = 12): Result<List<JellyfinItem>> =
-    client.getSimilarItems(server.serverUrl, server.userId, itemId, limit, server.accessToken)
+    client.getSimilarItems(server.serverUrl, server.userId, itemId, limit, server.accessToken).mapItems(server)
 
   suspend fun getItem(server: JellyfinServer, itemId: String): Result<JellyfinItem> =
-    client.getItem(server.serverUrl, server.userId, itemId, server.accessToken)
+    client.getItem(server.serverUrl, server.userId, itemId, server.accessToken).map { item ->
+      overlayLocalItem(server, item) ?: item.copy(isPlayed = false)
+    }
 
   suspend fun deleteItem(server: JellyfinServer, itemId: String): Result<Unit> =
-    client.deleteItem(server.serverUrl, itemId, server.accessToken)
+    withOfflineQueue(
+      server = server,
+      identity = JellyfinResourceIdentity(server.id, server.userId, itemId),
+      operation = JellyfinPendingOperation.DELETE,
+    ) { client.deleteItem(server.serverUrl, itemId, server.accessToken) }
 
   suspend fun getItems(
     server: JellyfinServer,
@@ -85,9 +128,29 @@ class JellyfinRepository(
     limit: Int = 100,
     studioIds: String? = null,
     personIds: String? = null,
-  ): Result<com.quantummpv.app.domain.jellyfin.JellyfinQueryResult> = client.getItems(serverUrl = server.serverUrl, userId = server.userId, parentId = parentId, artistIds = artistIds, searchTerm = searchTerm, sortBy = sortBy, sortOrder = sortOrder, isPlayed = isPlayed, isFavorite = isFavorite, genres = genres, includeItemTypes = includeItemTypes, startIndex = startIndex, limit = limit, token = server.accessToken, studioIds = studioIds, personIds = personIds)
+  ): Result<com.quantummpv.app.domain.jellyfin.JellyfinQueryResult> =
+    client.getItems(
+      serverUrl = server.serverUrl,
+      userId = server.userId,
+      parentId = parentId,
+      artistIds = artistIds,
+      searchTerm = searchTerm,
+      sortBy = sortBy,
+      sortOrder = sortOrder,
+      isPlayed = isPlayed,
+      isFavorite = isFavorite,
+      genres = genres,
+      includeItemTypes = includeItemTypes,
+      startIndex = startIndex,
+      limit = limit,
+      token = server.accessToken,
+      studioIds = studioIds,
+      personIds = personIds,
+    ).map { result ->
+      result.copy(items = overlayLocalState(server, result.items))
+    }
 
-  suspend fun getStudios(server: JellyfinServer): Result<List<JellyfinItem>> = client.getStudios(server.serverUrl, server.userId, server.accessToken)
+  suspend fun getStudios(server: JellyfinServer): Result<List<JellyfinItem>> = client.getStudios(server.serverUrl, server.userId, server.accessToken).mapItems(server)
 
   suspend fun getArtists(
     server: JellyfinServer,
@@ -97,11 +160,24 @@ class JellyfinRepository(
     startIndex: Int = 0,
     limit: Int = 500,
     albumArtistsOnly: Boolean = false,
-  ): Result<com.quantummpv.app.domain.jellyfin.JellyfinQueryResult> = client.getArtists(serverUrl = server.serverUrl, userId = server.userId, parentId = parentId, sortBy = sortBy, sortOrder = sortOrder, startIndex = startIndex, limit = limit, token = server.accessToken, albumArtistsOnly = albumArtistsOnly)
+  ): Result<com.quantummpv.app.domain.jellyfin.JellyfinQueryResult> =
+    client.getArtists(
+      serverUrl = server.serverUrl,
+      userId = server.userId,
+      parentId = parentId,
+      sortBy = sortBy,
+      sortOrder = sortOrder,
+      startIndex = startIndex,
+      limit = limit,
+      token = server.accessToken,
+      albumArtistsOnly = albumArtistsOnly,
+    ).map { result ->
+      result.copy(items = overlayLocalState(server, result.items))
+    }
 
   suspend fun getGenres(server: JellyfinServer, parentId: String): Result<List<String>> = client.getGenres(server.serverUrl, server.userId, parentId, server.accessToken)
-  suspend fun getSeasons(server: JellyfinServer, seriesId: String): Result<List<JellyfinItem>> = client.getSeasons(server.serverUrl, server.userId, seriesId, server.accessToken)
-  suspend fun getEpisodes(server: JellyfinServer, seriesId: String, seasonId: String): Result<List<JellyfinItem>> = client.getEpisodes(server.serverUrl, server.userId, seriesId, seasonId, server.accessToken)
+  suspend fun getSeasons(server: JellyfinServer, seriesId: String): Result<List<JellyfinItem>> = client.getSeasons(server.serverUrl, server.userId, seriesId, server.accessToken).mapItems(server)
+  suspend fun getEpisodes(server: JellyfinServer, seriesId: String, seasonId: String): Result<List<JellyfinItem>> = client.getEpisodes(server.serverUrl, server.userId, seriesId, seasonId, server.accessToken).mapItems(server)
   suspend fun getSubtitleTracks(server: JellyfinServer, itemId: String): Result<List<PlaybackSubtitleTrack>> = client.getSubtitleTracks(server.serverUrl, server.accessToken, server.userId, itemId)
 
   fun getStreamUrl(server: JellyfinServer, item: JellyfinItem): String = client.getStreamUrl(serverUrl = server.serverUrl, itemId = item.id, token = server.accessToken, isAudio = item.isAudio)
@@ -114,15 +190,206 @@ class JellyfinRepository(
 
   fun getBackdropUrl(server: JellyfinServer, item: JellyfinItem, maxWidth: Int = 1280): String = client.getBackdropUrl(serverUrl = server.serverUrl, itemId = item.id, imageTag = item.backdropImageTag, maxWidth = maxWidth, token = server.accessToken)
 
-  suspend fun reportPlaybackStart(serverUrl: String, token: String, itemId: String, positionTicks: Long) = client.reportPlaybackStart(serverUrl, token, itemId, positionTicks)
-  suspend fun reportPlaybackProgress(serverUrl: String, token: String, itemId: String, positionTicks: Long, isPaused: Boolean = false) = client.reportPlaybackProgress(serverUrl, token, itemId, positionTicks, isPaused)
-  suspend fun reportPlaybackStopped(serverUrl: String, token: String, itemId: String, positionTicks: Long) = client.reportPlaybackStopped(serverUrl, token, itemId, positionTicks)
-  suspend fun markPlayed(server: JellyfinServer, item: JellyfinItem): Result<Unit> = client.markPlayed(serverUrl = server.serverUrl, userId = server.userId, itemId = item.id, token = server.accessToken)
-  suspend fun markUnplayed(server: JellyfinServer, item: JellyfinItem): Result<Unit> = client.markUnplayed(serverUrl = server.serverUrl, userId = server.userId, itemId = item.id, token = server.accessToken)
-  suspend fun toggleFavorite(server: JellyfinServer, item: JellyfinItem, isFavorite: Boolean): Result<Unit> = client.toggleFavorite(serverUrl = server.serverUrl, userId = server.userId, itemId = item.id, isFavorite = isFavorite, token = server.accessToken)
-  suspend fun toggleFavorite(server: JellyfinServer, itemId: String, isFavorite: Boolean): Result<Unit> = client.toggleFavorite(serverUrl = server.serverUrl, userId = server.userId, itemId = itemId, isFavorite = isFavorite, token = server.accessToken)
+  suspend fun reportPlaybackStart(
+    identity: JellyfinResourceIdentity,
+    positionTicks: Long,
+  ): Result<Unit> = reportWithQueue(identity, positionTicks, isPaused = false) { credential ->
+    client.reportPlaybackStart(credential.serverUrl, credential.token, identity.itemId, positionTicks)
+  }
+
+  suspend fun reportPlaybackProgress(
+    identity: JellyfinResourceIdentity,
+    positionTicks: Long,
+    isPaused: Boolean = false,
+  ): Result<Unit> = reportWithQueue(identity, positionTicks, isPaused) { credential ->
+    client.reportPlaybackProgress(credential.serverUrl, credential.token, identity.itemId, positionTicks, isPaused)
+  }
+
+  suspend fun reportPlaybackStopped(
+    identity: JellyfinResourceIdentity,
+    positionTicks: Long,
+  ): Result<Unit> = reportWithQueue(identity, positionTicks, isPaused = false) { credential ->
+    client.reportPlaybackStopped(credential.serverUrl, credential.token, identity.itemId, positionTicks)
+  }
+
+  suspend fun reportPlaybackStart(serverUrl: String, token: String, itemId: String, positionTicks: Long): Result<Unit> =
+    client.reportPlaybackStart(serverUrl, token, itemId, positionTicks)
+
+  suspend fun reportPlaybackProgress(serverUrl: String, token: String, itemId: String, positionTicks: Long, isPaused: Boolean = false): Result<Unit> =
+    client.reportPlaybackProgress(serverUrl, token, itemId, positionTicks, isPaused)
+
+  suspend fun reportPlaybackStopped(serverUrl: String, token: String, itemId: String, positionTicks: Long): Result<Unit> =
+    client.reportPlaybackStopped(serverUrl, token, itemId, positionTicks)
+
+  suspend fun markPlayed(server: JellyfinServer, item: JellyfinItem): Result<Unit> =
+    withOfflineQueue(server, item.identity(server), JellyfinPendingOperation.PLAYED) {
+      client.markPlayed(serverUrl = server.serverUrl, userId = server.userId, itemId = item.id, token = server.accessToken)
+    }
+
+  suspend fun markUnplayed(server: JellyfinServer, item: JellyfinItem): Result<Unit> =
+    withOfflineQueue(server, item.identity(server), JellyfinPendingOperation.UNPLAYED) {
+      client.markUnplayed(serverUrl = server.serverUrl, userId = server.userId, itemId = item.id, token = server.accessToken)
+    }
+
+  suspend fun toggleFavorite(server: JellyfinServer, item: JellyfinItem, isFavorite: Boolean): Result<Unit> =
+    withOfflineQueue(
+      server,
+      item.identity(server),
+      if (isFavorite) JellyfinPendingOperation.FAVORITE else JellyfinPendingOperation.UNFAVORITE,
+    ) {
+      client.toggleFavorite(serverUrl = server.serverUrl, userId = server.userId, itemId = item.id, isFavorite = isFavorite, token = server.accessToken)
+    }
+
+  suspend fun toggleFavorite(server: JellyfinServer, itemId: String, isFavorite: Boolean): Result<Unit> =
+    withOfflineQueue(
+      server,
+      JellyfinResourceIdentity(server.id, server.userId, itemId),
+      if (isFavorite) JellyfinPendingOperation.FAVORITE else JellyfinPendingOperation.UNFAVORITE,
+    ) {
+      client.toggleFavorite(serverUrl = server.serverUrl, userId = server.userId, itemId = itemId, isFavorite = isFavorite, token = server.accessToken)
+    }
+
   suspend fun createPlaylist(server: JellyfinServer, name: String, itemIds: List<String> = emptyList()): Result<String> = client.createPlaylist(serverUrl = server.serverUrl, userId = server.userId, token = server.accessToken, name = name, itemIds = itemIds)
   suspend fun addToPlaylist(server: JellyfinServer, playlistId: String, itemIds: List<String>): Result<Unit> = client.addToPlaylist(serverUrl = server.serverUrl, userId = server.userId, token = server.accessToken, playlistId = playlistId, itemIds = itemIds)
+
+  /** Replays queued edits for this server account only; each op is removed by its snapshot key. */
+  suspend fun syncPending(server: JellyfinServer): Int {
+    val pending = pendingDao ?: return 0
+    val ops = pending.getForAccount(server.id, server.userId.trim())
+    var completed = 0
+    for (op in ops) {
+      val identity = JellyfinPendingOps.identityOf(op)
+      val credential = resolveCredential(identity)
+      if (credential == null) {
+        pending.markFailed(op.opKey, op.updatedAt, "Jellyfin credentials unavailable")
+        continue
+      }
+      val result: Result<Unit> =
+        when (op.operation) {
+          JellyfinPendingOperation.PROGRESS ->
+            client.reportPlaybackProgress(credential.serverUrl, credential.token, identity.itemId, op.positionTicks, op.isPaused)
+          JellyfinPendingOperation.PLAYED ->
+            client.markPlayed(credential.serverUrl, identity.accountId, identity.itemId, credential.token)
+          JellyfinPendingOperation.UNPLAYED ->
+            client.markUnplayed(credential.serverUrl, identity.accountId, identity.itemId, credential.token)
+          JellyfinPendingOperation.FAVORITE ->
+            client.toggleFavorite(credential.serverUrl, identity.accountId, identity.itemId, true, credential.token)
+          JellyfinPendingOperation.UNFAVORITE ->
+            client.toggleFavorite(credential.serverUrl, identity.accountId, identity.itemId, false, credential.token)
+          JellyfinPendingOperation.DELETE ->
+            client.deleteItem(credential.serverUrl, identity.itemId, credential.token)
+          else -> Result.success(Unit)
+        }
+      if (result.isSuccess) {
+        pending.deleteIfUnchanged(op.opKey, op.updatedAt)
+        completed++
+      } else {
+        pending.markFailed(
+          op.opKey,
+          op.updatedAt,
+          CredentialRedaction.redactMessage(result.exceptionOrNull()?.message.orEmpty()),
+        )
+      }
+    }
+    return completed
+  }
+
+  /**
+   * Applies pending local edits to server items and drops queued progress superseded by a newer
+   * server `lastPlayedDate`. Operations are matched only within this server/account.
+   */
+  suspend fun overlayLocalState(server: JellyfinServer, items: List<JellyfinItem>): List<JellyfinItem> {
+    val pending = pendingDao ?: return items
+    val ops = pending.getForAccount(server.id, server.userId.trim())
+    if (ops.isEmpty()) return items
+    val byItem = ops.groupBy { it.itemId }
+    return items.mapNotNull { item ->
+      val itemOps =
+        byItem[item.id].orEmpty().filter { op ->
+          op.editionId.isNullOrBlank() || op.editionId == item.editionId
+        }
+      if (itemOps.isEmpty()) {
+        item
+      } else {
+        val serverEpoch = JellyfinPendingOps.parseServerLastPlayedMillis(item.lastPlayedDate)
+        val stale = JellyfinPendingOps.staleOperations(itemOps, serverEpoch)
+        stale.forEach { pending.deleteIfUnchanged(it.opKey, it.updatedAt) }
+        JellyfinPendingOps.overlay(item, itemOps - stale.toSet(), serverEpoch)
+      }
+    }
+  }
+
+  suspend fun overlayLocalItem(server: JellyfinServer, item: JellyfinItem): JellyfinItem? =
+    overlayLocalState(server, listOf(item)).firstOrNull()
+
+  private suspend fun Result<List<JellyfinItem>>.mapItems(server: JellyfinServer): Result<List<JellyfinItem>> =
+    map { items -> overlayLocalState(server, items) }
+
+  private suspend fun withOfflineQueue(
+    server: JellyfinServer,
+    identity: JellyfinResourceIdentity,
+    operation: String,
+    remote: suspend () -> Result<Unit>,
+  ): Result<Unit> {
+    val result = remote()
+    if (result.isSuccess) return result
+    val error = result.exceptionOrNull()
+    return if (isOfflineFailure(error)) {
+      val pending = pendingDao
+      if (pending != null) {
+        pending.upsert(JellyfinPendingOps.pendingOp(identity, operation))
+        Result.success(Unit)
+      } else {
+        result
+      }
+    } else {
+      result
+    }
+  }
+
+  private suspend fun reportWithQueue(
+    identity: JellyfinResourceIdentity,
+    positionTicks: Long,
+    isPaused: Boolean,
+    remote: suspend (JellyfinCredential) -> Result<Unit>,
+  ): Result<Unit> {
+    val credential =
+      resolveCredential(identity)
+        ?: return Result.failure(IOException("Jellyfin credentials unavailable"))
+    val key = JellyfinPendingOps.operationKey(identity, JellyfinPendingOperation.PROGRESS)
+    val existing = pendingDao?.getByKey(key)
+    val result = remote(credential)
+    if (result.isSuccess) {
+      if (existing != null) pendingDao?.deleteIfUnchanged(key, existing.updatedAt)
+      return result
+    }
+    val error = result.exceptionOrNull()
+    if (isOfflineFailure(error)) {
+      val pending = pendingDao
+      if (pending != null) {
+        pending.upsert(
+          JellyfinPendingOps.pendingOp(
+            identity = identity,
+            operation = JellyfinPendingOperation.PROGRESS,
+            positionTicks = positionTicks.coerceAtLeast(0L),
+            isPaused = isPaused,
+            updatedAt = maxOf(System.currentTimeMillis(), existing?.updatedAt?.plus(1) ?: 0L),
+          ),
+        )
+        return Result.success(Unit)
+      }
+    }
+    return result
+  }
+
+  private fun isOfflineFailure(error: Throwable?): Boolean {
+    if (error !is IOException) return false
+    val message = error.message.orEmpty()
+    return !Regex("HTTP 4\\d\\d").containsMatchIn(message)
+  }
+
+  private fun JellyfinItem.identity(server: JellyfinServer): JellyfinResourceIdentity =
+    JellyfinResourceIdentity(server.id, server.userId, id, editionId)
 
   /**
    * Never throws: this runs inside [allServers], which JellyfinViewModel collects without a catch.

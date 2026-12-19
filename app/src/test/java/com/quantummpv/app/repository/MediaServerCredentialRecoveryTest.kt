@@ -3,10 +3,16 @@ package com.quantummpv.app.repository
 import com.quantummpv.app.data.jellyfin.JellyfinClient
 import com.quantummpv.app.data.navidrome.NavidromeClient
 import com.quantummpv.app.data.network.credentials.NetworkCredentialCipher
+import com.quantummpv.app.database.dao.JellyfinPendingOpDao
 import com.quantummpv.app.database.dao.JellyfinServerDao
 import com.quantummpv.app.database.dao.NavidromeServerDao
 import com.quantummpv.app.database.entities.JellyfinServerEntity
 import com.quantummpv.app.database.entities.NavidromeServerEntity
+import com.quantummpv.app.domain.jellyfin.JellyfinPendingOperation
+import com.quantummpv.app.domain.jellyfin.JellyfinPendingOps
+import com.quantummpv.app.domain.jellyfin.JellyfinResourceIdentity
+import com.quantummpv.app.domain.jellyfin.JellyfinServer
+import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
@@ -14,10 +20,14 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.IOException
 import javax.crypto.KeyGenerator
 
 /**
@@ -58,6 +68,74 @@ class MediaServerCredentialRecoveryTest {
     assertEquals("plain", servers.single().accessToken)
     coVerify(exactly = 1) { dao.replaceAccessToken(2, "plain", match { currentCipher.isEncrypted(it) }) }
     coVerify(exactly = 0) { dao.update(any()) }
+  }
+
+  @Test
+  fun jellyfinCredentialIsResolvedOnlyForTheBoundServerAccount() {
+    val entity =
+      JellyfinServerEntity(5, "Home", "https://jf.example", "acct", "me", currentCipher.encrypt("secret"))
+    val dao = mockk<JellyfinServerDao>(relaxed = true)
+    coEvery { dao.getServerById(5) } returns entity
+    val repository = JellyfinRepository(dao, mockk<JellyfinClient>(relaxed = true), currentCipher)
+
+    val resolved = runBlocking { repository.resolveCredential(JellyfinResourceIdentity(5, "acct", "item")) }
+    assertNotNull(resolved)
+    assertEquals("secret", resolved!!.token)
+    assertTrue("wrong account must not receive the credential", runBlocking { repository.resolveCredential(JellyfinResourceIdentity(5, "other", "item")) } == null)
+    assertNull(runBlocking { repository.resolveCredential(JellyfinResourceIdentity(99, "acct", "item")) })
+  }
+
+  @Test
+  fun jellyfinOfflineProgressIsQueuedForTheBoundAccountOnly() {
+    val entity =
+      JellyfinServerEntity(5, "Home", "https://jf.example", "acct", "me", currentCipher.encrypt("secret"))
+    val dao = mockk<JellyfinServerDao>(relaxed = true)
+    coEvery { dao.getServerById(5) } returns entity
+    val client = mockk<JellyfinClient>(relaxed = true)
+    coEvery { client.reportPlaybackProgress(any(), any(), any(), any(), any()) } returns Result.failure(IOException("network down"))
+    val pendingDao = mockk<JellyfinPendingOpDao>(relaxed = true)
+    val repository = JellyfinRepository(dao, client, currentCipher, pendingDao)
+
+    val identity = JellyfinResourceIdentity(5, "acct", "item", "ed1")
+    runBlocking { repository.reportPlaybackProgress(identity, positionTicks = 1234L, isPaused = true) }
+
+    coVerify(exactly = 1) {
+      pendingDao.upsert(
+        match {
+          it.serverId == 5L &&
+            it.accountId == "acct" &&
+            it.itemId == "item" &&
+            it.editionId == "ed1" &&
+            it.operation == JellyfinPendingOperation.PROGRESS &&
+            it.positionTicks == 1234L &&
+            it.isPaused
+        },
+      )
+    }
+  }
+
+  @Test
+  fun jellyfinPendingReplayClearsCompletedOperationsForTheAccount() {
+    val entity =
+      JellyfinServerEntity(5, "Home", "https://jf.example", "acct", "me", currentCipher.encrypt("secret"))
+    val dao = mockk<JellyfinServerDao>(relaxed = true)
+    coEvery { dao.getServerById(5) } returns entity
+    val client = mockk<JellyfinClient>(relaxed = true)
+    coEvery { client.markPlayed(any(), any(), any(), any()) } returns Result.success(Unit)
+    val pendingDao = mockk<JellyfinPendingOpDao>(relaxed = true)
+    val op =
+      JellyfinPendingOps.pendingOp(
+        JellyfinResourceIdentity(5, "acct", "item"),
+        JellyfinPendingOperation.PLAYED,
+        updatedAt = 42L,
+      )
+    coEvery { pendingDao.getForAccount(5, "acct") } returns listOf(op)
+    val repository = JellyfinRepository(dao, client, currentCipher, pendingDao)
+
+    val synced = runBlocking { repository.syncPending(JellyfinServer(5, "Home", "https://jf.example", "acct", "me", "secret", 0L)) }
+
+    assertEquals(1, synced)
+    coVerify(exactly = 1) { pendingDao.deleteIfUnchanged(op.opKey, 42L) }
   }
 
   @Test

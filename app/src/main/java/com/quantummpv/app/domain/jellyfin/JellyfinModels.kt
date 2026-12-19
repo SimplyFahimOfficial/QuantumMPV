@@ -100,6 +100,7 @@ data class JellyfinItem(
   val albumPrimaryImageTag: String? = null,
   val childCount: Int? = null,
   val container: String? = null,
+  val editionId: String? = null,
   val videoCodec: String? = null,
   val videoResolution: String? = null,
   val videoHdrType: String? = null,

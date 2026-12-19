@@ -413,6 +413,18 @@ object PlaybackIdentity {
     fileIndex: Int,
   ): String = digest("torrent\u0000${infoHash.trim().lowercase(Locale.ROOT)}\u0000$fileIndex")
 
+  /** Binds Jellyfin playback state to server, account, item and edition instead of a credentialed URL. */
+  fun forJellyfin(
+    serverId: Long,
+    accountId: String,
+    itemId: String,
+    editionId: String? = null,
+  ): String =
+    digest(
+      "jellyfin\u0000" +
+        com.quantummpv.app.domain.jellyfin.JellyfinResourceIdentity(serverId, accountId, itemId, editionId).key,
+    )
+
   private fun digest(value: String): String {
     val bytes = MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
     return VERSION_PREFIX +
