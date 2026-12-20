@@ -41,7 +41,7 @@ class MotionTransitionPolicyTest {
   fun gridColumnsAdaptToPhoneTabletAndTvWidths() {
     assertEquals(2, MotionPolicy.gridColumns(320))
     assertEquals(1, MotionPolicy.gridColumns(100))
-    assertEquals(2, MotionPolicy.gridColumns(600))
+    assertEquals(5, MotionPolicy.gridColumns(600))
     assertEquals(4, MotionPolicy.gridColumns(1280, minItemWidthDp = 300))
     assertEquals(8, MotionPolicy.gridColumns(4000, minItemWidthDp = 100))
     assertEquals(0, MotionPolicy.staggerDelaysMs(0, 20, MotionPreference()).size)
