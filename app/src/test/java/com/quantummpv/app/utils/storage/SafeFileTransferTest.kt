@@ -89,3 +89,65 @@ class SafeFileTransferTest {
     assertEquals("data", dest.readText())
   }
 }
+
+class TreeTransferPolicyTest {
+  @Test
+  fun overlappingRootsOnSameVolumeAreDetected() {
+    val primary = TreeTransferPolicy.parseTreeDocumentId("primary:Movies")!!
+    val child = TreeTransferPolicy.parseTreeDocumentId("primary:Movies/2026")!!
+    val sibling = TreeTransferPolicy.parseTreeDocumentId("primary:Movies2")!!
+    val sdCard = TreeTransferPolicy.parseTreeDocumentId("ABCD-1234:Movies")!!
+    assertTrue(TreeTransferPolicy.overlaps(primary, primary))
+    assertTrue(TreeTransferPolicy.overlaps(primary, child))
+    assertTrue(TreeTransferPolicy.overlaps(child, primary))
+    assertFalse(TreeTransferPolicy.overlaps(primary, sibling))
+    assertFalse(TreeTransferPolicy.overlaps(primary, sdCard))
+    assertFalse(TreeTransferPolicy.overlaps(child, TreeTransferPolicy.parseTreeDocumentId("primary:Movies/2026/Clips")!!).not())
+  }
+
+  @Test
+  fun traversalDocumentIdsAreRejected() {
+    assertEquals(null, TreeTransferPolicy.parseTreeDocumentId("primary:Movies/../Music"))
+    assertEquals(null, TreeTransferPolicy.parseTreeDocumentId("primary:../Secret"))
+    assertEquals(null, TreeTransferPolicy.parseTreeDocumentId("no-volume"))
+    assertEquals(null, TreeTransferPolicy.normalizeSegments("a/../b"))
+  }
+
+  @Test
+  fun sourceUnderDestinationTreeIsDetected() {
+    assertTrue(TreeTransferPolicy.isSourceUnderTree("/storage/emulated/0/Movies/a.mp4", "primary:Movies"))
+    assertTrue(TreeTransferPolicy.isSourceUnderTree("/storage/emulated/0/Movies/2026/a.mp4", "primary:Movies/2026"))
+    assertFalse(TreeTransferPolicy.isSourceUnderTree("/storage/emulated/0/Movies2/a.mp4", "primary:Movies"))
+    assertFalse(TreeTransferPolicy.isSourceUnderTree("/storage/ABCD-1234/Movies/a.mp4", "ABCD-1234:Movies").not())
+    assertFalse(TreeTransferPolicy.isSourceUnderTree("/storage/emulated/0/Movies/a.mp4", "ABCD-1234:Movies"))
+  }
+
+  @Test
+  fun revokedGrantAndUnsafeChildNamesAreRejected() {
+    val treeUri = "content://com.android.externalstorage.documents/tree/primary%3AMovies"
+    assertTrue(TreeTransferPolicy.hasActiveGrant(setOf(treeUri), treeUri))
+    assertFalse(TreeTransferPolicy.hasActiveGrant(emptySet(), treeUri))
+    assertFalse(TreeTransferPolicy.isValidChildName(".."))
+    assertFalse(TreeTransferPolicy.isValidChildName("a/b"))
+    assertFalse(TreeTransferPolicy.isValidChildName(""))
+    assertTrue(TreeTransferPolicy.isValidChildName("Season 1"))
+  }
+
+  @Test
+  fun moveFailureKeepsSourceAndCleansDestination() {
+    val temp = TemporaryFolder()
+    temp.create()
+    try {
+      val source = File(temp.root, "src/a.txt").apply { parentFile?.mkdirs(); writeText("data") }
+      val root = File(temp.root, "dst").apply { mkdirs() }
+      val dest = File(root, "a.txt")
+      val failed = SafeFileTransfer.move(source, dest, root, availableBytes = { 1L })
+      assertEquals(SafeFileTransfer.Result.Failure(SafeFileTransfer.Reason.INSUFFICIENT_SPACE), failed)
+      assertTrue(source.exists())
+      assertFalse(dest.exists())
+      assertTrue(root.listFiles()!!.isEmpty())
+    } finally {
+      temp.delete()
+    }
+  }
+}

@@ -14,6 +14,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import com.quantummpv.app.utils.storage.TreeTransferPolicy
 import android.os.Environment
 import android.os.StatFs
 import android.provider.DocumentsContract
@@ -356,6 +357,7 @@ object CopyPasteOps {
         if (videos.isEmpty()) {
           return@withContext Result.failure(NothingToTransferException("No files to copy"))
         }
+        validateTreeDestination(context, videos, destinationTreeUri)
         val space = spaceRequirement(context, videos, destinationTreeUri)
         if (!space.fits) return@withContext notEnoughSpace(context, space)
 
@@ -387,6 +389,7 @@ object CopyPasteOps {
         if (videos.isEmpty()) {
           return@withContext Result.failure(NothingToTransferException("No files to move"))
         }
+        validateTreeDestination(context, videos, destinationTreeUri)
         val space = spaceRequirement(context, videos, destinationTreeUri)
         if (!space.fits) return@withContext notEnoughSpace(context, space)
 
@@ -423,6 +426,35 @@ object CopyPasteOps {
         Result.failure(e)
       }
     }
+
+  /**
+   * Rejects a SAF tree whose persisted grant was revoked and files whose source already lives
+   * inside the destination tree (an overlapping root would copy or delete a file onto itself).
+   */
+  private fun validateTreeDestination(
+    context: Context,
+    videos: List<Video>,
+    destinationTreeUri: Uri,
+  ) {
+    val persisted =
+      runCatching {
+        context.contentResolver.persistedUriPermissions
+          .filter { it.isWritePermission }
+          .map { it.uri.toString() }
+          .toSet()
+      }.getOrDefault(emptySet())
+    if (!TreeTransferPolicy.hasActiveGrant(persisted, destinationTreeUri.toString())) {
+      throw SecurityException("Storage access was revoked for this folder")
+    }
+    val documentId = runCatching { DocumentsContract.getTreeDocumentId(destinationTreeUri) }.getOrNull() ?: return
+    if (TreeTransferPolicy.parseTreeDocumentId(documentId) == null) {
+      throw SecurityException("Malformed storage destination")
+    }
+    val overlapping = videos.firstOrNull { TreeTransferPolicy.isSourceUnderTree(it.path, documentId) }
+    if (overlapping != null) {
+      throw IllegalArgumentException("Destination is inside the source location")
+    }
+  }
 
   /**
    * The folder [names] below the picked [treeUri], each created where missing, for rebuilding a copied folder.
