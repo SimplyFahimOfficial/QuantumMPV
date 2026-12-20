@@ -187,3 +187,22 @@ class XtreamCatalogTest {
     assertTrue(XtreamCatalog.parse(XtreamCatalog.Kind.LIVE, "   ") is XtreamCatalog.Outcome.Malformed)
   }
 }
+
+class SmbSharePolicyTest {
+  @Test
+  fun enumeratedSharesSkipAdminSharesAndHandleUnicode() {
+    val roots = SmbSharePolicy.selectableRoots(listOf("Media", "IPC$", "C$", "media", "フィルム", "Share Name", "", "..", "a/b"))
+    assertEquals(listOf("Media", "Share Name", "フィルム"), roots)
+    assertTrue(SmbSharePolicy.isAdminShare("ADMIN$"))
+    assertTrue(!SmbSharePolicy.isAdminShare("$"))
+  }
+
+  @Test
+  fun manualRootAcceptsSingleSegmentAndExplainsFailures() {
+    assertEquals("Media", SmbSharePolicy.manualRoot(" Media ").getOrNull())
+    assertTrue(SmbSharePolicy.manualRoot("").isFailure)
+    assertTrue(SmbSharePolicy.manualRoot("a/b").isFailure)
+    assertTrue(SmbSharePolicy.manualRoot("a\\b").isFailure)
+    assertTrue(SmbSharePolicy.manualRoot("..").isFailure)
+  }
+}
