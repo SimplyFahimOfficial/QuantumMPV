@@ -24,6 +24,7 @@ import com.quantummpv.app.database.dao.PlaybackStateDao
 import com.quantummpv.app.database.dao.PlaylistDao
 import com.quantummpv.app.database.dao.RecentlyPlayedDao
 import com.quantummpv.app.database.dao.SecureMediaDao
+import com.quantummpv.app.database.dao.SnapshotDao
 import com.quantummpv.app.database.dao.VideoMetadataDao
 import com.quantummpv.app.database.dao.YtdlpDownloadJobDao
 import com.quantummpv.app.database.entities.DirectoryScanEntity
@@ -62,8 +63,9 @@ import com.quantummpv.app.domain.network.NetworkConnection
     com.quantummpv.app.database.entities.AudiobookChapterEntity::class,
     com.quantummpv.app.database.entities.AudiobookshelfServerEntity::class,
     com.quantummpv.app.database.entities.PlaybackBookmarkEntity::class,
+    com.quantummpv.app.database.entities.SnapshotEntity::class,
   ],
-  version = 27,
+  version = 28,
   exportSchema = true,
 )
 @TypeConverters(NetworkProtocolConverter::class, NetworkStreamEntryTypeConverter::class)
@@ -94,4 +96,5 @@ abstract class MpvRxDatabase : RoomDatabase() {
   abstract fun audiobookDao(): com.quantummpv.app.database.dao.AudiobookDao
   abstract fun audiobookshelfServerDao(): com.quantummpv.app.database.dao.AudiobookshelfServerDao
   abstract fun playbackBookmarkDao(): com.quantummpv.app.database.dao.PlaybackBookmarkDao
+  abstract fun snapshotDao(): SnapshotDao
 }

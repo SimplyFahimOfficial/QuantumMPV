@@ -1003,6 +1003,28 @@ val MIGRATION_26_27 =
     }
   }
 
+/**
+ * v28: snapshot library. Additive only; existing playback, bookmark and screenshot files are untouched.
+ */
+val MIGRATION_27_28 =
+  object : Migration(27, 28) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+      db.execSQL(
+        "CREATE TABLE IF NOT EXISTS `snapshots` (" +
+          "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+          "`mediaId` TEXT NOT NULL, " +
+          "`groupId` INTEGER NOT NULL, " +
+          "`positionMs` INTEGER NOT NULL, " +
+          "`filePath` TEXT NOT NULL, " +
+          "`width` INTEGER NOT NULL, " +
+          "`height` INTEGER NOT NULL, " +
+          "`createdAt` INTEGER NOT NULL)",
+      )
+      db.execSQL("CREATE INDEX IF NOT EXISTS `index_snapshots_mediaId` ON `snapshots` (`mediaId`)")
+      db.execSQL("CREATE INDEX IF NOT EXISTS `index_snapshots_groupId` ON `snapshots` (`groupId`)")
+    }
+  }
+
 private val MEDIA_INDEX_FTS_TRIGGERS =
   listOf(
     "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_media_index_fts_BEFORE_UPDATE BEFORE UPDATE ON " +
@@ -1059,6 +1081,7 @@ val DATABASE_MIGRATIONS: Array<Migration> =
     MIGRATION_24_25,
     MIGRATION_25_26,
     MIGRATION_26_27,
+    MIGRATION_27_28,
   )
 
 val DatabaseModule =
