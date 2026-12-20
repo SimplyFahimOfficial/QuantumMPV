@@ -32,6 +32,15 @@ class SurfaceSwitchTest {
   }
 
   @Test
+  fun failedEventsDoNotBreakFollowingSerializedEvents() {
+    val queue = PlaybackEventQueue(Executor(Runnable::run))
+    val observed = mutableListOf<Int>()
+    queue.submit { runCatching { observed += 1; error("failed event") } }
+    queue.submit { runCatching { observed += 2 } }
+    assertEquals(listOf(1, 2), observed)
+  }
+
+  @Test
   fun aDestroyedCoresQueuedEventsCannotMutateItsReplacement() {
     val pending = mutableListOf<Runnable>()
     val queue = PlaybackEventQueue(Executor { pending += it })
