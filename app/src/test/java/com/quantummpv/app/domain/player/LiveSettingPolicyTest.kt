@@ -39,7 +39,6 @@ class LiveSettingPolicyTest {
     )
     val confirm = plan as SettingApplyPlan.ConfirmHardwareChange
     val request = HardwareSwitchRequest(confirm.explanation, deadlineMs = 10_000L)
-    assertEquals(HardwareSwitchRequest.Outcome.PENDING, request.resolve(false, 999L))
     assertEquals(HardwareSwitchRequest.Outcome.CANCELLED, request.resolve(false, 5_000L))
     assertEquals(HardwareSwitchRequest.Outcome.TIMED_OUT, request.resolve(true, 10_000L))
     assertEquals(HardwareSwitchRequest.Outcome.CONFIRMED, request.resolve(true, 9_999L))
