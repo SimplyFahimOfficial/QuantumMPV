@@ -243,6 +243,7 @@ object PlaybackSession : MPVLib.EventObserver, MPVLib.LogObserver {
 
   @Volatile
   private var nativeCoreReady = false
+  private val pendingInitCalls = NativeInitCallBuffer()
   private var applicationContext: Context? = null
   @Volatile
   private var desiredVideoOutput = "gpu"
@@ -388,6 +389,7 @@ object PlaybackSession : MPVLib.EventObserver, MPVLib.LogObserver {
 
         applicationContext = context.applicationContext
         nativeCoreReady = false
+        pendingInitCalls.clear()
         observedProperties.clear()
         suspendedVideoTrack = null
         detachedDecoderRestore = null
@@ -415,9 +417,17 @@ object PlaybackSession : MPVLib.EventObserver, MPVLib.LogObserver {
           // during init, preserving its profiles, includes and quoting without runtime replay.
           initOptions()
           MPVLib.init()
-          // Runtime properties do not exist between MPVLib.create() and MPVLib.init(). Keep option
-          // writes available in that window, but permit property reads only from this point on.
+          // Runtime properties do not exist between MPVLib.create() and MPVLib.init(). Option
+          // writes stay available in that window; runtime writes and commands queued during
+          // initOptions flush in order now, after init and before any media is loaded.
           nativeCoreReady = true
+          if (pendingInitCalls.dropped > 0) {
+            Log.w(TAG, "Dropped ${pendingInitCalls.dropped} deferred native calls from initialization")
+          }
+          pendingInitCalls.flush { call ->
+            runCatching { applyNativeCall(call) }
+              .onFailure { error -> Log.w(TAG, "Deferred native call failed after initialization", error) }
+          }
           // Preserve the effective default after mpv.conf has been parsed. Per-media request
           // headers may temporarily override it, but must not leak into the next item.
           defaultUserAgent = MPVLib.getPropertyString("user-agent")
@@ -447,6 +457,7 @@ object PlaybackSession : MPVLib.EventObserver, MPVLib.LogObserver {
           runCatching { MPVLib.removeObserver(this) }
     runCatching { MPVLib.removeLogObserver(this) }
           runCatching { MPVLib.destroy() }
+          pendingInitCalls.clear()
           initialized = false
           nativeCoreReady = false
           activeCoreConfigurationKey = null
@@ -1397,7 +1408,7 @@ object PlaybackSession : MPVLib.EventObserver, MPVLib.LogObserver {
         beginSeekAudioGuardLocked()
       }
       if (handleAmbientShaderCommandLocked(command)) return@withCore
-      MPVLib.command(*command)
+      runtimeWriteLocked(NativeInitCallBuffer.Call.Command(command.toList())) { MPVLib.command(*command) }
     }
   }
 
@@ -1420,7 +1431,9 @@ object PlaybackSession : MPVLib.EventObserver, MPVLib.LogObserver {
         loadedAudiobookEnded = false
         beginSeekAudioGuardLocked()
       }
-      if (!handleAmbientShaderCommandLocked(command)) MPVLib.command(*command)
+      if (!handleAmbientShaderCommandLocked(command)) {
+        runtimeWriteLocked(NativeInitCallBuffer.Call.Command(command.toList())) { MPVLib.command(*command) }
+      }
       true
     }
 
@@ -1509,7 +1522,7 @@ object PlaybackSession : MPVLib.EventObserver, MPVLib.LogObserver {
     if (MpvConfigOverridePolicy.isOwnedByMpvConf(property)) return
     recentWrites[property] = SystemClock.elapsedRealtime()
     withCore(Unit) {
-      MPVLib.setPropertyInt(property, value)
+      runtimeWriteLocked(NativeInitCallBuffer.Call.IntProperty(property, value)) { MPVLib.setPropertyInt(property, value) }
       if (property == "vid" && value > 0) {
         suspendedVideoTrack = null
         deferredVideoSelectionGeneration = null
@@ -1542,16 +1555,17 @@ object PlaybackSession : MPVLib.EventObserver, MPVLib.LogObserver {
     if (MpvConfigOverridePolicy.isOwnedByMpvConf(property)) return
     recentWrites[property] = SystemClock.elapsedRealtime()
     withCore(Unit) {
+      val write = { MPVLib.setPropertyDouble(property, value) }
       when (property) {
         "video-scale-x" -> {
           desiredAmbientScaleX = value
-          MPVLib.setPropertyDouble(property, value)
+          runtimeWriteLocked(NativeInitCallBuffer.Call.DoubleProperty(property, value), write)
         }
         "video-scale-y" -> {
           desiredAmbientScaleY = value
-          MPVLib.setPropertyDouble(property, value)
+          runtimeWriteLocked(NativeInitCallBuffer.Call.DoubleProperty(property, value), write)
         }
-        else -> MPVLib.setPropertyDouble(property, value)
+        else -> runtimeWriteLocked(NativeInitCallBuffer.Call.DoubleProperty(property, value), write)
       }
     }
   }
@@ -1566,7 +1580,9 @@ object PlaybackSession : MPVLib.EventObserver, MPVLib.LogObserver {
   ) {
     if (MpvConfigOverridePolicy.isOwnedByMpvConf(property)) return
     recentWrites[property] = SystemClock.elapsedRealtime()
-    withCore(Unit) { MPVLib.setPropertyFloat(property, value) }
+    withCore(Unit) {
+      runtimeWriteLocked(NativeInitCallBuffer.Call.FloatProperty(property, value)) { MPVLib.setPropertyFloat(property, value) }
+    }
   }
 
   fun getPropertyBoolean(property: String): Boolean? {
@@ -1624,7 +1640,9 @@ object PlaybackSession : MPVLib.EventObserver, MPVLib.LogObserver {
         AudiobookPlayback.onPauseRequested(value)
         // Loading may include an asynchronous saved-position restore. Record intent before writing.
         startGate.request(value, loading = _state.value.phase == PlaybackPhase.LOADING)?.let { paused ->
-          MPVLib.setPropertyBoolean(property, paused)
+          runtimeWriteLocked(NativeInitCallBuffer.Call.BooleanProperty(property, paused)) {
+            MPVLib.setPropertyBoolean(property, paused)
+          }
         }
         updateState { it.copy(paused = value) }
         propBoolean.emit(property, value)
@@ -1640,9 +1658,13 @@ object PlaybackSession : MPVLib.EventObserver, MPVLib.LogObserver {
         if (seekAudioGuardPreviousMute != null) {
           seekAudioGuardPreviousMute = value
         }
-        MPVLib.setPropertyBoolean("mute", true)
+        runtimeWriteLocked(NativeInitCallBuffer.Call.BooleanProperty("mute", true)) {
+          MPVLib.setPropertyBoolean("mute", true)
+        }
       } else {
-        MPVLib.setPropertyBoolean(property, value)
+        runtimeWriteLocked(NativeInitCallBuffer.Call.BooleanProperty(property, value)) {
+          MPVLib.setPropertyBoolean(property, value)
+        }
       }
     }
   }
@@ -1701,7 +1723,9 @@ object PlaybackSession : MPVLib.EventObserver, MPVLib.LogObserver {
       }
       // The player rewrites the whole audio filter chain; the session's widening filter rides along.
       val effectiveValue = if (property == "af") SpatialAudio.withFilter(value, spatialAudioAppliesLocked()) else value
-      MPVLib.setPropertyString(property, effectiveValue)
+      runtimeWriteLocked(NativeInitCallBuffer.Call.StringProperty(property, effectiveValue)) {
+        MPVLib.setPropertyString(property, effectiveValue)
+      }
     }
   }
 
@@ -2551,9 +2575,25 @@ object PlaybackSession : MPVLib.EventObserver, MPVLib.LogObserver {
     propNode.reobserve()
   }
 
+  private fun applyNativeCall(call: NativeInitCallBuffer.Call) {
+    when (call) {
+      is NativeInitCallBuffer.Call.Command -> MPVLib.command(*call.args.toTypedArray())
+      is NativeInitCallBuffer.Call.StringProperty -> MPVLib.setPropertyString(call.name, call.value)
+      is NativeInitCallBuffer.Call.IntProperty -> MPVLib.setPropertyInt(call.name, call.value)
+      is NativeInitCallBuffer.Call.DoubleProperty -> MPVLib.setPropertyDouble(call.name, call.value)
+      is NativeInitCallBuffer.Call.FloatProperty -> MPVLib.setPropertyFloat(call.name, call.value)
+      is NativeInitCallBuffer.Call.BooleanProperty -> MPVLib.setPropertyBoolean(call.name, call.value)
+    }
+  }
+
+  /** Runtime writes wait until MPVLib.init() completes; pre-init options still go out directly. */
+  private inline fun runtimeWriteLocked(call: NativeInitCallBuffer.Call, write: () -> Unit) {
+    if (nativeCoreReady) write() else pendingInitCalls.enqueue(call)
+  }
+
   private inline fun <T> withCore(
     default: T,
-    allowInitializing: Boolean = true,
+    allowInitializing: Boolean = false,
     block: () -> T,
   ): T =
     nativeLock.withLock {
