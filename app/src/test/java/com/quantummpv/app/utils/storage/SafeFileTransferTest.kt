@@ -2,6 +2,8 @@ package com.quantummpv.app.utils.storage
 
 import java.io.File
 import java.io.IOException
+import com.quantummpv.app.ui.browser.filesystem.TransferConfirmationPolicy
+import com.quantummpv.app.ui.browser.filesystem.TransferSummary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -149,5 +151,26 @@ class TreeTransferPolicyTest {
     } finally {
       temp.delete()
     }
+  }
+}
+
+class TransferConfirmationPolicyTest {
+  @Test
+  fun summaryCountsExactSelectionAndFormatsSize() {
+    val summary = TransferSummary(
+      fileCount = 1,
+      folderCount = 1,
+      totalBytes = 1536L,
+      destinationPath = "/storage/emulated/0/Movies",
+      isMove = true,
+    )
+    assertEquals(2, summary.itemCount)
+    assertTrue(summary.isDestructive)
+    assertEquals("1.5 KB", TransferConfirmationPolicy.formatBytes(1536L))
+    val text = TransferConfirmationPolicy.describe(summary)
+    assertTrue(text.startsWith("Move 1 file and 1 folder"))
+    assertTrue(text.contains("/storage/emulated/0/Movies"))
+    val copy = TransferConfirmationPolicy.describe(summary.copy(fileCount = 0, folderCount = 0, isMove = false))
+    assertTrue(copy.startsWith("Copy 0 items"))
   }
 }
