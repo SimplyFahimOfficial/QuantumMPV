@@ -24,6 +24,7 @@ import com.quantummpv.app.ui.player.PlaybackIdentity
 import com.quantummpv.app.utils.media.MediaLibraryEvents
 import com.quantummpv.app.utils.media.MetadataRetrieval
 import com.quantummpv.app.utils.permission.PermissionUtils.StorageOps
+import com.quantummpv.app.utils.storage.FolderMergePolicy
 import com.quantummpv.app.utils.storage.FolderViewScanner
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -497,10 +498,12 @@ class FolderListViewModel(
                 context = getApplication(),
                 forceDiscovery = forceFileSystemCheck,
               ).collect { batch ->
+                if (!FolderMergePolicy.shouldPublish(generation, scanGeneration)) return@collect
                 visibleFolders = mergeFolders(visibleFolders, batch.map { it.copy(isHidden = true) })
                 _allVideoFolders.value = visibleFolders
                 _scanStatus.value = "Found ${visibleFolders.size} folders"
               }
+            if (!FolderMergePolicy.shouldPublish(generation, scanGeneration)) return@launch
 
             // Replace the old indexed snapshot after the scan, removing deleted/stale folders.
             visibleFolders =
@@ -578,9 +581,6 @@ class FolderListViewModel(
       .trimEnd('/')
       .lowercase(Locale.ROOT)
 
-  private fun mergeFolders(vararg groups: List<VideoFolder>): List<VideoFolder> {
-    val merged = linkedMapOf<String, VideoFolder>()
-    groups.forEach { folders -> folders.forEach { folder -> merged[folderKey(folder)] = folder } }
-    return merged.values.sortedBy { it.name.lowercase(Locale.getDefault()) }
-  }
+  private fun mergeFolders(vararg groups: List<VideoFolder>): List<VideoFolder> =
+    FolderMergePolicy.merge(*groups)
 }
