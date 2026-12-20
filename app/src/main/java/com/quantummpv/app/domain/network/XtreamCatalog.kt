@@ -125,24 +125,35 @@ object XtreamCatalog {
     val seen = linkedSetOf<String>()
     val items = array.mapNotNull { element ->
       val obj = element as? JsonObject ?: return@mapNotNull null
-      val numericId =
-        when (kind) {
-          Kind.SERIES -> obj.string("series_id")
-          else -> obj.string("stream_id")
-        }?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-      val name = obj.string("name")?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-      if (!isValidId(numericId) || !seen.add("$kind:$numericId")) return@mapNotNull null
-      Item(
-        kind = kind,
-        id = numericId,
-        name = name,
-        categoryId = obj.string("category_id")?.takeIf { it.isNotBlank() },
-        iconUrl = (obj.string("stream_icon") ?: obj.string("cover"))?.takeIf { it.startsWith("http://") || it.startsWith("https://") },
-        containerExtension = obj.string("container_extension")?.takeIf { it.isNotBlank() },
-      )
+      val item = decodeItem(kind, obj) ?: return@mapNotNull null
+      if (!seen.add("$kind:${item.id}")) return@mapNotNull null
+      item
     }
     val categories = categoriesBody?.let(::parseCategories).orEmpty()
     return Outcome.Catalog(items = items, categories = categories)
+  }
+
+  internal fun parseObject(kind: Kind, elementText: String): Item? {
+    val obj = runCatching { json.parseToJsonElement(elementText.trim()) as? JsonObject }.getOrNull() ?: return null
+    return decodeItem(kind, obj)
+  }
+
+  private fun decodeItem(kind: Kind, obj: JsonObject): Item? {
+    val numericId =
+      when (kind) {
+        Kind.SERIES -> obj.string("series_id")
+        else -> obj.string("stream_id")
+      }?.takeIf { it.isNotBlank() } ?: return null
+    if (!isValidId(numericId)) return null
+    val name = obj.string("name")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return Item(
+      kind = kind,
+      id = numericId,
+      name = name,
+      categoryId = obj.string("category_id")?.takeIf { it.isNotBlank() },
+      iconUrl = (obj.string("stream_icon") ?: obj.string("cover"))?.takeIf { it.startsWith("http://") || it.startsWith("https://") },
+      containerExtension = obj.string("container_extension")?.takeIf { it.isNotBlank() },
+    )
   }
 
   private fun isValidId(id: String): Boolean = id.length in 1..20 && id.all(Char::isDigit)

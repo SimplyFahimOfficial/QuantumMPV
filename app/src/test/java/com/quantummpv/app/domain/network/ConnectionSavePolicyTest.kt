@@ -206,3 +206,53 @@ class SmbSharePolicyTest {
     assertTrue(SmbSharePolicy.manualRoot("..").isFailure)
   }
 }
+
+class XtreamCatalogStreamTest {
+  private fun obj(id: Int, name: String = "Item $id") = """{"stream_id":$id,"name":"$name","category_id":"1"}"""
+
+  @Test
+  fun streamsChunkedCatalogWithPagingAndDedup() {
+    val body = "[" + (1..7).joinToString(",") { obj(it) } + "," + obj(3, "Duplicate") + "]"
+    val pages = mutableListOf<List<XtreamCatalog.Item>>()
+    val result = XtreamCatalogStream(
+      XtreamCatalog.Kind.LIVE,
+      XtreamCatalogStream.Limits(pageSize = 3),
+    ).parseChunks(body.chunked(11).asSequence()) { pages += it }
+    assertEquals(XtreamCatalogStream.Result.Completed(itemCount = 7, pageCount = 3), result)
+    assertEquals(listOf(3, 3, 1), pages.map { it.size })
+    assertEquals((1..7).toList(), pages.flatten().map { it.id.toInt() })
+  }
+
+  @Test
+  fun enforcesItemAndByteLimitsAndCancellation() {
+    val items = (1..20).joinToString(",", "[", "]") { obj(it) }
+    val limited = XtreamCatalogStream(
+      XtreamCatalog.Kind.LIVE,
+      XtreamCatalogStream.Limits(maxItems = 5, pageSize = 2),
+    ).parseChunks(sequenceOf(items))
+    assertTrue(limited is XtreamCatalogStream.Result.LimitExceeded)
+    val tooBig = XtreamCatalogStream(
+      XtreamCatalog.Kind.LIVE,
+      XtreamCatalogStream.Limits(maxBytes = 20),
+    ).parseChunks(sequenceOf(items))
+    assertTrue(tooBig is XtreamCatalogStream.Result.LimitExceeded)
+    var checks = 0
+    val cancelled = XtreamCatalogStream(XtreamCatalog.Kind.LIVE).parseChunks(
+      sequenceOf(items),
+      isCancelled = { ++checks > 1 },
+    )
+    assertEquals(XtreamCatalogStream.Result.Cancelled, cancelled)
+  }
+
+  @Test
+  fun malformedElementsSkippedAndBrokenBodiesRejected() {
+    val body = """[{"stream_id":"x","name":"Bad"},{"stream_id":1,"name":""},${obj(2)},{"stream_id":3,"name":"Ok 3"}]"""
+    val seen = mutableListOf<XtreamCatalog.Item>()
+    val result = XtreamCatalogStream(XtreamCatalog.Kind.VOD).parseChunks(sequenceOf(body)) { seen += it }
+    assertEquals(XtreamCatalogStream.Result.Completed(itemCount = 2, pageCount = 1), result)
+    assertEquals(listOf("2", "3"), seen.map { it.id })
+    assertTrue(XtreamCatalogStream(XtreamCatalog.Kind.VOD).parseChunks(sequenceOf("not json")) is XtreamCatalogStream.Result.Malformed)
+    assertEquals(XtreamCatalogStream.Result.Completed(itemCount = 0, pageCount = 0), XtreamCatalogStream(XtreamCatalog.Kind.VOD).parseChunks(sequenceOf("[]")))
+    assertTrue(XtreamCatalogStream(XtreamCatalog.Kind.VOD).parseChunks(sequenceOf("[{\"stream_id\":1")) is XtreamCatalogStream.Result.Malformed)
+  }
+}
