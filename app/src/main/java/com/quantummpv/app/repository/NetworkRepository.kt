@@ -17,7 +17,9 @@ import com.quantummpv.app.data.network.credentials.NetworkCredentialCipher
 import com.quantummpv.app.data.network.credentials.NetworkCredentialStorageException
 import com.quantummpv.app.data.network.credentials.NetworkCredentialUnavailableException
 import com.quantummpv.app.database.dao.NetworkConnectionDao
+import com.quantummpv.app.domain.network.ConnectionSavePolicy
 import com.quantummpv.app.domain.network.ConnectionStatus
+import com.quantummpv.app.domain.network.DuplicateNetworkConnectionException
 import com.quantummpv.app.domain.network.NetworkConnection
 import com.quantummpv.app.domain.network.NetworkFile
 import com.quantummpv.app.domain.network.SftpHostKeyChallenge
@@ -73,6 +75,59 @@ class NetworkRepository(
   suspend fun getConnectionById(id: Long): NetworkConnection? =
     withContext(Dispatchers.IO) {
       dao.getConnectionById(id)?.let { redactAndMigrate(it) }
+    }
+
+  /**
+   * Probes the target with an ephemeral client and only persists the connection when the probe
+   * succeeds. Nothing is saved on failure or cancellation and no auto-connect state is changed.
+   */
+  suspend fun saveConnectionAfterProbe(
+    connection: NetworkConnection,
+    clearPassword: Boolean = false,
+  ): Result<Long> =
+    withContext(Dispatchers.IO) {
+      try {
+        coroutineContext.ensureActive()
+        ConnectionSavePolicy.findDuplicate(dao.getAllConnectionsList(), connection)?.let { duplicate ->
+          throw DuplicateNetworkConnectionException(duplicate.id)
+        }
+        val stored = if (connection.id != 0L) dao.getConnectionById(connection.id) else null
+        val probeCandidate =
+          if (stored != null) {
+            when {
+              connection.isAnonymous || clearPassword -> connection.copy(password = "")
+              connection.password.isNotEmpty() -> connection
+              else -> connection.copy(password = resolveCredential(stored).password)
+            }
+          } else {
+            connection
+          }
+        var probe: NetworkClient? = null
+        try {
+          val client = clientFactory(probeCandidate)
+          probe = client
+          client.connect().getOrThrow()
+        } finally {
+          probe?.let { client ->
+            withContext(NonCancellable) {
+              runCatching { client.disconnect() }
+            }
+          }
+        }
+        coroutineContext.ensureActive()
+        val savedId =
+          if (connection.id == 0L) {
+            addConnection(connection)
+          } else {
+            updateConnection(connection, clearPassword)
+            connection.id
+          }
+        Result.success(savedId)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        Result.failure(e)
+      }
     }
 
   suspend fun addConnection(connection: NetworkConnection): Long =

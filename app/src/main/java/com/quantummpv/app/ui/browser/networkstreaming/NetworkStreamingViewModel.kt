@@ -24,6 +24,7 @@ import com.quantummpv.app.domain.network.ConnectionStatus
 import com.quantummpv.app.domain.network.NetworkConnection
 import com.quantummpv.app.domain.network.SftpHostKeyChallenge
 import com.quantummpv.app.domain.torrent.isTorrentSource
+import com.quantummpv.app.domain.network.ConnectionSavePolicy
 import com.quantummpv.app.domain.torrent.parseMagnet
 import com.quantummpv.app.preferences.NetworkBookmarkPreferences
 import com.quantummpv.app.repository.JellyfinRepository
@@ -34,8 +35,11 @@ import com.quantummpv.app.repository.wyzie.bestTmdbResult
 import com.quantummpv.app.utils.media.HttpUtils
 import com.quantummpv.app.utils.media.MediaInfoParser
 import com.quantummpv.app.utils.media.MediaUtils
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -101,6 +105,44 @@ class NetworkStreamingViewModel(
    * Observable connection statuses
    */
   val connectionStatuses: StateFlow<Map<Long, ConnectionStatus>> = repository.connectionStatuses
+
+  private val _connectionSaveState = MutableStateFlow<ConnectionSaveState>(ConnectionSaveState.Idle)
+  val connectionSaveState: StateFlow<ConnectionSaveState> = _connectionSaveState.asStateFlow()
+  private var connectionSaveJob: Job? = null
+
+  /**
+   * Probes the target before persisting a new or edited connection. The row is only saved,
+   * and auto-connect only reconsidered, after the probe succeeds.
+   */
+  fun saveConnectionWithProbe(
+    connection: NetworkConnection,
+    clearPassword: Boolean = false,
+  ) {
+    connectionSaveJob?.cancel()
+    _connectionSaveState.value = ConnectionSaveState.Probing
+    connectionSaveJob =
+      viewModelScope.launch {
+        val result = repository.saveConnectionAfterProbe(connection, clearPassword)
+        _connectionSaveState.value =
+          result.fold(
+            onSuccess = { id -> ConnectionSaveState.Saved(id) },
+            onFailure = { error ->
+              if (error is kotlinx.coroutines.CancellationException) throw error
+              ConnectionSaveState.Failed(ConnectionSavePolicy.failureMessage(error, connection))
+            },
+          )
+      }
+  }
+
+  fun cancelConnectionSave() {
+    connectionSaveJob?.cancel()
+    connectionSaveJob = null
+    _connectionSaveState.value = ConnectionSaveState.Idle
+  }
+
+  fun resetConnectionSaveState() {
+    _connectionSaveState.value = ConnectionSaveState.Idle
+  }
 
   val recentLinks: StateFlow<List<NetworkStreamEntryEntity>> =
     streamEntryRepository
@@ -722,4 +764,14 @@ private fun safeRemoteImageUrl(value: String?): String? {
         uri.host != "::1"
     }
   }.getOrNull()
+}
+
+sealed interface ConnectionSaveState {
+  data object Idle : ConnectionSaveState
+
+  data object Probing : ConnectionSaveState
+
+  data class Saved(val connectionId: Long) : ConnectionSaveState
+
+  data class Failed(val message: String) : ConnectionSaveState
 }

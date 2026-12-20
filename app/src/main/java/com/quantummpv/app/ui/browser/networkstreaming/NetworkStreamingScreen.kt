@@ -156,6 +156,7 @@ object NetworkStreamingScreen : Screen {
       )
     val torrentPickerState by torrentPickerViewModel.uiState.collectAsState()
     val connections by viewModel.connections.collectAsState()
+    val connectionSaveState by viewModel.connectionSaveState.collectAsState()
     val folderBookmarks by bookmarkPreferences.bookmarks.collectAsState()
     val connectionStatuses by viewModel.connectionStatuses.collectAsState()
     val recentLinks by viewModel.recentLinks.collectAsState()
@@ -164,6 +165,14 @@ object NetworkStreamingScreen : Screen {
     var showAddMediaDialog by remember { mutableStateOf(false) }
     var editingConnection by remember { mutableStateOf<NetworkConnection?>(null) }
     var showTorrentPicker by remember { mutableStateOf(false) }
+
+    LaunchedEffect(connectionSaveState) {
+      if (connectionSaveState is ConnectionSaveState.Saved) {
+        showAddSheet = false
+        editingConnection = null
+        viewModel.resetConnectionSaveState()
+      }
+    }
     val navigationBarHeight = com.quantummpv.app.ui.browser.LocalNavigationBarHeight.current
     val coroutineScope = rememberCoroutineScope()
 
@@ -597,11 +606,13 @@ object NetworkStreamingScreen : Screen {
 
       AddConnectionSheet(
         isOpen = showAddSheet,
-        onDismiss = { showAddSheet = false },
-        onSave = { connection ->
-          viewModel.addConnection(connection)
+        onDismiss = {
+          viewModel.cancelConnectionSave()
           showAddSheet = false
         },
+        onSave = { connection -> viewModel.saveConnectionWithProbe(connection) },
+        isSaving = connectionSaveState is ConnectionSaveState.Probing,
+        errorMessage = (connectionSaveState as? ConnectionSaveState.Failed)?.message,
       )
 
       YtdlpInstallPromptDialog(
@@ -672,11 +683,15 @@ object NetworkStreamingScreen : Screen {
         EditConnectionSheet(
           connection = connection,
           isOpen = true,
-          onDismiss = { editingConnection = null },
-          onSave = { updatedConnection, clearPassword ->
-            viewModel.updateConnection(updatedConnection, clearPassword)
+          onDismiss = {
+            viewModel.cancelConnectionSave()
             editingConnection = null
           },
+          onSave = { updatedConnection, clearPassword ->
+            viewModel.saveConnectionWithProbe(updatedConnection, clearPassword)
+          },
+          isSaving = connectionSaveState is ConnectionSaveState.Probing,
+          errorMessage = (connectionSaveState as? ConnectionSaveState.Failed)?.message,
         )
       }
 
