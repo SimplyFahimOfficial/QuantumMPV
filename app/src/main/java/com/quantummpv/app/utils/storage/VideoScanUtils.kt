@@ -60,7 +60,7 @@ object VideoScanUtils : KoinComponent {
       }
 
       // Try MediaStore first (fast)
-      scanVideosFromMediaStore(context, normalizedFolderPath, videosMap, noMediaPathFilter)
+      scanVideosFromMediaStore(context, normalizedFolderPath, videosMap, noMediaPathFilter, options = options)
       if (options.includeAudio) {
         scanAudioFromMediaStore(context, normalizedFolderPath, videosMap, noMediaPathFilter, options)
       }
@@ -112,7 +112,7 @@ object VideoScanUtils : KoinComponent {
   ): List<Video> =
     withContext(Dispatchers.IO) {
       val videosMap = LinkedHashMap<String, Video>()
-      scanVideosFromMediaStore(context, null, videosMap, NoMediaPathFilter(options), limit)
+      scanVideosFromMediaStore(context, null, videosMap, NoMediaPathFilter(options), limit, options = options)
       videosMap.values.toList()
     }
 
@@ -123,6 +123,7 @@ object VideoScanUtils : KoinComponent {
     videosMap: MutableMap<String, Video>,
     noMediaPathFilter: NoMediaPathFilter,
     limit: Int = Int.MAX_VALUE,
+    options: MediaScanOptions = MediaScanOptions(),
   ) {
     val projection =
       arrayOf(
@@ -183,6 +184,7 @@ object VideoScanUtils : KoinComponent {
             val title = file.nameWithoutExtension
             val size = cursor.getLong(sizeColumn)
             val duration = cursor.getLong(durationColumn)
+            if (!options.includesVideo(duration, size)) continue
             val dateModified = cursor.getLong(dateModifiedColumn)
             val dateAdded = cursor.getLong(dateAddedColumn)
             val mimeType = cursor.getString(mimeTypeColumn) ?: "video/*"
@@ -362,6 +364,7 @@ object VideoScanUtils : KoinComponent {
           val duration = cachedMetadata?.durationMs ?: 0L
           if (isAudio && !options.includesAudioDuration(duration)) continue
           val resolvedSize = cachedMetadata?.sizeBytes?.takeIf { it > 0 } ?: fileSize
+          if (!isAudio && !options.includesVideo(duration, resolvedSize)) continue
           val mimeType = FileTypeUtils.getMimeTypeFromExtension(file.extension.lowercase())
 
           videosMap[videoKey] =

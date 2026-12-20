@@ -43,8 +43,15 @@ internal fun isAndroidDataAccessiblePath(file: File?): Boolean {
   val normalizedPath =
     runCatching { storagePathKey(file?.absolutePath) }.getOrNull()
       ?: return false
+  return isAndroidDataAccessiblePath(normalizedPath)
+}
 
-  return normalizedPath.endsWith("/android") || normalizedPath.contains("/android/data")
+/** Segment-aware: `/Android/data` matches, `/Android/database` or `/myAndroid/data` does not. */
+internal fun isAndroidDataAccessiblePath(normalizedPath: String): Boolean {
+  val segments = normalizedPath.lowercase(Locale.ROOT).split('/').filter { it.isNotEmpty() }
+  if (segments.isEmpty()) return false
+  if (segments.last() == "android") return true
+  return segments.zipWithNext().any { (parent, child) -> parent == "android" && child == "data" }
 }
 
 internal fun normalizeStoragePath(path: String?): String? {
