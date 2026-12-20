@@ -286,6 +286,8 @@ object MpvConfigControlledFeatures {
   val AUTO_CROP = setOf("video-crop")
 
   val HARDWARE_DECODER = setOf("hwdec", "gpu-api", "gpu-context")
+
+  val POST_PROCESSING = setOf("vf", "glsl-shaders", "glsl-shader-opts")
 }
 
 /** The ownership snapshot used by the active libmpv core. */
