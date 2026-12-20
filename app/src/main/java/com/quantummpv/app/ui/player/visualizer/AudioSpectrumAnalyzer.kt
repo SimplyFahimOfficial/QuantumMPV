@@ -63,6 +63,8 @@ class AudioSpectrumAnalyzer(
   private val prevSpectrum = FloatArray(512)
   private var peakEnergyTracker = 0.25f
   private var avgFluxTracker = 0.05f
+  private var voiceState = VoiceAnalyzer.State.IDLE
+  private var lastFftNanos = 0L
 
   /**
    * Processes live time-domain waveform byte arrays.
@@ -212,6 +214,15 @@ class AudioSpectrumAnalyzer(
     features.spectrum = spectrumData
     features.logSpectrum = logSpectrumData
 
+    val fftNow = System.nanoTime()
+    val dtSeconds =
+      if (lastFftNanos == 0L) 1f / 60f else ((fftNow - lastFftNanos) / 1_000_000_000.0).toFloat().coerceIn(0.001f, 0.25f)
+    lastFftNanos = fftNow
+    voiceState = VoiceAnalyzer.update(voiceState, logSpectrumData, sampleRate.toFloat(), dtSeconds)
+    features.voiceLevel = voiceState.voiceLevel
+    features.voiceActive = voiceState.voiceActive
+    features.voiceRatio = voiceState.voiceRatio
+
     val subBass = if (subBassCount > 0) (subBassSum / subBassCount * agcScale * 1.5f).coerceIn(0f, 1f) else 0f
     val bass = if (bassCount > 0) (bassSum / bassCount * agcScale * 1.4f).coerceIn(0f, 1f) else 0f
     val lowMid = if (lowMidCount > 0) (lowMidSum / lowMidCount * agcScale * 1.3f).coerceIn(0f, 1f) else 0f
@@ -260,6 +271,8 @@ class AudioSpectrumAnalyzer(
   fun stop(resetFeatures: Boolean = true) {
     visualizerManager?.release()
     visualizerManager = null
+    voiceState = VoiceAnalyzer.State.IDLE
+    lastFftNanos = 0L
     if (resetFeatures) {
       features.reset()
     } else {
