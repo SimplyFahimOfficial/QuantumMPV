@@ -37,10 +37,8 @@ object ArchivePreviewPolicy {
 
   fun isUnsafeName(name: String): Boolean {
     if (name.isEmpty() || name.indexOf('\u0000') >= 0) return true
-    val normalized = name.replace('\\', '/')
-    if (normalized.startsWith("/") || drivePrefix.containsMatchIn(normalized)) return true
-    val parts = normalized.split('/')
-    return parts.any { it == ".." }
+    if (drivePrefix.containsMatchIn(name.replace('\\', '/'))) return true
+    return ZipMedia.safeEntryName(name) == null
   }
 
   fun plan(
