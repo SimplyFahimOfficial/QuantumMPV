@@ -80,3 +80,36 @@ class VisualizerTrackballTest {
     assertTrue(abs(trackball.orientation.w - 1f) < 1e-6f)
   }
 }
+
+class VisualizerTrackballMatrixTest {
+  @Test
+  fun identityOrientationWritesIdentityMatrix() {
+    val matrix = FloatArray(16)
+    VisualizerTrackball().writeRotationMatrix(matrix)
+    val expected = floatArrayOf(1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f)
+    for (i in 0 until 16) assertEquals(expected[i], matrix[i], 1e-5f)
+  }
+
+  @Test
+  fun dragWritesOrthonormalRotationMatrix() {
+    val trackball = VisualizerTrackball()
+    trackball.drag(dxNormalized = 0.3f, dyNormalized = -0.2f, dtSeconds = 1f / 60f, reducedMotion = false)
+    val m = FloatArray(16)
+    trackball.writeRotationMatrix(m)
+    for (col in 0 until 3) {
+      val length = kotlin.math.sqrt(m[col * 4] * m[col * 4] + m[col * 4 + 1] * m[col * 4 + 1] + m[col * 4 + 2] * m[col * 4 + 2])
+      assertEquals(1f, length, 1e-4f)
+    }
+    for (a in 0 until 3) {
+      for (b in a + 1 until 3) {
+        val dot = m[a * 4] * m[b * 4] + m[a * 4 + 1] * m[b * 4 + 1] + m[a * 4 + 2] * m[b * 4 + 2]
+        assertEquals(0f, dot, 1e-4f)
+      }
+    }
+    val det =
+      m[0] * (m[5] * m[10] - m[9] * m[6]) -
+        m[4] * (m[1] * m[10] - m[9] * m[2]) +
+        m[8] * (m[1] * m[6] - m[5] * m[2])
+    assertEquals(1f, det, 1e-3f)
+  }
+}

@@ -27,6 +27,7 @@ internal class BlobVisualizerView(
 
   private var previousX = 0f
   private var previousY = 0f
+  private var previousEventTimeMillis = 0L
 
   private var pinchStartDist = 0f
   private var pinchStartScale = 1f
@@ -49,6 +50,7 @@ internal class BlobVisualizerView(
       MotionEvent.ACTION_DOWN -> {
         previousX = event.x
         previousY = event.y
+        previousEventTimeMillis = event.eventTime
         pinchStartDist = 0f
         previousPointerCount = 1
         return true
@@ -69,18 +71,56 @@ internal class BlobVisualizerView(
         } else if (pointerCount == 1) {
           val dx = event.x - previousX
           val dy = event.y - previousY
+          val dtSeconds =
+            if (previousEventTimeMillis > 0L) {
+              (event.eventTime - previousEventTimeMillis) / 1_000f
+            } else {
+              1f / 60f
+            }
           previousX = event.x
           previousY = event.y
-          blobRenderer.addTouchRotation(dx / width.coerceAtLeast(1), dy / height.coerceAtLeast(1))
+          previousEventTimeMillis = event.eventTime
+          blobRenderer.addTouchRotation(
+            dx / width.coerceAtLeast(1),
+            dy / height.coerceAtLeast(1),
+            dtSeconds,
+          )
         }
         return true
       }
       MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
         previousPointerCount = if (pointerCount <= 1) 1 else pointerCount - 1
+        if (event.actionMasked == MotionEvent.ACTION_UP) {
+          previousEventTimeMillis = 0L
+          blobRenderer.releaseTouch()
+          performClick()
+        }
+        return true
+      }
+      MotionEvent.ACTION_CANCEL -> {
+        previousEventTimeMillis = 0L
+        blobRenderer.releaseTouch()
+        blobRenderer.hover(0f, 0f)
+        return true
+      }
+      MotionEvent.ACTION_HOVER_MOVE -> {
+        blobRenderer.hover(
+          event.x / width.coerceAtLeast(1) * 2f - 1f,
+          event.y / height.coerceAtLeast(1) * 2f - 1f,
+        )
+        return true
+      }
+      MotionEvent.ACTION_HOVER_EXIT -> {
+        blobRenderer.hover(0f, 0f)
         return true
       }
     }
     return super.onTouchEvent(event)
+  }
+
+  override fun performClick(): Boolean {
+    super.performClick()
+    return true
   }
 
   override fun updatePalette(value: VisualizerPalette) {

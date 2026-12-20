@@ -107,6 +107,37 @@ internal class VisualizerTrackball {
 
   fun velocityMagnitude(): Float = sqrt(velocityYaw * velocityYaw + velocityPitch * velocityPitch)
 
+  /** Writes the orientation as a column-major 4x4 rotation matrix (OpenGL layout). */
+  fun writeRotationMatrix(out: FloatArray) {
+    require(out.size >= 16) { "rotation matrix needs 16 elements" }
+    val q = orientation.normalized()
+    val xx = q.x * q.x
+    val yy = q.y * q.y
+    val zz = q.z * q.z
+    val xy = q.x * q.y
+    val xz = q.x * q.z
+    val yz = q.y * q.z
+    val wx = q.w * q.x
+    val wy = q.w * q.y
+    val wz = q.w * q.z
+    out[0] = 1f - 2f * (yy + zz)
+    out[1] = 2f * (xy + wz)
+    out[2] = 2f * (xz - wy)
+    out[3] = 0f
+    out[4] = 2f * (xy - wz)
+    out[5] = 1f - 2f * (xx + zz)
+    out[6] = 2f * (yz + wx)
+    out[7] = 0f
+    out[8] = 2f * (xz + wy)
+    out[9] = 2f * (yz - wx)
+    out[10] = 1f - 2f * (xx + yy)
+    out[11] = 0f
+    out[12] = 0f
+    out[13] = 0f
+    out[14] = 0f
+    out[15] = 1f
+  }
+
   private fun applyRotation(yaw: Float, pitch: Float) {
     if (!yaw.isFinite() || !pitch.isFinite()) return
     if (yaw == 0f && pitch == 0f) return
