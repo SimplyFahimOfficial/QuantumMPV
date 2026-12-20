@@ -60,6 +60,7 @@ class MediaLibraryViewModel(
   private val tag = "MediaLibraryViewModel"
 
   private var loadJob: Job? = null
+  private val scanGeneration = ScanGenerationTracker()
 
   init {
     // Subscribed before the first load so a change during that scan is not missed. A file found
@@ -83,29 +84,52 @@ class MediaLibraryViewModel(
   @Synchronized
   private fun loadData() {
     loadJob?.cancel()
+    val generation = scanGeneration.begin()
     // Set here, under the lock, so only the current scan can clear it.
     _isLoading.value = true
     // Stored before it starts, so a scan that finishes at once still sees itself as current.
     val job = viewModelScope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
+      val selfJob = coroutineContext[Job]
       try {
-        var videoList =
+        val baseList =
           MediaFileRepository.getAllVideos(
             context = getApplication(),
             includeAudioOverride = true,
           )
+        if (!isCurrentScan(generation, selfJob)) return@launch
 
-        if (MetadataRetrieval.isVideoMetadataNeeded(browserPreferences)) {
-          videoList =
-            MetadataRetrieval.enrichVideosIfNeeded(
-              context = getApplication(),
-              videos = videoList,
-              browserPreferences = browserPreferences,
-              metadataCache = metadataCache,
-            )
+        // Publish scan rows first; expensive metadata probes stream in bounded batches below.
+        _videos.value = baseList
+        loadPlaybackInfo(baseList)
+        synchronized(this@MediaLibraryViewModel) {
+          if (loadJob === selfJob) _isLoading.value = false
         }
 
-        _videos.value = videoList
-        loadPlaybackInfo(videoList)
+        if (MetadataRetrieval.isVideoMetadataNeeded(browserPreferences)) {
+          for (batch in LibraryEnrichmentPlanner.batches(baseList)) {
+            if (!isCurrentScan(generation, selfJob)) return@launch
+            val enriched =
+              MetadataRetrieval.enrichVideosIfNeeded(
+                context = getApplication(),
+                videos = batch,
+                browserPreferences = browserPreferences,
+                metadataCache = metadataCache,
+              )
+            val current = _videos.value
+            val merged =
+              LibraryEnrichmentPlanner.mergeBatch(
+                existing = current,
+                enriched = enriched,
+                key = Video::path,
+                scanGeneration = generation,
+                activeGeneration = scanGeneration.current(),
+              ) ?: return@launch
+            if (merged != current) {
+              _videos.value = merged
+              loadPlaybackInfo(merged)
+            }
+          }
+        }
       } catch (e: kotlinx.coroutines.CancellationException) {
         throw e
       } catch (e: Exception) {
@@ -113,12 +137,19 @@ class MediaLibraryViewModel(
       } finally {
         // A superseded scan must not clear the spinner of the scan that replaced it; the lock waits until loadData()
         // has stored the newer job.
-        synchronized(this@MediaLibraryViewModel) { if (loadJob === coroutineContext[Job]) _isLoading.value = false }
+        synchronized(this@MediaLibraryViewModel) { if (loadJob === selfJob) _isLoading.value = false }
       }
     }
     loadJob = job
     job.start()
   }
+
+  private fun isCurrentScan(
+    generation: Long,
+    job: Job?,
+  ): Boolean =
+    scanGeneration.isCurrent(generation) &&
+      synchronized(this) { loadJob === job }
 
   override fun refresh() {
     loadData()
