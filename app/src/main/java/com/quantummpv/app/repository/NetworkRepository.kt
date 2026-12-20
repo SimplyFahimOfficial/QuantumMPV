@@ -18,6 +18,7 @@ import com.quantummpv.app.data.network.credentials.NetworkCredentialStorageExcep
 import com.quantummpv.app.data.network.credentials.NetworkCredentialUnavailableException
 import com.quantummpv.app.database.dao.NetworkConnectionDao
 import com.quantummpv.app.domain.network.ConnectionSavePolicy
+import com.quantummpv.app.domain.network.ConnectionTombstonePolicy
 import com.quantummpv.app.domain.network.ConnectionStatus
 import com.quantummpv.app.domain.network.DuplicateNetworkConnectionException
 import com.quantummpv.app.domain.network.NetworkConnection
@@ -64,7 +65,11 @@ class NetworkRepository(
   fun getAllConnections(): Flow<List<NetworkConnection>> =
     dao
       .getAllConnections()
-      .map { connections -> connections.map { redactAndMigrate(it) } }
+      .map { connections ->
+        connections
+          .filterNot(ConnectionTombstonePolicy::isTombstone)
+          .map { redactAndMigrate(it) }
+      }
       .flowOn(Dispatchers.IO)
 
   suspend fun getAutoConnectConnections(): List<NetworkConnection> =
@@ -193,7 +198,7 @@ class NetworkRepository(
   suspend fun deleteConnection(connection: NetworkConnection) =
     withContext(Dispatchers.IO) {
       clientLifecycleMutex.withLock {
-        dao.deleteById(connection.id)
+        dao.update(ConnectionTombstonePolicy.tombstone(connection))
         val oldClient = activeClients.remove(connection.id)
         _connectionStatuses.update { it - connection.id }
         oldClient?.let { closeClient(it) }

@@ -13,6 +13,7 @@ import kotlinx.coroutines.CancellationException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.ConnectException
 import java.net.SocketTimeoutException
@@ -94,5 +95,49 @@ class ConnectionSavePolicyTest {
 
     assertEquals("A connection with the same target already exists", duplicate)
     assertEquals("Connection probe cancelled", cancelled)
+  }
+}
+
+class ConnectionTombstonePolicyTest {
+  private fun connection(
+    id: Long = 3,
+    host: String = "files.example.com",
+    username: String = "alice",
+    password: String = "secret",
+    autoConnect: Boolean = true,
+  ) = NetworkConnection(
+    id = id,
+    name = "Files",
+    protocol = NetworkProtocol.SMB,
+    host = host,
+    port = 445,
+    username = username,
+    password = password,
+    autoConnect = autoConnect,
+  )
+
+  @Test
+  fun tombstoneKeepsIdentityAndTargetWithoutCredentials() {
+    val tombstone = ConnectionTombstonePolicy.tombstone(connection())
+    assertTrue(ConnectionTombstonePolicy.isTombstone(tombstone))
+    assertEquals(3L, tombstone.id)
+    assertEquals("files.example.com", tombstone.host)
+    assertEquals(445, tombstone.port)
+    assertEquals("", tombstone.username)
+    assertEquals("", tombstone.password)
+    assertTrue(!tombstone.autoConnect)
+    assertTrue(!ConnectionTombstonePolicy.isTombstone(connection()))
+  }
+
+  @Test
+  fun relinkReusesTombstoneIdOnlyForMatchingTarget() {
+    val tombstone = ConnectionTombstonePolicy.tombstone(connection())
+    val relinked = ConnectionTombstonePolicy.relink(tombstone, connection(id = 0, password = "new"))
+    assertEquals(3L, relinked?.id)
+    assertEquals("new", relinked?.password)
+    assertTrue(!ConnectionTombstonePolicy.isTombstone(relinked!!))
+    assertEquals(null, ConnectionTombstonePolicy.relink(tombstone, connection(id = 0, host = "other.example.com")))
+    assertEquals(null, ConnectionTombstonePolicy.relink(connection(), connection(id = 0)))
+    assertEquals(null, ConnectionTombstonePolicy.relink(null, connection(id = 0)))
   }
 }
