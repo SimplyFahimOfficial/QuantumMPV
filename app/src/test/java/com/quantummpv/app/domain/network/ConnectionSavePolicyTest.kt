@@ -141,3 +141,49 @@ class ConnectionTombstonePolicyTest {
     assertEquals(null, ConnectionTombstonePolicy.relink(null, connection(id = 0)))
   }
 }
+
+class XtreamCatalogTest {
+  @Test
+  fun normalizesServerUrlAndBuildsCredentialScopedEndpoints() {
+    assertEquals("http://example.com:8080", XtreamCatalog.normalizeServerUrl("example.com:8080/"))
+    assertEquals("https://host.tld/sub", XtreamCatalog.normalizeServerUrl(" https://host.tld/sub/ "))
+    assertEquals(null, XtreamCatalog.normalizeServerUrl("http://user:pass@host.tld"))
+    assertEquals(null, XtreamCatalog.normalizeServerUrl("http://host.tld/?x=1"))
+    val api = XtreamCatalog.apiUrl("http://host.tld", "alice", "secret", "get_live_categories")
+    assertTrue(api!!.startsWith("http://host.tld/player_api.php?"))
+    assertTrue(api.contains("action=get_live_categories"))
+    val vod = XtreamCatalog.streamUrl(XtreamCatalog.Kind.VOD, "http://host.tld", "alice", "secret", "42", "mkv")
+    assertTrue(vod!!.endsWith("/movie/alice/secret/42.mkv"))
+    val live = XtreamCatalog.streamUrl(XtreamCatalog.Kind.LIVE, "http://host.tld", "a", "b", "7")
+    assertTrue(live!!.endsWith("/live/a/b/7.ts"))
+    assertEquals(null, XtreamCatalog.streamUrl(XtreamCatalog.Kind.LIVE, "http://host.tld", "a", "b", "7;rm"))
+  }
+
+  @Test
+  fun parsesCategoriesAndStreamsSkippingMalformedRowsAndDuplicates() {
+    val categories = XtreamCatalog.parseCategories(
+      """[{"category_id":"1","category_name":"News"},{"category_id":1,"category_name":"News"},{"category_id":"2","category_name":""}]""",
+    )
+    assertEquals(1, categories.size)
+    assertEquals("News", categories.single().name)
+    val outcome = XtreamCatalog.parse(
+      XtreamCatalog.Kind.VOD,
+      """[{"stream_id":10,"name":"Film A","category_id":"1","container_extension":"mp4","stream_icon":"https://img/a.png"},
+          {"stream_id":"10","name":"Duplicate"},{"stream_id":"x","name":"Bad"},{"stream_id":11,"name":""}]""",
+      categoriesBody = """[{"category_id":"1","category_name":"Movies"}]""",
+    ) as XtreamCatalog.Outcome.Catalog
+    assertEquals(1, outcome.items.size)
+    assertEquals("Film A", outcome.items.single().name)
+    assertEquals("mp4", outcome.items.single().containerExtension)
+    assertEquals("Movies", outcome.categories.single().name)
+  }
+
+  @Test
+  fun playlistBodyFallsBackAndBrokenJsonReportsMalformed() {
+    val playlist = "#EXTM3U\n#EXTINF:-1,Live\nhttp://host/live/u/p/1.ts\n"
+    val fallback = XtreamCatalog.parse(XtreamCatalog.Kind.LIVE, playlist)
+    assertTrue(fallback is XtreamCatalog.Outcome.PlaylistFallback)
+    assertTrue(XtreamCatalog.parse(XtreamCatalog.Kind.LIVE, "{\"oops\":") is XtreamCatalog.Outcome.Malformed)
+    assertTrue(XtreamCatalog.parse(XtreamCatalog.Kind.LIVE, "   ") is XtreamCatalog.Outcome.Malformed)
+  }
+}
