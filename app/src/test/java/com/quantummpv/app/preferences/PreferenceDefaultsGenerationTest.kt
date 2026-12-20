@@ -61,6 +61,22 @@ class PreferenceDefaultsGenerationTest {
   }
 
   @Test
+  fun automaticQueueFollowsPlaylistModeOrAutoplayPerMediaKind() {
+    val preferences = player()
+    prefs.edit().putBoolean("playlist_mode", false).putBoolean("autoplay_next_video", true).putBoolean("autoplay_next_audio", false).commit()
+    assertTrue(preferences.shouldBuildAutomaticQueue(isAudio = false))
+    assertFalse(preferences.shouldBuildAutomaticQueue(isAudio = true))
+
+    prefs.edit().putBoolean("playlist_mode", true).putBoolean("autoplay_next_video", false).putBoolean("autoplay_next_audio", false).commit()
+    assertTrue(preferences.shouldBuildAutomaticQueue(isAudio = false))
+    assertTrue(preferences.shouldBuildAutomaticQueue(isAudio = true))
+
+    prefs.edit().putBoolean("playlist_mode", false).putBoolean("autoplay_next_video", false).putBoolean("autoplay_next_audio", false).commit()
+    assertFalse(preferences.shouldBuildAutomaticQueue(isAudio = false))
+    assertFalse(preferences.shouldBuildAutomaticQueue(isAudio = true))
+  }
+
+  @Test
   fun savedLayoutsAreNeverRewritten() {
     prefs
       .edit()

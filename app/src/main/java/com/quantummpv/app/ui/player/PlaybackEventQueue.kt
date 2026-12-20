@@ -8,9 +8,9 @@ import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * FongMi acknowledges Surface replacements on its native event thread. That thread must never
- * wait on the app's native lock while a Surface callback holds it waiting for the acknowledgement.
- * Forward Java-owned event values in order; reject queued events from a core already destroyed.
+ * Native callbacks must never block their backend event thread on the app's native lock. Every
+ * backend serializes Java-owned event values in order; events queued for a core already destroyed
+ * or replaced are rejected.
  */
 internal class PlaybackEventQueue(
   private val executor: Executor,

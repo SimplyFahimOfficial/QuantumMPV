@@ -189,11 +189,7 @@ object PlaybackSession : MPVLib.EventObserver, MPVLib.LogObserver {
     }
 
   private fun dispatchNativeEvent(block: () -> Unit) {
-    if (BuildConfig.MPV_SUPPORTS_FONGMI_EXTENSIONS) {
-      eventQueue.submit { runCatching(block).onFailure { Log.e(TAG, "Playback event failed", it) } }
-    } else {
-      block()
-    }
+    eventQueue.submit { runCatching(block).onFailure { Log.e(TAG, "Playback event failed", it) } }
   }
 
   /** Delivers to every observer, in event order, without holding nativeLock on the FongMi event worker. */
