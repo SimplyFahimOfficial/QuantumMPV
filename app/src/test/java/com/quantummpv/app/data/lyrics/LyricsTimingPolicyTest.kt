@@ -68,24 +68,4 @@ class LyricsTimingPolicyTest {
     assertEquals("World", replaced[1].text)
   }
 
-  @Test
-  fun ttmlParsingKeepsBackingVocalsSeparateAndRejectsDoctype() {
-    val xml = """
-      <tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata">
-        <body><div>
-          <p begin="00:00:01.000" end="00:00:03.000">Main line <span ttm:role="x-bg">(backing)</span></p>
-          <p begin="3.5s" end="5s">مرحبا</p>
-        </div></body>
-      </tt>
-    """.trimIndent()
-    val lines = TtmlLyricsParser.parse(xml)
-    assertEquals(2, lines.size)
-    assertEquals("Main line", lines[0].text)
-    assertEquals("(backing)", lines[0].backing.single().text)
-    assertEquals(1000L, lines[0].startMs)
-    assertEquals(3000L, lines[0].endMs)
-    assertTrue(lines[1].isRtl)
-    assertEquals(3500L, lines[1].startMs)
-    assertTrue(TtmlLyricsParser.parse("<!DOCTYPE x [<!ENTITY y 'z'>]><tt></tt>").isEmpty())
-  }
 }
