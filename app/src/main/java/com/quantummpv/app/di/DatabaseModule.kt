@@ -1110,6 +1110,8 @@ val DatabaseModule =
     // Audiobooks) crashed with NoDefinitionFoundException on first injection.
     single { get<MpvRxDatabase>().audiobookDao() }
     single { get<MpvRxDatabase>().playbackBookmarkDao() }
+    single { get<MpvRxDatabase>().snapshotDao() }
+    single { com.quantummpv.app.database.repository.SnapshotRepository(get()) }
     single { get<MpvRxDatabase>().audiobookshelfServerDao() }
     single {
       com.quantummpv.app.data.audiobookshelf.AudiobookshelfClient(
