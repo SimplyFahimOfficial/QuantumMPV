@@ -141,6 +141,8 @@ import com.quantummpv.app.ui.player.Decoder.Companion.getDecoderFromValue
 import com.quantummpv.app.ui.player.LocalPlayerGlassRenderer
 import com.quantummpv.app.ui.player.Panels
 import com.quantummpv.app.ui.player.PlaybackPhase
+import com.quantummpv.app.ui.player.ChapterSeekPolicy
+import com.quantummpv.app.ui.player.PendingChapter
 import com.quantummpv.app.ui.player.PlaybackSession
 import com.quantummpv.app.ui.player.PlayerActivity
 import com.quantummpv.app.ui.player.PlayerUpdates
@@ -350,6 +352,23 @@ fun PlayerControls(
   val playerTimeToDisappear by playerPreferences.playerTimeToDisappear.collectAsState()
   val accessibilityManager = LocalAccessibilityManager.current
   val chapters by viewModel.chapters.collectAsState(persistentListOf())
+  val chapterMediaKey = playbackSessionState.currentItem?.stableId ?: ""
+  var pendingChapter by remember { mutableStateOf<PendingChapter?>(null) }
+  LaunchedEffect(playbackSessionState.generation, chapterMediaKey, currentChapter) {
+    pendingChapter =
+      ChapterSeekPolicy.afterObservedChapter(
+        pending = pendingChapter,
+        generation = playbackSessionState.generation,
+        mediaKey = chapterMediaKey,
+        observedChapter = currentChapter,
+      )
+  }
+  val requestChapterSeek: (Int) -> Unit = { index ->
+    val requested = ChapterSeekPolicy.begin(playbackSessionState.generation, chapterMediaKey, index, chapters.size)
+    pendingChapter = requested
+    PlaybackSession.setPropertyInt("chapter", requested?.chapterIndex ?: index)
+    viewModel.unpause()
+  }
   val skipSegments by viewModel.skipSegments.collectAsState(persistentListOf())
   val currentSkippableSegment by viewModel.currentSkippableSegment.collectAsState()
   val showSkipChipAuto by viewModel.showSkipChipAuto.collectAsState()
@@ -450,10 +469,7 @@ fun PlayerControls(
         onSelectAudio = viewModel::selectAudioTrack,
         chapter = chapters.getOrNull(currentChapter ?: 0),
         chapters = chapters.toImmutableList(),
-        onSeekToChapter = {
-          PlaybackSession.setPropertyInt("chapter", it)
-          viewModel.unpause()
-        },
+        onSeekToChapter = { requestChapterSeek(it) },
         decoder = decoder,
         onUpdateDecoder = { PlaybackSession.setPropertyString("hwdec", it.value) },
         speed = playbackSpeed ?: playerPreferences.defaultSpeed.get(),
@@ -2280,10 +2296,7 @@ is PlayerUpdates.FrameInfo -> {
       onSelectAudio = viewModel::selectAudioTrack,
       chapter = chapters.getOrNull(currentChapter ?: 0),
       chapters = chapters.toImmutableList(),
-      onSeekToChapter = {
-        PlaybackSession.setPropertyInt("chapter", it)
-        viewModel.unpause()
-      },
+      onSeekToChapter = { requestChapterSeek(it) },
       decoder = decoder,
       onUpdateDecoder = { PlaybackSession.setPropertyString("hwdec", it.value) },
       speed = playbackSpeed ?: playerPreferences.defaultSpeed.get(),
