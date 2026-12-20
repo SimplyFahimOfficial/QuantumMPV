@@ -9,6 +9,9 @@
 
 package com.quantummpv.app.domain.network
 
+import com.quantummpv.app.data.network.client.ConnectionAttemptPolicy
+import com.quantummpv.app.data.network.client.NetworkAttemptError
+import com.quantummpv.app.data.network.client.ReadAheadPolicy
 import kotlinx.coroutines.CancellationException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -254,5 +257,59 @@ class XtreamCatalogStreamTest {
     assertTrue(XtreamCatalogStream(XtreamCatalog.Kind.VOD).parseChunks(sequenceOf("not json")) is XtreamCatalogStream.Result.Malformed)
     assertEquals(XtreamCatalogStream.Result.Completed(itemCount = 0, pageCount = 0), XtreamCatalogStream(XtreamCatalog.Kind.VOD).parseChunks(sequenceOf("[]")))
     assertTrue(XtreamCatalogStream(XtreamCatalog.Kind.VOD).parseChunks(sequenceOf("[{\"stream_id\":1")) is XtreamCatalogStream.Result.Malformed)
+  }
+}
+
+class SmbReadAheadPolicyTest {
+  @Test
+  fun connectPolicyBacksOffAndStopsOnAuthOrExhaustion() {
+    val policy = ConnectionAttemptPolicy(ConnectionAttemptPolicy.Limits(maxAttempts = 3, baseDelayMs = 250, maxDelayMs = 600))
+    val first = policy.decide(0, NetworkAttemptError.Transient) as ConnectionAttemptPolicy.Decision.Retry
+    assertEquals(1, first.attempt)
+    assertEquals(250L, first.delayMs)
+    val second = policy.decide(1, NetworkAttemptError.Transient) as ConnectionAttemptPolicy.Decision.Retry
+    assertEquals(500L, second.delayMs)
+    assertTrue(policy.decide(2, NetworkAttemptError.Other) is ConnectionAttemptPolicy.Decision.Retry)
+    assertTrue(policy.decide(3, NetworkAttemptError.Other) is ConnectionAttemptPolicy.Decision.Stop)
+    assertTrue(policy.decide(0, NetworkAttemptError.Auth) is ConnectionAttemptPolicy.Decision.Stop)
+    assertTrue(policy.decide(0, NetworkAttemptError.Cancelled) is ConnectionAttemptPolicy.Decision.Stop)
+    assertEquals(600L, policy.delayFor(5))
+  }
+
+  @Test
+  fun readAheadRampsOnSequentialReadsAndResetsOnSeek() {
+    val policy = ReadAheadPolicy(maxBytes = 512 * 1024, startBytes = 64 * 1024, maxInFlight = 3, memoryBudgetBytes = 1024 * 1024)
+    assertEquals(64 * 1024, policy.nextReadLength(10_000_000, 10_000_000))
+    policy.onReadCompleted(0, 64 * 1024)
+    assertEquals(64 * 1024, policy.windowSize())
+    policy.onReadCompleted(64 * 1024, 64 * 1024)
+    assertEquals(128 * 1024, policy.windowSize())
+    policy.onReadCompleted(128 * 1024, 128 * 1024)
+    assertEquals(256 * 1024, policy.windowSize())
+    policy.onReadCompleted(0, 1024) // seek backwards
+    assertEquals(64 * 1024, policy.windowSize())
+    assertEquals(64 * 1024, policy.windowSize())
+    policy.onReadCompleted(1024, 64 * 1024)
+    assertEquals(128 * 1024, policy.windowSize())
+    policy.onReadCompleted(1024 + 64 * 1024, 64 * 1024)
+    assertEquals(256 * 1024, policy.windowSize())
+    assertEquals(1000, policy.nextReadLength(1000, 10_000))
+  }
+
+  @Test
+  fun readAheadEnforcesSlotAndMemoryBudgets() {
+    val policy = ReadAheadPolicy(maxBytes = 512 * 1024, startBytes = 128 * 1024, maxInFlight = 2, memoryBudgetBytes = 300 * 1024)
+    assertTrue(policy.acquireSlot(128 * 1024))
+    assertTrue(policy.acquireSlot(128 * 1024))
+    assertTrue(!policy.acquireSlot(128 * 1024))
+    policy.releaseSlot(128 * 1024)
+    assertTrue(!policy.acquireSlot(200 * 1024))
+    assertTrue(policy.acquireSlot(44 * 1024))
+    policy.releaseSlot(44 * 1024)
+    policy.releaseSlot(128 * 1024)
+    policy.onMemoryPressure(100 * 1024)
+    assertEquals(128 * 1024, policy.windowSize())
+    policy.onSeek()
+    assertEquals(128 * 1024, policy.windowSize())
   }
 }
