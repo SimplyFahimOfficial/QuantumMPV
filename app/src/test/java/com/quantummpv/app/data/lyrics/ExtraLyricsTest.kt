@@ -54,3 +54,15 @@ class ExtraLyricsTest {
     assertFalse(LyricsTrackMatcher.matches(TrackRef("Song", "A"), "Song", "A", 200, 260.0))
   }
 }
+
+class LyricsTrackIdentityTest {
+  @Test
+  fun lrclibCoverRejectsDifferentSongArtistOrVersion() {
+    val ref = TrackRef("Tum Hi Ho", "Arijit Singh")
+    assertTrue(LyricsTrackMatcher.matches(ref, "Tum Hi Ho", "Arijit Singh", 240, 242.0))
+    assertTrue(!LyricsTrackMatcher.matches(ref, "Tum Hi Ho", "Cover Singer", 240, 242.0))
+    assertTrue(!LyricsTrackMatcher.matches(ref, "Tum Hi Ho (Live)", "Arijit Singh", 240, 242.0))
+    assertTrue(!LyricsTrackMatcher.matches(ref, "Tum Hi Ho", "Arijit Singh", 240, 300.0))
+    assertTrue(!LyricsTrackMatcher.matches(TrackRef("Tum Hi Ho", ""), "Different Song", "Someone", 0, 0.0))
+  }
+}

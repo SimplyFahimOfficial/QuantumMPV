@@ -10,6 +10,7 @@ import android.util.LruCache
 import com.quantummpv.app.data.lyrics.ExtraLyricsProviders
 import com.quantummpv.app.data.lyrics.LrcLibApiService
 import com.quantummpv.app.data.lyrics.LrcLibResponse
+import com.quantummpv.app.data.lyrics.LyricsTrackMatcher
 import com.quantummpv.app.data.lyrics.TrackRef
 import com.quantummpv.app.domain.lyrics.Lyrics
 import com.quantummpv.app.domain.lyrics.LyricsSourceType
@@ -179,6 +180,17 @@ class LyricsRepository(
 
     val attempted = mutableSetOf<String>()
 
+    fun matchesRequestedTrack(resp: LrcLibResponse, ref: TrackRef): Boolean {
+      if (resp.name.isBlank() && resp.artistName.isBlank()) return true
+      return LyricsTrackMatcher.matches(
+        ref = ref,
+        title = resp.name,
+        artist = resp.artistName,
+        durationSeconds = durationSeconds,
+        resultDurationSeconds = resp.duration,
+      )
+    }
+
     suspend fun tryGet(track: String, artistName: String): Lyrics? {
       val cleanT = track.trim()
       val cleanA = artistName.trim()
@@ -190,7 +202,7 @@ class LyricsRepository(
         artistName = cleanA,
         duration = if (durationSeconds > 0) durationSeconds else null,
       )
-      if (resp != null) {
+      if (resp != null && matchesRequestedTrack(resp, TrackRef(cleanT, cleanA))) {
         val raw = resp.syncedLyrics ?: resp.plainLyrics
         if (!raw.isNullOrBlank()) {
           val parsed = LyricsUtils.parseLyrics(raw, sourceType = LyricsSourceType.ONLINE)
@@ -212,7 +224,8 @@ class LyricsRepository(
         trackName = cleanT,
         artistName = cleanA,
       )
-      return extractBestMatch(res, durationSeconds)
+      val ref = TrackRef(cleanT ?: primaryTitle, cleanA ?: validMetadataArtist)
+      return extractBestMatch(res, durationSeconds, ref)
     }
 
     try {
@@ -289,9 +302,25 @@ class LyricsRepository(
   private fun extractBestMatch(
     responses: List<LrcLibResponse>,
     targetDurationSec: Int = 0,
+    ref: TrackRef? = null,
   ): Lyrics? {
     if (responses.isEmpty()) return null
-    val candidates = responses.filter { !it.syncedLyrics.isNullOrBlank() || !it.plainLyrics.isNullOrBlank() }
+    val withLyrics = responses.filter { !it.syncedLyrics.isNullOrBlank() || !it.plainLyrics.isNullOrBlank() }
+    if (withLyrics.isEmpty()) return null
+    val candidates =
+      if (ref != null && ref.title.isNotBlank()) {
+        withLyrics.filter { item ->
+          LyricsTrackMatcher.matches(
+            ref = ref,
+            title = item.name,
+            artist = item.artistName,
+            durationSeconds = targetDurationSec,
+            resultDurationSeconds = item.duration,
+          )
+        }
+      } else {
+        withLyrics
+      }
     if (candidates.isEmpty()) return null
 
     val bestMatch = if (targetDurationSec > 0) {
