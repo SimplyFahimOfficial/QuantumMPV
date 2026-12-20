@@ -267,6 +267,38 @@ class AudioSpectrumAnalyzer(
     features.markCaptureReceived()
   }
 
+  /**
+   * Feeds decoded PCM (mono normalized samples) from the FongMi audio callback through the same
+   * feature pipeline used by the system Visualizer capture.
+   */
+  fun processPcmFrame(samples: FloatArray, sampleRateHz: Int) {
+    if (samples.isEmpty()) return
+    if (sampleRateHz > 0) sampleRate = sampleRateHz
+    val count = samples.size.coerceAtMost(512)
+    var sumSq = 0f
+    val waveform = FloatArray(count)
+    val tau = (2.0 * Math.PI).toFloat()
+    for (i in 0 until count) {
+      val sample = samples[samples.size - count + i].coerceIn(-1f, 1f)
+      val window = 0.5f * (1f - kotlin.math.cos(tau * i / (count - 1).coerceAtLeast(1)))
+      waveform[i] = sample
+      val windowed = sample * window
+      sumSq += windowed * windowed
+    }
+    val rms = sqrt(sumSq / count)
+    val rmsBoosted = (rms / (peakEnergyTracker * 0.5f + 0.05f)).coerceIn(0f, 1f)
+    features.waveform = waveform
+    val currentFftEnergy = features.energy
+    features.energy = if (currentFftEnergy > 0.01f) {
+      (currentFftEnergy * ENERGY_FFT_WEIGHT + rmsBoosted * ENERGY_WAVEFORM_WEIGHT).coerceIn(0f, 1f)
+    } else {
+      rmsBoosted
+    }
+    features.active = true
+    features.markCaptureReceived()
+    processFftData(PcmSpectrum.fftBytes(samples))
+  }
+
   @Synchronized
   fun stop(resetFeatures: Boolean = true) {
     visualizerManager?.release()
