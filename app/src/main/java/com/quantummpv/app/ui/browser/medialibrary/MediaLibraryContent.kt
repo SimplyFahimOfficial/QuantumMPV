@@ -140,7 +140,6 @@ fun MediaLibraryContent(forceAudio: Boolean = false) {
   val mediaLayoutMode by browserPreferences.mediaLayoutMode.collectAsState()
   val includeAudioBrowser by browserPreferences.includeAudioBrowser.collectAsState()
   val savedMediaType by browserPreferences.mediaLibraryType.collectAsState()
-  val playlistMode by playerPreferences.playlistMode.collectAsState()
   val mediaType = if (forceAudio) MediaLibraryType.Audio else if (includeAudioBrowser) savedMediaType else MediaLibraryType.Video
   val sortedVideos =
     remember(videos, videoSortType, videoSortOrder) {
@@ -319,7 +318,7 @@ fun MediaLibraryContent(forceAudio: Boolean = false) {
   )
 
   fun playFromMediaLibrary(video: Video) {
-    if (!playlistMode || mediaTypeVideosWithInfo.size <= 1) {
+    if (!playerPreferences.shouldBuildAutomaticQueue(video.isAudio) || mediaTypeVideosWithInfo.size <= 1) {
       MediaUtils.playFile(video, context, "media_library")
       return
     }
