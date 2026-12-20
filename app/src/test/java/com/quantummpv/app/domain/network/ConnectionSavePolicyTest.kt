@@ -9,6 +9,8 @@
 
 package com.quantummpv.app.domain.network
 
+import com.quantummpv.app.data.network.BoundedLanProbe
+import com.quantummpv.app.data.network.LanDiscoveryPolicy
 import com.quantummpv.app.data.network.client.ConnectionAttemptPolicy
 import com.quantummpv.app.data.network.client.NetworkAttemptError
 import com.quantummpv.app.data.network.client.ReadAheadPolicy
@@ -311,5 +313,70 @@ class SmbReadAheadPolicyTest {
     assertEquals(128 * 1024, policy.windowSize())
     policy.onSeek()
     assertEquals(128 * 1024, policy.windowSize())
+  }
+}
+
+class LanDiscoveryPolicyTest {
+  private val scope = LanDiscoveryPolicy.Scope(
+    interfaceName = "wlan0",
+    interfaceAddresses = setOf("192.168.1.10"),
+    subnetPrefixBits = 24,
+  )
+
+  @Test
+  fun scopeFiltersAddressesAndServiceTypes() {
+    assertTrue(LanDiscoveryPolicy.isInSelectedLan("192.168.1.42", scope))
+    assertTrue(!LanDiscoveryPolicy.isInSelectedLan("10.0.0.5", scope))
+    assertTrue(!LanDiscoveryPolicy.isInSelectedLan("127.0.0.1", scope))
+    assertTrue(LanDiscoveryPolicy.isInSelectedLan("127.0.0.1", scope.copy(allowLoopback = true)))
+    assertEquals("_smb._tcp", LanDiscoveryPolicy.normalizeServiceType(" _SMB._TCP. "))
+    assertEquals(null, LanDiscoveryPolicy.normalizeServiceType("_printer._tcp"))
+    assertEquals(null, LanDiscoveryPolicy.normalizeServiceType(""))
+  }
+
+  @Test
+  fun mergeDedupesAndKeepsExistingDlnaInsideScope() {
+    val dlna = LanDiscoveryPolicy.Candidate(LanDiscoveryPolicy.Kind.DLNA, "192.168.1.5", 80, "Living Room", "dlna")
+    val smb = LanDiscoveryPolicy.Candidate(LanDiscoveryPolicy.Kind.SMB, "192.168.1.5", 445, null, "probe")
+    val smbNamed = smb.copy(name = "NAS")
+    val outside = LanDiscoveryPolicy.Candidate(LanDiscoveryPolicy.Kind.SMB, "10.1.1.9", 445, "Outside")
+    val merged = LanDiscoveryPolicy.merge(listOf(dlna), listOf(smb, smbNamed, outside), scope)
+    assertEquals(2, merged.size)
+    assertTrue(merged.any { it.kind == LanDiscoveryPolicy.Kind.DLNA && it.name == "Living Room" })
+    val smbResult = merged.single { it.kind == LanDiscoveryPolicy.Kind.SMB }
+    assertEquals("NAS", smbResult.name)
+    assertEquals(null, merged.firstOrNull { it.host == "10.1.1.9" })
+  }
+
+  @Test
+  fun redirectsStayOnSameHostAndUnsafeXmlIsRejected() {
+    assertTrue(LanDiscoveryPolicy.isAllowedDlnaRedirect("192.168.1.5", "192.168.1.5"))
+    assertTrue(!LanDiscoveryPolicy.isAllowedDlnaRedirect("192.168.1.5", "192.168.1.6"))
+    assertTrue(LanDiscoveryPolicy.isSafeXmlDocument("<?xml version=\"1.0\"?><root/>"))
+    assertTrue(!LanDiscoveryPolicy.isSafeXmlDocument("<!DOCTYPE x [<!ENTITY a SYSTEM \"file:///etc/passwd\">]><root/>"))
+  }
+
+  @Test
+  fun boundedProbeCapsConcurrencyAndHonorsCancellation() {
+    val probe = BoundedLanProbe(maxConcurrent = 2)
+    var inFlight = 0
+    var maxSeen = 0
+    var calls = 0
+    val targets = (1..6).map { "192.168.1.$it" }
+    val results = probe.run(targets, isCancelled = { false }) { target ->
+      calls++
+      inFlight++
+      maxSeen = maxOf(maxSeen, inFlight)
+      inFlight--
+      LanDiscoveryPolicy.Candidate(LanDiscoveryPolicy.Kind.WEBDAV, target, 80)
+    }
+    assertEquals(6, calls)
+    assertEquals(6, results.size)
+    assertTrue(maxSeen <= 2)
+    var checked = 0
+    val cancelled = probe.run(targets, isCancelled = { ++checked > 2 }) { target ->
+      LanDiscoveryPolicy.Candidate(LanDiscoveryPolicy.Kind.WEBDAV, target, 80)
+    }
+    assertTrue(cancelled.size < targets.size)
   }
 }
