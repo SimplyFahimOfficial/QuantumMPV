@@ -55,7 +55,7 @@ class ExternalDisplayManager(
       if (enabled) {
         displayManager
           .getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
-          .firstOrNull()
+          .firstOrNull { it.flags and android.view.Display.FLAG_PRIVATE == 0 }
       } else {
         null
       }

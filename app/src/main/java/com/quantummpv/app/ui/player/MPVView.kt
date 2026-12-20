@@ -157,6 +157,13 @@ class MPVView(
     }
   }
 
+  fun rebindCurrentSurface() {
+    if (externalSurface || isExiting || !PlaybackSession.isInitialized) return
+    holder.removeCallback(this)
+    holder.addCallback(this)
+    if (holder.surface.isValid) surfaceCreated(holder)
+  }
+
   fun bindExternalSurface(
     surface: Surface,
     surfaceWidth: Int,
