@@ -5398,8 +5398,7 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
   if (state == null || viewModel.isAudioOnly.value || isCurrentMediaKnownAudio()) return
 
   val resumeMode = playerPreferences.resumePlaybackMode.get()
-  val isEffectivelyAtEnd = state.timeRemaining in 1..5
-  val hasValidSavedPosition = state.lastPosition > 3 && !isEffectivelyAtEnd
+  val hasValidSavedPosition = PlaybackResumePolicy.shouldRestore(state.lastPosition, state.timeRemaining)
   if (!playerPreferences.savePositionOnQuit.get() || !hasValidSavedPosition) {
     PlaybackSession.commandNode("set", "time-pos", "0")
     return
@@ -6129,10 +6128,12 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
         resumeMode == ResumePlaybackMode.Always &&
         !item.isDefinitelyAudioOnly()
       ) {
-        resolvePlaybackState(item.stableId, legacyMediaIdentifier)
-          ?.lastPosition
-          ?.takeIf { it > 3 }
-          ?.toDouble()
+        PlaybackResumePolicy.initialPositionSeconds(
+          lastPositionSeconds = resolvePlaybackState(item.stableId, legacyMediaIdentifier)?.lastPosition,
+          savePositionOnQuit = restoreSavedPosition,
+          resumeMode = resumeMode,
+          audioOnly = item.isDefinitelyAudioOnly(),
+        )
       } else {
         null
       }
@@ -6626,37 +6627,15 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
     }
     val orientationPref = playerPreferences.orientation.get()
 
-    requestedOrientation =
-      when (orientationPref) {
-        PlayerOrientation.Free -> ActivityInfo.SCREEN_ORIENTATION_SENSOR
-        PlayerOrientation.Video -> {
-          // For video orientation, check if aspect is available
-          val aspect = runCatching { player.getVideoOutAspect() }.getOrNull()
-          Log.d(TAG, "setOrientation - Video mode: aspect=$aspect")
-          if (aspect == null || !aspect.isFinite() || aspect <= 0.0) {
-            // Aspect is not available yet; preserve the launch orientation until mpv reports it.
-            Log.d(TAG, "setOrientation - Aspect not available, retaining launch orientation")
-            return
-          } else {
-            // Aspect available - set correct orientation now
-            val orientation =
-              if (aspect > 1.0) {
-                Log.d(TAG, "setOrientation - Aspect $aspect > 1.0, setting landscape")
-                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-              } else {
-                Log.d(TAG, "setOrientation - Aspect $aspect <= 1.0, setting portrait")
-                ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-              }
-            orientation
-          }
-        }
-        PlayerOrientation.Portrait -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-        PlayerOrientation.ReversePortrait -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT
-        PlayerOrientation.SensorPortrait -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-        PlayerOrientation.Landscape -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-        PlayerOrientation.ReverseLandscape -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
-        PlayerOrientation.SensorLandscape -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-      }
+    if (orientationPref == PlayerOrientation.Video) {
+      val aspect = runCatching { player.getVideoOutAspect() }.getOrNull()
+      Log.d(TAG, "setOrientation - Video mode: aspect=$aspect")
+      // Aspect is not available yet; preserve the launch orientation until mpv reports it.
+      requestedOrientation =
+        PlayerOrientationPolicy.orientationForVideoAspect(aspect) ?: return
+      return
+    }
+    PlayerOrientationPolicy.manualOrientation(orientationPref)?.let { requestedOrientation = it }
   }
 
   private fun applyInitialVideoOrientation(sourceIntent: Intent) {
