@@ -82,8 +82,37 @@ object TvDecoderPickerPolicy {
     return choices[((index + delta) % choices.size + choices.size) % choices.size]
   }
 
-  /** Auto keeps the existing hardware decoding switch untouched; the explicit modes update it. */
+  /** Auto keeps the existing hardware decoding switches untouched; the explicit modes update both. */
   fun updatesHardwareDecoding(choice: TvDecoderChoice): Boolean = choice != TvDecoderChoice.AUTO
+
+  /** The try_hw_dec / mediacodec_embed switch pair a choice maps to, or null for AUTO. */
+  data class DecoderSwitches(
+    val hardwareDecodingEnabled: Boolean,
+    val embedsDecoder: Boolean,
+  )
+
+  fun switchesFor(choice: TvDecoderChoice): DecoderSwitches? =
+    when (choice) {
+      TvDecoderChoice.HARDWARE_PLUS -> DecoderSwitches(hardwareDecodingEnabled = true, embedsDecoder = true)
+      TvDecoderChoice.HARDWARE -> DecoderSwitches(hardwareDecodingEnabled = true, embedsDecoder = false)
+      TvDecoderChoice.SOFTWARE -> DecoderSwitches(hardwareDecodingEnabled = false, embedsDecoder = false)
+      TvDecoderChoice.AUTO -> null
+    }
+
+  /** Display label for the current choice. */
+  fun describe(choice: TvDecoderChoice): String = choice.label
+
+  /** Restores the picker choice from the persisted switches; direct embed counts only when usable. */
+  fun currentChoice(
+    hardwareDecodingEnabled: Boolean,
+    embedsDecoder: Boolean,
+    canUseDirectMediaCodec: Boolean,
+  ): TvDecoderChoice =
+    when {
+      !hardwareDecodingEnabled -> TvDecoderChoice.SOFTWARE
+      embedsDecoder && canUseDirectMediaCodec -> TvDecoderChoice.HARDWARE_PLUS
+      else -> TvDecoderChoice.HARDWARE
+    }
 }
 
 /** TV settings eligibility: which entries are reachable without a touch screen and still focusable. */

@@ -1,6 +1,7 @@
 package com.quantummpv.app.domain.player
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -64,6 +65,23 @@ class TvControlPolicyTest {
     assertEquals(TvDecoderChoice.HARDWARE_PLUS, TvDecoderPickerPolicy.currentChoice(true, true))
     assertEquals(TvDecoderChoice.HARDWARE, TvDecoderPickerPolicy.currentChoice(true, false))
     assertEquals(TvDecoderChoice.SOFTWARE, TvDecoderPickerPolicy.currentChoice(false, true))
+    assertEquals(TvDecoderChoice.HARDWARE_PLUS, TvDecoderPickerPolicy.currentChoice(true, true, true))
+    assertEquals(TvDecoderChoice.HARDWARE, TvDecoderPickerPolicy.currentChoice(true, true, false))
+    assertEquals(TvDecoderChoice.HARDWARE, TvDecoderPickerPolicy.currentChoice(true, false, true))
+    assertEquals(TvDecoderChoice.SOFTWARE, TvDecoderPickerPolicy.currentChoice(false, true, true))
+    assertEquals(
+      TvDecoderPickerPolicy.DecoderSwitches(true, true),
+      TvDecoderPickerPolicy.switchesFor(TvDecoderChoice.HARDWARE_PLUS),
+    )
+    assertEquals(
+      TvDecoderPickerPolicy.DecoderSwitches(true, false),
+      TvDecoderPickerPolicy.switchesFor(TvDecoderChoice.HARDWARE),
+    )
+    assertEquals(
+      TvDecoderPickerPolicy.DecoderSwitches(false, false),
+      TvDecoderPickerPolicy.switchesFor(TvDecoderChoice.SOFTWARE),
+    )
+    assertNull(TvDecoderPickerPolicy.switchesFor(TvDecoderChoice.AUTO))
     assertEquals("mediacodec,mediacodec-copy,no", TvDecoderPickerPolicy.hwdecValue(TvDecoderChoice.HARDWARE_PLUS, true))
     assertEquals("mediacodec-copy,no", TvDecoderPickerPolicy.hwdecValue(TvDecoderChoice.HARDWARE_PLUS, false))
     assertEquals("no", TvDecoderPickerPolicy.hwdecValue(TvDecoderChoice.SOFTWARE, true))

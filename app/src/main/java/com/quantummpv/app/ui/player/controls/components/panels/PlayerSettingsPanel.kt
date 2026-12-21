@@ -47,9 +47,15 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.rememberNavBackStack
 import com.quantummpv.app.R
+import com.quantummpv.app.BuildConfig
+import com.quantummpv.app.domain.player.TvDecoderPickerPolicy
 import com.quantummpv.app.domain.player.TvSettingsPolicy
 import com.quantummpv.app.preferences.PlayerPreferences
 import com.quantummpv.app.preferences.preference.collectAsState
+import com.quantummpv.app.preferences.DecoderPreferences
+import com.quantummpv.app.ui.player.MediaCodecEmbed
+import com.quantummpv.app.ui.player.RendererBackendPolicy
+import com.quantummpv.app.utils.device.VulkanCapabilities
 import com.quantummpv.app.presentation.Screen
 import com.quantummpv.app.utils.device.DeviceFormFactor
 import com.quantummpv.app.ui.icons.AppIcon
@@ -147,6 +153,19 @@ internal val playerSettingsScreens: Set<Screen> = playerSettingsEntries.map { it
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+private fun usesVulkanForDirectMediaCodec(): Boolean =
+  RendererBackendPolicy.canUseDirectMediaCodec(
+    usesVulkan =
+      RendererBackendPolicy.canUseVulkan(
+        buildIncludesVulkan = BuildConfig.MPV_SUPPORTS_VULKAN,
+        deviceSupportsVulkan = VulkanCapabilities.isDeviceSupported(LocalContext.current),
+        userEnabledVulkan = koinInject<DecoderPreferences>().useVulkan.get(),
+        forceOpenGlFallback = false,
+      ),
+    buildSupportsMediaCodecVulkan = BuildConfig.MPV_SUPPORTS_MEDIACODEC_VULKAN,
+  )
+
+@Composable
 private fun PlayerSettingsHome(onDismissRequest: () -> Unit) {
   val backStack = LocalBackStack.current
   val resources = LocalResources.current
@@ -173,6 +192,8 @@ private fun PlayerSettingsHome(onDismissRequest: () -> Unit) {
     }
   val visibleEntries =
     playerSettingsEntries.filter { eligibleScreens == null || it.screen::class.simpleName.orEmpty() in eligibleScreens }
+  val decoderPreferences = koinInject<DecoderPreferences>()
+  val canUseDirectMediaCodec = usesVulkanForDirectMediaCodec()
   val listState = rememberLazyListState()
   var lastFocusedEntryId by rememberSaveable { mutableStateOf<String?>(null) }
   LaunchedEffect(visibleEntries, isTelevision) {
@@ -244,15 +265,38 @@ private fun PlayerSettingsHome(onDismissRequest: () -> Unit) {
             visibleEntries.forEachIndexed { index, entry ->
               if (index > 0) PreferenceDivider()
               val entryId = entry.screen::class.simpleName.orEmpty()
-              Preference(
-                modifier =
-                  Modifier.onFocusChanged { focusState ->
-                    if (focusState.isFocused) lastFocusedEntryId = entryId
+              if (isTelevision && entry.screen is DecoderPreferencesScreen) {
+                val hardwareDecoding by decoderPreferences.tryHWDecoding.collectAsState()
+                val embedsDecoder by decoderPreferences.mediaCodecEmbed.collectAsState()
+                val choice = TvDecoderPickerPolicy.currentChoice(hardwareDecoding, embedsDecoder, canUseDirectMediaCodec)
+                Preference(
+                  modifier =
+                    Modifier.onFocusChanged { focusState ->
+                      if (focusState.isFocused) lastFocusedEntryId = entryId
+                    },
+                  title = { Text(stringResource(entry.title) + " · " + TvDecoderPickerPolicy.describe(choice)) },
+                  icon = { Icon(entry.icon, contentDescription = null) },
+                  onClick = {
+                    val next = TvDecoderPickerPolicy.step(choice, 1, canUseDirectMediaCodec)
+                    TvDecoderPickerPolicy.switchesFor(next)?.let { switches ->
+                      decoderPreferences.tryHWDecoding.set(switches.hardwareDecodingEnabled)
+                      if (MediaCodecEmbed.isBuildSupported) {
+                        decoderPreferences.mediaCodecEmbed.set(switches.embedsDecoder)
+                      }
+                    }
                   },
-                title = { Text(stringResource(entry.title)) },
-                icon = { Icon(entry.icon, contentDescription = null) },
-                onClick = { backStack.navigateTo(entry.screen) },
-              )
+                )
+              } else {
+                Preference(
+                  modifier =
+                    Modifier.onFocusChanged { focusState ->
+                      if (focusState.isFocused) lastFocusedEntryId = entryId
+                    },
+                  title = { Text(stringResource(entry.title)) },
+                  icon = { Icon(entry.icon, contentDescription = null) },
+                  onClick = { backStack.navigateTo(entry.screen) },
+                )
+              }
             }
           }
         }
