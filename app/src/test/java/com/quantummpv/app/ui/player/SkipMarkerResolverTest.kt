@@ -65,4 +65,66 @@ class SkipMarkerResolverTest {
   fun recapStillWins() {
     assertEquals(SkipSegmentType.RECAP, classify("Recap + Opening"))
   }
+
+  private fun segment(
+    type: SkipSegmentType,
+    start: Double,
+    end: Double,
+    source: String,
+  ) = SkipSegment(type = type, startSeconds = start, endSeconds = end, source = source)
+
+  @Test
+  fun providerSegmentsOverrideOverlappingChapterMarkers() {
+    val chapterIntro = segment(SkipSegmentType.INTRO, 590.0, 640.0, "chapter")
+    val providerIntro = segment(SkipSegmentType.INTRO, 600.0, 690.0, "introdb")
+
+    val merged = SkipMarkerResolver.mergeWithPrecedence(listOf(chapterIntro, providerIntro))
+
+    assertEquals(listOf(providerIntro), merged)
+  }
+
+  @Test
+  fun skipDbTakesPrecedenceOverOtherProviders() {
+    val introDb = segment(SkipSegmentType.INTRO, 10.0, 90.0, "introdb")
+    val skipDb = segment(SkipSegmentType.INTRO, 20.0, 95.0, "skipdb")
+
+    assertEquals(listOf(skipDb), SkipMarkerResolver.mergeWithPrecedence(listOf(introDb, skipDb)))
+  }
+
+  @Test
+  fun coalescesOverlappingSegmentsFromTheSameSourceAndType() {
+    val first = segment(SkipSegmentType.CREDITS, 1300.0, 1380.0, "introdb")
+    val second = segment(SkipSegmentType.CREDITS, 1350.0, 1420.0, "introdb")
+    val otherSource = segment(SkipSegmentType.CREDITS, 1390.0, 1450.0, "chapter")
+
+    val merged = SkipMarkerResolver.mergeWithPrecedence(listOf(first, second, otherSource))
+
+    assertEquals(1, merged.size)
+    assertEquals(1300.0, merged.single().startSeconds)
+    assertEquals(1420.0, merged.single().endSeconds)
+    assertEquals("introdb", merged.single().source)
+  }
+
+  @Test
+  fun overlappingDifferentTypesKeepTheMoreSpecificCue() {
+    val outro = segment(SkipSegmentType.OUTRO, 1300.0, 1400.0, "introdb")
+    val credits = segment(SkipSegmentType.CREDITS, 1320.0, 1390.0, "introdb")
+    val preview = segment(SkipSegmentType.PREVIEW, 1410.0, 1440.0, "theintrodb")
+
+    val merged = SkipMarkerResolver.mergeWithPrecedence(listOf(outro, credits, preview))
+
+    assertEquals(listOf(credits, preview), merged)
+  }
+
+  @Test
+  fun nonOverlappingCuesAndInvalidCuesAreHandledDeterministically() {
+    val credits = segment(SkipSegmentType.CREDITS, 1300.0, 1400.0, "skipdb")
+    val recap = segment(SkipSegmentType.RECAP, 5.0, 25.0, "chapter")
+    val intro = segment(SkipSegmentType.INTRO, 25.0, 90.0, "chapter")
+    val invalid = segment(SkipSegmentType.INTRO, 100.0, 100.0, "skipdb")
+
+    val merged = SkipMarkerResolver.mergeWithPrecedence(listOf(credits, invalid, intro, recap))
+
+    assertEquals(listOf(recap, intro, credits), merged)
+  }
 }

@@ -3868,7 +3868,8 @@ val isBrightnessSliderShown = MutableStateFlow(false)
   }
 
   private fun mergeSkipSegments() {
-    val merged = SkipMarkerResolver.merge(resolveIntroDbSegments() + chapterDerivedSegments)
+    val merged =
+      SkipMarkerResolver.mergeWithPrecedence(resolveIntroDbSegments() + chapterDerivedSegments)
     skipSegmentsSnapshot = merged
     _skipSegments.value = merged
   }
