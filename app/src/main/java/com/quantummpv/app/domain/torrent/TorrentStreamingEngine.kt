@@ -51,7 +51,6 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
-import java.io.RandomAccessFile
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -906,32 +905,15 @@ class TorrentStreamingEngine(
     safeCacheFile(cacheDir, path)
   }
 
-  private fun readStagingManifest(file: File): TorrentStagingManifest? {
-    if (!file.isFile) return null
-    val lines = runCatching { file.readLines() }.getOrNull() ?: return null
-    val index = lines.getOrNull(1)?.toIntOrNull() ?: return null
-    val length = lines.getOrNull(2)?.toLongOrNull() ?: return null
-    return TorrentStagingManifest(
-      infoHash = lines.getOrNull(0).orEmpty(),
-      fileIndex = index,
-      totalLength = length,
-      mimeType = lines.getOrNull(3)?.takeIf { it.isNotBlank() },
-    )
-  }
+  private fun readStagingManifest(file: File): TorrentStagingManifest? =
+    TorrentStagingPolicy.decodeManifest(runCatching { file.takeIf { it.isFile }?.readText() }.getOrNull())
 
   private fun writeStagingManifest(
     dir: File,
     manifest: TorrentStagingManifest,
   ) {
     dir.mkdirs()
-    val text =
-      listOf(
-        manifest.infoHash,
-        manifest.fileIndex.toString(),
-        manifest.totalLength.toString(),
-        manifest.mimeType.orEmpty().replace('\n', ' '),
-      ).joinToString("\n")
-    File(dir, STAGING_MANIFEST_NAME).writeText(text)
+    File(dir, STAGING_MANIFEST_NAME).writeText(TorrentStagingPolicy.encodeManifest(manifest))
   }
 
   /**
@@ -968,47 +950,30 @@ class TorrentStreamingEngine(
 
     val info = prepared.info
     val fileEnd = offset + selected.size
-    val verified = mutableListOf<Pair<Long, ByteArray>>()
-    var mismatch = false
-    RandomAccessFile(dataFile, "r").use { input ->
-      for (piece in firstPiece..lastPiece) {
-        val pieceStart = piece * pieceLength
-        val pieceSize = info.pieceSize(piece)
-        if (pieceSize <= 0 || pieceStart < offset || pieceStart + pieceSize > fileEnd) continue
-        val localOffset = pieceStart - offset
-        if (localOffset + pieceSize > dataFile.length()) continue
-        val spec = TorrentPieceSpec(piece, localOffset, pieceSize, info.hashForPiece(piece).toHex())
-        val slice = ByteArray(pieceSize)
-        input.seek(localOffset)
-        input.readFully(slice)
-        when (TorrentStagingPolicy.verifyPiece(slice, slice.size, spec)) {
-          PieceStatus.VERIFIED -> verified += pieceStart to slice
-          PieceStatus.MISMATCH -> {
-            mismatch = true
-            break
-          }
-          PieceStatus.MISSING -> Unit
-        }
-      }
+    val specs = mutableListOf<TorrentPieceSpec>()
+    for (piece in firstPiece..lastPiece) {
+      val pieceStart = piece * pieceLength
+      val pieceSize = info.pieceSize(piece)
+      if (pieceSize <= 0 || pieceStart < offset || pieceStart + pieceSize > fileEnd) continue
+      specs += TorrentPieceSpec(piece, pieceStart - offset, pieceSize, info.hashForPiece(piece).toHex())
     }
-    if (mismatch) {
+    val plan = TorrentStagingPolicy.planFileResume(key, dataFile, specs)
+    if (plan.discardStaging) {
       TorrentStagingPolicy.discardStaging(root, key)
       writeStagingManifest(dir, manifest)
       return dataFile
     }
-    if (verified.isEmpty()) return dataFile
+    if (plan.verifiedPieces.isEmpty()) return dataFile
 
-    val parent = cacheFile.parentFile
-    if (parent != null && !parent.exists() && !parent.mkdirs()) {
-      throw streamError("Couldn't prepare the torrent cache.")
-    }
-    RandomAccessFile(cacheFile, "rw").use { output ->
-      output.setLength(selected.size)
-      verified.forEach { (globalOffset, slice) ->
-        output.seek(globalOffset)
-        output.write(slice)
-      }
-    }
+    val copied =
+      TorrentStagingPolicy.writeVerifiedPieces(
+        stagedFile = dataFile,
+        targetFile = cacheFile,
+        totalLength = selected.size,
+        pieces = specs,
+        verifiedPieces = plan.verifiedPieces,
+      )
+    if (copied <= 0) throw streamError("Couldn't prepare the torrent cache.")
     val handle = prepared.handle
     handle.forceRecheck()
     val deadline = SystemClock.elapsedRealtime() + STAGING_RECHECK_TIMEOUT_MS
