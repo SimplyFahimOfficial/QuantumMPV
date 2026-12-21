@@ -23,11 +23,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlSerializer
+import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+private const val AUTO_BACKUP_DIR = "settings-auto-backup"
 
 class SettingsManager(
   private val context: Context,
@@ -214,6 +218,38 @@ class SettingsManager(
     serializer.attribute(null, "useHttps", connection.useHttps.toString())
     serializer.endTag(null, TAG_NETWORK_CONNECTION)
   }
+
+  private val autoBackup = AutoSettingsBackup(File(context.filesDir, AUTO_BACKUP_DIR))
+
+  suspend fun autoBackupIfChanged(autoBackupOptIn: Boolean): String? =
+    runCatching { autoBackup.backupIfChanged(autoBackupOptIn) { writeSettingsToXml(it) } }
+      .getOrNull()
+
+  suspend fun restoreNewestAutoBackup(): Result<ImportStats> =
+    runCatching {
+      val backup = autoBackup.newestValid() ?: error("No valid automatic settings backup")
+      val snapshot = ByteArrayOutputStream().also { writeSettingsToXml(it) }.toByteArray()
+      autoBackup.writeJournal(snapshot)
+      try {
+        val stats = backup.inputStream().use { readSettingsFromXml(it) }
+        autoBackup.clearJournal()
+        stats
+      } catch (error: Exception) {
+        recoverInterruptedAutoRestore()
+        throw error
+      }
+    }
+
+  suspend fun recoverInterruptedAutoRestore(): Boolean =
+    withContext(Dispatchers.IO) {
+      val journal = autoBackup.readJournal() ?: return@withContext false
+      val restored =
+        runCatching {
+          journal.use { readSettingsFromXml(it) }
+        }.isSuccess
+      if (restored) autoBackup.clearJournal()
+      restored
+    }
 
   internal suspend fun readSettingsFromXml(inputStream: InputStream): ImportStats {
     loadPreferenceDeclarations()

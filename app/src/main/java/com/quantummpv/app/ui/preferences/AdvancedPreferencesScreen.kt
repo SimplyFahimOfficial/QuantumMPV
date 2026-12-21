@@ -445,6 +445,23 @@ object AdvancedPreferencesScreen : Screen {
                   importLauncher.launch(arrayOf("text/xml", "application/xml", "*/*"))
                 },
               )
+
+              PreferenceDivider()
+
+              val autoBackupSettings by preferences.autoBackupSettings.collectAsState()
+
+              SwitchPreference(
+                modifier = Modifier.settingsSearchTarget(R.string.pref_auto_backup_settings_title),
+                value = autoBackupSettings,
+                onValueChange = preferences.autoBackupSettings::set,
+                title = { Text(stringResource(R.string.pref_auto_backup_settings_title)) },
+                summary = {
+                  Text(
+                    stringResource(R.string.pref_auto_backup_settings_summary),
+                    color = MaterialTheme.colorScheme.outline,
+                  )
+                },
+              )
             }
           }
 
