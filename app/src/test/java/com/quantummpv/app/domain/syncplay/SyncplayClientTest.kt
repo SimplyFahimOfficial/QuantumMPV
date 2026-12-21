@@ -1,6 +1,9 @@
 package com.quantummpv.app.domain.syncplay
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -11,6 +14,8 @@ import java.net.ProtocolException
 import java.net.ServerSocket
 import java.net.SocketTimeoutException
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 class SyncplayClientTest {
@@ -83,6 +88,48 @@ class SyncplayClientTest {
         client.disconnect()
       } finally {
         server.close()
+      }
+    }
+
+  @Test
+  fun reconnectAfterSlowPeerKeepsNewSessionGeneration() =
+    runBlocking {
+      val server = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"))
+      val firstAccepted = CountDownLatch(1)
+      val peer =
+        thread {
+          val first = server.accept()
+          firstAccepted.countDown()
+          // Slow peer: holds the connection open past the client's read timeout, then drops it.
+          Thread.sleep(800)
+          runCatching { first.close() }
+          val second = server.accept()
+          val writer = OutputStreamWriter(second.getOutputStream(), StandardCharsets.UTF_8)
+          writer.write("{\"State\":{\"ping\":{\"serverRtt\":0.0}}}\n")
+          writer.flush()
+          Thread.sleep(1_500)
+          runCatching { second.close() }
+        }
+      try {
+        val client = SyncplayClient(readTimeoutMs = 500)
+        assertEquals(Result.success(Unit), client.connect("127.0.0.1", server.localPort))
+        assertTrue(firstAccepted.await(5, TimeUnit.SECONDS))
+
+        val timeout = client.listen().exceptionOrNull()
+        assertTrue(timeout is SocketTimeoutException)
+        assertFalse(client.isConnected())
+
+        assertEquals(Result.success(Unit), client.connect("127.0.0.1", server.localPort))
+        val received = async { withTimeout(2_000) { client.messages.first() } }
+        val secondListen = async { client.listen() }
+        val message = received.await()
+        assertEquals(0.0, message.state?.ping?.serverRtt ?: -1.0, 0.0)
+        assertTrue(client.isConnected())
+        client.disconnect()
+        assertTrue(secondListen.await().isFailure)
+      } finally {
+        runCatching { server.close() }
+        peer.join(5_000)
       }
     }
 }
