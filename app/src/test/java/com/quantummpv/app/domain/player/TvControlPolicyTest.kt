@@ -51,4 +51,43 @@ class TvControlPolicyTest {
     assertEquals(0, TvSettingsPolicy.restoreFocus("missing", playing))
     assertEquals(-1, TvSettingsPolicy.restoreFocus("x", emptyList()))
   }
+
+  @Test
+  fun decoderPickerCyclesAvailableModesAndMapsToHwdecValues() {
+    val all = TvDecoderPickerPolicy.availableChoices(canUseDirectMediaCodec = true)
+    assertEquals(TvDecoderChoice.entries, all)
+    val fallback = TvDecoderPickerPolicy.availableChoices(canUseDirectMediaCodec = false)
+    assertEquals(
+      listOf(TvDecoderChoice.HARDWARE, TvDecoderChoice.SOFTWARE, TvDecoderChoice.AUTO),
+      fallback,
+    )
+    assertEquals(TvDecoderChoice.HARDWARE_PLUS, TvDecoderPickerPolicy.currentChoice(true, true))
+    assertEquals(TvDecoderChoice.HARDWARE, TvDecoderPickerPolicy.currentChoice(true, false))
+    assertEquals(TvDecoderChoice.SOFTWARE, TvDecoderPickerPolicy.currentChoice(false, true))
+    assertEquals("mediacodec,mediacodec-copy,no", TvDecoderPickerPolicy.hwdecValue(TvDecoderChoice.HARDWARE_PLUS, true))
+    assertEquals("mediacodec-copy,no", TvDecoderPickerPolicy.hwdecValue(TvDecoderChoice.HARDWARE_PLUS, false))
+    assertEquals("no", TvDecoderPickerPolicy.hwdecValue(TvDecoderChoice.SOFTWARE, true))
+    assertEquals("auto-safe", TvDecoderPickerPolicy.hwdecValue(TvDecoderChoice.AUTO, true))
+    assertEquals(TvDecoderChoice.SOFTWARE, TvDecoderPickerPolicy.step(TvDecoderChoice.HARDWARE_PLUS, 1, false))
+    assertEquals(TvDecoderChoice.AUTO, TvDecoderPickerPolicy.step(TvDecoderChoice.HARDWARE, -1, false))
+    assertEquals(TvDecoderChoice.HARDWARE, TvDecoderPickerPolicy.step(TvDecoderChoice.HARDWARE_PLUS, 1, true))
+    assertTrue(TvDecoderPickerPolicy.updatesHardwareDecoding(TvDecoderChoice.SOFTWARE))
+    assertTrue(!TvDecoderPickerPolicy.updatesHardwareDecoding(TvDecoderChoice.AUTO))
+  }
+
+  @Test
+  fun reorderMovesEntriesWithinBoundsAndFocusFollowsTheMovedItem() {
+    val entries = listOf(
+      TvSettingsPolicy.Entry("general"),
+      TvSettingsPolicy.Entry("video"),
+      TvSettingsPolicy.Entry("audio"),
+    )
+    val moved = TvSettingsPolicy.moveEntry(entries, 0, 1)
+    assertEquals(listOf("video", "general", "audio"), moved.map { it.id })
+    assertEquals(1, TvSettingsPolicy.restoreFocus("general", moved))
+    assertEquals(entries, TvSettingsPolicy.moveEntry(entries, 0, -1))
+    assertEquals(entries, TvSettingsPolicy.moveEntry(entries, 2, 1))
+    assertEquals(entries, TvSettingsPolicy.moveEntry(entries, 5, 1))
+    assertEquals(entries, TvSettingsPolicy.moveEntry(entries, 1, 0))
+  }
 }

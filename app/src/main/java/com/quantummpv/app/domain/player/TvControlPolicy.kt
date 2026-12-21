@@ -42,6 +42,50 @@ data class TvScrubPolicy(
   }
 }
 
+/** TV D-pad decoder picker backed by the existing hwdec preference and renderer capability. */
+object TvDecoderPickerPolicy {
+  fun availableChoices(canUseDirectMediaCodec: Boolean): List<TvDecoderChoice> =
+    TvDecoderChoice.entries.filter { it != TvDecoderChoice.HARDWARE_PLUS || canUseDirectMediaCodec }
+
+  fun currentChoice(
+    hardwareDecodingEnabled: Boolean,
+    canUseDirectMediaCodec: Boolean,
+  ): TvDecoderChoice =
+    when {
+      !hardwareDecodingEnabled -> TvDecoderChoice.SOFTWARE
+      canUseDirectMediaCodec -> TvDecoderChoice.HARDWARE_PLUS
+      else -> TvDecoderChoice.HARDWARE
+    }
+
+  fun hwdecValue(
+    choice: TvDecoderChoice,
+    canUseDirectMediaCodec: Boolean,
+  ): String =
+    when (choice) {
+      TvDecoderChoice.HARDWARE_PLUS ->
+        if (canUseDirectMediaCodec) "mediacodec,mediacodec-copy,no" else "mediacodec-copy,no"
+      TvDecoderChoice.HARDWARE -> "mediacodec-copy,no"
+      TvDecoderChoice.SOFTWARE -> "no"
+      TvDecoderChoice.AUTO -> "auto-safe"
+    }
+
+  /** D-pad left/right cycling over the available choices; unknown values start from the first. */
+  fun step(
+    current: TvDecoderChoice,
+    direction: Int,
+    canUseDirectMediaCodec: Boolean,
+  ): TvDecoderChoice {
+    val choices = availableChoices(canUseDirectMediaCodec)
+    if (choices.isEmpty()) return current
+    val index = choices.indexOf(current).takeIf { it >= 0 } ?: 0
+    val delta = direction.coerceIn(-1, 1)
+    return choices[((index + delta) % choices.size + choices.size) % choices.size]
+  }
+
+  /** Auto keeps the existing hardware decoding switch untouched; the explicit modes update it. */
+  fun updatesHardwareDecoding(choice: TvDecoderChoice): Boolean = choice != TvDecoderChoice.AUTO
+}
+
 /** TV settings eligibility: which entries are reachable without a touch screen and still focusable. */
 object TvSettingsPolicy {
   data class Entry(
@@ -63,5 +107,20 @@ object TvSettingsPolicy {
     if (entries.isEmpty()) return -1
     val index = entries.indexOfFirst { it.id == previousId }
     return if (index >= 0) index else 0
+  }
+
+  /** Moves an entry by a D-pad reorder step, clamped to the list bounds. */
+  fun moveEntry(
+    entries: List<Entry>,
+    fromIndex: Int,
+    delta: Int,
+  ): List<Entry> {
+    if (fromIndex !in entries.indices || delta == 0) return entries
+    val target = (fromIndex + delta).coerceIn(entries.indices)
+    if (target == fromIndex) return entries
+    val reordered = entries.toMutableList()
+    val moved = reordered.removeAt(fromIndex)
+    reordered.add(target, moved)
+    return reordered
   }
 }
