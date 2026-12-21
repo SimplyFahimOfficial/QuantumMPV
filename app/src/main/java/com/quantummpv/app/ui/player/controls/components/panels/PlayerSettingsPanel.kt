@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -28,10 +29,15 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -167,6 +173,15 @@ private fun PlayerSettingsHome(onDismissRequest: () -> Unit) {
     }
   val visibleEntries =
     playerSettingsEntries.filter { eligibleScreens == null || it.screen::class.simpleName.orEmpty() in eligibleScreens }
+  val listState = rememberLazyListState()
+  var lastFocusedEntryId by rememberSaveable { mutableStateOf<String?>(null) }
+  LaunchedEffect(visibleEntries, isTelevision) {
+    if (isTelevision) {
+      val tvEntries = visibleEntries.map { TvSettingsPolicy.Entry(id = it.screen::class.simpleName.orEmpty()) }
+      val target = TvSettingsPolicy.restoreFocus(lastFocusedEntryId, tvEntries)
+      if (target >= 0) listState.scrollToItem(target + 1)
+    }
+  }
   val favorites =
     remember(favoriteKeys, resources, eligibleScreens) {
       SearchablePreferences
@@ -193,7 +208,7 @@ private fun PlayerSettingsHome(onDismissRequest: () -> Unit) {
     },
   ) { padding ->
     ProvidePreferenceLocals {
-      LazyColumn(Modifier.fillMaxSize().padding(padding)) {
+      LazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(padding)) {
         item {
           Text(
             text = stringResource(R.string.player_settings_favorites),
@@ -228,7 +243,12 @@ private fun PlayerSettingsHome(onDismissRequest: () -> Unit) {
           PreferenceCard {
             visibleEntries.forEachIndexed { index, entry ->
               if (index > 0) PreferenceDivider()
+              val entryId = entry.screen::class.simpleName.orEmpty()
               Preference(
+                modifier =
+                  Modifier.onFocusChanged { focusState ->
+                    if (focusState.isFocused) lastFocusedEntryId = entryId
+                  },
                 title = { Text(stringResource(entry.title)) },
                 icon = { Icon(entry.icon, contentDescription = null) },
                 onClick = { backStack.navigateTo(entry.screen) },
