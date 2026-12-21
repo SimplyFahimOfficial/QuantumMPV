@@ -884,7 +884,15 @@ class PlayerViewModel : ViewModel(),
 
   // The style and artwork/visualizer display choice are persisted via audioPreferences.
   val showVisualizerInAudioPlayer = MutableStateFlow(audioPreferences.showAudioVisualizer.get())
-  val equalizerState = MutableStateFlow(EqualizerState())
+  val equalizerState =
+    MutableStateFlow(
+      com.quantummpv.app.preferences.EqualizerSettingsCodec.decode(
+        enabled = audioPreferences.equalizerEnabled.get(),
+        presetName = audioPreferences.equalizerPreset.get().name,
+        bandsCsv = audioPreferences.equalizerBands.get(),
+        volumeBoostDb = audioPreferences.equalizerVolumeBoost.get(),
+      ),
+    )
   private val audioEqualizerManager = AudioEqualizerManager()
   private var equalizerMpvDebounceJob: Job? = null
 
@@ -1086,8 +1094,18 @@ class PlayerViewModel : ViewModel(),
   private var lyricsTranslateJob: Job? = null
   private var lastLyricsLoadRequest: LyricsLoadRequest? = null
 
+  private fun persistEqualizerState(state: EqualizerState) {
+    audioPreferences.equalizerEnabled.set(state.isEnabled)
+    audioPreferences.equalizerPreset.set(state.currentPreset)
+    audioPreferences.equalizerBands.set(
+      com.quantummpv.app.preferences.EqualizerSettingsCodec.encodeBands(state.bandGains),
+    )
+    audioPreferences.equalizerVolumeBoost.set(state.volumeBoostDb)
+  }
+
   fun setEqualizerEnabled(enabled: Boolean) {
     equalizerState.value = equalizerState.value.copy(isEnabled = enabled)
+    persistEqualizerState(equalizerState.value)
     applyEqualizerMpvFilters(immediate = true)
   }
 
@@ -1098,6 +1116,7 @@ class PlayerViewModel : ViewModel(),
         currentPreset = preset,
         bandGains = preset.gains,
       )
+    persistEqualizerState(equalizerState.value)
     applyEqualizerMpvFilters(immediate = true)
   }
 
@@ -1113,6 +1132,7 @@ class PlayerViewModel : ViewModel(),
           currentPreset = EqualizerPreset.CUSTOM,
           bandGains = currentGains,
         )
+      persistEqualizerState(equalizerState.value)
       applyEqualizerMpvFilters(immediate = false)
     }
   }
@@ -1399,6 +1419,7 @@ class PlayerViewModel : ViewModel(),
   fun setEqualizerVolumeBoost(db: Int) {
     if (equalizerState.value.volumeBoostDb != db) {
       equalizerState.value = equalizerState.value.copy(volumeBoostDb = db.coerceIn(0, 10))
+      persistEqualizerState(equalizerState.value)
       applyEqualizerMpvFilters(immediate = false)
     }
   }
