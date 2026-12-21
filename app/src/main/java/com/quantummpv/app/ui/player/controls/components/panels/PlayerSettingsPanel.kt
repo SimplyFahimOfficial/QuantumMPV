@@ -34,15 +34,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.rememberNavBackStack
 import com.quantummpv.app.R
+import com.quantummpv.app.domain.player.TvSettingsPolicy
 import com.quantummpv.app.preferences.PlayerPreferences
 import com.quantummpv.app.preferences.preference.collectAsState
 import com.quantummpv.app.presentation.Screen
+import com.quantummpv.app.utils.device.DeviceFormFactor
 import com.quantummpv.app.ui.icons.AppIcon
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
@@ -143,9 +146,32 @@ private fun PlayerSettingsHome(onDismissRequest: () -> Unit) {
   val resources = LocalResources.current
   val favoritesPref = koinInject<PlayerPreferences>().playerSettingsFavorites
   val favoriteKeys by favoritesPref.collectAsState()
+  val isTelevision = DeviceFormFactor.isTelevision(LocalContext.current)
+  val eligibleScreens =
+    remember(isTelevision) {
+      if (!isTelevision) {
+        null
+      } else {
+        TvSettingsPolicy
+          .eligible(
+            entries =
+              playerSettingsEntries.map { entry ->
+                TvSettingsPolicy.Entry(
+                  id = entry.screen::class.simpleName.orEmpty(),
+                  requiresTouchOnlyGesture = entry.screen is GesturePreferencesScreen,
+                )
+              },
+            isPlaying = false,
+          ).map { it.id }.toSet()
+      }
+    }
+  val visibleEntries =
+    playerSettingsEntries.filter { eligibleScreens == null || it.screen::class.simpleName.orEmpty() in eligibleScreens }
   val favorites =
-    remember(favoriteKeys, resources) {
-      SearchablePreferences.favorites(favoriteKeys, resources::getResourceEntryName).filter { it.screen in playerSettingsScreens }
+    remember(favoriteKeys, resources, eligibleScreens) {
+      SearchablePreferences
+        .favorites(favoriteKeys, resources::getResourceEntryName)
+        .filter { it.screen in playerSettingsScreens && (eligibleScreens == null || it.screen::class.simpleName.orEmpty() in eligibleScreens) }
     }
   Scaffold(
     containerColor = Color.Transparent,
@@ -200,7 +226,7 @@ private fun PlayerSettingsHome(onDismissRequest: () -> Unit) {
         }
         item {
           PreferenceCard {
-            playerSettingsEntries.forEachIndexed { index, entry ->
+            visibleEntries.forEachIndexed { index, entry ->
               if (index > 0) PreferenceDivider()
               Preference(
                 title = { Text(stringResource(entry.title)) },
