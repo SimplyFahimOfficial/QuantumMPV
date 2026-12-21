@@ -33,6 +33,7 @@ enum class IntroSegmentProvider(
   THE_INTRO_DB("TIDB", "theintrodb"),
   ANI_SKIP("AniSkip (Anime)", "aniskip"),
   ANIME_SKIP("Anime Skip", "animeskip"),
+  SKIP_DB("SkipDB", "skipdb"),
   HYBRID("Hybrid (Fastest)", "hybrid"),
 }
 
