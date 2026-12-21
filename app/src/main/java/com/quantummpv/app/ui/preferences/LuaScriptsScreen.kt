@@ -12,12 +12,18 @@
 package com.quantummpv.app.ui.preferences
 
 import android.content.Intent
+import android.provider.OpenableColumns
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -30,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -39,6 +46,7 @@ import androidx.core.net.toUri
 import androidx.documentfile.provider.DocumentFile
 import com.quantummpv.app.R
 import com.quantummpv.app.preferences.AdvancedPreferences
+import com.quantummpv.app.ui.editor.ScriptImportPolicy
 import com.quantummpv.app.preferences.preference.collectAsState
 import com.quantummpv.app.presentation.Screen
 import com.quantummpv.app.ui.icons.Icon
@@ -53,12 +61,40 @@ import com.quantummpv.app.ui.theme.spacing
 import com.quantummpv.app.ui.utils.LocalBackStack
 import com.quantummpv.app.ui.utils.navigateTo
 import com.quantummpv.app.ui.utils.popSafely
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import org.koin.compose.koinInject
 import java.io.File
 
 @Serializable
 object LuaScriptsScreen : Screen {
+  /** Reads a script from the picked document URI into the scripts folder; null on any failure. */
+  private fun importScript(
+    context: android.content.Context,
+    storageLocation: String,
+    uri: android.net.Uri,
+  ): String? =
+    runCatching {
+      val bytes =
+        context.contentResolver.openInputStream(uri)?.use { input -> input.readBytes() } ?: return@runCatching null
+      val displayName =
+        context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+          val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+          if (cursor.moveToFirst() && nameIndex >= 0) cursor.getString(nameIndex) else null
+        }
+      val safe = ScriptImportPolicy.acceptImport(uri.scheme, displayName, bytes.size.toLong()) ?: return@runCatching null
+      val tree = DocumentFile.fromTreeUri(context, storageLocation.toUri()) ?: return@runCatching null
+      val scriptsDir =
+        tree.listFiles().firstOrNull { it.isDirectory && it.name?.equals("scripts", ignoreCase = true) == true }
+          ?: tree.createDirectory("scripts")
+          ?: return@runCatching null
+      if (scriptsDir.findFile(safe.fileName) != null) return@runCatching null
+      val created = scriptsDir.createFile("text/plain", safe.fileName) ?: return@runCatching null
+      context.contentResolver.openOutputStream(created.uri)?.use { output -> output.write(bytes) } ?: return@runCatching null
+      safe.fileName
+    }.getOrNull()
   @OptIn(ExperimentalMaterial3Api::class)
   @Composable
   override fun Content() {
@@ -76,6 +112,29 @@ object LuaScriptsScreen : Screen {
       )
     val enabledScriptsCount = selectedScripts.count { it in catalog.availableScripts }
     val scriptsListEnabled = enableLuaScripts && mpvConfStorageLocation.isNotBlank()
+    val scope = rememberCoroutineScope()
+
+    val importScriptLauncher =
+      rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+      ) { uri ->
+        uri ?: return@rememberLauncherForActivityResult
+        scope.launch(Dispatchers.IO) {
+          val decision = importScript(context, mpvConfStorageLocation, uri)
+          withContext(Dispatchers.Main) {
+            Toast
+              .makeText(
+                context,
+                if (decision != null) {
+                  context.getString(R.string.toast_script_imported, decision)
+                } else {
+                  context.getString(R.string.ui_failed_to_create_file)
+                },
+                Toast.LENGTH_LONG,
+              ).show()
+          }
+        }
+      }
 
     fun toggleScriptSelection(scriptName: String) {
       val isEnabled = selectedScripts.contains(scriptName)
@@ -188,18 +247,32 @@ object LuaScriptsScreen : Screen {
         )
       },
       floatingActionButton = {
-        FloatingActionButton(
-          onClick = { backStack.navigateTo(LuaScriptEditorScreen(scriptName = null)) },
-          containerColor = MaterialTheme.colorScheme.primary,
-        ) {
-          Icon(
-            imageVector = Icons.RoundedFilled.Add,
-            contentDescription =
-              androidx.compose.ui.res.stringResource(
-                com.quantummpv.app.R.string.ui_create_new_script,
-              ),
-            tint = MaterialTheme.colorScheme.onPrimary,
-          )
+        Row {
+          FloatingActionButton(
+            onClick = { importScriptLauncher.launch(arrayOf("text/plain", "application/octet-stream")) },
+            containerColor = MaterialTheme.colorScheme.secondary,
+          ) {
+            Icon(
+              imageVector = Icons.RoundedFilled.FileOpen,
+              contentDescription =
+                androidx.compose.ui.res
+                  .stringResource(com.quantummpv.app.R.string.ui_import_script),
+              tint = MaterialTheme.colorScheme.onSecondary,
+            )
+          }
+          Spacer(Modifier.width(12.dp))
+          FloatingActionButton(
+            onClick = { backStack.navigateTo(LuaScriptEditorScreen(scriptName = null)) },
+            containerColor = MaterialTheme.colorScheme.primary,
+          ) {
+            Icon(
+              imageVector = Icons.RoundedFilled.Add,
+              contentDescription =
+                androidx.compose.ui.res
+                  .stringResource(com.quantummpv.app.R.string.ui_create_new_script),
+              tint = MaterialTheme.colorScheme.onPrimary,
+            )
+          }
         }
       },
     ) { padding ->

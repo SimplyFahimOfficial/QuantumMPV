@@ -1907,6 +1907,8 @@
   <string name="ui_failed_to_open_output_stream">Failed to open output stream</string>
   <string name="ui_save_the_script_first_before_sharing">Save the script first before sharing</string>
   <string name="ui_create_new_script">Create new script</string>
+  <string name="ui_import_script">Import script</string>
+  <string name="toast_script_imported">Imported %1$s</string>
   <string name="ui_no_storage_location_configured">No storage location configured</string>
   <string name="ui_script_file_not_found">Script file not found</string>
   <string name="ui_search_models">Search models...</string>
