@@ -37,6 +37,7 @@ import org.libtorrent4j.SessionParams
 import org.libtorrent4j.SettingsPack
 import org.libtorrent4j.Sha1Hash
 import org.libtorrent4j.TorrentFlags
+import org.libtorrent4j.TorrentStatus
 import org.libtorrent4j.TorrentHandle
 import org.libtorrent4j.TorrentInfo
 import org.libtorrent4j.alerts.AddTorrentAlert
@@ -47,8 +48,11 @@ import org.libtorrent4j.swig.settings_pack
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
+import java.io.RandomAccessFile
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
@@ -64,6 +68,10 @@ class TorrentStreamingEngine(
     private const val MAX_TORRENT_FILES = 100_000
     private const val STATUS_INTERVAL_MS = 1_000L
     private const val DOWNLOAD_IDLE_TIMEOUT_MS = 120_000L
+    private const val PRIVATE_STAGING_DIR = "torrent_staging"
+    private const val STAGING_DATA_NAME = "data"
+    private const val STAGING_MANIFEST_NAME = "manifest.txt"
+    private const val STAGING_RECHECK_TIMEOUT_MS = 120_000L
 
     private val playableMimeTypes =
       mapOf(
@@ -329,6 +337,9 @@ class TorrentStreamingEngine(
       if (isCancelled()) throw streamError("Download cancelled.")
       // shortcut: a Cancel during the metadata exchange is seen once it ends (at most 90 s); interrupt it if users wait.
       val prepared = createPreparedSession(source, fileIndex, generation.get())
+      var stagedData: File? = null
+      var partialCache: File? = null
+      var published = false
       try {
         if (isCancelled()) throw streamError("Download cancelled.")
         if (!prepared.infoHash.equals(hash, ignoreCase = true)) throw streamError("Torrent metadata changed.")
@@ -336,7 +347,23 @@ class TorrentStreamingEngine(
           prepared.playableFiles.firstOrNull { it.index == fileIndex && it.size > 0 }
             ?: throw streamError("The selected torrent file is not playable.")
         val file = safeCacheFile(prepared.cacheDir, selected.path)
+        partialCache = file
         val handle = prepared.handle
+        val storageInfo = prepared.info.files()
+        val pieceLengthInfo = prepared.info.pieceLength().toLong()
+        val fileOffsetInfo = storageInfo.fileOffset(selected.index)
+        val firstPieceInfo = (fileOffsetInfo / pieceLengthInfo).toInt()
+        val lastPieceInfo = ((fileOffsetInfo + selected.size - 1L) / pieceLengthInfo).toInt()
+        stagedData =
+          prepareTorrentStaging(
+            prepared = prepared,
+            selected = selected,
+            offset = fileOffsetInfo,
+            pieceLength = pieceLengthInfo,
+            firstPiece = firstPieceInfo,
+            lastPiece = lastPieceInfo,
+            cacheFile = file,
+          )
         monitorTorrentErrors(prepared.session) { failure ->
           val storage = prepared.info.files()
           val pieceLength = prepared.info.pieceLength().toLong()
@@ -371,8 +398,10 @@ class TorrentStreamingEngine(
         // Native writes finish before the verified payload is copied out.
         prepared.session.stop()
         if (!file.isFile || file.length() != selected.size) throw streamError("The downloaded file is incomplete.")
+        val staged = stagedData ?: throw streamError("Private torrent staging is unavailable.")
+        val stagedTemp = File(staged.parentFile, "$STAGING_DATA_NAME.tmp")
         file.inputStream().use { input ->
-          java.io.FileOutputStream(destination).use { output ->
+          java.io.FileOutputStream(stagedTemp).use { output ->
             val buffer = ByteArray(128 * 1024)
             while (true) {
               currentCoroutineContext().ensureActive()
@@ -384,8 +413,28 @@ class TorrentStreamingEngine(
             }
           }
         }
+        if (!stagedTemp.renameTo(staged)) {
+          stagedTemp.delete()
+          throw streamError("Couldn't save the downloaded torrent file.")
+        }
+        when (TorrentStagingPolicy.publish(staged, destination, ownedBySameDownload = true)) {
+          PublishOutcome.PUBLISHED -> {
+            published = true
+            TorrentStagingPolicy.discardStaging(
+              File(appContext.filesDir, PRIVATE_STAGING_DIR),
+              TorrentStagingKey(prepared.infoHash.lowercase(Locale.US), selected.index),
+            )
+          }
+          PublishOutcome.CONFLICT_UNRELATED_FILE -> throw streamError("A file with this name already exists.")
+          PublishOutcome.FAILED -> throw streamError("Couldn't move the downloaded file into place.")
+        }
         selected.size
       } finally {
+        val staged = stagedData
+        val cache = partialCache
+        if (!published && staged != null && cache != null) {
+          runCatching { savePartialStaging(cache, staged) }
+        }
         cleanupPreparedSession(prepared)
       }
     }
@@ -855,6 +904,142 @@ class TorrentStreamingEngine(
       throw streamError("Torrent metadata contains an unsafe file path.")
     }
     safeCacheFile(cacheDir, path)
+  }
+
+  private fun readStagingManifest(file: File): TorrentStagingManifest? {
+    if (!file.isFile) return null
+    val lines = runCatching { file.readLines() }.getOrNull() ?: return null
+    val index = lines.getOrNull(1)?.toIntOrNull() ?: return null
+    val length = lines.getOrNull(2)?.toLongOrNull() ?: return null
+    return TorrentStagingManifest(
+      infoHash = lines.getOrNull(0).orEmpty(),
+      fileIndex = index,
+      totalLength = length,
+      mimeType = lines.getOrNull(3)?.takeIf { it.isNotBlank() },
+    )
+  }
+
+  private fun writeStagingManifest(
+    dir: File,
+    manifest: TorrentStagingManifest,
+  ) {
+    dir.mkdirs()
+    val text =
+      listOf(
+        manifest.infoHash,
+        manifest.fileIndex.toString(),
+        manifest.totalLength.toString(),
+        manifest.mimeType.orEmpty().replace('\n', ' '),
+      ).joinToString("\n")
+    File(dir, STAGING_MANIFEST_NAME).writeText(text)
+  }
+
+  /**
+   * Prepares the private, identity-keyed staging folder for one torrent file. Verified pieces already saved from
+   * an earlier attempt are copied into the fresh cache file so libtorrent's recheck keeps them and only fetches
+   * the missing or mismatched pieces.
+   */
+  private fun prepareTorrentStaging(
+    prepared: PreparedSession,
+    selected: TorrentFileItem,
+    offset: Long,
+    pieceLength: Long,
+    firstPiece: Int,
+    lastPiece: Int,
+    cacheFile: File,
+  ): File {
+    val root = File(appContext.filesDir, PRIVATE_STAGING_DIR)
+    val key = TorrentStagingKey(prepared.infoHash.lowercase(Locale.US), selected.index)
+    val dir = File(root, key.directoryName)
+    val dataFile = File(dir, STAGING_DATA_NAME)
+    val manifest =
+      TorrentStagingManifest(
+        key.infoHash,
+        key.fileIndex,
+        selected.size,
+        selected.mimeType.takeIf { it.isNotBlank() },
+      )
+    if (readStagingManifest(File(dir, STAGING_MANIFEST_NAME)) != manifest) {
+      TorrentStagingPolicy.discardStaging(root, key)
+      writeStagingManifest(dir, manifest)
+      return dataFile
+    }
+    if (!dataFile.isFile || dataFile.length() <= 0L || pieceLength <= 0L) return dataFile
+
+    val info = prepared.info
+    val fileEnd = offset + selected.size
+    val verified = mutableListOf<Pair<Long, ByteArray>>()
+    var mismatch = false
+    RandomAccessFile(dataFile, "r").use { input ->
+      for (piece in firstPiece..lastPiece) {
+        val pieceStart = piece * pieceLength
+        val pieceSize = info.pieceSize(piece)
+        if (pieceSize <= 0 || pieceStart < offset || pieceStart + pieceSize > fileEnd) continue
+        val localOffset = pieceStart - offset
+        if (localOffset + pieceSize > dataFile.length()) continue
+        val spec = TorrentPieceSpec(piece, localOffset, pieceSize, info.hashForPiece(piece).toHex())
+        val slice = ByteArray(pieceSize)
+        input.seek(localOffset)
+        input.readFully(slice)
+        when (TorrentStagingPolicy.verifyPiece(slice, slice.size, spec)) {
+          PieceStatus.VERIFIED -> verified += pieceStart to slice
+          PieceStatus.MISMATCH -> {
+            mismatch = true
+            break
+          }
+          PieceStatus.MISSING -> Unit
+        }
+      }
+    }
+    if (mismatch) {
+      TorrentStagingPolicy.discardStaging(root, key)
+      writeStagingManifest(dir, manifest)
+      return dataFile
+    }
+    if (verified.isEmpty()) return dataFile
+
+    val parent = cacheFile.parentFile
+    if (parent != null && !parent.exists() && !parent.mkdirs()) {
+      throw streamError("Couldn't prepare the torrent cache.")
+    }
+    RandomAccessFile(cacheFile, "rw").use { output ->
+      output.setLength(selected.size)
+      verified.forEach { (globalOffset, slice) ->
+        output.seek(globalOffset)
+        output.write(slice)
+      }
+    }
+    val handle = prepared.handle
+    handle.forceRecheck()
+    val deadline = SystemClock.elapsedRealtime() + STAGING_RECHECK_TIMEOUT_MS
+    while (handle.isValid && SystemClock.elapsedRealtime() < deadline) {
+      val state = handle.status().state()
+      if (state != TorrentStatus.State.CHECKING_FILES && state != TorrentStatus.State.CHECKING_RESUME_DATA) break
+      Thread.sleep(50)
+    }
+    return dataFile
+  }
+
+  /** Persists partial cache bytes into private staging so a later attempt can recheck and resume them. */
+  private fun savePartialStaging(
+    cacheFile: File,
+    stagedData: File,
+  ) {
+    if (!cacheFile.isFile || cacheFile.length() <= 0L) return
+    val parent = stagedData.parentFile ?: return
+    if (!parent.isDirectory && !parent.mkdirs()) return
+    val temp = File(parent, "$STAGING_DATA_NAME.partial")
+    cacheFile.inputStream().use { input ->
+      FileOutputStream(temp).use { output ->
+        val buffer = ByteArray(128 * 1024)
+        while (true) {
+          val read = input.read(buffer)
+          if (read < 0) break
+          output.write(buffer, 0, read)
+        }
+      }
+    }
+    if (!temp.renameTo(stagedData)) temp.delete()
   }
 
   private fun safeCacheFile(
