@@ -63,6 +63,8 @@ internal class GestureArbitrationPolicy(
   private val middleOnlyCenterTap: Boolean = true,
   /** Single taps on a side configured for single-tap action act at once rather than waiting. */
   private val immediateSideSingleTap: Boolean = false,
+  private val immediateLeftSingleTap: Boolean = false,
+  private val immediateRightSingleTap: Boolean = false,
 ) {
   private var lastTapTimeMs: Long = Long.MIN_VALUE
   private var lastTapX: Float = 0f
@@ -78,10 +80,17 @@ internal class GestureArbitrationPolicy(
       TapRegion.RIGHT -> rightGesture
     }
 
-  private fun waitsForDoubleTap(region: TapRegion): Boolean {
+  fun waitsForDoubleTap(region: TapRegion): Boolean {
     val action = gestureFor(region)
     return action != SingleActionGesture.None && !(region == TapRegion.CENTER && action == SingleActionGesture.Seek)
   }
+
+  fun isImmediateSideSingleTap(region: TapRegion): Boolean =
+    when (region) {
+      TapRegion.LEFT -> immediateSideSingleTap || immediateLeftSingleTap
+      TapRegion.RIGHT -> immediateSideSingleTap || immediateRightSingleTap
+      TapRegion.CENTER -> false
+    }
 
   /** Clear any pending sequence; long presses, multi-touch and panel opens call this. */
   fun cancel() {
@@ -131,7 +140,7 @@ internal class GestureArbitrationPolicy(
         TapDecision.SingleTap(region, configuredAction)
       }
     }
-    if (immediateSideSingleTap && region != TapRegion.CENTER && configuredAction != SingleActionGesture.None) {
+    if (isImmediateSideSingleTap(region) && configuredAction != SingleActionGesture.None) {
       cancel()
       return TapDecision.SingleTap(region, configuredAction)
     }
