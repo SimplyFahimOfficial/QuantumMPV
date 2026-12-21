@@ -81,6 +81,7 @@ import com.quantummpv.app.databinding.PlayerLayoutBinding
 import com.quantummpv.app.domain.anime4k.Anime4KManager
 import com.quantummpv.app.domain.network.NetworkPlaybackUri
 import com.quantummpv.app.domain.playbackstate.repository.PlaybackStateRepository
+import com.quantummpv.app.domain.player.TvScrubPolicy
 import com.quantummpv.app.domain.torrent.TorrentStreamException
 import com.quantummpv.app.domain.torrent.TorrentStreamRequest
 import com.quantummpv.app.domain.torrent.TorrentStreamResult
@@ -6841,16 +6842,17 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
         }
 
         if (isNoSheetOpen) {
-          when (keyCode) {
-            KeyEvent.KEYCODE_DPAD_RIGHT -> {
-              viewModel.handleRightDoubleTap()
-              return true
+          val scrubDirection =
+            when (keyCode) {
+              KeyEvent.KEYCODE_DPAD_RIGHT -> 1
+              KeyEvent.KEYCODE_DPAD_LEFT -> -1
+              else -> 0
             }
-
-            KeyEvent.KEYCODE_DPAD_LEFT -> {
-              viewModel.handleLeftDoubleTap()
-              return true
-            }
+          if (scrubDirection != 0) {
+            val scrubPolicy =
+              TvScrubPolicy(stepSeconds = playerPreferences.tvScrubStepSeconds.get())
+            viewModel.seekBy(scrubPolicy.stepDelta(scrubDirection, event?.repeatCount ?: 0))
+            return true
           }
         }
         return super.onKeyDown(keyCode, event)
