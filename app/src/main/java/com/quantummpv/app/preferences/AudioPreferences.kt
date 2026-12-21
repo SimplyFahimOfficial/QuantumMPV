@@ -13,6 +13,7 @@ import androidx.annotation.StringRes
 import com.quantummpv.app.R
 import com.quantummpv.app.preferences.preference.PreferenceStore
 import com.quantummpv.app.preferences.preference.getEnum
+import com.quantummpv.app.ui.player.controls.components.sheets.EqualizerPreset
 
 class AudioPreferences(
   preferenceStore: PreferenceStore,
@@ -30,6 +31,11 @@ class AudioPreferences(
     (if (MpvConfigOverridePolicy.isOwnedByMpvConf("audio-spdif")) AudioPassthrough.Off else audioPassthrough.get())
       .audioOutput(audioOutput.get())
   val volumeBoostCap = preferenceStore.getInt("audio_volume_boost_cap", 30)
+
+  val equalizerEnabled = preferenceStore.getBoolean("audio_equalizer_enabled", false)
+  val equalizerPreset = preferenceStore.getEnum("audio_equalizer_preset", EqualizerPreset.FLAT)
+  val equalizerBands = preferenceStore.getString("audio_equalizer_bands", "0,0,0,0,0")
+  val equalizerVolumeBoost = preferenceStore.getInt("audio_equalizer_volume_boost", 0)
 
   // Mix with other apps instead of taking audio focus (mpvRx fd7e000ff). Off by default.
   val ignoreAudioFocus = preferenceStore.getBoolean("ignore_audio_focus", false)
