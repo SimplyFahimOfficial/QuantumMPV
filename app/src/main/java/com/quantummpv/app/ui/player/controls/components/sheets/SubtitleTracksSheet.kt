@@ -580,39 +580,45 @@ fun SubtitleTrackRow(
     modifier =
       modifier
         .fillMaxWidth()
-        .tvFocusHighlight()
-        .clickable(onClick = onToggle)
         .padding(horizontal = MaterialTheme.spacing.medium, vertical = MaterialTheme.spacing.extraSmall),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.smaller),
   ) {
-    if (isTelevision) {
-      RadioButton(selected = isSelected, onClick = null)
-    } else {
-      Checkbox(checked = isSelected, onCheckedChange = { onToggle() })
-    }
-    Text(title, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.weight(1f))
+    // The toggle is its own focus target: a clickable parent would swallow D-pad focus before the
+    // translate and delete buttons beside it.
+    Row(
+      modifier = Modifier.weight(1f).tvFocusHighlight().clickable(onClick = onToggle),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.smaller),
+    ) {
+      if (isTelevision) {
+        RadioButton(selected = isSelected, onClick = null)
+      } else {
+        Checkbox(checked = isSelected, onCheckedChange = { onToggle() })
+      }
+      Text(title, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.weight(1f))
 
-    if (selectionIndicator != null) {
-      Surface(
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.primaryContainer,
-        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-      ) {
-        Text(
-          text = selectionIndicator,
-          style = MaterialTheme.typography.labelMedium,
-          fontWeight = FontWeight.Bold,
-          modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+      if (selectionIndicator != null) {
+        Surface(
+          shape = CircleShape,
+          color = MaterialTheme.colorScheme.primaryContainer,
+          contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        ) {
+          Text(
+            text = selectionIndicator,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+          )
+        }
+      }
+
+      if (isCurrentlyTranslating) {
+        androidx.compose.material3.CircularProgressIndicator(
+          modifier = Modifier.size(MaterialTheme.spacing.large),
+          strokeWidth = MaterialTheme.spacing.smaller,
         )
       }
-    }
-
-    if (isCurrentlyTranslating) {
-      androidx.compose.material3.CircularProgressIndicator(
-        modifier = Modifier.size(MaterialTheme.spacing.large),
-        strokeWidth = MaterialTheme.spacing.smaller,
-      )
     }
 
     if (isExternal) {
