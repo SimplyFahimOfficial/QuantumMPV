@@ -126,7 +126,13 @@ object DownloadsScreen : Screen {
     ) { padding ->
       LazyColumn(
         modifier = Modifier.fillMaxSize().padding(padding),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        contentPadding =
+          PaddingValues(
+            start = 16.dp,
+            top = 12.dp,
+            end = 16.dp,
+            bottom = 12.dp + com.quantummpv.app.ui.browser.NavigationBarState.miniPlayerClearance,
+          ),
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
         item(key = "location") {
