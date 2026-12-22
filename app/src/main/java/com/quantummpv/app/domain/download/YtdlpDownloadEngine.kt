@@ -21,6 +21,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -64,11 +65,26 @@ class YtdlpDownloadEngine(
   private val _jobs = MutableStateFlow<List<Job>>(emptyList())
   val jobs: StateFlow<List<Job>> = _jobs.asStateFlow()
   private val persistenceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+
+  // Strict FIFO: a plain launch per write can interleave at DAO suspension points, so a claim could
+  // run before the enqueue/retry/cancel write it depends on.
+  private val writes = Channel<suspend () -> Unit>(Channel.UNLIMITED)
   private val ready = CompletableDeferred<Unit>()
   private val deleteAfterExit: MutableSet<Int> = java.util.Collections.synchronizedSet(mutableSetOf())
 
   init {
     persistenceScope.launch {
+      for (write in writes) {
+        try {
+          write()
+        } catch (e: CancellationException) {
+          throw e
+        } catch (e: Exception) {
+          Log.e(TAG, "Failed to persist yt-dlp download state", e)
+        }
+      }
+    }
+    writes.trySend {
       runCatching {
         jobDao.requeueInterrupted()
         val restored = jobDao.getAll().map(::fromEntity)
@@ -78,6 +94,17 @@ class YtdlpDownloadEngine(
       }.onFailure { error -> Log.e(TAG, "Failed to restore yt-dlp download queue", error) }
       ready.complete(Unit)
     }
+  }
+
+  private fun persist(id: Int) {
+    currentJob(id)?.let { job -> writes.trySend { jobDao.upsert(toEntity(job)) } }
+  }
+
+  /** Suspends until every write queued so far has reached the DAO. */
+  private suspend fun flushWrites() {
+    val done = CompletableDeferred<Unit>()
+    writes.send { done.complete(Unit) }
+    done.await()
   }
 
   @Volatile
@@ -108,7 +135,7 @@ class YtdlpDownloadEngine(
       formatSelector = formatSelector,
     )
     _jobs.update { current -> current + job }
-    persistenceScope.launch { jobDao.upsert(toEntity(job)) }
+    writes.trySend { jobDao.upsert(toEntity(job)) }
     YtdlpDownloadService.start(context)
     return id
   }
@@ -130,7 +157,7 @@ class YtdlpDownloadEngine(
         if (job.id == id && job.state == JobState.QUEUED) job.copy(state = JobState.CANCELLED) else job
       }
     }
-    currentJob(id)?.let { job -> persistenceScope.launch { jobDao.upsert(toEntity(job)) } }
+    persist(id)
     if (activeJobId == id) {
       cancelRequested = true
       activeProcess?.destroyForcibly()
@@ -147,7 +174,7 @@ class YtdlpDownloadEngine(
         }
       }
     }
-    currentJob(id)?.let { job -> persistenceScope.launch { jobDao.upsert(toEntity(job)) } }
+    persist(id)
     YtdlpDownloadService.start(context)
   }
 
@@ -160,7 +187,7 @@ class YtdlpDownloadEngine(
       cleanupFiles(job)
     }
     _jobs.update { current -> current.filterNot { it.id == id } }
-    persistenceScope.launch { jobDao.delete(id) }
+    writes.trySend { jobDao.delete(id) }
   }
 
   fun hasQueuedWork(): Boolean = _jobs.value.any { it.state == JobState.QUEUED }
@@ -169,17 +196,60 @@ class YtdlpDownloadEngine(
   suspend fun drainQueue(onJobUpdate: (Job) -> Unit) {
     ready.await()
     while (true) {
-      val job = _jobs.value.firstOrNull { it.state == JobState.QUEUED } ?: return
-      if (jobDao.claimQueued(job.id) == 0) {
-        _jobs.update { current ->
-          current.map { if (it.id == job.id) it.copy(state = JobState.CANCELLED, detail = "") else it }
-        }
-        currentJob(job.id)?.let(onJobUpdate)
+      val id = _jobs.value.firstOrNull { it.state == JobState.QUEUED }?.id ?: return
+      // Publish ownership before the first suspension so cancel() and onTimeout() can reach this job.
+      cancelRequested = false
+      activeJobId = id
+      // Claim in memory first: a cancel that already landed wins over a stale DAO row.
+      if (!claimInMemory(id)) {
+        activeJobId = -1
         continue
       }
-      updateJob(job.id) { it.copy(state = JobState.RUNNING) }
-      currentJob(job.id)?.let(onJobUpdate)
-      runJob(job.id, onJobUpdate)
+      val claimed =
+        try {
+          flushWrites()
+          jobDao.claimQueued(id)
+        } catch (e: CancellationException) {
+          updateJob(id) { if (it.state == JobState.RUNNING) it.copy(state = JobState.QUEUED) else it }
+          activeJobId = -1
+          throw e
+        }
+      when {
+        claimed == 0 -> {
+          // Writes are flushed, so the row is truly gone or no longer queued, not merely unwritten.
+          activeJobId = -1
+          if (currentJob(id) != null) {
+            updateJob(id) { it.copy(state = JobState.CANCELLED, detail = "") }
+            currentJob(id)?.let(onJobUpdate)
+          }
+        }
+        timedOutJobId == id -> {
+          timedOutJobId = -1
+          activeJobId = -1
+          updateJob(id) { it.copy(state = JobState.FAILED, error = "Download timed out", detail = "") }
+          currentJob(id)?.let(onJobUpdate)
+          return
+        }
+        cancelRequested -> {
+          activeJobId = -1
+          cancelRequested = false
+          updateJob(id) { it.copy(state = JobState.CANCELLED, detail = "") }
+          currentJob(id)?.let(onJobUpdate)
+        }
+        else -> {
+          currentJob(id)?.let(onJobUpdate)
+          runJob(id, onJobUpdate)
+        }
+      }
+    }
+  }
+
+  private fun claimInMemory(id: Int): Boolean {
+    while (true) {
+      val current = _jobs.value
+      if (current.none { it.id == id && it.state == JobState.QUEUED }) return false
+      val next = current.map { if (it.id == id) it.copy(state = JobState.RUNNING) else it }
+      if (_jobs.compareAndSet(current, next)) return true
     }
   }
 
@@ -188,9 +258,6 @@ class YtdlpDownloadEngine(
     onJobUpdate: (Job) -> Unit,
   ) {
     val job = currentJob(id) ?: return
-    cancelRequested = false
-    if (timedOutJobId == id) timedOutJobId = -1
-    activeJobId = id
 
     val ready = YtdlpManager.ensureRuntimeInstalled(context)
     if (!ready) {
@@ -369,7 +436,7 @@ class YtdlpDownloadEngine(
     transform: (Job) -> Job,
   ) {
     _jobs.update { current -> current.map { if (it.id == id) transform(it) else it } }
-    currentJob(id)?.let { job -> persistenceScope.launch { jobDao.upsert(toEntity(job)) } }
+    persist(id)
   }
 
   private fun toEntity(job: Job): YtdlpDownloadJobEntity =
