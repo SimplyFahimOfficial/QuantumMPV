@@ -19,6 +19,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.lifecycleScope
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -32,6 +33,9 @@ import androidx.work.WorkerParameters
 import com.quantummpv.app.BuildConfig
 import com.quantummpv.app.R
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 
 object UpdateNotifications {
@@ -39,7 +43,6 @@ object UpdateNotifications {
   const val NOTIFICATION_ID = 7201
   const val ACTION_CANCEL = "com.quantummpv.app.action.UPDATE_CANCEL"
   const val ACTION_RETRY = "com.quantummpv.app.action.UPDATE_RETRY"
-  const val ACTION_INSTALL = "com.quantummpv.app.action.UPDATE_INSTALL"
 
   private fun ensureChannel(context: Context) {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -61,6 +64,15 @@ object UpdateNotifications {
       context,
       0,
       Intent(context, UpdateActionReceiver::class.java).setAction(action),
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
+  /** Android 12+ blocks activities started from a notification's broadcast receiver, so Install opens an activity. */
+  private fun installActivity(context: Context): PendingIntent =
+    PendingIntent.getActivity(
+      context,
+      1,
+      Intent(context, UpdateInstallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
       PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 
@@ -92,7 +104,7 @@ object UpdateNotifications {
 
   fun notifyReady(context: Context, release: Release) {
     ensureChannel(context)
-    val install = action(context, ACTION_INSTALL)
+    val install = installActivity(context)
     val notification =
       NotificationCompat.Builder(context, CHANNEL_ID)
         .setSmallIcon(android.R.drawable.stat_sys_download_done)
@@ -211,9 +223,6 @@ class UpdateDownloadWorker(
       if (preflight is UpdatePreflightResult.Allowed) {
         store.update { it.copy(tagName = release.tagName, status = DownloadStatus.READY, bytesDownloaded = it.totalBytes, error = null) }
         UpdateNotifications.notifyReady(context, release)
-        if (UpdateInstallPolicy.isAutoInstallEnabled(context)) {
-          UpdateActionReceiver.launchInstall(context)
-        }
         return Result.success()
       }
       manager.clearCache()
@@ -260,10 +269,9 @@ class UpdateDownloadWorker(
       return Result.failure()
     }
     store.update { it.copy(tagName = release.tagName, status = DownloadStatus.READY, bytesDownloaded = it.totalBytes, error = null) }
+    // A background worker may not start the installer (Android 10+), so the ready notification is the hand-off.
+    // With auto-install on, an open app starts it from UpdateViewModel as soon as the download is ready.
     UpdateNotifications.notifyReady(context, release)
-    if (UpdateInstallPolicy.isAutoInstallEnabled(context)) {
-      UpdateActionReceiver.launchInstall(context)
-    }
     return Result.success()
   }
 
@@ -307,43 +315,55 @@ class UpdateActionReceiver : BroadcastReceiver() {
         val release = UpdateDownloadStore.get(context).pendingRelease() ?: return
         UpdateScheduler.enqueueDownload(context, release)
       }
-      UpdateNotifications.ACTION_INSTALL -> launchInstall(context)
+    }
+  }
+}
+
+/**
+ * Opened by the ready notification. It re-checks the cached APK (hash, package, signer, version) and then
+ * hands it to the system installer, which always asks the user to confirm.
+ */
+class UpdateInstallActivity : androidx.activity.ComponentActivity() {
+  override fun onCreate(savedInstanceState: android.os.Bundle?) {
+    super.onCreate(savedInstanceState)
+    lifecycleScope.launch {
+      val handoff = withContext(Dispatchers.IO) { prepare(applicationContext) }
+      when (handoff) {
+        is InstallHandoff.LaunchInstaller -> start(handoff.intent)
+        is InstallHandoff.RequestInstallPermission -> start(handoff.intent)
+        is InstallHandoff.Refused -> UpdateNotifications.notifyInstallBlocked(applicationContext, handoff.reason)
+        null -> Unit
+      }
+      finish()
     }
   }
 
-  companion object {
-    fun launchInstall(context: Context) {
-      val store = UpdateDownloadStore.get(context)
-      val release = store.pendingRelease() ?: return
-      val manager = UpdateManager(context)
-      val apk = runCatching { kotlinx.coroutines.runBlocking { manager.getApkFile(release) } }.getOrNull()
-      if (apk == null) {
-        store.update { it.copy(status = DownloadStatus.FAILED, error = "missing_apk") }
-        UpdateNotifications.notifyFailure(context, context.getString(R.string.update_download_failed_title))
-        return
-      }
-      val preflight = runCatching { kotlinx.coroutines.runBlocking { manager.validateApkForInstall(release, apk) } }
-        .getOrDefault(UpdatePreflightResult.Rejected("preflight_failed"))
-      if (preflight is UpdatePreflightResult.Rejected) {
-        manager.clearCache()
-        store.update { it.copy(status = DownloadStatus.FAILED, error = preflight.reason) }
-        UpdateNotifications.notifyInstallBlocked(context, preflight.reason)
-        return
-      }
-      when (val handoff = UpdateInstallPolicy.planInstall(context, apk)) {
-        is InstallHandoff.LaunchInstaller -> startSafely(context, handoff.intent)
-        is InstallHandoff.RequestInstallPermission -> startSafely(context, handoff.intent)
-        is InstallHandoff.Refused -> UpdateNotifications.notifyInstallBlocked(context, handoff.reason)
-      }
+  private fun start(intent: Intent) {
+    try {
+      startActivity(intent)
+      UpdateNotifications.cancel(applicationContext)
+    } catch (error: Exception) {
+      UpdateNotifications.notifyInstallBlocked(applicationContext, error.message ?: "installer_unavailable")
     }
+  }
 
-    private fun startSafely(context: Context, intent: Intent) {
-      try {
-        context.startActivity(intent)
-        UpdateNotifications.cancel(context)
-      } catch (error: Exception) {
-        UpdateNotifications.notifyInstallBlocked(context, error.message ?: "installer_unavailable")
-      }
+  private suspend fun prepare(context: Context): InstallHandoff? {
+    val store = UpdateDownloadStore.get(context)
+    val release = store.pendingRelease() ?: return null
+    val manager = UpdateManager(context)
+    val apk = manager.getApkFile(release)
+    if (apk == null) {
+      store.update { it.copy(status = DownloadStatus.FAILED, error = "missing_apk") }
+      UpdateNotifications.notifyFailure(context, context.getString(R.string.update_download_failed_title))
+      return null
     }
+    val preflight = manager.validateApkForInstall(release, apk)
+    if (preflight is UpdatePreflightResult.Rejected) {
+      manager.clearCache()
+      store.update { it.copy(status = DownloadStatus.FAILED, error = preflight.reason) }
+      UpdateNotifications.notifyInstallBlocked(context, preflight.reason)
+      return null
+    }
+    return UpdateInstallPolicy.planInstall(context, apk)
   }
 }
