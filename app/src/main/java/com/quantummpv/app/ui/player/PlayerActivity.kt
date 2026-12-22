@@ -5166,19 +5166,7 @@ class PlayerActivity :
     }
   }
 
-  private fun jellyfinIdentityFromIntent(intent: Intent?): JellyfinResourceIdentity? {
-    if (!InternalPlayerLaunch.isInternal(intent)) return null
-    val serverId = intent?.getLongExtra(EXTRA_JELLYFIN_SERVER_ID, -1L) ?: -1L
-    val accountId = intent?.getStringExtra(EXTRA_JELLYFIN_ACCOUNT_ID).orEmpty()
-    val itemId = intent?.getStringExtra(EXTRA_JELLYFIN_ITEM_ID).orEmpty()
-    if (serverId <= 0L || accountId.isBlank() || itemId.isBlank()) return null
-    return JellyfinResourceIdentity(
-      serverId = serverId,
-      accountId = accountId,
-      itemId = itemId,
-      editionId = intent?.getStringExtra(EXTRA_JELLYFIN_EDITION_ID),
-    )
-  }
+  private fun jellyfinIdentityFromIntent(intent: Intent?): JellyfinResourceIdentity? = jellyfinIdentityFromLaunch(intent)
 
   private fun capturePlaybackStateSnapshot(mediaTitle: String): PlaybackStateSnapshot? {
     // Use the save-specific identifier so a save fired mid-transition (when mediaIdentifier
@@ -6032,6 +6020,8 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
                 callerSuppliedHeaders = requestedCallerHeaders,
                 networkSource = networkSource,
                 torrentFileIndex = torrentResult?.selectedFile?.index,
+                // Standalone launches have no pre-built queue item; without this the reporter is never created.
+                jellyfinIdentity = jellyfinIdentityFromIntent(sourceIntent),
               )
           val cookieSource =
             sequenceOf(resolvedPlayableUri, resolvedOriginalUri)

@@ -9,6 +9,7 @@
 
 package com.quantummpv.app.ui.player
 
+import android.content.Intent
 import android.net.Uri
 import com.quantummpv.app.domain.jellyfin.JellyfinResourceIdentity
 import com.quantummpv.app.utils.media.HttpUtils
@@ -477,4 +478,19 @@ object PlaybackIdentity {
       ).normalize().toString()
     }.getOrDefault(raw.trim())
   }
+}
+
+/** Reads the trusted Jellyfin identity from an in-process launch; extras on foreign intents are ignored. */
+fun jellyfinIdentityFromLaunch(intent: Intent?): JellyfinResourceIdentity? {
+  if (!InternalPlayerLaunch.isInternal(intent)) return null
+  val serverId = intent?.getLongExtra(PlayerActivity.EXTRA_JELLYFIN_SERVER_ID, -1L) ?: -1L
+  val accountId = intent?.getStringExtra(PlayerActivity.EXTRA_JELLYFIN_ACCOUNT_ID).orEmpty()
+  val itemId = intent?.getStringExtra(PlayerActivity.EXTRA_JELLYFIN_ITEM_ID).orEmpty()
+  if (serverId <= 0L || accountId.isBlank() || itemId.isBlank()) return null
+  return JellyfinResourceIdentity(
+    serverId = serverId,
+    accountId = accountId,
+    itemId = itemId,
+    editionId = intent?.getStringExtra(PlayerActivity.EXTRA_JELLYFIN_EDITION_ID),
+  )
 }

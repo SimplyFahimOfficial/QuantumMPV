@@ -142,6 +142,7 @@ object MediaUtils {
     playlistDurationsSeconds: List<Int> = emptyList(),
     mediaIdentifier: String? = null,
     jellyfinIdentity: com.quantummpv.app.domain.jellyfin.JellyfinResourceIdentity? = null,
+    playlistJellyfinIdentities: List<com.quantummpv.app.domain.jellyfin.JellyfinResourceIdentity?> = emptyList(),
   ) {
     val uri =
       when (source) {
@@ -215,6 +216,7 @@ object MediaUtils {
             playlistDurationsSeconds = playlistDurationsSeconds,
             mediaIdentifier = mediaIdentifier,
             jellyfinIdentity = jellyfinIdentity,
+            playlistJellyfinIdentities = playlistJellyfinIdentities,
           )
           PlaybackPerformanceTrace.mark("OPEN_REQUEST", "source=${launchSource ?: "library"} kind=video")
           // Clip-reveals the player from the tapped thumbnail when one was just recorded.
@@ -309,6 +311,7 @@ object MediaUtils {
       playlistDurationsSeconds = playlistDurationsSeconds,
       mediaIdentifier = mediaIdentifier,
       jellyfinIdentity = jellyfinIdentity,
+      playlistJellyfinIdentities = playlistJellyfinIdentities,
     )
     PlaybackPerformanceTrace.mark("OPEN_REQUEST", "source=${launchSource ?: "direct"} kind=${uri.scheme ?: "path"}")
     startPlayer(context, intent)
@@ -374,6 +377,7 @@ object MediaUtils {
     playlistDurationsSeconds: List<Int> = emptyList(),
     mediaIdentifier: String? = null,
     jellyfinIdentity: com.quantummpv.app.domain.jellyfin.JellyfinResourceIdentity? = null,
+    playlistJellyfinIdentities: List<com.quantummpv.app.domain.jellyfin.JellyfinResourceIdentity?> = emptyList(),
   ) {
     mediaIdentifier?.takeIf { it.isNotBlank() }?.let { intent.putExtra("media_identifier", it) }
     jellyfinIdentity?.let { identity ->
@@ -400,7 +404,8 @@ object MediaUtils {
               playlistArtworkUrls.getOrNull(index)?.takeIf(String::isNotBlank)
                 ?: posterUrl?.takeIf { index == selectedIndex },
             durationSeconds = playlistDurationsSeconds.getOrNull(index)?.takeIf { it > 0 },
-            jellyfinIdentity = if (index == selectedIndex) jellyfinIdentity else null,
+            // Each queue item reports under its own identity so auto-advance never reuses the first item's.
+            jellyfinIdentity = playlistJellyfinIdentities.getOrNull(index) ?: jellyfinIdentity.takeIf { index == selectedIndex },
           )
         }
       val launchToken =
