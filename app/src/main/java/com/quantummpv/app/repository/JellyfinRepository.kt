@@ -440,19 +440,10 @@ class JellyfinRepository(
         item
       } else {
         val serverEpoch = JellyfinPendingOps.parseServerLastPlayedMillis(item.lastPlayedDate)
-        // A server read that carries a date also recovers a baseline our own replay could not read.
-        val known =
-          itemOps.map { op ->
-            if (!op.baselineUnknown || serverEpoch == null) {
-              op
-            } else {
-              pending.setBaseline(op.opKey, op.updatedAt, serverEpoch)
-              op.copy(serverBaseline = serverEpoch, baselineUnknown = false)
-            }
-          }
-        val stale = JellyfinPendingOps.staleOperations(known, serverEpoch)
+        // A list read may predate our replay, so it never records a baseline: only replay's fresh read under the item lock does.
+        val stale = JellyfinPendingOps.staleOperations(itemOps, serverEpoch)
         stale.forEach { pending.deleteIfUnchanged(it.opKey, it.updatedAt) }
-        JellyfinPendingOps.overlay(item, known - stale.toSet(), serverEpoch)
+        JellyfinPendingOps.overlay(item, itemOps - stale.toSet(), serverEpoch)
       }
     }
   }

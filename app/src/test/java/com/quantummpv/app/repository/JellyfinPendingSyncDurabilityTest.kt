@@ -348,18 +348,17 @@ class JellyfinPendingSyncDurabilityTest {
   }
 
   @Test
-  fun listReadRecoversAnUnknownBaselineWithoutDroppingTheLocalPosition() {
+  fun listReadNeverClearsAnUnknownBaselineBecauseItMayPredateTheReplay() {
     val progress = JellyfinPendingOps.pendingOp(identity, JellyfinPendingOperation.PROGRESS, positionTicks = 9_000L, updatedAt = 200L)
     runBlocking { db.jellyfinPendingOpDao().upsert(progress) }
     runBlocking { db.jellyfinPendingOpDao().markBaselineUnknown(progress.opKey, progress.updatedAt) }
-    fun item(date: String) = JellyfinItem(id = "item", name = "Item", type = "Movie", lastPlayedDate = date)
 
-    // The server date is newer than the op, yet may be our own replay: keep the local position and record it.
-    assertEquals(9_000L, runBlocking { repository().overlayLocalItem(server, item("2900-01-01T00:00:00Z")) }!!.playbackPositionTicks)
-    assertFalse(stored(progress.opKey)!!.baselineUnknown)
+    val item = JellyfinItem(id = "item", name = "Item", type = "Movie", lastPlayedDate = "2900-01-01T00:00:00Z")
+    assertEquals(9_000L, runBlocking { repository().overlayLocalItem(server, item) }!!.playbackPositionTicks)
 
-    runBlocking { repository().overlayLocalItem(server, item("2950-01-01T00:00:00Z")) }
-    assertNull("a later server edit now supersedes the queued position", stored(progress.opKey))
+    val kept = stored(progress.opKey)!!
+    assertTrue(kept.baselineUnknown)
+    assertNull(kept.serverBaseline)
   }
 
   @Test
@@ -379,6 +378,9 @@ class JellyfinPendingSyncDurabilityTest {
     assertEquals(0, runBlocking { repository().syncPending(server) })
     coVerify(exactly = 0) { client.reportPlaybackProgress(any(), any(), any(), any(), any()) }
     assertEquals("waiting is not a failed attempt", 0, stored(progressKey)!!.attempts)
+    // The blocked position is due in the table but must not set the wake time: the worker sleeps until the PLAYED retry.
+    assertTrue(stored(progressKey)!!.nextAttemptAt <= System.currentTimeMillis())
+    assertEquals(stored(playedKey)!!.nextAttemptAt, runBlocking { repository().nextPendingAttemptAt(server) })
 
     skipBackoff(playedKey)
     coEvery { client.markPlayed(any(), any(), any(), any()) } returns Result.success(Unit)

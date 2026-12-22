@@ -52,7 +52,14 @@ interface JellyfinPendingOpDao {
     updatedAt: Long,
   ): Int
 
-  @Query("SELECT MIN(nextAttemptAt) FROM jellyfin_pending_ops WHERE serverId = :serverId AND accountId = :accountId AND rejected = 0")
+  // A state op waiting behind an older one of its item is not due before that one, so it must not set the wake time.
+  @Query(
+    "SELECT MIN(o.nextAttemptAt) FROM jellyfin_pending_ops AS o WHERE o.serverId = :serverId AND o.accountId = :accountId " +
+      "AND o.rejected = 0 AND NOT (o.operation IN ('progress', 'played', 'unplayed') AND EXISTS (" +
+      "SELECT 1 FROM jellyfin_pending_ops AS b WHERE b.serverId = o.serverId AND b.accountId = o.accountId " +
+      "AND b.itemId = o.itemId AND b.opKey <> o.opKey AND b.rejected = 0 " +
+      "AND b.operation IN ('progress', 'played', 'unplayed') AND b.updatedAt < o.updatedAt))",
+  )
   suspend fun earliestAttempt(
     serverId: Long,
     accountId: String,
