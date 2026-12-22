@@ -57,7 +57,7 @@ object SnapshotLibraryPolicy {
       "jpg", "jpeg" -> "jpg"
       else -> "png"
     }
-    return "${safeTitle}_${stamp}_${width}x${height}.$ext"
+    return "${safeTitle}_${stamp}_${width}x$height.$ext"
   }
 
   /** Rapid captures at the same position produce one record; a later capture replaces the earlier one. */
