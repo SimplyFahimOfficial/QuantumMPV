@@ -135,14 +135,14 @@ import com.quantummpv.app.preferences.preference.plusAssign
 import com.quantummpv.app.ui.cast.rememberCastDevicesAvailable
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
+import com.quantummpv.app.ui.player.ChapterSeekPolicy
 import com.quantummpv.app.ui.player.ControlsAnimationStyle
 import com.quantummpv.app.ui.player.DeclaredPlaybackMediaKind
 import com.quantummpv.app.ui.player.Decoder.Companion.getDecoderFromValue
 import com.quantummpv.app.ui.player.LocalPlayerGlassRenderer
 import com.quantummpv.app.ui.player.Panels
-import com.quantummpv.app.ui.player.PlaybackPhase
-import com.quantummpv.app.ui.player.ChapterSeekPolicy
 import com.quantummpv.app.ui.player.PendingChapter
+import com.quantummpv.app.ui.player.PlaybackPhase
 import com.quantummpv.app.ui.player.PlaybackSession
 import com.quantummpv.app.ui.player.PlayerActivity
 import com.quantummpv.app.ui.player.PlayerUpdates
