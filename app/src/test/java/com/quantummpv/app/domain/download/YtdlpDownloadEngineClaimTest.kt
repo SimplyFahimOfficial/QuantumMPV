@@ -44,17 +44,26 @@ class YtdlpDownloadEngineClaimTest {
 
     override suspend fun getAll() = rows.values.sortedBy { it.id }
 
-    override suspend fun upsert(job: YtdlpDownloadJobEntity) {
-      delay(writeDelayMs)
-      rows[job.id] = job
+    /** Writes that started; with [inFlight] it lets a test tell "still writing" from "all writes landed". */
+    val started = java.util.concurrent.atomic.AtomicInteger()
+    val inFlight = java.util.concurrent.atomic.AtomicInteger()
+
+    private suspend fun slowWrite(block: () -> Unit) {
+      started.incrementAndGet()
+      inFlight.incrementAndGet()
+      try {
+        delay(writeDelayMs)
+        block()
+      } finally {
+        inFlight.decrementAndGet()
+      }
     }
+
+    override suspend fun upsert(job: YtdlpDownloadJobEntity) = slowWrite { rows[job.id] = job }
 
     override suspend fun update(job: YtdlpDownloadJobEntity) = upsert(job)
 
-    override suspend fun delete(id: Int) {
-      delay(writeDelayMs)
-      rows.remove(id)
-    }
+    override suspend fun delete(id: Int) = slowWrite { rows.remove(id) }
 
     override suspend fun claimQueued(
       id: Int,
@@ -103,9 +112,19 @@ class YtdlpDownloadEngineClaimTest {
     return seen
   }
 
-  /** Waits out the artificially delayed DAO writes. */
+  /** Waits until the delayed DAO writes have landed: no write running or starting for two write delays. */
   private fun settle() {
-    Thread.sleep(dao.writeDelayMs * 4)
+    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
+    var quietSince = System.nanoTime()
+    var seen = dao.started.get()
+    while (System.nanoTime() - quietSince < TimeUnit.MILLISECONDS.toNanos(dao.writeDelayMs * 2)) {
+      check(System.nanoTime() < deadline) { "DAO writes never settled" }
+      Thread.sleep(10)
+      if (dao.inFlight.get() > 0 || dao.started.get() != seen) {
+        seen = dao.started.get()
+        quietSince = System.nanoTime()
+      }
+    }
   }
 
   @Test
