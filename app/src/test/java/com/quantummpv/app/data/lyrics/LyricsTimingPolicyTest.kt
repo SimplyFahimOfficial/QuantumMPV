@@ -67,5 +67,4 @@ class LyricsTimingPolicyTest {
     assertNull(replaced[0].translation)
     assertEquals("World", replaced[1].text)
   }
-
 }
