@@ -245,4 +245,36 @@ class DownloadOwnershipTest {
       val found = manager.sidecarSubtitles(AppDownload(entity)).map { it.name }.toSet()
       assertEquals(setOf("Film.en.srt"), found)
     }
+
+  @Test
+  fun downloadSavedBeforeEditionsWereRecordedStaysPlayableButExactEditionWins() =
+    withDb { manager, dao ->
+      val dir = tmp.newFolder("jf")
+      File(dir, "legacy.mkv").writeText("legacy")
+      File(dir, "exact.mkv").writeText("exact")
+
+      fun row(name: String, edition: String?, item: String = "item") =
+        DownloadItemEntity(
+          url = "https://jf.example/$name",
+          dirPath = dir.absolutePath,
+          fileName = name,
+          status = AppDownloadStatus.SUCCESS.name,
+          source = DownloadSources.JELLYFIN,
+          jellyfinServerId = "5",
+          jellyfinAccountId = "acct",
+          jellyfinItemId = item,
+          jellyfinEditionId = edition,
+        )
+      dao.insert(row("legacy.mkv", null))
+      withTimeout(5_000) { while (manager.downloads.value.isEmpty()) kotlinx.coroutines.delay(10) }
+      val identity = com.quantummpv.app.domain.jellyfin.JellyfinResourceIdentity(5, "acct", "item", "ed1")
+
+      assertEquals("legacy.mkv", manager.playableForJellyfinItem(identity)?.entity?.fileName)
+      assertEquals(null, manager.playableForJellyfinItem(identity.copy(itemId = "other")))
+      assertEquals(null, manager.playableForJellyfinItem(identity.copy(accountId = "someone")))
+
+      dao.insert(row("exact.mkv", "ed1"))
+      withTimeout(5_000) { while (manager.downloads.value.size < 2) kotlinx.coroutines.delay(10) }
+      assertEquals("exact.mkv", manager.playableForJellyfinItem(identity)?.entity?.fileName)
+    }
 }

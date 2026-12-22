@@ -405,7 +405,8 @@ class AppDownloadManager(
     val resumable = saved != null && saved.canResume(entity.url, partialLength)
     if (!resumable && resumeFile.exists()) runCatching { resumeFile.delete() }
 
-    val requestBuilder = Request.Builder().url(entity.url).get()
+    // Byte-exact transfer: transparent gzip would hide Content-Length and make completeness unverifiable.
+    val requestBuilder = Request.Builder().url(entity.url).get().header("Accept-Encoding", "identity")
     resolveRequestHeaders(entity, entity.url).forEach { (key, value) -> requestBuilder.header(key, value) }
     if (resumable) {
       requestBuilder.header("Range", "bytes=$partialLength-")
@@ -461,7 +462,7 @@ class AppDownloadManager(
             // close-delimited body without Content-Length cannot prove it is complete.
             val verifiableEnd =
               contentLength < 0 &&
-                (response.header("Transfer-Encoding")?.contains("chunked", ignoreCase = true) == true ||
+                (response.header("Transfer-Encoding")?.trim().equals("chunked", ignoreCase = true) ||
                   response.protocol == okhttp3.Protocol.HTTP_2)
             if (contentLength <= 0 && !verifiableEnd) {
               discardPartial(partFile, resumeFile)
@@ -766,7 +767,13 @@ class AppDownloadManager(
                     temp.writeBytes(body)
                     if (key in cancelledSidecarKeys || !currentCoroutineContext().isActive) return@launch
                     finalizeWithoutReplacing(temp, target) { "Subtitle sidecar already exists" }
-                    recordOwnedSidecar(directory, videoFileName, target.name)
+                    try {
+                      recordOwnedSidecar(directory, videoFileName, target.name)
+                    } catch (error: Exception) {
+                      // Without an ownership record removal could never find it; it did not exist before this move.
+                      runCatching { target.delete() }
+                      throw error
+                    }
                   }
                 } finally {
                   if (temp.exists() && temp != target) runCatching { temp.delete() }
@@ -938,8 +945,13 @@ class AppDownloadManager(
   }
 
   /** Completed, still-on-disk download bound to the same server/account/item/edition identity. */
-  fun playableForJellyfinItem(identity: JellyfinResourceIdentity): AppDownload? =
-    downloads.value.firstOrNull { it.matchesJellyfinIdentity(identity) && it.isPlayable }
+  fun playableForJellyfinItem(identity: JellyfinResourceIdentity): AppDownload? {
+    val playable = downloads.value.filter { it.isPlayable }
+    // An exact edition wins. A file saved before editions were recorded has none; it still belongs to
+    // this server, account and item, so it stays playable instead of looking undownloaded after the upgrade.
+    return playable.firstOrNull { it.matchesJellyfinIdentity(identity) }
+      ?: playable.firstOrNull { it.matchesJellyfinIdentity(identity, allowUnrecordedEdition = true) }
+  }
 
   /** Any live or completed entry for a Jellyfin item identity, used to avoid duplicates. */
   fun entryForJellyfinItem(identity: JellyfinResourceIdentity): AppDownload? =
@@ -947,12 +959,16 @@ class AppDownloadManager(
       it.matchesJellyfinIdentity(identity) && (it.isActive || it.isPlayable)
     }
 
-  private fun AppDownload.matchesJellyfinIdentity(identity: JellyfinResourceIdentity): Boolean =
+  private fun AppDownload.matchesJellyfinIdentity(
+    identity: JellyfinResourceIdentity,
+    allowUnrecordedEdition: Boolean = false,
+  ): Boolean =
     entity.source == DownloadSources.JELLYFIN &&
       entity.jellyfinServerId == identity.serverId.toString() &&
       entity.jellyfinAccountId == identity.accountId.trim() &&
       entity.jellyfinItemId == identity.itemId.trim() &&
-      entity.jellyfinEditionId == identity.editionId?.trim()
+      (entity.jellyfinEditionId == identity.editionId?.trim() ||
+        (allowUnrecordedEdition && entity.jellyfinEditionId.isNullOrBlank()))
 
   private class CancelledDownloadException : IOException("Cancelled")
 

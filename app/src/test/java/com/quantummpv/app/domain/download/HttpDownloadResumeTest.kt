@@ -254,6 +254,52 @@ class HttpDownloadResumeTest {
     }
 
   @Test
+  fun downloadsAskForIdentityEncodingSoLengthStaysVerifiable() =
+    withDb { manager, dao ->
+      val dir = tmp.newFolder("identity")
+      TestHttpServer { _, out ->
+          respond(out, 200, mapOf("Content-Length" to "2"), "ok".toByteArray())
+        }
+        .use { server ->
+          val entity = insertQueued(dao, server.url, dir)
+          manager.runDownload(entity) {}
+          assertEquals("identity", server.requests.single().header("Accept-Encoding"))
+        }
+    }
+
+  @Test
+  fun transferEncodingThatIsNotExactlyChunkedIsNotTreatedAsVerifiable() =
+    withDb { manager, dao ->
+      val dir = tmp.newFolder("notchunked")
+      TestHttpServer { _, out ->
+          // OkHttp frames this by connection close, so an early close would look complete.
+          out.write("HTTP/1.1 200 OK\r\nTransfer-Encoding: notchunked\r\nConnection: close\r\n\r\nhello".toByteArray(Charsets.ISO_8859_1))
+          out.flush()
+        }
+        .use { server ->
+          val entity = insertQueued(dao, server.url, dir)
+          runCatching { manager.runDownload(entity) {} }
+          assertFalse(java.io.File(dir, "file.bin").exists())
+          assertEquals(AppDownloadStatus.FAILED.name, dao.findById(entity.id)?.status)
+        }
+    }
+
+  @Test
+  fun subtitleWithoutAnOwnershipRecordIsRolledBackInsteadOfLeftUntracked() =
+    withDb { manager, dao ->
+      val dir = tmp.newFolder("sidecar-rollback")
+      // A directory in place of the manifest makes recording ownership fail.
+      AppDownloadManager.sidecarManifestFile(dir, "Film.mkv").mkdirs()
+      TestHttpServer { _, out -> respond(out, 200, mapOf("Content-Length" to "5"), "1\nabc".toByteArray()) }
+        .use { server ->
+          manager.enqueueSubtitleSidecars(dir, "Film.mkv", listOf(com.quantummpv.app.utils.media.PlaybackSubtitleTrack(server.url + ".srt", "en", "en")))
+          awaitCondition { server.requests.isNotEmpty() }
+          kotlinx.coroutines.delay(500)
+          assertTrue(dir.listFiles().orEmpty().none { it.name.startsWith("Film.") && it.name.endsWith(".srt") })
+        }
+    }
+
+  @Test
   fun truncatedChunked200IsNeverPublished() =
     withDb { manager, dao ->
       val dir = tmp.newFolder("chunked-cut")
