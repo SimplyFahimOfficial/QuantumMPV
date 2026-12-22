@@ -12,7 +12,6 @@ package com.quantummpv.app.data.network.proxy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 
 /**
  * Bounded range cache keyed by stream source, version and byte range. Re-registering or

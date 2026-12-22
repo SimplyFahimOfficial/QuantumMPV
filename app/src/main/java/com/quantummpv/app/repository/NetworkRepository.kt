@@ -18,8 +18,8 @@ import com.quantummpv.app.data.network.credentials.NetworkCredentialStorageExcep
 import com.quantummpv.app.data.network.credentials.NetworkCredentialUnavailableException
 import com.quantummpv.app.database.dao.NetworkConnectionDao
 import com.quantummpv.app.domain.network.ConnectionSavePolicy
-import com.quantummpv.app.domain.network.ConnectionTombstonePolicy
 import com.quantummpv.app.domain.network.ConnectionStatus
+import com.quantummpv.app.domain.network.ConnectionTombstonePolicy
 import com.quantummpv.app.domain.network.DuplicateNetworkConnectionException
 import com.quantummpv.app.domain.network.NetworkConnection
 import com.quantummpv.app.domain.network.NetworkFile

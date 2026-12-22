@@ -1,6 +1,5 @@
 package com.quantummpv.app.data.network.client
 
-import java.io.IOException
 import org.apache.commons.net.ftp.FTPFile
 import org.apache.commons.net.ftp.FTPReply
 import org.junit.Assert.assertArrayEquals
@@ -9,6 +8,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
 
 class FtpListingTest {
   private class FakeSession(

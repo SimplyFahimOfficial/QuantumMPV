@@ -20,11 +20,11 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.quantummpv.app.data.jellyfin.JellyfinClient
 import com.quantummpv.app.database.entities.NetworkStreamEntryEntity
 import com.quantummpv.app.database.repository.NetworkStreamEntryRepository
+import com.quantummpv.app.domain.network.ConnectionSavePolicy
 import com.quantummpv.app.domain.network.ConnectionStatus
 import com.quantummpv.app.domain.network.NetworkConnection
 import com.quantummpv.app.domain.network.SftpHostKeyChallenge
 import com.quantummpv.app.domain.torrent.isTorrentSource
-import com.quantummpv.app.domain.network.ConnectionSavePolicy
 import com.quantummpv.app.domain.torrent.parseMagnet
 import com.quantummpv.app.preferences.NetworkBookmarkPreferences
 import com.quantummpv.app.repository.JellyfinRepository
