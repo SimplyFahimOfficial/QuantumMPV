@@ -29,4 +29,6 @@ data class JellyfinPendingOpEntity(
   val nextAttemptAt: Long = 0,
   /** Server permanently refused the op; kept, not replayed, until the user retries or discards it. */
   val rejected: Boolean = false,
+  /** Server lastPlayedDate right after one of our own replays touched this item; only a later one is foreign. */
+  val serverBaseline: Long? = null,
 )

@@ -131,7 +131,6 @@ object PlayerIntentSanitizer {
       "playlist_id",
       "torrent_preparation_id",
       "media_identifier",
-      "headers",
       "jellyfin_server_id",
       "jellyfin_account_id",
       "jellyfin_item_id",

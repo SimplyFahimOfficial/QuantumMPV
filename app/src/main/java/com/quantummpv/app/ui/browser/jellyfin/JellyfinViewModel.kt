@@ -55,6 +55,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.core.component.KoinComponent
@@ -184,14 +185,60 @@ class JellyfinViewModel(
   )
   val uiState: StateFlow<JellyfinUiState> = _uiState.asStateFlow()
 
+  private var replayJob: Job? = null
+  private var replayAccount: Pair<Long, String>? = null
+
   init {
     loadServers()
-    viewModelScope.launch {
+    val activeServerChanges =
       _uiState
         .map { it.activeServer }
         .distinctUntilChanged { a, b -> a?.id == b?.id && a?.userId == b?.userId }
-        .flatMapLatest { server -> server?.let(jellyfinRepository::observeRejectedPending) ?: flowOf(0) }
-        .collect { count -> _uiState.update { it.copy(rejectedPendingCount = count) } }
+    viewModelScope.launch {
+      var previous: Int? = null
+      activeServerChanges
+        .flatMapLatest { server ->
+          previous = null
+          server?.let(jellyfinRepository::observeRejectedPending) ?: flowOf(0)
+        }.collect { count ->
+          _uiState.update { it.copy(rejectedPendingCount = count) }
+          // A rejection or a retry changes which edits the overlay applies; items already on screen were built before.
+          if (previous != null && previous != count) refreshItemState()
+          previous = count
+        }
+    }
+    viewModelScope.launch {
+      activeServerChanges
+        .flatMapLatest { server -> server?.let(jellyfinRepository::observeWaitingPending) ?: flowOf(0) }
+        .collect { waiting -> if (waiting > 0) _uiState.value.activeServer?.let(::scheduleReplay) }
+    }
+  }
+
+  /** Replays due offline edits, then again when the next backoff expires, until nothing is waiting. */
+  private fun scheduleReplay(server: JellyfinServer) {
+    val account = server.id to server.userId.trim()
+    if (replayJob?.isActive == true) {
+      if (replayAccount == account) return
+      replayJob?.cancel()
+    }
+    replayAccount = account
+    replayJob =
+      viewModelScope.launch(Dispatchers.IO) {
+        while (isActive) {
+          runCatching { jellyfinRepository.syncPending(server) }
+          val next = jellyfinRepository.nextPendingAttemptAt(server) ?: return@launch
+          delay((next - System.currentTimeMillis()).coerceIn(REPLAY_MIN_DELAY_MS, REPLAY_MAX_DELAY_MS))
+        }
+      }
+  }
+
+  private suspend fun refreshItemState() {
+    val server = _uiState.value.activeServer ?: return
+    refreshSuspend()
+    _uiState.value.detailItem?.let { detail ->
+      jellyfinRepository.getItem(server, detail.id).getOrNull()?.let { fresh ->
+        _uiState.update { state -> if (state.detailItem?.id == fresh.id) state.copy(detailItem = fresh) else state }
+      }
     }
   }
 
@@ -282,9 +329,7 @@ class JellyfinViewModel(
     loadDashboardJob =
       viewModelScope.launch {
         _uiState.update { it.copy(isLoading = true, error = null) }
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-          runCatching { jellyfinRepository.syncPending(server) }
-        }
+        scheduleReplay(server)
 
         val libsDeferred = async { jellyfinRepository.getLibraries(server) }
         val resumeDeferred = async { jellyfinRepository.getResumeItems(server, limit = 16) }
@@ -1854,6 +1899,8 @@ class JellyfinViewModel(
       val externalSubs = subsDeferred.await()
 
       var playlistArtists: List<String> = emptyList()
+      // Tracks/episodes behind playlistUris, so each queue entry reports under its own identity.
+      var queueSource: List<JellyfinItem> = emptyList()
       val playlistData =
         if (isAudio) {
           val audioSource =
@@ -1891,6 +1938,7 @@ class JellyfinViewModel(
             }
 
           if (audioSource.isNotEmpty()) {
+            queueSource = audioSource
             val uris = ArrayList<Uri>(audioSource.size)
             val titles = ArrayList<String>(audioSource.size)
             val artworks = ArrayList<String>(audioSource.size)
@@ -1915,6 +1963,7 @@ class JellyfinViewModel(
             }
 
           if (episodesSource.size > 1) {
+            queueSource = episodesSource
             val uris = ArrayList<Uri>(episodesSource.size)
             val titles = ArrayList<String>(episodesSource.size)
             var targetIdx = 0
@@ -1971,6 +2020,8 @@ class JellyfinViewModel(
           isAudio = isAudio,
           mediaIdentifier = mediaIdentifier,
           jellyfinIdentity = identity,
+          playlistJellyfinIdentities =
+            queueSource.map { JellyfinResourceIdentity(server.id, server.userId, it.id, it.editionId) },
         )
       }
     }
@@ -2212,6 +2263,8 @@ class JellyfinViewModel(
   }
 
   companion object {
+    private const val REPLAY_MIN_DELAY_MS = 5_000L
+    private const val REPLAY_MAX_DELAY_MS = 300_000L
     fun isMusicLibrary(item: JellyfinItem): Boolean {
       val col = item.collectionType?.lowercase()?.trim() ?: ""
       val type = item.type.lowercase().trim()

@@ -137,6 +137,7 @@ class MediaServerCredentialRecoveryTest {
         updatedAt = 42L,
       )
     coEvery { pendingDao.getDueForAccount(5, "acct", any()) } returns listOf(op)
+    coEvery { pendingDao.getByKey(op.opKey) } returns op
     val repository = JellyfinRepository(dao, client, currentCipher, pendingDao)
 
     val synced = runBlocking { repository.syncPending(JellyfinServer(5, "Home", "https://jf.example", "acct", "me", "secret", 0L)) }
@@ -170,6 +171,7 @@ class MediaServerCredentialRecoveryTest {
         updatedAt = 1_000L,
       )
     coEvery { pendingDao.getDueForAccount(5, "acct", any()) } returns listOf(op)
+    coEvery { pendingDao.getByKey(op.opKey) } returns op
     val repository = JellyfinRepository(dao, client, currentCipher, pendingDao)
 
     val synced =
@@ -183,7 +185,7 @@ class MediaServerCredentialRecoveryTest {
   }
 
   @Test
-  fun lateOlderProgressFailureDoesNotOverwriteNewerQueuedProgress() {
+  fun newerProgressWaitsForTheOlderReportAndEndsAsTheQueuedValue() {
     val entity =
       JellyfinServerEntity(5, "Home", "https://jf.example", "acct", "me", currentCipher.encrypt("secret"))
     val dao = mockk<JellyfinServerDao>(relaxed = true)
@@ -191,14 +193,17 @@ class MediaServerCredentialRecoveryTest {
     val client = mockk<JellyfinClient>(relaxed = true)
     val olderStarted = CompletableDeferred<Unit>()
     val releaseOlder = CompletableDeferred<Unit>()
-    coEvery { client.reportPlaybackProgress(any(), any(), any(), eq(100L), any()) } coAnswers
+    val sent = java.util.concurrent.CopyOnWriteArrayList<Long>()
+    coEvery { client.reportPlaybackProgress(any(), any(), any(), any(), any()) } coAnswers
       {
-        olderStarted.complete(Unit)
-        releaseOlder.await()
+        val ticks = arg<Long>(3)
+        sent += ticks
+        if (ticks == 100L) {
+          olderStarted.complete(Unit)
+          releaseOlder.await()
+        }
         Result.failure(IOException("offline"))
       }
-    coEvery { client.reportPlaybackProgress(any(), any(), any(), eq(200L), any()) } returns
-      Result.failure(IOException("offline"))
     val pendingDao = mockk<JellyfinPendingOpDao>(relaxed = true)
     var stored: JellyfinPendingOpEntity? = null
     coEvery { pendingDao.getByKey(any()) } coAnswers { stored }
@@ -209,12 +214,14 @@ class MediaServerCredentialRecoveryTest {
     runBlocking {
       val older = launch(Dispatchers.Default) { repository.reportPlaybackProgress(identity, 100L) }
       olderStarted.await()
-      repository.reportPlaybackProgress(identity, 200L)
-      val newerQueued = stored!!
+      val newer = launch(Dispatchers.Default) { repository.reportPlaybackProgress(identity, 200L) }
+      kotlinx.coroutines.delay(150)
+      assertEquals("the newer report must not start while the older one is in flight", listOf(100L), sent.toList())
       releaseOlder.complete(Unit)
       older.join()
+      newer.join()
+      assertEquals(listOf(100L, 200L), sent.toList())
       assertEquals(200L, stored?.positionTicks)
-      assertEquals(newerQueued.updatedAt, stored?.updatedAt)
     }
   }
 

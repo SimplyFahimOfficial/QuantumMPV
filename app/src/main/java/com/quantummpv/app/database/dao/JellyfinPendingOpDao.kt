@@ -29,6 +29,35 @@ interface JellyfinPendingOpDao {
     now: Long,
   ): List<JellyfinPendingOpEntity>
 
+  @Query(
+    "SELECT * FROM jellyfin_pending_ops WHERE serverId = :serverId AND accountId = :accountId " +
+      "AND itemId = :itemId AND operation IN ('progress', 'played', 'unplayed')",
+  )
+  suspend fun getServerStateOpsForItem(
+    serverId: Long,
+    accountId: String,
+    itemId: String,
+  ): List<JellyfinPendingOpEntity>
+
+  @Query("UPDATE jellyfin_pending_ops SET serverBaseline = :baseline WHERE opKey = :opKey AND updatedAt = :updatedAt")
+  suspend fun setBaseline(
+    opKey: String,
+    updatedAt: Long,
+    baseline: Long,
+  ): Int
+
+  @Query("SELECT MIN(nextAttemptAt) FROM jellyfin_pending_ops WHERE serverId = :serverId AND accountId = :accountId AND rejected = 0")
+  suspend fun earliestAttempt(
+    serverId: Long,
+    accountId: String,
+  ): Long?
+
+  @Query("SELECT COUNT(*) FROM jellyfin_pending_ops WHERE serverId = :serverId AND accountId = :accountId AND rejected = 0")
+  fun observeWaitingCount(
+    serverId: Long,
+    accountId: String,
+  ): Flow<Int>
+
   @Query("SELECT COUNT(*) FROM jellyfin_pending_ops WHERE serverId = :serverId AND accountId = :accountId AND rejected = 1")
   fun observeRejectedCount(
     serverId: Long,

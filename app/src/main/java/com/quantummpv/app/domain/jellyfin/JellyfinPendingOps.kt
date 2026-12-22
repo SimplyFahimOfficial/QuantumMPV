@@ -49,6 +49,16 @@ object JellyfinPendingOps {
       updatedAt = updatedAt,
     )
 
+  /** A server edit newer than both the queued op and our own last replay on the item supersedes the op. */
+  fun supersededBy(
+    op: JellyfinPendingOpEntity,
+    serverLastPlayedEpochMillis: Long?,
+  ): Boolean =
+    serverLastPlayedEpochMillis != null &&
+      op.operation in SERVER_PROGRESS_OPERATIONS &&
+      serverLastPlayedEpochMillis > op.updatedAt &&
+      (op.serverBaseline == null || serverLastPlayedEpochMillis > op.serverBaseline)
+
   /** Exponential retry delay (30 s doubling to a 1 h cap) so a long outage never exhausts an op. */
   fun backoffMillis(attempts: Int): Long = (30_000L shl attempts.coerceIn(0, 7)).coerceAtMost(3_600_000L)
 
@@ -67,12 +77,7 @@ object JellyfinPendingOps {
   ): JellyfinItem? {
     var result: JellyfinItem = item
     for (op in ops.sortedBy { it.updatedAt }) {
-      if (serverLastPlayedEpochMillis != null &&
-        op.operation in SERVER_PROGRESS_OPERATIONS &&
-        serverLastPlayedEpochMillis > op.updatedAt
-      ) {
-        continue
-      }
+      if (supersededBy(op, serverLastPlayedEpochMillis)) continue
       result =
         when (op.operation) {
           JellyfinPendingOperation.DELETE -> return null
@@ -92,10 +97,7 @@ object JellyfinPendingOps {
     ops: List<JellyfinPendingOpEntity>,
     serverLastPlayedEpochMillis: Long?,
   ): List<JellyfinPendingOpEntity> {
-    if (serverLastPlayedEpochMillis == null) return emptyList()
-    return ops.filter {
-      it.operation in SERVER_PROGRESS_OPERATIONS && serverLastPlayedEpochMillis > it.updatedAt
-    }
+    return ops.filter { supersededBy(it, serverLastPlayedEpochMillis) }
   }
 
   fun parseServerLastPlayedMillis(date: String?): Long? {

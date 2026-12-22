@@ -353,7 +353,7 @@ object MediaUtils {
     }.getOrNull()
   }
 
-  private fun applyPlaybackExtras(
+  internal fun applyPlaybackExtras(
     intent: Intent,
     launchSource: String?,
     title: String?,
@@ -394,8 +394,11 @@ object MediaUtils {
       val selectedIndex = playlistIndex.coerceIn(playlist.indices)
       val queueItems =
         playlist.mapIndexed { index, uri ->
+          val queueIdentity = playlistJellyfinIdentities.getOrNull(index) ?: jellyfinIdentity.takeIf { index == selectedIndex }
           PlaybackItem.fromUri(
             uri = uri.toString(),
+            // Saved state of a Jellyfin entry is bound to server, account and item, not to its token-free URL.
+            stableId = queueIdentity?.let { PlaybackIdentity.forJellyfin(it.serverId, it.accountId, it.itemId, it.editionId) },
             title = playlistTitles.getOrNull(index),
             artist = playlistArtists.getOrNull(index),
             mimeType = if (isAudio) "audio/*" else "video/*",
@@ -405,7 +408,7 @@ object MediaUtils {
                 ?: posterUrl?.takeIf { index == selectedIndex },
             durationSeconds = playlistDurationsSeconds.getOrNull(index)?.takeIf { it > 0 },
             // Each queue item reports under its own identity so auto-advance never reuses the first item's.
-            jellyfinIdentity = playlistJellyfinIdentities.getOrNull(index) ?: jellyfinIdentity.takeIf { index == selectedIndex },
+            jellyfinIdentity = queueIdentity,
           )
         }
       val launchToken =

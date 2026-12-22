@@ -270,57 +270,110 @@ class JellyfinRepository(
     val ops = pending.getDueForAccount(server.id, server.userId.trim(), System.currentTimeMillis())
     var completed = 0
     val serverLastPlayed = mutableMapOf<String, Long?>()
-    for (op in ops) {
-      val identity = JellyfinPendingOps.identityOf(op)
-      val credential = resolveCredential(identity)
-      if (credential == null) {
-        recordPendingFailure(pending, op, IOException("Jellyfin credentials unavailable"))
-        continue
-      }
-      if (op.operation in SERVER_PROGRESS_OPERATIONS) {
-        // Server state is read once per item before this pass writes anything: replaying PLAYED stamps
-        // a fresh lastPlayedDate that would otherwise make the same item's queued PROGRESS look superseded.
-        val snapshotKey = "${identity.accountId}|${identity.itemId}"
-        if (snapshotKey !in serverLastPlayed) {
-          val fetched = client.getItem(credential.serverUrl, identity.accountId, identity.itemId, credential.token)
-          if (fetched.isFailure) {
-            recordPendingFailure(pending, op, fetched.exceptionOrNull())
-            continue
-          }
-          serverLastPlayed[snapshotKey] = JellyfinPendingOps.parseServerLastPlayedMillis(fetched.getOrNull()?.lastPlayedDate)
+    for (due in ops) {
+      // Replay and direct edits of one item exclude each other, and the op is re-read under the lock so
+      // a newer edit that replaced it is sent instead of the stale payload, and a removed one is skipped.
+      val done =
+        withItemLock(JellyfinPendingOps.identityOf(due)) {
+          val op = pending.getByKey(due.opKey)
+          if (op == null || op.rejected) false else replayLocked(pending, op, serverLastPlayed)
         }
-        val serverMillis = serverLastPlayed[snapshotKey]
-        if (serverMillis != null && serverMillis > op.updatedAt) {
-          pending.deleteIfUnchanged(op.opKey, op.updatedAt)
-          completed++
-          continue
-        }
-      }
-      val result: Result<Unit> =
-        when (op.operation) {
-          JellyfinPendingOperation.PROGRESS ->
-            client.reportPlaybackProgress(credential.serverUrl, credential.token, identity.itemId, op.positionTicks, op.isPaused)
-          JellyfinPendingOperation.PLAYED ->
-            client.markPlayed(credential.serverUrl, identity.accountId, identity.itemId, credential.token)
-          JellyfinPendingOperation.UNPLAYED ->
-            client.markUnplayed(credential.serverUrl, identity.accountId, identity.itemId, credential.token)
-          JellyfinPendingOperation.FAVORITE ->
-            client.toggleFavorite(credential.serverUrl, identity.accountId, identity.itemId, true, credential.token)
-          JellyfinPendingOperation.UNFAVORITE ->
-            client.toggleFavorite(credential.serverUrl, identity.accountId, identity.itemId, false, credential.token)
-          JellyfinPendingOperation.DELETE ->
-            client.deleteItem(credential.serverUrl, identity.itemId, credential.token)
-          else -> Result.success(Unit)
-        }
-      if (result.isSuccess) {
-        pending.deleteIfUnchanged(op.opKey, op.updatedAt)
-        completed++
-      } else {
-        recordPendingFailure(pending, op, result.exceptionOrNull())
-      }
+      if (done) completed++
     }
     return completed
   }
+
+  /** True when [op] reached the server or was superseded by newer server state. */
+  private suspend fun replayLocked(
+    pending: JellyfinPendingOpDao,
+    op: JellyfinPendingOpEntity,
+    serverLastPlayed: MutableMap<String, Long?>,
+  ): Boolean {
+    val identity = JellyfinPendingOps.identityOf(op)
+    val credential = resolveCredential(identity)
+    if (credential == null) {
+      recordPendingFailure(pending, op, IOException("Jellyfin credentials unavailable"))
+      return false
+    }
+    if (op.operation in SERVER_PROGRESS_OPERATIONS) {
+      // Server state is read once per item before this pass writes anything: replaying PLAYED stamps
+      // a fresh lastPlayedDate that would otherwise make the same item's queued PROGRESS look superseded.
+      val snapshotKey = "${identity.accountId}|${identity.itemId}"
+      if (snapshotKey !in serverLastPlayed) {
+        val fetched = client.getItem(credential.serverUrl, identity.accountId, identity.itemId, credential.token)
+        if (fetched.isFailure) {
+          recordPendingFailure(pending, op, fetched.exceptionOrNull())
+          return false
+        }
+        serverLastPlayed[snapshotKey] = JellyfinPendingOps.parseServerLastPlayedMillis(fetched.getOrNull()?.lastPlayedDate)
+      }
+      if (JellyfinPendingOps.supersededBy(op, serverLastPlayed[snapshotKey])) {
+        pending.deleteIfUnchanged(op.opKey, op.updatedAt)
+        return true
+      }
+    }
+    val result: Result<Unit> =
+      when (op.operation) {
+        JellyfinPendingOperation.PROGRESS ->
+          client.reportPlaybackProgress(credential.serverUrl, credential.token, identity.itemId, op.positionTicks, op.isPaused)
+        JellyfinPendingOperation.PLAYED ->
+          client.markPlayed(credential.serverUrl, identity.accountId, identity.itemId, credential.token)
+        JellyfinPendingOperation.UNPLAYED ->
+          client.markUnplayed(credential.serverUrl, identity.accountId, identity.itemId, credential.token)
+        JellyfinPendingOperation.FAVORITE ->
+          client.toggleFavorite(credential.serverUrl, identity.accountId, identity.itemId, true, credential.token)
+        JellyfinPendingOperation.UNFAVORITE ->
+          client.toggleFavorite(credential.serverUrl, identity.accountId, identity.itemId, false, credential.token)
+        JellyfinPendingOperation.DELETE ->
+          client.deleteItem(credential.serverUrl, identity.itemId, credential.token)
+        else -> Result.success(Unit)
+      }
+    if (result.isSuccess) {
+      pending.deleteIfUnchanged(op.opKey, op.updatedAt)
+      if (op.operation in SERVER_PROGRESS_OPERATIONS) recordOwnReplayBaseline(pending, op, identity, credential)
+      return true
+    }
+    recordPendingFailure(pending, op, result.exceptionOrNull())
+    return false
+  }
+
+  /**
+   * Our own replay moves the server's lastPlayedDate. Remember where it landed on this item's other queued
+   * state ops, so a failed later attempt cannot mistake our own write for a newer foreign edit.
+   */
+  private suspend fun recordOwnReplayBaseline(
+    pending: JellyfinPendingOpDao,
+    done: JellyfinPendingOpEntity,
+    identity: JellyfinResourceIdentity,
+    credential: JellyfinCredential,
+  ) {
+    val remaining =
+      pending.getServerStateOpsForItem(identity.serverId, identity.accountId, identity.itemId).filter { it.opKey != done.opKey }
+    if (remaining.isEmpty()) return
+    // Unreadable means unknown: never let a clock comparison drop the edit until a later pass reads it.
+    val baseline =
+      client
+        .getItem(credential.serverUrl, identity.accountId, identity.itemId, credential.token)
+        .getOrNull()
+        ?.let { JellyfinPendingOps.parseServerLastPlayedMillis(it.lastPlayedDate) }
+        ?: Long.MAX_VALUE
+    remaining.forEach { pending.setBaseline(it.opKey, it.updatedAt, baseline) }
+  }
+
+  /** When the next queued edit becomes due; null when nothing is waiting. */
+  suspend fun nextPendingAttemptAt(server: JellyfinServer): Long? =
+    pendingDao?.earliestAttempt(server.id, server.userId.trim())
+
+  // shortcut: one mutex per item for the process lifetime (a few bytes each), prune if item counts reach the millions.
+  private val itemLocks = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
+
+  private suspend fun <T> withItemLock(
+    identity: JellyfinResourceIdentity,
+    block: suspend () -> T,
+  ): T =
+    itemLocks
+      .getOrPut("${identity.serverId}|${identity.accountId.trim()}|${identity.itemId.trim()}") { Mutex() }
+      .withLock { block() }
 
   /**
    * Keeps the op durable: outages and server errors only back off; a definitive HTTP 4xx marks it
@@ -342,6 +395,9 @@ class JellyfinRepository(
 
   fun observeRejectedPending(server: JellyfinServer): Flow<Int> =
     pendingDao?.observeRejectedCount(server.id, server.userId.trim()) ?: flowOf(0)
+
+  fun observeWaitingPending(server: JellyfinServer): Flow<Int> =
+    pendingDao?.observeWaitingCount(server.id, server.userId.trim()) ?: flowOf(0)
 
   suspend fun retryRejectedPending(server: JellyfinServer): Int =
     pendingDao?.retryRejected(server.id, server.userId.trim()) ?: 0
@@ -385,18 +441,23 @@ class JellyfinRepository(
     identity: JellyfinResourceIdentity,
     operation: String,
     remote: suspend () -> Result<Unit>,
-  ): Result<Unit> {
-    val key = JellyfinPendingOps.operationKey(identity, operation)
-    val existing = pendingDao?.getByKey(key)
-    val result = remote()
-    if (result.isSuccess) {
-      if (existing != null) pendingDao?.deleteIfUnchanged(key, existing.updatedAt)
-      return result
-    }
-    val error = result.exceptionOrNull()
-    return if (isOfflineFailure(error)) {
+  ): Result<Unit> =
+    withItemLock(identity) {
+      val key = JellyfinPendingOps.operationKey(identity, operation)
+      val existing = pendingDao?.getByKey(key)
+      val result = remote()
+      if (result.isSuccess) {
+        if (existing != null) pendingDao?.deleteIfUnchanged(key, existing.updatedAt)
+        if (operation == JellyfinPendingOperation.PLAYED || operation == JellyfinPendingOperation.UNPLAYED) {
+          // A direct played/unplayed edit resets the position, so an older queued position must not replay over it.
+          val progressKey = JellyfinPendingOps.operationKey(identity, JellyfinPendingOperation.PROGRESS)
+          pendingDao?.getByKey(progressKey)?.let { pendingDao.deleteIfUnchanged(progressKey, it.updatedAt) }
+        }
+        return@withItemLock result
+      }
+      val error = result.exceptionOrNull()
       val pending = pendingDao
-      if (pending != null) {
+      if (isOfflineFailure(error) && pending != null) {
         pending.upsert(
           JellyfinPendingOps.pendingOp(
             identity = identity,
@@ -408,20 +469,17 @@ class JellyfinRepository(
       } else {
         result
       }
-    } else {
-      result
     }
-  }
 
   private suspend fun reportWithQueue(
     identity: JellyfinResourceIdentity,
     positionTicks: Long,
     isPaused: Boolean,
     remote: suspend (JellyfinCredential) -> Result<Unit>,
-  ): Result<Unit> {
+  ): Result<Unit> = withItemLock(identity) {
     val credential =
       resolveCredential(identity)
-        ?: return Result.failure(IOException("Jellyfin credentials unavailable"))
+        ?: return@withItemLock Result.failure(IOException("Jellyfin credentials unavailable"))
     val key = JellyfinPendingOps.operationKey(identity, JellyfinPendingOperation.PROGRESS)
     val existing = pendingDao?.getByKey(key)
     val reportedAt = maxOf(System.currentTimeMillis(), existing?.updatedAt?.plus(1) ?: 0L)
@@ -429,15 +487,15 @@ class JellyfinRepository(
     if (result.isSuccess) {
       progressWatermarks[key] = maxOf(progressWatermarks[key] ?: Long.MIN_VALUE, reportedAt)
       if (existing != null) pendingDao?.deleteIfUnchanged(key, existing.updatedAt)
-      return result
+      return@withItemLock result
     }
     val error = result.exceptionOrNull()
     if (isOfflineFailure(error)) {
-      if ((progressWatermarks[key] ?: Long.MIN_VALUE) > reportedAt) return result
+      if ((progressWatermarks[key] ?: Long.MIN_VALUE) > reportedAt) return@withItemLock result
       val pending = pendingDao
       if (pending != null) {
         val current = pending.getByKey(key)
-        if (current != null && current.updatedAt >= reportedAt) return result
+        if (current != null && current.updatedAt >= reportedAt) return@withItemLock result
         pending.upsert(
           JellyfinPendingOps.pendingOp(
             identity = identity,
@@ -447,10 +505,10 @@ class JellyfinRepository(
             updatedAt = maxOf(System.currentTimeMillis(), reportedAt, current?.updatedAt?.plus(1) ?: 0L),
           ),
         )
-        return Result.success(Unit)
+        return@withItemLock Result.success(Unit)
       }
     }
-    return result
+    return@withItemLock result
   }
 
   private fun isOfflineFailure(error: Throwable?): Boolean {

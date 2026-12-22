@@ -15,6 +15,7 @@ import com.quantummpv.app.domain.jellyfin.JellyfinServer
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -194,5 +195,113 @@ class JellyfinPendingSyncDurabilityTest {
     assertNotNull("another account's queue is never touched", stored(other.opKey))
     coVerify(exactly = 1) { client.toggleFavorite(any(), "acct", any(), any(), any()) }
     coVerify(exactly = 0) { client.toggleFavorite(any(), "other", any(), any(), any()) }
+  }
+
+  @Test
+  fun directEditWaitsForAnInFlightReplayOfTheSameItemAndLandsLast() {
+    queueFavorite()
+    val replayStarted = kotlinx.coroutines.CompletableDeferred<Unit>()
+    val releaseReplay = kotlinx.coroutines.CompletableDeferred<Unit>()
+    val sent = java.util.concurrent.CopyOnWriteArrayList<Boolean>()
+    coEvery { client.toggleFavorite(any(), any(), any(), any(), any()) } coAnswers {
+      val favorite = arg<Boolean>(3)
+      sent += favorite
+      if (favorite) {
+        replayStarted.complete(Unit)
+        releaseReplay.await()
+      }
+      Result.success(Unit)
+    }
+    val repository = repository()
+
+    runBlocking {
+      val replay = async(kotlinx.coroutines.Dispatchers.Default) { repository.syncPending(server) }
+      replayStarted.await()
+      val direct = async(kotlinx.coroutines.Dispatchers.Default) { repository.toggleFavorite(server, "item", false) }
+      kotlinx.coroutines.delay(150)
+      assertEquals("the direct edit must not overtake the in-flight replay", listOf(true), sent.toList())
+      releaseReplay.complete(Unit)
+      replay.await()
+      direct.await()
+    }
+
+    assertEquals(listOf(true, false), sent.toList())
+  }
+
+  @Test
+  fun replayAfterAReplacementSendsTheNewerPayloadNotTheStaleSnapshot() {
+    val other = JellyfinResourceIdentity(5, "acct", "other")
+    queueFavorite()
+    runBlocking {
+      db.jellyfinPendingOpDao().upsert(JellyfinPendingOps.pendingOp(other, JellyfinPendingOperation.FAVORITE, updatedAt = 200L))
+    }
+    val firstStarted = kotlinx.coroutines.CompletableDeferred<Unit>()
+    val releaseFirst = kotlinx.coroutines.CompletableDeferred<Unit>()
+    val sent = java.util.concurrent.CopyOnWriteArrayList<Pair<String, Boolean>>()
+    coEvery { client.toggleFavorite(any(), any(), any(), any(), any()) } coAnswers {
+      val itemId = arg<String>(2)
+      sent += itemId to arg<Boolean>(3)
+      if (itemId == "item") {
+        firstStarted.complete(Unit)
+        releaseFirst.await()
+      }
+      Result.success(Unit)
+    }
+
+    runBlocking {
+      val replay = async(kotlinx.coroutines.Dispatchers.Default) { repository().syncPending(server) }
+      firstStarted.await()
+      // The user un-favorites the second item while the pass is still busy with the first.
+      db.jellyfinPendingOpDao().upsert(JellyfinPendingOps.pendingOp(other, JellyfinPendingOperation.UNFAVORITE, updatedAt = 300L))
+      releaseFirst.complete(Unit)
+      replay.await()
+    }
+
+    assertEquals(listOf("item" to true, "other" to false), sent.toList())
+    assertNull(stored(JellyfinPendingOps.operationKey(other, JellyfinPendingOperation.UNFAVORITE)))
+  }
+
+  @Test
+  fun directPlayedEditDropsAnOlderQueuedPositionInsteadOfLettingItReplayOverIt() {
+    val progress = JellyfinPendingOps.pendingOp(identity, JellyfinPendingOperation.PROGRESS, positionTicks = 9_000L, updatedAt = 100L)
+    runBlocking { db.jellyfinPendingOpDao().upsert(progress) }
+    coEvery { client.markPlayed(any(), any(), any(), any()) } returns Result.success(Unit)
+
+    runBlocking { repository().markPlayed(server, JellyfinItem(id = "item", name = "Item", type = "Movie")) }
+
+    assertNull(stored(progress.opKey))
+  }
+
+  @Test
+  fun progressThatFailedAfterAReplayedPlayedIsNotDroppedByTheNextPass() {
+    val played = JellyfinPendingOps.pendingOp(identity, JellyfinPendingOperation.PLAYED, updatedAt = 100L)
+    val progress = JellyfinPendingOps.pendingOp(identity, JellyfinPendingOperation.PROGRESS, positionTicks = 9_000L, updatedAt = 200L)
+    runBlocking {
+      db.jellyfinPendingOpDao().upsert(played)
+      db.jellyfinPendingOpDao().upsert(progress)
+    }
+    var playedWritten = false
+    coEvery { client.getItem(any(), any(), any(), any()) } answers {
+      Result.success(JellyfinItem(id = "item", name = "Item", type = "Movie", lastPlayedDate = if (playedWritten) "2999-01-01T00:00:00Z" else null))
+    }
+    coEvery { client.markPlayed(any(), any(), any(), any()) } answers {
+      playedWritten = true
+      Result.success(Unit)
+    }
+    coEvery { client.reportPlaybackProgress(any(), any(), any(), any(), any()) } returns Result.failure(IOException("offline"))
+
+    assertEquals(1, runBlocking { repository().syncPending(server) })
+    assertNotNull("the failed progress stays queued", stored(progress.opKey))
+    skipBackoff(progress.opKey)
+
+    // Second pass, even after a restart: the server stamp is our own PLAYED write, not a foreign edit.
+    db.close()
+    db = openDb()
+    coEvery { client.reportPlaybackProgress(any(), any(), any(), any(), any()) } returns Result.success(Unit)
+    assertEquals(1, runBlocking { repository().syncPending(server) })
+
+    // one failed send, then one accepted send; the second pass must not drop it as superseded
+    coVerify(exactly = 2) { client.reportPlaybackProgress(any(), any(), "item", 9_000L, any()) }
+    assertNull(stored(progress.opKey))
   }
 }
