@@ -20,7 +20,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
-import androidx.fragment.app.FragmentActivity
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,7 +44,6 @@ import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -63,6 +61,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.quantummpv.app.R
 import com.quantummpv.app.database.repository.VideoMetadataCacheRepository
@@ -258,7 +257,7 @@ data object SecureFolderScreen : Screen {
 
     val resetScreenLockLauncher =
       rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == Activity.RESULT_OK && screenLockProven()) {
+        if (result.resultCode == Activity.RESULT_OK && SecureFolderResetProof.completeLegacy()) {
           viewModel.resetSecureFolder()
         } else {
           Toast.makeText(context, R.string.secure_folder_screen_lock_failed, Toast.LENGTH_SHORT).show()
@@ -271,14 +270,28 @@ data object SecureFolderScreen : Screen {
           BiometricManager.from(context)
             .canAuthenticate(BiometricManager.Authenticators.DEVICE_CREDENTIAL) == BiometricManager.BIOMETRIC_SUCCESS
         val activity = context.findActivity() as? FragmentActivity
-        if (!canConfirm || activity == null) {
+        // The cipher is the proof: the reset runs only if the keystore accepts it after the user confirmed the lock.
+        val cipher = if (canConfirm && activity != null) SecureFolderResetProof.newCipher() else null
+        if (cipher == null || activity == null) {
           Toast.makeText(context, R.string.secure_folder_reset_requires_screen_lock, Toast.LENGTH_SHORT).show()
         } else {
           val callback =
             object : BiometricPrompt.AuthenticationCallback() {
               override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                 super.onAuthenticationSucceeded(result)
-                viewModel.resetSecureFolder()
+                if (SecureFolderResetProof.complete(result.cryptoObject?.cipher)) {
+                  viewModel.resetSecureFolder()
+                } else {
+                  Toast.makeText(context, R.string.secure_folder_screen_lock_failed, Toast.LENGTH_SHORT).show()
+                }
+              }
+
+              override fun onAuthenticationError(
+                errorCode: Int,
+                errString: CharSequence,
+              ) {
+                super.onAuthenticationError(errorCode, errString)
+                SecureFolderResetProof.cancel(cipher)
               }
             }
           val prompt = BiometricPrompt(activity, ContextCompat.getMainExecutor(context), callback)
@@ -288,6 +301,7 @@ data object SecureFolderScreen : Screen {
               .setSubtitle(context.getString(R.string.secure_folder_reset_device_credential_subtitle))
               .setAllowedAuthenticators(BiometricManager.Authenticators.DEVICE_CREDENTIAL)
               .build(),
+            BiometricPrompt.CryptoObject(cipher),
           )
         }
       } else {
@@ -295,7 +309,7 @@ data object SecureFolderScreen : Screen {
         val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
         @Suppress("DEPRECATION")
         val intent =
-          if (keyguard?.isDeviceSecure == true && prepareScreenLockKey()) {
+          if (keyguard?.isDeviceSecure == true && SecureFolderResetProof.prepareLegacy()) {
             keyguard.createConfirmDeviceCredentialIntent(
               context.getString(R.string.secure_folder_reset_device_credential_title),
               context.getString(R.string.secure_folder_reset_device_credential_subtitle),
