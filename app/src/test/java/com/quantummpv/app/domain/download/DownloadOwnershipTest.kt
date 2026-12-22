@@ -270,6 +270,9 @@ class DownloadOwnershipTest {
       val identity = com.quantummpv.app.domain.jellyfin.JellyfinResourceIdentity(5, "acct", "item", "ed1")
 
       assertEquals("legacy.mkv", manager.playableForJellyfinItem(identity)?.entity?.fileName)
+      // The duplicate guard sees the legacy copy too, so a current edition id does not queue a second file.
+      assertEquals("legacy.mkv", manager.entryForJellyfinItem(identity)?.entity?.fileName)
+      assertEquals(null, manager.entryForJellyfinItem(identity.copy(itemId = "other")))
       assertEquals(null, manager.playableForJellyfinItem(identity.copy(itemId = "other")))
       assertEquals(null, manager.playableForJellyfinItem(identity.copy(accountId = "someone")))
 

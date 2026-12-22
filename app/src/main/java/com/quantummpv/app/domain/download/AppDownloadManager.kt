@@ -946,18 +946,20 @@ class AppDownloadManager(
 
   /** Completed, still-on-disk download bound to the same server/account/item/edition identity. */
   fun playableForJellyfinItem(identity: JellyfinResourceIdentity): AppDownload? {
-    val playable = downloads.value.filter { it.isPlayable }
     // An exact edition wins. A file saved before editions were recorded has none; it still belongs to
     // this server, account and item, so it stays playable instead of looking undownloaded after the upgrade.
-    return playable.firstOrNull { it.matchesJellyfinIdentity(identity) }
-      ?: playable.firstOrNull { it.matchesJellyfinIdentity(identity, allowUnrecordedEdition = true) }
+    // The identity test comes first so the disk check only touches this item's rows.
+    val candidates = downloads.value
+    return candidates.firstOrNull { it.matchesJellyfinIdentity(identity) && it.isPlayable }
+      ?: candidates.firstOrNull { it.matchesJellyfinIdentity(identity, allowUnrecordedEdition = true) && it.isPlayable }
   }
 
-  /** Any live or completed entry for a Jellyfin item identity, used to avoid duplicates. */
-  fun entryForJellyfinItem(identity: JellyfinResourceIdentity): AppDownload? =
-    downloads.value.firstOrNull {
-      it.matchesJellyfinIdentity(identity) && (it.isActive || it.isPlayable)
-    }
+  /** Any live or completed entry for a Jellyfin item identity, used to avoid duplicates; legacy files count like playback. */
+  fun entryForJellyfinItem(identity: JellyfinResourceIdentity): AppDownload? {
+    val candidates = downloads.value
+    return candidates.firstOrNull { it.matchesJellyfinIdentity(identity) && (it.isActive || it.isPlayable) }
+      ?: candidates.firstOrNull { it.matchesJellyfinIdentity(identity, allowUnrecordedEdition = true) && (it.isActive || it.isPlayable) }
+  }
 
   private fun AppDownload.matchesJellyfinIdentity(
     identity: JellyfinResourceIdentity,

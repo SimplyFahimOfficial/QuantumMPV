@@ -267,19 +267,26 @@ class JellyfinRepository(
 
   private suspend fun syncPendingLocked(server: JellyfinServer): Int {
     val pending = pendingDao ?: return 0
-    val ops = pending.getDueForAccount(server.id, server.userId.trim(), System.currentTimeMillis())
     var completed = 0
     val serverLastPlayed = mutableMapOf<String, Long?>()
-    for (due in ops) {
-      // Replay and direct edits of one item exclude each other, and the op is re-read under the lock so
-      // a newer edit that replaced it is sent instead of the stale payload, and a removed one is skipped.
-      val done =
-        withItemLock(JellyfinPendingOps.identityOf(due)) {
-          val op = pending.getByKey(due.opKey)
-          if (op == null || op.rejected) false else replayLocked(pending, op, serverLastPlayed)
-        }
-      if (done) completed++
-    }
+    do {
+      var replaced = false
+      for (due in pending.getDueForAccount(server.id, server.userId.trim(), System.currentTimeMillis())) {
+        // Replay and direct edits of one item exclude each other, and the op is re-read under the lock so
+        // a removed one is skipped. A replaced op moved in time, so its old slot is wrong: it is replayed
+        // from a fresh due list, after the ops that are now older than it.
+        val done =
+          withItemLock(JellyfinPendingOps.identityOf(due)) {
+            val op = pending.getByKey(due.opKey)
+            when {
+              op == null || op.rejected -> false
+              op.updatedAt != due.updatedAt -> false.also { replaced = true }
+              else -> replayLocked(pending, op, serverLastPlayed)
+            }
+          }
+        if (done) completed++
+      }
+    } while (replaced)
     return completed
   }
 
@@ -296,10 +303,17 @@ class JellyfinRepository(
       return false
     }
     if (op.operation in SERVER_PROGRESS_OPERATIONS) {
+      // An older played/position edit of this item that is still waiting (backoff) must reach the server first.
+      val blocked =
+        pending
+          .getServerStateOpsForItem(identity.serverId, identity.accountId, identity.itemId)
+          .any { it.opKey != op.opKey && !it.rejected && it.updatedAt < op.updatedAt }
+      if (blocked) return false
       // Server state is read once per item before this pass writes anything: replaying PLAYED stamps
       // a fresh lastPlayedDate that would otherwise make the same item's queued PROGRESS look superseded.
+      // An op whose baseline is unknown needs its own read taken after that write.
       val snapshotKey = "${identity.accountId}|${identity.itemId}"
-      if (snapshotKey !in serverLastPlayed) {
+      if (op.baselineUnknown || snapshotKey !in serverLastPlayed) {
         val fetched = client.getItem(credential.serverUrl, identity.accountId, identity.itemId, credential.token)
         if (fetched.isFailure) {
           recordPendingFailure(pending, op, fetched.exceptionOrNull())
@@ -307,6 +321,8 @@ class JellyfinRepository(
         }
         serverLastPlayed[snapshotKey] = JellyfinPendingOps.parseServerLastPlayedMillis(fetched.getOrNull()?.lastPlayedDate)
       }
+      // The first successful read after our own replay is the baseline; later foreign edits are newer than it.
+      if (op.baselineUnknown) pending.setBaseline(op.opKey, op.updatedAt, serverLastPlayed[snapshotKey])
       if (JellyfinPendingOps.supersededBy(op, serverLastPlayed[snapshotKey])) {
         pending.deleteIfUnchanged(op.opKey, op.updatedAt)
         return true
@@ -350,14 +366,15 @@ class JellyfinRepository(
     val remaining =
       pending.getServerStateOpsForItem(identity.serverId, identity.accountId, identity.itemId).filter { it.opKey != done.opKey }
     if (remaining.isEmpty()) return
-    // Unreadable means unknown: never let a clock comparison drop the edit until a later pass reads it.
+    // Unreadable means unknown: keep that explicit so a later successful read can record the baseline.
     val baseline =
       client
         .getItem(credential.serverUrl, identity.accountId, identity.itemId, credential.token)
         .getOrNull()
         ?.let { JellyfinPendingOps.parseServerLastPlayedMillis(it.lastPlayedDate) }
-        ?: Long.MAX_VALUE
-    remaining.forEach { pending.setBaseline(it.opKey, it.updatedAt, baseline) }
+    remaining.forEach {
+      if (baseline != null) pending.setBaseline(it.opKey, it.updatedAt, baseline) else pending.markBaselineUnknown(it.opKey, it.updatedAt)
+    }
   }
 
   /** When the next queued edit becomes due; null when nothing is waiting. */
@@ -423,9 +440,19 @@ class JellyfinRepository(
         item
       } else {
         val serverEpoch = JellyfinPendingOps.parseServerLastPlayedMillis(item.lastPlayedDate)
-        val stale = JellyfinPendingOps.staleOperations(itemOps, serverEpoch)
+        // A server read that carries a date also recovers a baseline our own replay could not read.
+        val known =
+          itemOps.map { op ->
+            if (!op.baselineUnknown || serverEpoch == null) {
+              op
+            } else {
+              pending.setBaseline(op.opKey, op.updatedAt, serverEpoch)
+              op.copy(serverBaseline = serverEpoch, baselineUnknown = false)
+            }
+          }
+        val stale = JellyfinPendingOps.staleOperations(known, serverEpoch)
         stale.forEach { pending.deleteIfUnchanged(it.opKey, it.updatedAt) }
-        JellyfinPendingOps.overlay(item, itemOps - stale.toSet(), serverEpoch)
+        JellyfinPendingOps.overlay(item, known - stale.toSet(), serverEpoch)
       }
     }
   }
@@ -458,13 +485,13 @@ class JellyfinRepository(
       val error = result.exceptionOrNull()
       val pending = pendingDao
       if (isOfflineFailure(error) && pending != null) {
-        pending.upsert(
-          JellyfinPendingOps.pendingOp(
-            identity = identity,
-            operation = operation,
-            updatedAt = maxOf(System.currentTimeMillis(), existing?.updatedAt?.plus(1) ?: 0L),
-          ),
-        )
+        val queuedAt = maxOf(System.currentTimeMillis(), existing?.updatedAt?.plus(1) ?: 0L)
+        pending.upsert(JellyfinPendingOps.pendingOp(identity = identity, operation = operation, updatedAt = queuedAt))
+        if (operation == JellyfinPendingOperation.PLAYED || operation == JellyfinPendingOperation.UNPLAYED) {
+          // The reset replaces an older queued position; one reported after it stays and replays after it.
+          val progressKey = JellyfinPendingOps.operationKey(identity, JellyfinPendingOperation.PROGRESS)
+          pending.getByKey(progressKey)?.takeIf { it.updatedAt < queuedAt }?.let { pending.deleteIfUnchanged(progressKey, it.updatedAt) }
+        }
         Result.success(Unit)
       } else {
         result

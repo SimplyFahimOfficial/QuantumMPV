@@ -265,6 +265,9 @@ class YtdlpDownloadEngineClaimTest {
     assertEquals(YtdlpDownloadEngine.JobState.QUEUED, engine.jobs.value.single().state)
 
     // The signalled process finally exits; its result belongs to the old attempt.
+    // `started` is released before the engine registers the process, so wait for the worker to destroy it.
+    val destroyDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+    while (!processes[0].destroyed && System.nanoTime() < destroyDeadline) Thread.sleep(10)
     assertTrue(processes[0].destroyed)
     processes[0].exit(137)
 

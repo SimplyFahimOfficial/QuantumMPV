@@ -31,4 +31,6 @@ data class JellyfinPendingOpEntity(
   val rejected: Boolean = false,
   /** Server lastPlayedDate right after one of our own replays touched this item; only a later one is foreign. */
   val serverBaseline: Long? = null,
+  /** Our replay landed but the follow-up read failed, so [serverBaseline] is not known yet; the next successful read sets it. */
+  val baselineUnknown: Boolean = false,
 )

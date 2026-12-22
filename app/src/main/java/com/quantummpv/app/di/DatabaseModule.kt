@@ -1025,7 +1025,7 @@ val MIGRATION_27_28 =
           "`itemId` TEXT NOT NULL, `editionId` TEXT, `operation` TEXT NOT NULL, " +
           "`positionTicks` INTEGER NOT NULL, `isPaused` INTEGER NOT NULL, " +
           "`updatedAt` INTEGER NOT NULL, `attempts` INTEGER NOT NULL, `lastError` TEXT, " +
-          "`nextAttemptAt` INTEGER NOT NULL, `rejected` INTEGER NOT NULL, `serverBaseline` INTEGER, PRIMARY KEY(`opKey`))",
+          "`nextAttemptAt` INTEGER NOT NULL, `rejected` INTEGER NOT NULL, `serverBaseline` INTEGER, `baselineUnknown` INTEGER NOT NULL, PRIMARY KEY(`opKey`))",
       )
       db.execSQL(
         "CREATE INDEX IF NOT EXISTS `index_jellyfin_pending_ops_serverId_accountId` " +

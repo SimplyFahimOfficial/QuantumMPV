@@ -49,12 +49,17 @@ object JellyfinPendingOps {
       updatedAt = updatedAt,
     )
 
-  /** A server edit newer than both the queued op and our own last replay on the item supersedes the op. */
+  /**
+   * A server edit newer than both the queued op and our own last replay on the item supersedes the op.
+   * While our replay's landing time is unknown nothing can be told apart, so the op is never superseded
+   * until a successful read records the baseline.
+   */
   fun supersededBy(
     op: JellyfinPendingOpEntity,
     serverLastPlayedEpochMillis: Long?,
   ): Boolean =
-    serverLastPlayedEpochMillis != null &&
+    !op.baselineUnknown &&
+      serverLastPlayedEpochMillis != null &&
       op.operation in SERVER_PROGRESS_OPERATIONS &&
       serverLastPlayedEpochMillis > op.updatedAt &&
       (op.serverBaseline == null || serverLastPlayedEpochMillis > op.serverBaseline)

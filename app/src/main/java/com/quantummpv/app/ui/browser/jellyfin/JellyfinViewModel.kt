@@ -45,6 +45,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -58,6 +59,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 
@@ -188,6 +190,9 @@ class JellyfinViewModel(
   private var replayJob: Job? = null
   private var replayAccount: Pair<Long, String>? = null
 
+  // Conflated wake-up: a notification that arrives while the worker is syncing or deciding to idle is kept, not lost.
+  private val replayWake = Channel<Unit>(Channel.CONFLATED)
+
   init {
     loadServers()
     val activeServerChanges =
@@ -214,11 +219,14 @@ class JellyfinViewModel(
     }
   }
 
-  /** Replays due offline edits, then again when the next backoff expires, until nothing is waiting. */
+  /** Replays due offline edits, again when the next backoff expires or new work is signalled, until the account changes. */
   private fun scheduleReplay(server: JellyfinServer) {
     val account = server.id to server.userId.trim()
     if (replayJob?.isActive == true) {
-      if (replayAccount == account) return
+      if (replayAccount == account) {
+        replayWake.trySend(Unit)
+        return
+      }
       replayJob?.cancel()
     }
     replayAccount = account
@@ -226,8 +234,12 @@ class JellyfinViewModel(
       viewModelScope.launch(Dispatchers.IO) {
         while (isActive) {
           runCatching { jellyfinRepository.syncPending(server) }
-          val next = jellyfinRepository.nextPendingAttemptAt(server) ?: return@launch
-          delay((next - System.currentTimeMillis()).coerceIn(REPLAY_MIN_DELAY_MS, REPLAY_MAX_DELAY_MS))
+          val next = jellyfinRepository.nextPendingAttemptAt(server)
+          if (next == null) {
+            replayWake.receive()
+          } else {
+            withTimeoutOrNull((next - System.currentTimeMillis()).coerceIn(REPLAY_MIN_DELAY_MS, REPLAY_MAX_DELAY_MS)) { replayWake.receive() }
+          }
         }
       }
   }
@@ -277,6 +289,9 @@ class JellyfinViewModel(
   }
 
   fun selectServer(server: JellyfinServer) {
+    // An in-flight detail load belongs to the previous account and must not land on the new one.
+    detailJob?.cancel()
+    seasonEpisodesJob?.cancel()
     _uiState.update {
       it.copy(
         activeServer = server,

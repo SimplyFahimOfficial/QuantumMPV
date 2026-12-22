@@ -39,11 +39,17 @@ interface JellyfinPendingOpDao {
     itemId: String,
   ): List<JellyfinPendingOpEntity>
 
-  @Query("UPDATE jellyfin_pending_ops SET serverBaseline = :baseline WHERE opKey = :opKey AND updatedAt = :updatedAt")
+  @Query("UPDATE jellyfin_pending_ops SET serverBaseline = :baseline, baselineUnknown = 0 WHERE opKey = :opKey AND updatedAt = :updatedAt")
   suspend fun setBaseline(
     opKey: String,
     updatedAt: Long,
-    baseline: Long,
+    baseline: Long?,
+  ): Int
+
+  @Query("UPDATE jellyfin_pending_ops SET serverBaseline = NULL, baselineUnknown = 1 WHERE opKey = :opKey AND updatedAt = :updatedAt")
+  suspend fun markBaselineUnknown(
+    opKey: String,
+    updatedAt: Long,
   ): Int
 
   @Query("SELECT MIN(nextAttemptAt) FROM jellyfin_pending_ops WHERE serverId = :serverId AND accountId = :accountId AND rejected = 0")
