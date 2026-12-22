@@ -41,6 +41,9 @@ import com.quantummpv.app.domain.autocrop.AutoCropAnalyzer
 import com.quantummpv.app.domain.autocrop.AutoCropEdges
 import com.quantummpv.app.domain.hdr.HdrToysManager
 import com.quantummpv.app.domain.network.NetworkPlaybackUri
+import com.quantummpv.app.domain.player.LiveSettingPolicy
+import com.quantummpv.app.domain.player.PlayerSettingKey
+import com.quantummpv.app.domain.player.SettingApplyPlan
 import com.quantummpv.app.domain.syncplay.SyncplayFile
 import com.quantummpv.app.domain.syncplay.SyncplayPlaybackState
 import com.quantummpv.app.domain.torrent.TorrentStreamingState
@@ -6621,6 +6624,30 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     if (_shuffleEnabled.value) {
       host.onQueueShuffleChanged(true)
     }
+  }
+
+  fun planPlayerSettingChange(key: PlayerSettingKey, newValue: String): SettingApplyPlan {
+    val current = key.property?.let { PlaybackSession.getPropertyString(it) }.orEmpty()
+    val owned = key.property?.takeIf { MpvConfigOverridePolicy.isOwnedByMpvConf(it) }
+    val hwdecIncompatible =
+      key == PlayerSettingKey.HWDEC &&
+        PlaybackSession.getPropertyString("hwdec-current") == Decoder.HWPlus.value &&
+        newValue != Decoder.HWPlus.value
+    return LiveSettingPolicy.plan(
+      key = key,
+      currentValue = current,
+      newValue = newValue,
+      userConfigOptions = owned?.let(::setOf).orEmpty(),
+      hwdecIncompatibleWithCurrentFile = hwdecIncompatible,
+    )
+  }
+
+  fun applyPlayerSetting(key: PlayerSettingKey, newValue: String): SettingApplyPlan {
+    val plan = planPlayerSettingChange(key, newValue)
+    if (plan is SettingApplyPlan.LiveUpdate) {
+      PlaybackSession.setPropertyString(plan.property, plan.value)
+    }
+    return plan
   }
 
   fun cycleRepeatMode() {

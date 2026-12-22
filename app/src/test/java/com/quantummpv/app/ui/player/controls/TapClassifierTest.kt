@@ -3,6 +3,7 @@ package com.quantummpv.app.ui.player.controls
 import com.quantummpv.app.ui.player.SingleActionGesture
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -98,5 +99,96 @@ class TapClassifierTest {
     assertEquals(0, TapClassifier.playlistSwipeDirection(dx = 9f, dy = -12f, slop = 10f))
     assertEquals(-1, TapClassifier.playlistSwipeDirection(dx = 0f, dy = 12f, slop = 10f))
     assertEquals(-1, TapClassifier.playlistSwipeDirection(dx = 20f, dy = -15f, slop = 10f))
+  }
+}
+
+class GestureArbitrationPolicyTest {
+  private fun policy(
+    repeat: Boolean = true,
+    immediateSide: Boolean = false,
+    seekDuration: Int = 10,
+  ) = GestureArbitrationPolicy(
+    seekDurationSeconds = seekDuration,
+    repeatOnRapidTaps = repeat,
+    immediateSideSingleTap = immediateSide,
+  )
+
+  @Test
+  fun firstTapWaitsAndTimesOutIntoASingleTap() {
+    val p = policy()
+    assertEquals(
+      TapDecision.WaitForSecondTap,
+      p.onTap(TapRegion.CENTER, 500f, 500f, 1000f, nowMs = 0L, slopPx = 40f, lockedControls = false),
+    )
+    assertFalse(p.shouldFirePendingSingleTap(100L))
+    assertTrue(p.shouldFirePendingSingleTap(300L))
+    val single = p.takePendingSingleTap()!!
+    assertEquals(TapRegion.CENTER, single.region)
+    assertEquals(com.quantummpv.app.ui.player.SingleActionGesture.PlayPause, single.action)
+    assertNull(p.takePendingSingleTap())
+  }
+
+  @Test
+  fun doubleTapSeeksAndRapidTapsAccumulateInRepeatMode() {
+    val p = policy(repeat = true)
+    p.onTap(TapRegion.RIGHT, 900f, 500f, 1000f, 0L, 40f, false)
+    val second = p.onTap(TapRegion.RIGHT, 905f, 500f, 1000f, 120L, 40f, false) as TapDecision.DoubleTapSeek
+    assertEquals(1, second.direction)
+    assertEquals(10, second.accumulatedSeconds)
+    assertFalse(second.continuing)
+    val third = p.onTap(TapRegion.RIGHT, 902f, 502f, 1000f, 400L, 40f, false) as TapDecision.DoubleTapSeek
+    assertEquals(20, third.accumulatedSeconds)
+    assertTrue(third.continuing)
+    val left = p.onTap(TapRegion.LEFT, 100f, 500f, 1000f, 500L, 40f, false) as TapDecision.SingleTap
+    // A tap in another region fires the pending region's tap first.
+    assertEquals(TapRegion.RIGHT, left.region)
+  }
+
+  @Test
+  fun freshPairModeStartsOverAfterEachDoubleTap() {
+    val p = policy(repeat = false)
+    p.onTap(TapRegion.LEFT, 100f, 500f, 1000f, 0L, 40f, false)
+    val second = p.onTap(TapRegion.LEFT, 105f, 500f, 1000f, 100L, 40f, false) as TapDecision.DoubleTapSeek
+    assertEquals(-10, second.accumulatedSeconds)
+    p.onDoubleTapFinished()
+    val next = p.onTap(TapRegion.LEFT, 105f, 500f, 1000f, 300L, 40f, false)
+    assertEquals(TapDecision.WaitForSecondTap, next)
+  }
+
+  @Test
+  fun longPressAndMultiTouchCancelPendingTaps() {
+    val p = policy()
+    p.onTap(TapRegion.CENTER, 500f, 500f, 1000f, 0L, 40f, false)
+    p.cancel()
+    assertNull(p.takePendingSingleTap())
+    assertFalse(p.shouldFirePendingSingleTap(1000L))
+  }
+
+  @Test
+  fun centerTapOutsideMiddleBandAndLockedControlsAreIgnored() {
+    val p = policy()
+    assertEquals(TapDecision.Ignore, p.onTap(TapRegion.CENTER, 500f, 50f, 1000f, 0L, 40f, false))
+    assertEquals(TapDecision.Ignore, p.onTap(TapRegion.CENTER, 500f, 500f, 1000f, 0L, 40f, true))
+    assertEquals(TapDecision.Ignore, p.onTap(TapRegion.LEFT, 100f, 500f, 1000f, 0L, 40f, true))
+  }
+
+  @Test
+  fun immediateSideSingleTapActsWithoutWaiting() {
+    val p = policy(immediateSide = true)
+    val decision = p.onTap(TapRegion.RIGHT, 900f, 500f, 1000f, 0L, 40f, false) as TapDecision.SingleTap
+    assertEquals(TapRegion.RIGHT, decision.region)
+    assertEquals(com.quantummpv.app.ui.player.SingleActionGesture.Seek, decision.action)
+  }
+
+  @Test
+  fun bufferedTargetsPreviewLocallyAndUnbufferedTargetsNeedRemoteSeek() {
+    assertEquals(SeekPreviewMode.LOCAL_PREVIEW, seekPreviewMode(listOf(0..30, 90..120), 100))
+    assertEquals(SeekPreviewMode.REMOTE_SEEK, seekPreviewMode(listOf(0..30, 90..120), 60))
+  }
+
+  @Test
+  fun feedbackLabelsKeepDirectionAndMinuteFormatting() {
+    assertEquals("+10", seekFeedbackLabel(10))
+    assertEquals("-1:05", seekFeedbackLabel(-65))
   }
 }

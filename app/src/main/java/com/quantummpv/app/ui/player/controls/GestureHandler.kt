@@ -266,6 +266,22 @@ fun GestureHandler(
   val leftDoubleTapAction by gesturePreferences.leftSingleActionGesture.collectAsState()
   val centerDoubleTapAction by gesturePreferences.centerSingleActionGesture.collectAsState()
   val rightDoubleTapAction by gesturePreferences.rightSingleActionGesture.collectAsState()
+  val gestureArbitrationPolicy =
+    remember(
+      leftDoubleTapAction,
+      centerDoubleTapAction,
+      rightDoubleTapAction,
+      useSingleTapForLeft,
+      useSingleTapForRight,
+    ) {
+      GestureArbitrationPolicy(
+        leftGesture = leftDoubleTapAction,
+        centerGesture = centerDoubleTapAction,
+        rightGesture = rightDoubleTapAction,
+        immediateLeftSingleTap = useSingleTapForLeft,
+        immediateRightSingleTap = useSingleTapForRight,
+      )
+    }
   val isSwipeSubtitlesInverted by gesturePreferences.swipeSubtitlesInvertDirection.collectAsState()
   var isDoubleTapSeeking by remember { mutableStateOf(false) }
   var lastSeekRegion by remember { mutableStateOf<String?>(null) }
@@ -403,20 +419,16 @@ fun GestureHandler(
     }
   }
 
+  fun String.toTapRegion(): TapRegion =
+    when (this) {
+      "left" -> TapRegion.LEFT
+      "right" -> TapRegion.RIGHT
+      else -> TapRegion.CENTER
+    }
+
   fun waitsForDoubleTap(region: String): Boolean =
     waitForDoubleTapEverywhere ||
-      TapClassifier.waitsForDoubleTap(
-        region =
-          when (region) {
-            "left" -> TapRegion.LEFT
-            "right" -> TapRegion.RIGHT
-            else -> TapRegion.CENTER
-          },
-        locked = areControlsLocked,
-        left = leftDoubleTapAction,
-        center = centerDoubleTapAction,
-        right = rightDoubleTapAction,
-      )
+      (!areControlsLocked && gestureArbitrationPolicy.waitsForDoubleTap(region.toTapRegion()))
 
   // Auto-reset tap count on timeout and execute single tap if no double tap detected
   LaunchedEffect(tapCount, longPressTriggeredDuringTouch) {
@@ -567,7 +579,7 @@ fun GestureHandler(
                   // (mpvRx f1896790). Controls are then toggled from the center.
                   // With a panel up and gestures in panels off, the tap only closes the panel, as any tap does.
                   val singleTapActs =
-                    ((region == "left" && useSingleTapForLeft) || (region == "right" && useSingleTapForRight)) &&
+                    gestureArbitrationPolicy.isImmediateSideSingleTap(region.toTapRegion()) &&
                       (!currentAnyPanelShown || currentAllowGesturesInPanels)
                   if ((isDoubleTap || singleTapActs) && !areControlsLocked) {
                     // Valid double-tap (or single-tap side) detected

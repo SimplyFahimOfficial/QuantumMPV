@@ -767,10 +767,10 @@ class PlayerActivity :
       }
     }
 
-    // Only auto-generate playlist from folder if playlist mode is enabled and no playlist_id
+    // Autoplay and visible navigation controls independently need a sibling queue.
     if (playlist.isEmpty() &&
       playlistId == null &&
-      playerPreferences.playlistMode.get() &&
+      playerPreferences.shouldBuildAutomaticQueue(isKnownAudioLaunch(intent)) &&
       !hasReusableSavedPlaybackSession
     ) {
       val path = parsePathFromIntent(intent)
@@ -4324,7 +4324,7 @@ class PlayerActivity :
       return
     }
 
-    if (playerPreferences.playlistMode.get() && (autoplay || repeatAll)) {
+    if (playerPreferences.shouldBuildAutomaticQueue(isAudio) && (autoplay || repeatAll)) {
       val path = parsePathFromIntent(intent)
       if (path != null) {
         isAdvancingAtEof = true
@@ -5784,8 +5784,8 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
       }
     }
 
-    // Auto-generate playlist from folder if playlist mode is enabled and no playlist_id
-    if (playlist.isEmpty() && playlistId == null && playerPreferences.playlistMode.get()) {
+    // Prepare autoplay independently of the next/previous button preference.
+    if (playlist.isEmpty() && playlistId == null && playerPreferences.shouldBuildAutomaticQueue(isKnownAudioLaunch(intent))) {
       val path = parsePathFromIntent(intent)
       if (path != null) {
         generatePlaylistFromFolder(path)
@@ -6606,13 +6606,7 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
       return
     }
     if (isCurrentMediaKnownAudio() || viewModel.isAudioOnly.value) {
-      val audioOrient =
-        when (audioPreferences.audioOrientation.get()) {
-          // USER follows Android's rotation lock; SENSOR ignored it (mpvRx 47720b192).
-          AudioPlayerOrientation.Auto -> ActivityInfo.SCREEN_ORIENTATION_USER
-          AudioPlayerOrientation.Portrait -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-          AudioPlayerOrientation.Landscape -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        }
+      val audioOrient = PlayerOrientationPolicy.audioOrientation(audioPreferences.audioOrientation.get())
       requestedOrientation = audioOrient
       return
     }
@@ -6707,15 +6701,7 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
     width: Int,
     height: Int,
     rotation: Int,
-  ): Int {
-    val normalizedRotation = ((rotation % 360) + 360) % 360
-    val swapsDimensions = normalizedRotation == 90 || normalizedRotation == 270
-    return if ((width > height) != swapsDimensions) {
-      ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-    } else {
-      ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-    }
-  }
+  ): Int = PlayerOrientationPolicy.videoOrientationFor(width, height, rotation)
 
   private fun applyVideoOrientation(
     width: Int,
