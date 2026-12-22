@@ -457,11 +457,17 @@ class AppDownloadManager(
           }
           code == 200 -> {
             val contentLength = response.body.contentLength()
-            if (contentLength <= 0) {
+            // Chunked and HTTP/2 bodies end on a protocol terminator, so a cut-off stream throws; a
+            // close-delimited body without Content-Length cannot prove it is complete.
+            val verifiableEnd =
+              contentLength < 0 &&
+                (response.header("Transfer-Encoding")?.contains("chunked", ignoreCase = true) == true ||
+                  response.protocol == okhttp3.Protocol.HTTP_2)
+            if (contentLength <= 0 && !verifiableEnd) {
               discardPartial(partFile, resumeFile)
               throw PermanentDownloadException("Response is missing a valid Content-Length")
             }
-            val total = contentLength
+            val total = if (verifiableEnd) UNKNOWN_LENGTH else contentLength
             val etag = HttpResumeValidation.strongEtag(response.header("ETag"))
             runCatching { resumeFile.delete() }
             try {
@@ -469,7 +475,8 @@ class AppDownloadManager(
             } catch (error: IOException) {
               throw IOException("Could not reset partial download", error)
             }
-            if (etag != null) {
+            // Resume needs a known total, so an unknown-length body is always restarted from zero.
+            if (etag != null && !verifiableEnd) {
               writeResumeMetadata(
                 resumeFile,
                 HttpResumeMetadata(etag, total, HttpResumeMetadata.hashUrl(entity.url), response.header("Last-Modified")),
@@ -588,10 +595,10 @@ class AppDownloadManager(
       }
     }
 
-    if (expectedBytes <= 0) {
+    if (expectedBytes == 0L || (expectedBytes < 0 && downloaded == startOffset)) {
       throw PermanentDownloadException("Response is missing a valid resource length")
     }
-    if (downloaded - startOffset != expectedBytes) {
+    if (expectedBytes > 0 && downloaded - startOffset != expectedBytes) {
       throw TransientDownloadException("Truncated response (${downloaded - startOffset} of $expectedBytes bytes)")
     }
     val finalFile = File(entity.dirPath, entity.fileName)
@@ -875,6 +882,11 @@ class AppDownloadManager(
     download: AppDownload,
     deleteFile: Boolean,
   ) {
+    // The Downloads screen cancels through remove(); close a blocked body read now, flag first so it reads as a cancel.
+    if (activeHttpId == download.entity.id) {
+      cancelledIds.add(download.entity.id)
+      activeHttpCall?.cancel()
+    }
     scope.launch {
       publicationMutex.withLock {
         val entity = dao.findById(download.entity.id) ?: download.entity
@@ -946,6 +958,7 @@ class AppDownloadManager(
 
   companion object {
     private const val TAG = "AppDownloadManager"
+    private const val UNKNOWN_LENGTH = -1L
     private const val PART_SUFFIX = ".part"
     private const val RESUME_SUFFIX = ".resume"
     private const val JOB_PREFIX = ".quantummpv-download-"

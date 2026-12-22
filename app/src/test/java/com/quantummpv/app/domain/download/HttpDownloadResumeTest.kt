@@ -232,6 +232,45 @@ class HttpDownloadResumeTest {
     }
 
   @Test
+  fun completeChunked200WithoutContentLengthIsPublishedWithItsCopiedSize() =
+    withDb { manager, dao ->
+      val dir = tmp.newFolder("chunked")
+      TestHttpServer { _, out ->
+          out.write(
+            ("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n" +
+              "5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n").toByteArray(Charsets.ISO_8859_1),
+          )
+          out.flush()
+        }
+        .use { server ->
+          val entity = insertQueued(dao, server.url, dir)
+          manager.runDownload(entity) {}
+          assertEquals("hello world", java.io.File(dir, "file.bin").readText())
+          val row = dao.findById(entity.id)!!
+          assertEquals(AppDownloadStatus.SUCCESS.name, row.status)
+          assertEquals(11L, row.totalBytes)
+          assertFalse("unknown length has nothing safe to resume", resumeFile(entity).exists())
+        }
+    }
+
+  @Test
+  fun truncatedChunked200IsNeverPublished() =
+    withDb { manager, dao ->
+      val dir = tmp.newFolder("chunked-cut")
+      TestHttpServer { _, out ->
+          // Announces 10 bytes but the stream ends after 5 without the terminating chunk.
+          out.write("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\na\r\nhello".toByteArray(Charsets.ISO_8859_1))
+          out.flush()
+        }
+        .use { server ->
+          val entity = insertQueued(dao, server.url, dir)
+          runCatching { manager.runDownload(entity) {} }
+          assertFalse(java.io.File(dir, "file.bin").exists())
+          assertEquals(AppDownloadStatus.FAILED.name, dao.findById(entity.id)?.status)
+        }
+    }
+
+  @Test
   fun valid206AppendsAfterValidatingEtagRangeAndLength() =
     withDb { manager, dao ->
       val dir = tmp.newFolder("resume")
@@ -469,6 +508,27 @@ class HttpDownloadResumeTest {
           awaitCondition { dao.findById(entity.id)?.status == AppDownloadStatus.CANCELLED.name }
           assertFalse(partialFile(entity).exists())
           assertFalse(resumeFile(entity).exists())
+        }
+    }
+
+  @Test
+  fun removingTheRunningRowClosesItsBlockedBodyRead() =
+    withDb { manager, dao ->
+      val dir = tmp.newFolder("remove-running")
+      TestHttpServer { _, out ->
+          respond(out, 200, mapOf("ETag" to "\"stall\"", "Content-Length" to "100000"), ByteArray(1024))
+          Thread.sleep(30_000)
+        }
+        .use { server ->
+          val entity = insertQueued(dao, server.url, dir)
+          coroutineScope {
+            val job = launch(Dispatchers.IO) { manager.runDownload(entity) {} }
+            awaitCondition { partialFile(entity).length() > 0 }
+            manager.remove(AppDownload(entity), deleteFile = true)
+            withTimeout(3_000) { job.join() }
+          }
+          awaitCondition { dao.findById(entity.id) == null }
+          assertFalse(java.io.File(dir, "file.bin").exists())
         }
     }
 
