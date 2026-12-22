@@ -51,18 +51,21 @@ object JellyfinPendingOps {
 
   /**
    * A server edit newer than both the queued op and our own last replay on the item supersedes the op.
-   * While our replay's landing time is unknown nothing can be told apart, so the op is never superseded
-   * until a successful read records the baseline.
+   * When that replay's landing was never read back, the baseline is unknown: a server date within
+   * [CLOCK_TOLERANCE_MS] of our replay is taken as our own stamp, a later one as another device's edit.
+   * shortcut: a server clock more than the tolerance ahead drops the queued position (never overwrites), widen if it shows up.
    */
   fun supersededBy(
     op: JellyfinPendingOpEntity,
     serverLastPlayedEpochMillis: Long?,
   ): Boolean =
-    !op.baselineUnknown &&
-      serverLastPlayedEpochMillis != null &&
+    serverLastPlayedEpochMillis != null &&
       op.operation in SERVER_PROGRESS_OPERATIONS &&
       serverLastPlayedEpochMillis > op.updatedAt &&
-      (op.serverBaseline == null || serverLastPlayedEpochMillis > op.serverBaseline)
+      when {
+        op.unknownBaselineSince != null -> serverLastPlayedEpochMillis > op.unknownBaselineSince + CLOCK_TOLERANCE_MS
+        else -> op.serverBaseline == null || serverLastPlayedEpochMillis > op.serverBaseline
+      }
 
   /** Exponential retry delay (30 s doubling to a 1 h cap) so a long outage never exhausts an op. */
   fun backoffMillis(attempts: Int): Long = (30_000L shl attempts.coerceIn(0, 7)).coerceAtMost(3_600_000L)
@@ -110,6 +113,8 @@ object JellyfinPendingOps {
     return runCatching { java.time.Instant.parse(date.trim()).toEpochMilli() }.getOrNull()
       ?: runCatching { java.time.OffsetDateTime.parse(date.trim()).toInstant().toEpochMilli() }.getOrNull()
   }
+
+  private const val CLOCK_TOLERANCE_MS = 60_000L
 
   private val SERVER_PROGRESS_OPERATIONS =
     setOf(

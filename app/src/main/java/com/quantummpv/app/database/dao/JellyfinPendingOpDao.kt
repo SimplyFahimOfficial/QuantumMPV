@@ -39,17 +39,18 @@ interface JellyfinPendingOpDao {
     itemId: String,
   ): List<JellyfinPendingOpEntity>
 
-  @Query("UPDATE jellyfin_pending_ops SET serverBaseline = :baseline, baselineUnknown = 0 WHERE opKey = :opKey AND updatedAt = :updatedAt")
+  @Query("UPDATE jellyfin_pending_ops SET serverBaseline = :baseline, unknownBaselineSince = NULL WHERE opKey = :opKey AND updatedAt = :updatedAt")
   suspend fun setBaseline(
     opKey: String,
     updatedAt: Long,
     baseline: Long?,
   ): Int
 
-  @Query("UPDATE jellyfin_pending_ops SET serverBaseline = NULL, baselineUnknown = 1 WHERE opKey = :opKey AND updatedAt = :updatedAt")
+  @Query("UPDATE jellyfin_pending_ops SET serverBaseline = NULL, unknownBaselineSince = :since WHERE opKey = :opKey AND updatedAt = :updatedAt")
   suspend fun markBaselineUnknown(
     opKey: String,
     updatedAt: Long,
+    since: Long,
   ): Int
 
   // A state op waiting behind an older one of its item is not due before that one, so it must not set the wake time.

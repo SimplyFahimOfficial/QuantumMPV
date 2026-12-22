@@ -317,55 +317,91 @@ class JellyfinPendingSyncDurabilityTest {
     return played.opKey to progress.opKey
   }
 
-  @Test
-  fun unreadableBaselineStaysUnknownAndALaterSuccessfulReadRestoresReconciliation() {
+  private fun iso(epochMillis: Long) = java.time.Instant.ofEpochMilli(epochMillis).toString()
+
+  /** PLAYED replays, its baseline read and the following PROGRESS send fail: the PROGRESS op is left with an unknown baseline. */
+  private fun leaveProgressWithUnknownBaseline(): String {
     val (_, progressKey) = queuePlayedThenProgress()
     var reads = 0
     // Only the snapshot read before the PLAYED write succeeds; the baseline read and the retry read fail.
     coEvery { client.getItem(any(), any(), any(), any()) } answers { if (++reads == 1) itemRead(null) else Result.failure(IOException("offline")) }
     coEvery { client.markPlayed(any(), any(), any(), any()) } returns Result.success(Unit)
     coEvery { client.reportPlaybackProgress(any(), any(), any(), any(), any()) } returns Result.failure(IOException("offline"))
-
     assertEquals(1, runBlocking { repository().syncPending(server) })
-    val unknown = stored(progressKey)!!
-    assertTrue(unknown.baselineUnknown)
-    assertNull("an unknown baseline is not a sentinel timestamp", unknown.serverBaseline)
-
-    // First successful read: it becomes the baseline (our own PLAYED write), so the position is still sent.
     skipBackoff(progressKey)
-    coEvery { client.getItem(any(), any(), any(), any()) } returns itemRead("2900-01-01T00:00:00Z")
+    return progressKey
+  }
+
+  @Test
+  fun unreadableBaselineIsRecordedAsWhenOurReplayLandedNotAsASentinelTimestamp() {
+    val before = System.currentTimeMillis()
+    val unknown = stored(leaveProgressWithUnknownBaseline())!!
+
+    assertTrue(unknown.baselineUnknown)
+    assertNull(unknown.serverBaseline)
+    assertTrue(unknown.unknownBaselineSince!! >= before)
+  }
+
+  @Test
+  fun ownStampAfterAnUnreadableBaselineStillSendsTheQueuedPositionAndBecomesTheBaseline() {
+    val progressKey = leaveProgressWithUnknownBaseline()
+    val ownStamp = System.currentTimeMillis() + 1_000L // the server clock runs a little ahead of this device
+    coEvery { client.getItem(any(), any(), any(), any()) } returns itemRead(iso(ownStamp))
+
     runBlocking { repository().syncPending(server) }
+
     val recovered = stored(progressKey)!!
     assertFalse(recovered.baselineUnknown)
-    assertEquals(java.time.Instant.parse("2900-01-01T00:00:00Z").toEpochMilli(), recovered.serverBaseline)
+    assertEquals(ownStamp, recovered.serverBaseline)
+    // The first pass never sent it (its read failed); this pass sent it once and the server was still offline.
+    coVerify(exactly = 1) { client.reportPlaybackProgress(any(), any(), "item", 9_000L, any()) }
 
-    // Another device plays the item later: reconciliation works again and the old position is dropped, not sent.
+    // Reconciliation is back: a later edit from another device now supersedes the queued position.
     skipBackoff(progressKey)
-    coEvery { client.getItem(any(), any(), any(), any()) } returns itemRead("2950-01-01T00:00:00Z")
+    coEvery { client.getItem(any(), any(), any(), any()) } returns itemRead(iso(ownStamp + 600_000L))
     assertEquals(1, runBlocking { repository().syncPending(server) })
     assertNull(stored(progressKey))
     coVerify(exactly = 1) { client.reportPlaybackProgress(any(), any(), "item", 9_000L, any()) }
   }
 
   @Test
-  fun listReadNeverClearsAnUnknownBaselineBecauseItMayPredateTheReplay() {
-    val progress = JellyfinPendingOps.pendingOp(identity, JellyfinPendingOperation.PROGRESS, positionTicks = 9_000L, updatedAt = 200L)
-    runBlocking { db.jellyfinPendingOpDao().upsert(progress) }
-    runBlocking { db.jellyfinPendingOpDao().markBaselineUnknown(progress.opKey, progress.updatedAt) }
+  fun newerRemoteProgressIsNotOverwrittenWhenTheBaselineWasUnknown() {
+    val progressKey = leaveProgressWithUnknownBaseline()
+    // Another device played the item long after our replay; the first successful read must not become the baseline.
+    coEvery { client.getItem(any(), any(), any(), any()) } returns itemRead(iso(System.currentTimeMillis() + 3_600_000L))
 
-    val item = JellyfinItem(id = "item", name = "Item", type = "Movie", lastPlayedDate = "2900-01-01T00:00:00Z")
-    assertEquals(9_000L, runBlocking { repository().overlayLocalItem(server, item) }!!.playbackPositionTicks)
+    assertEquals(1, runBlocking { repository().syncPending(server) })
 
-    val kept = stored(progress.opKey)!!
-    assertTrue(kept.baselineUnknown)
-    assertNull(kept.serverBaseline)
+    assertNull("the stale local position is dropped, not replayed", stored(progressKey))
+    coVerify(exactly = 0) { client.reportPlaybackProgress(any(), any(), "item", 9_000L, any()) }
   }
 
   @Test
-  fun supersededByNeverFiresWhileTheBaselineIsUnknown() {
+  fun listReadDropsASupersededPositionButNeverClearsAnUnknownBaseline() {
+    val progress = JellyfinPendingOps.pendingOp(identity, JellyfinPendingOperation.PROGRESS, positionTicks = 9_000L, updatedAt = 200L)
+    val since = System.currentTimeMillis()
+    runBlocking { db.jellyfinPendingOpDao().upsert(progress) }
+    runBlocking { db.jellyfinPendingOpDao().markBaselineUnknown(progress.opKey, progress.updatedAt, since) }
+    fun item(date: Long) = JellyfinItem(id = "item", name = "Item", type = "Movie", lastPlayedDate = iso(date))
+
+    // Our own stamp: the local position shows, and a list response (which may predate the replay) records nothing.
+    assertEquals(9_000L, runBlocking { repository().overlayLocalItem(server, item(since + 1_000L)) }!!.playbackPositionTicks)
+    assertTrue(stored(progress.opKey)!!.baselineUnknown)
+
+    // A date well after our replay cannot predate it, so it is another device's edit and the position is dropped.
+    assertNull(runBlocking { repository().overlayLocalItem(server, item(since + 3_600_000L)) }!!.playbackPositionTicks)
+    assertNull(stored(progress.opKey))
+  }
+
+  @Test
+  fun supersededByTellsOwnStampFromForeignEditWhileTheBaselineIsUnknown() {
     val op = JellyfinPendingOps.pendingOp(identity, JellyfinPendingOperation.PROGRESS, updatedAt = 100L)
     assertTrue(JellyfinPendingOps.supersededBy(op, 200L))
-    assertFalse(JellyfinPendingOps.supersededBy(op.copy(baselineUnknown = true), 200L))
+    val unknown = op.copy(unknownBaselineSince = 1_000_000L)
+    assertFalse("our own stamp", JellyfinPendingOps.supersededBy(unknown, 1_000_500L))
+    assertFalse("within clock tolerance", JellyfinPendingOps.supersededBy(unknown, 1_050_000L))
+    assertTrue("another device, well after our replay", JellyfinPendingOps.supersededBy(unknown, 1_200_000L))
+    assertFalse("older than the op itself", JellyfinPendingOps.supersededBy(unknown.copy(updatedAt = 2_000_000L), 1_900_000L))
   }
 
   @Test

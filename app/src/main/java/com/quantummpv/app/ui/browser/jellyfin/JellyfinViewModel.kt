@@ -158,6 +158,20 @@ data class JellyfinUiState(
     get() = activeServer != null && libraries.any { JellyfinViewModel.isMusicLibrary(it) }
 }
 
+/**
+ * Publishes [fresh] only if it still answers what is on screen: the server and account it was fetched for are
+ * active and the open detail is the requested item. Otherwise the state is returned unchanged.
+ */
+internal fun JellyfinUiState.withRefreshedDetail(
+  server: JellyfinServer,
+  requestedItemId: String,
+  fresh: JellyfinItem,
+): JellyfinUiState {
+  val active = activeServer
+  val stillActive = active != null && active.id == server.id && active.userId.trim() == server.userId.trim()
+  return if (stillActive && fresh.id == requestedItemId && detailItem?.id == requestedItemId) copy(detailItem = fresh) else this
+}
+
 class JellyfinViewModel(
   application: Application,
 ) : AndroidViewModel(application),
@@ -249,7 +263,7 @@ class JellyfinViewModel(
     refreshSuspend()
     _uiState.value.detailItem?.let { detail ->
       jellyfinRepository.getItem(server, detail.id).getOrNull()?.let { fresh ->
-        _uiState.update { state -> if (state.detailItem?.id == fresh.id) state.copy(detailItem = fresh) else state }
+        _uiState.update { it.withRefreshedDetail(server, detail.id, fresh) }
       }
     }
   }

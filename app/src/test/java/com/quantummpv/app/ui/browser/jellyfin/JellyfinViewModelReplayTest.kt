@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.flowOf
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -139,5 +140,27 @@ class JellyfinViewModelReplayTest {
 
     assertEquals(accountB, viewModel.uiState.value.activeServer)
     assertNull("account A's detail must not open under account B", viewModel.uiState.value.detailItem)
+  }
+
+  @Test
+  fun refreshedDetailIsPublishedOnlyForTheActiveServerAccountAndItem() {
+    fun item(id: String, favorite: Boolean) = JellyfinItem(id = id, name = id, type = "Movie", isFavorite = favorite)
+    val sameAccountRenamedToken = accountA.copy(accessToken = "rotated")
+    val otherServer = accountA.copy(id = 9)
+    val state = JellyfinUiState(activeServer = accountA, detailItem = item("x", false))
+    val fresh = item("x", true)
+
+    assertTrue(state.withRefreshedDetail(accountA, "x", fresh).detailItem!!.isFavorite)
+    assertTrue("a rotated token is still the same account", state.withRefreshedDetail(sameAccountRenamedToken, "x", fresh).detailItem!!.isFavorite)
+
+    fun assertRejected(reason: String, current: JellyfinUiState, requested: JellyfinServer = accountA, itemId: String = "x", response: JellyfinItem = fresh) =
+      assertSame(reason, current, current.withRefreshedDetail(requested, itemId, response))
+
+    assertRejected("another account became active", state.copy(activeServer = accountB))
+    assertRejected("another server became active", state.copy(activeServer = otherServer))
+    assertRejected("no server is active", state.copy(activeServer = null))
+    assertRejected("a different item is open", state.copy(detailItem = item("y", false)))
+    assertRejected("the response is for another item", state, response = item("y", true))
+    assertRejected("no detail is open", state.copy(detailItem = null))
   }
 }
