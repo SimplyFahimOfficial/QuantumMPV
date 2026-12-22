@@ -134,7 +134,8 @@ class UpdateViewModel(
               if (current is UpdateState.Loading || current is UpdateState.Available || _isDownloading.value) {
                 handledReadyTag = pending.tagName
                 _updateState.value = UpdateState.ReadyToInstall(pending)
-                if (_isAutoInstallEnabled.value) installUpdate(pending)
+                // Android blocks installer launches from the background; the ready notification covers that case.
+                if (_isAutoInstallEnabled.value && com.quantummpv.app.App.startedActivityCount > 0) installUpdate(pending)
               }
             }
           }
