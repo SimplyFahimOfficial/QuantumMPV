@@ -343,31 +343,22 @@ class JellyfinPendingSyncDurabilityTest {
   }
 
   @Test
-  fun ownStampAfterAnUnreadableBaselineStillSendsTheQueuedPositionAndBecomesTheBaseline() {
+  fun anotherDeviceUpdatingProgressWithinSixtySecondsOfOurReplayIsNotOverwritten() {
     val progressKey = leaveProgressWithUnknownBaseline()
-    val ownStamp = System.currentTimeMillis() + 1_000L // the server clock runs a little ahead of this device
-    coEvery { client.getItem(any(), any(), any(), any()) } returns itemRead(iso(ownStamp))
+    val since = stored(progressKey)!!.unknownBaselineSince!!
+    // Ownership is ambiguous: 30 s after our replay could be our own stamp or the other device's progress.
+    coEvery { client.getItem(any(), any(), any(), any()) } returns itemRead(iso(since + 30_000L))
 
-    runBlocking { repository().syncPending(server) }
-
-    val recovered = stored(progressKey)!!
-    assertFalse(recovered.baselineUnknown)
-    assertEquals(ownStamp, recovered.serverBaseline)
-    // The first pass never sent it (its read failed); this pass sent it once and the server was still offline.
-    coVerify(exactly = 1) { client.reportPlaybackProgress(any(), any(), "item", 9_000L, any()) }
-
-    // Reconciliation is back: a later edit from another device now supersedes the queued position.
-    skipBackoff(progressKey)
-    coEvery { client.getItem(any(), any(), any(), any()) } returns itemRead(iso(ownStamp + 600_000L))
     assertEquals(1, runBlocking { repository().syncPending(server) })
-    assertNull(stored(progressKey))
-    coVerify(exactly = 1) { client.reportPlaybackProgress(any(), any(), "item", 9_000L, any()) }
+
+    assertNull("the local position is dropped, not replayed over the remote one", stored(progressKey))
+    coVerify(exactly = 0) { client.reportPlaybackProgress(any(), any(), "item", 9_000L, any()) }
   }
 
   @Test
   fun newerRemoteProgressIsNotOverwrittenWhenTheBaselineWasUnknown() {
     val progressKey = leaveProgressWithUnknownBaseline()
-    // Another device played the item long after our replay; the first successful read must not become the baseline.
+    // Another device played the item long after our replay.
     coEvery { client.getItem(any(), any(), any(), any()) } returns itemRead(iso(System.currentTimeMillis() + 3_600_000L))
 
     assertEquals(1, runBlocking { repository().syncPending(server) })
@@ -377,31 +368,47 @@ class JellyfinPendingSyncDurabilityTest {
   }
 
   @Test
-  fun listReadDropsASupersededPositionButNeverClearsAnUnknownBaseline() {
-    val progress = JellyfinPendingOps.pendingOp(identity, JellyfinPendingOperation.PROGRESS, positionTicks = 9_000L, updatedAt = 200L)
-    val since = System.currentTimeMillis()
-    runBlocking { db.jellyfinPendingOpDao().upsert(progress) }
-    runBlocking { db.jellyfinPendingOpDao().markBaselineUnknown(progress.opKey, progress.updatedAt, since) }
-    fun item(date: Long) = JellyfinItem(id = "item", name = "Item", type = "Movie", lastPlayedDate = iso(date))
+  fun unknownBaselineStillSendsWhenTheServerShowsNothingNewerThanTheQueuedPosition() {
+    val progressKey = leaveProgressWithUnknownBaseline()
+    coEvery { client.getItem(any(), any(), any(), any()) } returns itemRead(null)
+    coEvery { client.reportPlaybackProgress(any(), any(), any(), any(), any()) } returns Result.success(Unit)
 
-    // Our own stamp: the local position shows, and a list response (which may predate the replay) records nothing.
-    assertEquals(9_000L, runBlocking { repository().overlayLocalItem(server, item(since + 1_000L)) }!!.playbackPositionTicks)
+    assertEquals(1, runBlocking { repository().syncPending(server) })
+
+    assertNull(stored(progressKey))
+    coVerify(exactly = 1) { client.reportPlaybackProgress(any(), any(), "item", 9_000L, any()) }
+  }
+
+  @Test
+  fun listReadDropsAPositionThatMayBeSupersededButNeverClearsAnUnknownBaseline() {
+    val since = System.currentTimeMillis()
+    val progress = JellyfinPendingOps.pendingOp(identity, JellyfinPendingOperation.PROGRESS, positionTicks = 9_000L, updatedAt = 200L)
+    fun item(date: Long?) = JellyfinItem(id = "item", name = "Item", type = "Movie", lastPlayedDate = date?.let(::iso))
+    fun queueUnknown() = runBlocking {
+      db.jellyfinPendingOpDao().upsert(progress)
+      db.jellyfinPendingOpDao().markBaselineUnknown(progress.opKey, progress.updatedAt, since)
+    }
+
+    // No server date at all: the local position still shows, and a list response records no baseline.
+    queueUnknown()
+    assertEquals(9_000L, runBlocking { repository().overlayLocalItem(server, item(null)) }!!.playbackPositionTicks)
     assertTrue(stored(progress.opKey)!!.baselineUnknown)
 
-    // A date well after our replay cannot predate it, so it is another device's edit and the position is dropped.
-    assertNull(runBlocking { repository().overlayLocalItem(server, item(since + 3_600_000L)) }!!.playbackPositionTicks)
+    // A date 5 s after our replay is ambiguous, so the possibly remote value wins.
+    assertNull(runBlocking { repository().overlayLocalItem(server, item(since + 5_000L)) }!!.playbackPositionTicks)
     assertNull(stored(progress.opKey))
   }
 
   @Test
-  fun supersededByTellsOwnStampFromForeignEditWhileTheBaselineIsUnknown() {
+  fun supersededByTreatsEveryNewerServerDateAsRemoteWhileTheBaselineIsUnknown() {
     val op = JellyfinPendingOps.pendingOp(identity, JellyfinPendingOperation.PROGRESS, updatedAt = 100L)
     assertTrue(JellyfinPendingOps.supersededBy(op, 200L))
     val unknown = op.copy(unknownBaselineSince = 1_000_000L)
-    assertFalse("our own stamp", JellyfinPendingOps.supersededBy(unknown, 1_000_500L))
-    assertFalse("within clock tolerance", JellyfinPendingOps.supersededBy(unknown, 1_050_000L))
-    assertTrue("another device, well after our replay", JellyfinPendingOps.supersededBy(unknown, 1_200_000L))
-    assertFalse("older than the op itself", JellyfinPendingOps.supersededBy(unknown.copy(updatedAt = 2_000_000L), 1_900_000L))
+    assertTrue("at our replay", JellyfinPendingOps.supersededBy(unknown, 1_000_000L))
+    assertTrue("30 s after our replay", JellyfinPendingOps.supersededBy(unknown, 1_030_000L))
+    assertTrue("well after our replay", JellyfinPendingOps.supersededBy(unknown, 2_000_000L))
+    assertFalse("not newer than the op itself", JellyfinPendingOps.supersededBy(unknown, 100L))
+    assertFalse("no server date", JellyfinPendingOps.supersededBy(unknown, null))
   }
 
   @Test

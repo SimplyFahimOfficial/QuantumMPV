@@ -321,12 +321,12 @@ class JellyfinRepository(
         }
         serverLastPlayed[snapshotKey] = JellyfinPendingOps.parseServerLastPlayedMillis(fetched.getOrNull()?.lastPlayedDate)
       }
-      // A server date well after our own replay is another device's edit, so the queued position is dropped, not sent.
+      // A newer server date may be another device's edit (with an unknown baseline we cannot rule that out), so the edit is dropped, not sent.
       if (JellyfinPendingOps.supersededBy(op, serverLastPlayed[snapshotKey])) {
         pending.deleteIfUnchanged(op.opKey, op.updatedAt)
         return true
       }
-      // What is left is our own stamp (or none), so it becomes the baseline against which later edits are judged.
+      // Nothing newer than the op is on the server, so this read is the baseline later edits are judged against.
       if (op.baselineUnknown) pending.setBaseline(op.opKey, op.updatedAt, serverLastPlayed[snapshotKey])
     }
     val result: Result<Unit> =
