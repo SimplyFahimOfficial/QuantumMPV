@@ -54,6 +54,8 @@ fun VerifyPinDialog(
   var showPin by rememberSaveable(isOpen) { mutableStateOf(false) }
   var errorText by rememberSaveable(isOpen) { mutableStateOf<String?>(null) }
 
+  val incorrectPinText = stringResource(R.string.secure_folder_error_incorrect_pin)
+
   fun submit() {
     when (val result = preferences.checkPin(pin)) {
       SecureFolderCheck.Success -> {
@@ -66,7 +68,7 @@ fun VerifyPinDialog(
         errorText = context.resources.getQuantityString(R.plurals.secure_folder_locked_seconds, seconds, seconds)
       }
       is SecureFolderCheck.Incorrect -> {
-        errorText = context.getString(R.string.secure_folder_error_incorrect_pin)
+        errorText = incorrectPinText
       }
     }
   }

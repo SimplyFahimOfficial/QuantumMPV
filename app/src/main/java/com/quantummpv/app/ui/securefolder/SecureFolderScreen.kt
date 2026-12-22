@@ -255,6 +255,9 @@ data object SecureFolderScreen : Screen {
     var isScrollbarDragging by remember { mutableStateOf(false) }
     val resetComplete by viewModel.resetComplete.collectAsState()
 
+    val resetTitle = stringResource(R.string.secure_folder_reset_device_credential_title)
+    val resetSubtitle = stringResource(R.string.secure_folder_reset_device_credential_subtitle)
+    val legacyPinNotice = stringResource(R.string.secure_folder_legacy_pin_notice)
     val resetScreenLockLauncher =
       rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK && SecureFolderResetProof.completeLegacy()) {
@@ -297,8 +300,8 @@ data object SecureFolderScreen : Screen {
           val prompt = BiometricPrompt(activity, ContextCompat.getMainExecutor(context), callback)
           prompt.authenticate(
             BiometricPrompt.PromptInfo.Builder()
-              .setTitle(context.getString(R.string.secure_folder_reset_device_credential_title))
-              .setSubtitle(context.getString(R.string.secure_folder_reset_device_credential_subtitle))
+              .setTitle(resetTitle)
+              .setSubtitle(resetSubtitle)
               .setAllowedAuthenticators(BiometricManager.Authenticators.DEVICE_CREDENTIAL)
               .build(),
             BiometricPrompt.CryptoObject(cipher),
@@ -311,8 +314,8 @@ data object SecureFolderScreen : Screen {
         val intent =
           if (keyguard?.isDeviceSecure == true && SecureFolderResetProof.prepareLegacy()) {
             keyguard.createConfirmDeviceCredentialIntent(
-              context.getString(R.string.secure_folder_reset_device_credential_title),
-              context.getString(R.string.secure_folder_reset_device_credential_subtitle),
+              resetTitle,
+              resetSubtitle,
             )
           } else {
             null
@@ -333,7 +336,7 @@ data object SecureFolderScreen : Screen {
     }
 
     LaunchedEffect(Unit) {
-      if (legacyPin) snackbarHostState.showSnackbar(context.getString(R.string.secure_folder_legacy_pin_notice))
+      if (legacyPin) snackbarHostState.showSnackbar(legacyPinNotice)
     }
 
     LaunchedEffect(resetComplete) {
