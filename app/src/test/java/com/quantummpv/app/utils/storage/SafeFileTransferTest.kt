@@ -1,7 +1,5 @@
 package com.quantummpv.app.utils.storage
 
-import java.io.File
-import java.io.IOException
 import com.quantummpv.app.ui.browser.filesystem.TransferConfirmationPolicy
 import com.quantummpv.app.ui.browser.filesystem.TransferSummary
 import org.junit.Assert.assertEquals
@@ -10,6 +8,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.io.IOException
 
 class SafeFileTransferTest {
   @get:Rule val temp = TemporaryFolder()
