@@ -1555,7 +1555,7 @@ object PlaybackSession : MPVLib.EventObserver, MPVLib.LogObserver {
     if (MpvConfigOverridePolicy.isOwnedByMpvConf(property)) return
     recentWrites[property] = SystemClock.elapsedRealtime()
     withCore(Unit) {
-      val write = { MPVLib.setPropertyDouble(property, value) }
+      val write: () -> Unit = { MPVLib.setPropertyDouble(property, value) }
       when (property) {
         "video-scale-x" -> {
           desiredAmbientScaleX = value
