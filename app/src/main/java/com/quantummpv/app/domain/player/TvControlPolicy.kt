@@ -24,7 +24,7 @@ data class TvScrubPolicy(
   /** Delay before the first repeat and the interval used for the next repeat after [repeatCount] repeats. */
   fun repeatDelayMs(repeatCount: Int): Long {
     var interval = initialRepeatDelayMs.toFloat()
-    repeat( repeatCount.coerceAtLeast(0)) { interval *= repeatDecay }
+    repeat(repeatCount.coerceAtLeast(0)) { interval *= repeatDecay }
     return interval.toLong().coerceAtLeast(minRepeatIntervalMs)
   }
 
