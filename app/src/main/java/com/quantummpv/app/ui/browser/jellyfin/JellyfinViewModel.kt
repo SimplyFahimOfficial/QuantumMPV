@@ -49,7 +49,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -113,6 +117,8 @@ data class JellyfinUiState(
   val hasMore: Boolean = false,
   val isAuthenticating: Boolean = false,
   val error: String? = null,
+  /** Offline edits the server permanently refused; the user can retry or discard them. */
+  val rejectedPendingCount: Int = 0,
   val authError: String? = null,
   val searchQuery: String = "",
   val searchCategory: JellyfinSearchCategory = JellyfinSearchCategory.ALL,
@@ -180,6 +186,29 @@ class JellyfinViewModel(
 
   init {
     loadServers()
+    viewModelScope.launch {
+      _uiState
+        .map { it.activeServer }
+        .distinctUntilChanged { a, b -> a?.id == b?.id && a?.userId == b?.userId }
+        .flatMapLatest { server -> server?.let(jellyfinRepository::observeRejectedPending) ?: flowOf(0) }
+        .collect { count -> _uiState.update { it.copy(rejectedPendingCount = count) } }
+    }
+  }
+
+  fun retryRejectedChanges() {
+    val server = _uiState.value.activeServer ?: return
+    viewModelScope.launch(Dispatchers.IO) {
+      jellyfinRepository.retryRejectedPending(server)
+      runCatching { jellyfinRepository.syncPending(server) }
+    }
+  }
+
+  fun discardRejectedChanges() {
+    val server = _uiState.value.activeServer ?: return
+    viewModelScope.launch(Dispatchers.IO) {
+      jellyfinRepository.discardRejectedPending(server)
+      refreshSuspend()
+    }
   }
 
   fun loadServers() {
@@ -2053,6 +2082,7 @@ class JellyfinViewModel(
           isAudio = isAudio,
           mediaIdentifier = mediaIdentifier,
           jellyfinIdentity = firstIdentity,
+          playlistJellyfinIdentities = playable.map { JellyfinResourceIdentity(server.id, server.userId, it.id, it.editionId) },
         )
       }
     }

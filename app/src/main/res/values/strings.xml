@@ -3084,4 +3084,10 @@
   <string name="widget_next">Next</string>
   <string name="pref_format_badges_title">Format badges</string>
   <string name="pref_format_badges_summary">Show resolution, codec, HDR and audio labels below the title.</string>
+  <plurals name="jellyfin_rejected_changes">
+    <item quantity="one">The server rejected %d offline change</item>
+    <item quantity="other">The server rejected %d offline changes</item>
+  </plurals>
+  <string name="jellyfin_rejected_changes_retry">Retry</string>
+  <string name="jellyfin_rejected_changes_discard">Discard</string>
 </resources>

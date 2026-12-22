@@ -49,6 +49,9 @@ object JellyfinPendingOps {
       updatedAt = updatedAt,
     )
 
+  /** Exponential retry delay (30 s doubling to a 1 h cap) so a long outage never exhausts an op. */
+  fun backoffMillis(attempts: Int): Long = (30_000L shl attempts.coerceIn(0, 7)).coerceAtMost(3_600_000L)
+
   fun identityOf(op: JellyfinPendingOpEntity): JellyfinResourceIdentity =
     JellyfinResourceIdentity(op.serverId, op.accountId, op.itemId, op.editionId)
 

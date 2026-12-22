@@ -25,4 +25,8 @@ data class JellyfinPendingOpEntity(
   val updatedAt: Long,
   val attempts: Int = 0,
   val lastError: String? = null,
+  /** Earliest time the next replay may run; keeps the op durable while backing off after outages. */
+  val nextAttemptAt: Long = 0,
+  /** Server permanently refused the op; kept, not replayed, until the user retries or discards it. */
+  val rejected: Boolean = false,
 )

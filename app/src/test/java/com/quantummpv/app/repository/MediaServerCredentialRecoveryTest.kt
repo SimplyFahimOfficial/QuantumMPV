@@ -136,7 +136,7 @@ class MediaServerCredentialRecoveryTest {
         JellyfinPendingOperation.PLAYED,
         updatedAt = 42L,
       )
-    coEvery { pendingDao.getForAccount(5, "acct") } returns listOf(op)
+    coEvery { pendingDao.getDueForAccount(5, "acct", any()) } returns listOf(op)
     val repository = JellyfinRepository(dao, client, currentCipher, pendingDao)
 
     val synced = runBlocking { repository.syncPending(JellyfinServer(5, "Home", "https://jf.example", "acct", "me", "secret", 0L)) }
@@ -169,7 +169,7 @@ class MediaServerCredentialRecoveryTest {
         positionTicks = 9_000L,
         updatedAt = 1_000L,
       )
-    coEvery { pendingDao.getForAccount(5, "acct") } returns listOf(op)
+    coEvery { pendingDao.getDueForAccount(5, "acct", any()) } returns listOf(op)
     val repository = JellyfinRepository(dao, client, currentCipher, pendingDao)
 
     val synced =

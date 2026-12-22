@@ -9,6 +9,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import com.quantummpv.app.database.entities.JellyfinPendingOpEntity
+import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface JellyfinPendingOpDao {
@@ -17,6 +18,34 @@ interface JellyfinPendingOpDao {
     serverId: Long,
     accountId: String,
   ): List<JellyfinPendingOpEntity>
+
+  @Query(
+    "SELECT * FROM jellyfin_pending_ops WHERE serverId = :serverId AND accountId = :accountId " +
+      "AND rejected = 0 AND nextAttemptAt <= :now ORDER BY updatedAt ASC",
+  )
+  suspend fun getDueForAccount(
+    serverId: Long,
+    accountId: String,
+    now: Long,
+  ): List<JellyfinPendingOpEntity>
+
+  @Query("SELECT COUNT(*) FROM jellyfin_pending_ops WHERE serverId = :serverId AND accountId = :accountId AND rejected = 1")
+  fun observeRejectedCount(
+    serverId: Long,
+    accountId: String,
+  ): Flow<Int>
+
+  @Query("UPDATE jellyfin_pending_ops SET rejected = 0, attempts = 0, nextAttemptAt = 0 WHERE serverId = :serverId AND accountId = :accountId AND rejected = 1")
+  suspend fun retryRejected(
+    serverId: Long,
+    accountId: String,
+  ): Int
+
+  @Query("DELETE FROM jellyfin_pending_ops WHERE serverId = :serverId AND accountId = :accountId AND rejected = 1")
+  suspend fun discardRejected(
+    serverId: Long,
+    accountId: String,
+  ): Int
 
   @Query("SELECT * FROM jellyfin_pending_ops WHERE serverId = :serverId ORDER BY updatedAt ASC")
   suspend fun getForServer(serverId: Long): List<JellyfinPendingOpEntity>
@@ -40,13 +69,15 @@ interface JellyfinPendingOpDao {
   ): Int
 
   @Query(
-    "UPDATE jellyfin_pending_ops SET attempts = attempts + 1, lastError = :error " +
-      "WHERE opKey = :opKey AND updatedAt = :updatedAt",
+    "UPDATE jellyfin_pending_ops SET attempts = attempts + 1, lastError = :error, nextAttemptAt = :nextAttemptAt, " +
+      "rejected = :rejected WHERE opKey = :opKey AND updatedAt = :updatedAt",
   )
   suspend fun markFailed(
     opKey: String,
     updatedAt: Long,
     error: String?,
+    nextAttemptAt: Long,
+    rejected: Boolean = false,
   ): Int
 
   @Query("DELETE FROM jellyfin_pending_ops WHERE serverId = :serverId")

@@ -16,6 +16,7 @@ import com.quantummpv.app.data.network.credentials.NetworkCredentialCipher
 import com.quantummpv.app.data.network.credentials.NetworkCredentialStorageException
 import com.quantummpv.app.database.dao.JellyfinPendingOpDao
 import com.quantummpv.app.database.dao.JellyfinServerDao
+import com.quantummpv.app.database.entities.JellyfinPendingOpEntity
 import com.quantummpv.app.database.entities.JellyfinServerEntity
 import com.quantummpv.app.domain.jellyfin.JellyfinAuthResult
 import com.quantummpv.app.domain.jellyfin.JellyfinCredential
@@ -30,6 +31,7 @@ import com.quantummpv.app.utils.CredentialRedaction
 import com.quantummpv.app.utils.media.PlaybackSubtitleTrack
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
@@ -265,34 +267,32 @@ class JellyfinRepository(
 
   private suspend fun syncPendingLocked(server: JellyfinServer): Int {
     val pending = pendingDao ?: return 0
-    val ops = pending.getForAccount(server.id, server.userId.trim())
+    val ops = pending.getDueForAccount(server.id, server.userId.trim(), System.currentTimeMillis())
     var completed = 0
+    val serverLastPlayed = mutableMapOf<String, Long?>()
     for (op in ops) {
       val identity = JellyfinPendingOps.identityOf(op)
       val credential = resolveCredential(identity)
       if (credential == null) {
-        pending.markFailed(op.opKey, op.updatedAt, "Jellyfin credentials unavailable")
+        recordPendingFailure(pending, op, IOException("Jellyfin credentials unavailable"))
         continue
       }
       if (op.operation in SERVER_PROGRESS_OPERATIONS) {
-        val fetched = client.getItem(credential.serverUrl, identity.accountId, identity.itemId, credential.token)
-        if (fetched.isSuccess) {
-          val serverLastPlayed = JellyfinPendingOps.parseServerLastPlayedMillis(fetched.getOrNull()?.lastPlayedDate)
-          if (serverLastPlayed != null && serverLastPlayed > op.updatedAt) {
-            pending.deleteIfUnchanged(op.opKey, op.updatedAt)
-            completed++
+        // Server state is read once per item before this pass writes anything: replaying PLAYED stamps
+        // a fresh lastPlayedDate that would otherwise make the same item's queued PROGRESS look superseded.
+        val snapshotKey = "${identity.accountId}|${identity.itemId}"
+        if (snapshotKey !in serverLastPlayed) {
+          val fetched = client.getItem(credential.serverUrl, identity.accountId, identity.itemId, credential.token)
+          if (fetched.isFailure) {
+            recordPendingFailure(pending, op, fetched.exceptionOrNull())
             continue
           }
-        } else {
-          val error = fetched.exceptionOrNull()
-          pending.markFailed(
-            op.opKey,
-            op.updatedAt,
-            CredentialRedaction.redactMessage(error?.message.orEmpty()),
-          )
-          if (!isOfflineFailure(error) || op.attempts + 1 >= MAX_PENDING_ATTEMPTS) {
-            pending.deleteIfUnchanged(op.opKey, op.updatedAt)
-          }
+          serverLastPlayed[snapshotKey] = JellyfinPendingOps.parseServerLastPlayedMillis(fetched.getOrNull()?.lastPlayedDate)
+        }
+        val serverMillis = serverLastPlayed[snapshotKey]
+        if (serverMillis != null && serverMillis > op.updatedAt) {
+          pending.deleteIfUnchanged(op.opKey, op.updatedAt)
+          completed++
           continue
         }
       }
@@ -316,19 +316,38 @@ class JellyfinRepository(
         pending.deleteIfUnchanged(op.opKey, op.updatedAt)
         completed++
       } else {
-        val error = result.exceptionOrNull()
-        pending.markFailed(
-          op.opKey,
-          op.updatedAt,
-          CredentialRedaction.redactMessage(error?.message.orEmpty()),
-        )
-        if (!isOfflineFailure(error) || op.attempts + 1 >= MAX_PENDING_ATTEMPTS) {
-          pending.deleteIfUnchanged(op.opKey, op.updatedAt)
-        }
+        recordPendingFailure(pending, op, result.exceptionOrNull())
       }
     }
     return completed
   }
+
+  /**
+   * Keeps the op durable: outages and server errors only back off; a definitive HTTP 4xx marks it
+   * rejected so it stops replaying but stays visible for the user to retry or discard.
+   */
+  private suspend fun recordPendingFailure(
+    pending: JellyfinPendingOpDao,
+    op: JellyfinPendingOpEntity,
+    error: Throwable?,
+  ) {
+    pending.markFailed(
+      opKey = op.opKey,
+      updatedAt = op.updatedAt,
+      error = CredentialRedaction.redactMessage(error?.message.orEmpty()),
+      nextAttemptAt = System.currentTimeMillis() + JellyfinPendingOps.backoffMillis(op.attempts),
+      rejected = isPermanentRejection(error),
+    )
+  }
+
+  fun observeRejectedPending(server: JellyfinServer): Flow<Int> =
+    pendingDao?.observeRejectedCount(server.id, server.userId.trim()) ?: flowOf(0)
+
+  suspend fun retryRejectedPending(server: JellyfinServer): Int =
+    pendingDao?.retryRejected(server.id, server.userId.trim()) ?: 0
+
+  suspend fun discardRejectedPending(server: JellyfinServer): Int =
+    pendingDao?.discardRejected(server.id, server.userId.trim()) ?: 0
 
   /**
    * Applies pending local edits to server items and drops queued progress superseded by a newer
@@ -336,7 +355,7 @@ class JellyfinRepository(
    */
   suspend fun overlayLocalState(server: JellyfinServer, items: List<JellyfinItem>): List<JellyfinItem> {
     val pending = pendingDao ?: return items
-    val ops = pending.getForAccount(server.id, server.userId.trim())
+    val ops = pending.getForAccount(server.id, server.userId.trim()).filterNot { it.rejected }
     if (ops.isEmpty()) return items
     val byItem = ops.groupBy { it.itemId }
     return items.mapNotNull { item ->
@@ -440,6 +459,13 @@ class JellyfinRepository(
     return !Regex("\\bHTTP 4\\d\\d\\b|\\bDelete item failed: 4\\d\\d\\b").containsMatchIn(message)
   }
 
+  /** A definitive client-error answer (not auth, timeout or throttling) will not change on retry. */
+  private fun isPermanentRejection(error: Throwable?): Boolean {
+    if (error !is IOException) return false
+    val code = HTTP_4XX.find(error.message.orEmpty())?.groupValues?.get(1)?.toInt() ?: return false
+    return code !in RETRYABLE_4XX
+  }
+
   private fun JellyfinItem.identity(server: JellyfinServer): JellyfinResourceIdentity =
     JellyfinResourceIdentity(server.id, server.userId, id, editionId)
 
@@ -478,7 +504,8 @@ class JellyfinRepository(
 
   private companion object {
     const val TAG = "JellyfinRepository"
-    const val MAX_PENDING_ATTEMPTS = 5
+    val HTTP_4XX = Regex("\\bHTTP (4\\d\\d)\\b")
+    val RETRYABLE_4XX = setOf(401, 403, 408, 429)
     val SERVER_PROGRESS_OPERATIONS =
       setOf(
         JellyfinPendingOperation.PROGRESS,
