@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='UTF-8'?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
   <string name="generic_reset">Réinitialiser</string>
   <string name="generic_share">Partager</string>
   <string name="generic_confirm">Confirmer</string>
@@ -2717,7 +2717,7 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
     <item quantity="one">Retirer %1$d vidéo de la liste de lecture ?</item>
     <item quantity="other">Retirer %1$d vidéos de la liste de lecture ?</item>
   </plurals>
-    <plurals name="playlist_remove_dialog_message">
+    <plurals name="playlist_remove_dialog_message" tools:ignore="ImpliedQuantity">
     <item quantity="one">La vidéo sélectionnée sera retirée de cette liste de lecture. Le fichier d\'origine ne sera pas supprimé.</item>
     <item quantity="other">Les vidéos sélectionnées seront retirées de cette liste de lecture. Les fichiers d\'origine ne seront pas supprimés.</item>
   </plurals>

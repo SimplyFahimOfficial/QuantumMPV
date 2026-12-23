@@ -9,4 +9,9 @@
 
     <!-- MainScreen intentionally owns its own edge-to-edge navigation/inset layout. -->
     <issue id="UnusedMaterial3ScaffoldPaddingParameter" severity="warning" />
+
+    <!-- App widgets inflate as RemoteViews, which has no AppCompat tinting; android:tint is the only option there. -->
+    <issue id="UseAppTint">
+        <ignore path="**/layout/media_player_*widget*.xml" />
+    </issue>
 </lint>
