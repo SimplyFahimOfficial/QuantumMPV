@@ -1,0 +1,275 @@
+{
+ "error_count": 0,
+ "errors": [],
+ "expected_checkpoints": 163,
+ "expected_scopes": 62,
+ "ledger_path": "docs/upstream-sync/scopes/CHECKPOINTS.csv",
+ "ledger_rows": 163,
+ "pr_checkpoint_commits": {
+  "#264": 2,
+  "#265": 6,
+  "#266": 8,
+  "#267": 7,
+  "#268": 4,
+  "#269": 10,
+  "#270": 5,
+  "#271": 14,
+  "#272": 12,
+  "#273": 8,
+  "#274": 7,
+  "#275": 10,
+  "#276": 9
+ },
+ "referenced": {
+  "S01": {
+   "commits": [
+    "ab40e3600"
+   ],
+   "groups": [
+    "WG-02-player-core",
+    "WG-07-network-servers",
+    "WG-08-database-snapshots-stats",
+    "WG-11-ytdlp-torrent-flavors",
+    "WG-15-ai-misc",
+    "WG-16-resources-i18n",
+    "WG-17-build-deps"
+   ],
+   "where": [
+    "#263 body",
+    "master"
+   ]
+  },
+  "S02": {
+   "commits": [
+    "ab40e3600"
+   ],
+   "groups": [
+    "WG-02-player-core",
+    "WG-07-network-servers",
+    "WG-08-database-snapshots-stats",
+    "WG-11-ytdlp-torrent-flavors",
+    "WG-15-ai-misc",
+    "WG-16-resources-i18n",
+    "WG-17-build-deps"
+   ],
+   "where": [
+    "#263 body",
+    "master"
+   ]
+  },
+  "S03": {
+   "commits": [
+    "ab40e3600"
+   ],
+   "groups": [
+    "WG-02-player-core",
+    "WG-07-network-servers",
+    "WG-08-database-snapshots-stats",
+    "WG-11-ytdlp-torrent-flavors",
+    "WG-15-ai-misc",
+    "WG-16-resources-i18n",
+    "WG-17-build-deps"
+   ],
+   "where": [
+    "#263 body",
+    "master"
+   ]
+  },
+  "S04": {
+   "commits": [],
+   "groups": [],
+   "where": [
+    "#264 body"
+   ]
+  },
+  "S05": {
+   "commits": [
+    "3ff18e831",
+    "4c406f5cb"
+   ],
+   "groups": [
+    "WG-14-security-updates",
+    "WG-17-build-deps"
+   ],
+   "where": [
+    "#264",
+    "#264 body"
+   ]
+  },
+  "S06": {
+   "commits": [
+    "4c406f5cb",
+    "8d21633db"
+   ],
+   "groups": [
+    "WG-14-security-updates",
+    "WG-17-build-deps"
+   ],
+   "where": [
+    "#264"
+   ]
+  },
+  "S07": {
+   "commits": [
+    "e0942ff90"
+   ],
+   "groups": [
+    "WG-02-player-core",
+    "WG-06-library-thumbnails"
+   ],
+   "where": [
+    "#267"
+   ]
+  },
+  "S09": {
+   "commits": [
+    "dd9237640"
+   ],
+   "groups": [
+    "WG-02-player-core",
+    "WG-03-player-controls-ui",
+    "WG-06-library-thumbnails"
+   ],
+   "where": [
+    "#265",
+    "#265 body"
+   ]
+  },
+  "S10": {
+   "commits": [
+    "b0c12e8d5"
+   ],
+   "groups": [
+    "WG-03-player-controls-ui"
+   ],
+   "where": [
+    "#268"
+   ]
+  },
+  "S12": {
+   "commits": [],
+   "groups": [],
+   "where": [
+    "#265 body"
+   ]
+  },
+  "S13": {
+   "commits": [
+    "0456bae7f"
+   ],
+   "groups": [
+    "WG-07-network-servers",
+    "WG-15-ai-misc"
+   ],
+   "where": [
+    "#269"
+   ]
+  },
+  "S15": {
+   "commits": [
+    "ab40e3600"
+   ],
+   "groups": [
+    "WG-02-player-core",
+    "WG-07-network-servers",
+    "WG-08-database-snapshots-stats",
+    "WG-11-ytdlp-torrent-flavors",
+    "WG-15-ai-misc",
+    "WG-16-resources-i18n",
+    "WG-17-build-deps"
+   ],
+   "where": [
+    "#263 body",
+    "master"
+   ]
+  },
+  "S16": {
+   "commits": [
+    "179b09705"
+   ],
+   "groups": [
+    "WG-02-player-core"
+   ],
+   "where": [
+    "#266"
+   ]
+  },
+  "S23": {
+   "commits": [
+    "31ba094f8"
+   ],
+   "groups": [
+    "WG-03-player-controls-ui",
+    "WG-15-ai-misc"
+   ],
+   "where": [
+    "#271"
+   ]
+  },
+  "S28": {
+   "commits": [
+    "627802262"
+   ],
+   "groups": [
+    "WG-04-music-lyrics"
+   ],
+   "where": [
+    "#270"
+   ]
+  },
+  "S37": {
+   "commits": [
+    "0456bae7f"
+   ],
+   "groups": [
+    "WG-07-network-servers",
+    "WG-15-ai-misc"
+   ],
+   "where": [
+    "#269"
+   ]
+  },
+  "S42": {
+   "commits": [
+    "797a5bfac"
+   ],
+   "groups": [
+    "WG-03-player-controls-ui",
+    "WG-15-ai-misc"
+   ],
+   "where": [
+    "#272"
+   ]
+  },
+  "S48": {
+   "commits": [
+    "8acdda8a4"
+   ],
+   "groups": [
+    "WG-11-ytdlp-torrent-flavors"
+   ],
+   "where": [
+    "#273"
+   ]
+  },
+  "S55": {
+   "commits": [
+    "32cb0c912"
+   ],
+   "groups": [
+    "WG-09-settings-prefs"
+   ],
+   "where": [
+    "#275"
+   ]
+  },
+  "S61": {
+   "commits": [],
+   "groups": [],
+   "where": [
+    "#265 body"
+   ]
+  }
+ },
+ "valid": true
+}

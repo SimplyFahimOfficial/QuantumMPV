@@ -1,0 +1,3033 @@
+[
+ {
+  "id": "F340-scrub-seek",
+  "release": "v3.4.0",
+  "wg": "WG-02-player-core",
+  "title": "Scrub follows the finger to the exact frame; precise seeks land precisely",
+  "probes": [
+   [
+    "awaitScrubSeekSettled|SCRUB_SEEK_STEP_SECONDS"
+   ]
+  ],
+  "evidence": [
+   "29d8302"
+  ],
+  "subjects": "scrub",
+  "probes_total": 1,
+  "valid": true,
+  "state": "missing",
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "b6ee458",
+   "13db9a0",
+   "02f0e61",
+   "9506a5f",
+   "66d1a4d",
+   "00ef73c",
+   "29d8302"
+  ],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F340-anime4k-applied",
+  "release": "v3.4.0",
+  "wg": "WG-02-player-core",
+  "title": "Anime4K applies the picked mode; no silent downgrades; mpv.conf ownership message",
+  "probes": [
+   [
+    "selectThermalSafeAnime4K"
+   ],
+   [
+    "player_anime4k_unavailable"
+   ]
+  ],
+  "evidence": [
+   "eafc631"
+  ],
+  "probes_total": 2,
+  "valid": true,
+  "state": "partial",
+  "states": {
+   "upstream": "implemented",
+   "master": "partial",
+   "#264": "partial",
+   "#265": "partial",
+   "#266": "partial",
+   "#267": "partial",
+   "#268": "partial",
+   "#269": "partial",
+   "#270": "partial",
+   "#271": "partial",
+   "#272": "partial",
+   "#273": "partial",
+   "#274": "partial",
+   "#275": "partial",
+   "#276": "partial"
+  },
+  "evidence_detail": {
+   "hits": 1,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "eafc631"
+  ],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F340-dv7-vp9-hdr-crashes",
+  "release": "v3.4.0",
+  "wg": "WG-02-player-core",
+  "title": "Crash fixes: Dolby Vision P7 on gpu-next, VP9 black screen, HDR on Samsung, Android 11 setFrameRate",
+  "probes": [
+   [
+    "applyDolbyVisionProfile7HwdecGuardLocked"
+   ],
+   [
+    "hardwareSupportsVp9Profile"
+   ],
+   [
+    "isSecondarySubtitleActiveCached|getCachedPropertyString"
+   ]
+  ],
+  "evidence": [
+   "74805bb",
+   "b50b08c",
+   "20afb81"
+  ],
+  "probes_total": 3,
+  "valid": true,
+  "state": "missing",
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "74805bb",
+   "20afb81",
+   "b50b08c"
+  ],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F340-subtitle-manual-tracking",
+  "release": "v3.4.0",
+  "wg": "WG-02-player-core",
+  "title": "Manual subtitle selection tracked and persisted; transcoded text tracks handled",
+  "probes": [
+   [
+    "ManualSubtitleSelectionTracker"
+   ]
+  ],
+  "evidence": [
+   "d233adb",
+   "6a9d34e"
+  ],
+  "probes_total": 1,
+  "valid": true,
+  "state": "missing",
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "6a9d34e",
+   "d233adb"
+  ],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F340-reset-speed-longpress",
+  "release": "v3.4.0",
+  "wg": "WG-03-player-controls-ui",
+  "title": "Long-press resets playback speed",
+  "probes": [
+   [
+    "resetPlaybackSpeed"
+   ]
+  ],
+  "evidence": [
+   "29d6eca"
+  ],
+  "probes_total": 1,
+  "valid": true,
+  "state": "missing",
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "29d6eca"
+  ],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F340-shuffle-repeat-per-type",
+  "release": "v3.4.0",
+  "wg": "WG-02-player-core",
+  "title": "Shuffle and repeat remembered separately for audio and video",
+  "probes": [
+   [
+    "shuffle_enabled_audio"
+   ],
+   [
+    "repeat_mode_audio"
+   ]
+  ],
+  "evidence": [
+   "4762896",
+   "decd0cd"
+  ],
+  "probes_total": 2,
+  "valid": true,
+  "state": "missing",
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "4762896",
+   "decd0cd"
+  ],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F340-playlist-swipe-remove",
+  "release": "v3.4.0",
+  "wg": "WG-03-player-controls-ui",
+  "title": "Swipe to remove from audio and video playlists",
+  "probes": [
+   [
+    "removePlaylistItem"
+   ]
+  ],
+  "evidence": [
+   "f327643"
+  ],
+  "probes_total": 1,
+  "valid": true,
+  "state": "implemented",
+  "states": {
+   "upstream": "implemented",
+   "master": "implemented",
+   "#264": "implemented",
+   "#265": "implemented",
+   "#266": "implemented",
+   "#267": "implemented",
+   "#268": "implemented",
+   "#269": "implemented",
+   "#270": "implemented",
+   "#271": "implemented",
+   "#272": "implemented",
+   "#273": "implemented",
+   "#274": "implemented",
+   "#275": "implemented",
+   "#276": "implemented"
+  },
+  "evidence_detail": {
+   "hits": 1,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "f327643"
+  ],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F340-crossfade",
+  "release": "v3.4.0",
+  "wg": "WG-02-player-core",
+  "title": "Crossfade between songs",
+  "probes": [
+   [
+    "crossfadeSeconds|audio_crossfade_seconds"
+   ]
+  ],
+  "evidence": [
+   "ae1d014",
+   "218bb8f"
+  ],
+  "subjects": "crossfade",
+  "probes_total": 1,
+  "valid": true,
+  "state": "missing",
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "ae1d014",
+   "218bb8f"
+  ],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F340-skip-silence",
+  "release": "v3.4.0",
+  "wg": "WG-02-player-core",
+  "title": "Skip silence with correct autoplay advance",
+  "probes": [
+   [
+    "audio_skip_silence"
+   ]
+  ],
+  "evidence": [
+   "289e564",
+   "218bb8f"
+  ],
+  "subjects": "skip silence",
+  "probes_total": 1,
+  "valid": true,
+  "state": "missing",
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "289e564",
+   "218bb8f"
+  ],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F340-music-volume-slider",
+  "release": "v3.4.0",
+  "wg": "WG-04-music-lyrics",
+  "title": "Opt-in volume slider in music controls",
+  "probes": [
+   [
+    "audio_show_volume_slider"
+   ]
+  ],
+  "evidence": [
+   "1cef229"
+  ],
+  "subjects": "volume slider",
+  "probes_total": 1,
+  "valid": true,
+  "state": "missing",
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "1cef229"
+  ],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F340-playback-notification-prefs",
+  "release": "v3.4.0",
+  "wg": "WG-09-settings-prefs",
+  "title": "Playback notification preferences screen",
+  "probes": [
+   [
+    "PlaybackNotificationPreferencesScreen|playback_notification_mode"
+   ]
+  ],
+  "evidence": [
+   "9726413"
+  ],
+  "probes_total": 1,
+  "valid": true,
+  "state": "missing",
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "9726413"
+  ],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F340-keep-music-after-recents",
+  "release": "v3.4.0",
+  "wg": "WG-02-player-core",
+  "title": "Music keeps playing after task removal (configurable)",
+  "probes": [
+   [
+    "audio_keep_on_task_removed"
+   ]
+  ],
+  "evidence": [
+   "de94bf9",
+   "07bfc6c"
+  ],
+  "paths": [
+   "MediaPlaybackService"
+  ],
+  "probes_total": 1,
+  "valid": true,
+  "state": "missing",
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "07bfc6c",
+   "de94bf9"
+  ],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F340-quickplay-resume-per-section",
+  "release": "v3.4.0",
+  "wg": "WG-06-library-thumbnails",
+  "title": "Quick-play resumes last queue per section; play-from-folder queues the folder; token search",
+  "probes": [
+   [
+    "showNothingToResume"
+   ],
+   [
+    "matchesSearchTokens"
+   ]
+  ],
+  "evidence": [
+   "0ebd6d0",
+   "1070334",
+   "c2c1fc4",
+   "923f6f4"
+  ],
+  "probes_total": 2,
+  "valid": true,
+  "state": "missing",
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "0ebd6d0",
+   "923f6f4",
+   "c2c1fc4",
+   "1070334"
+  ],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F340-song-metadata-autofill",
+  "release": "v3.4.0",
+  "wg": "WG-04-music-lyrics",
+  "title": "Metadata autofill and Best Part artwork badge",
+  "probes": [
+   [
+    "SongMetadataAutofill"
+   ]
+  ],
+  "evidence": [
+   "cf512af",
+   "56b06da",
+   "382b96e"
+  ],
+  "gate": "Calls a third-party page (YouTube replay peak). Needs the privacy review that governs lyrics providers before any port.",
+  "probes_total": 1,
+  "valid": true,
+  "state": "missing",
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "cf512af",
+   "382b96e",
+   "56b06da"
+  ],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F340-lyrics-ttml-gaps",
+  "release": "v3.4.0",
+  "wg": "WG-04-music-lyrics",
+  "title": "TTML through shared parser; instrumental dots in vocal gaps",
+  "probes": [
+   [
+    "withInstrumentalGaps"
+   ],
+   [
+    "stripDoctype|timedParagraphs"
+   ]
+  ],
+  "evidence": [
+   "5a4fc0b",
+   "53857a6",
+   "0cd100f"
+  ],
+  "alt": [
+   [
+    "LyricsTimingPolicy"
+   ]
+  ],
+  "tests": [
+   [
+    "Lyrics.*Timing|Ttml"
+   ]
+  ],
+  "probes_total": 2,
+  "valid": true,
+  "state": "partial",
+  "states": {
+   "upstream": "implemented",
+   "master": "partial",
+   "#264": "partial",
+   "#265": "partial",
+   "#266": "partial",
+   "#267": "partial",
+   "#268": "partial",
+   "#269": "partial",
+   "#270": "partial",
+   "#271": "partial",
+   "#272": "partial",
+   "#273": "partial",
+   "#274": "partial",
+   "#275": "partial",
+   "#276": "partial"
+  },
+  "evidence_detail": {
+   "hits": 1,
+   "alt": false,
+   "tests": true
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "0cd100f",
+   "53857a6",
+   "5a4fc0b"
+  ],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F340-lyrics-fullscreen-button",
+  "release": "v3.4.0",
+  "wg": "WG-04-music-lyrics",
+  "title": "Lyrics fullscreen toggle and wave-pulse dots; queue number column",
+  "probes": [
+   [
+    "onToggleLyricsFullscreen"
+   ]
+  ],
+  "evidence": [
+   "e766858",
+   "a8770cc"
+  ],
+  "probes_total": 1,
+  "valid": true,
+  "state": "missing",
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "a8770cc",
+   "e766858"
+  ],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F340-scrollbar",
+  "release": "v3.4.0",
+  "wg": "WG-06-library-thumbnails",
+  "title": "LazyColumnScrollbar replaces custom scrollbar",
+  "probes": [
+   [
+    "scrollbar_drag_label_scale|thumbThickness"
+   ],
+   [
+    "lazycolumnscrollbar",
+    "(libs\\.versions\\.toml|\\.gradle\\.kts)$"
+   ]
+  ],
+  "evidence": [
+   "ef7230a",
+   "ef7c052",
+   "8d733e9"
+  ],
+  "probes_total": 2,
+  "valid": true,
+  "state": "partial",
+  "states": {
+   "upstream": "implemented",
+   "master": "partial",
+   "#264": "partial",
+   "#265": "partial",
+   "#266": "partial",
+   "#267": "partial",
+   "#268": "partial",
+   "#269": "partial",
+   "#270": "partial",
+   "#271": "partial",
+   "#272": "partial",
+   "#273": "partial",
+   "#274": "partial",
+   "#275": "partial",
+   "#276": "partial"
+  },
+  "evidence_detail": {
+   "hits": 1,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "ef7230a",
+   "8d733e9",
+   "ef7c052"
+  ],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F340-tab-order",
+  "release": "v3.4.0",
+  "wg": "WG-06-library-thumbnails",
+  "title": "Swap bottom tab order freely; first tab is the default",
+  "probes": [
+   [
+    "bottom_navigation_tab_order"
+   ]
+  ],
+  "evidence": [
+   "4251eac"
+  ],
+  "probes_total": 1,
+  "valid": true,
+  "state": "missing",
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "4251eac"
+  ],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F340-tablet-miniplayer",
+  "release": "v3.4.0",
+  "wg": "WG-06-library-thumbnails",
+  "title": "Mini player beside the navbar in tablet single-pane mode; IME inset fix",
+  "probes": [
+   [
+    "canPlaceMiniPlayerBeside"
+   ]
+  ],
+  "evidence": [
+   "ccac4cf",
+   "7402981"
+  ],
+  "probes_total": 1,
+  "valid": true,
+  "state": "missing",
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "ccac4cf",
+   "7402981"
+  ],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F340-thumbnail-throttle",
+  "release": "v3.4.0",
+  "wg": "WG-06-library-thumbnails",
+  "title": "MediaStore thumbnail generation throttled in the background",
+  "probes": [
+   [
+    "backgroundParallelism",
+    "ThumbnailRepository"
+   ]
+  ],
+  "evidence": [
+   "f812d1c"
+  ],
+  "probes_total": 1,
+  "valid": true,
+  "state": "missing",
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "f812d1c"
+  ],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F340-jellyfin-downloads-watched",
+  "release": "v3.4.0",
+  "wg": "WG-07-network-servers",
+  "title": "Jellyfin downloads revamp (posters, series grouping, multi-select) and mark-as-watched",
+  "probes": [
+   [
+    "groupJellyfinSeries"
+   ],
+   [
+    "EpisodeDownloadState"
+   ]
+  ],
+  "evidence": [
+   "05f4d8e",
+   "1dc3f62"
+  ],
+  "probes_total": 2,
+  "valid": true,
+  "state": "partial",
+  "states": {
+   "upstream": "implemented",
+   "master": "partial",
+   "#264": "partial",
+   "#265": "partial",
+   "#266": "partial",
+   "#267": "partial",
+   "#268": "partial",
+   "#269": "partial",
+   "#270": "partial",
+   "#271": "partial",
+   "#272": "partial",
+   "#273": "partial",
+   "#274": "partial",
+   "#275": "partial",
+   "#276": "partial"
+  },
+  "evidence_detail": {
+   "hits": 1,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "05f4d8e",
+   "1dc3f62"
+  ],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F340-screenshot-sdr-editor-crashes",
+  "release": "v3.4.0",
+  "wg": "WG-13-media-tools",
+  "title": "SDR screenshot colors, HDR detection; script editor crash fixes",
+  "probes": [
+   [
+    "captureDirectVideoFrame"
+   ],
+   [
+    "LayoutStateChangeEvent|interceptTargets"
+   ]
+  ],
+  "evidence": [
+   "306471d",
+   "fe518cf",
+   "cce4285",
+   "5485200",
+   "9dffb57"
+  ],
+  "probes_total": 2,
+  "valid": true,
+  "state": "missing",
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "306471d",
+   "fe518cf",
+   "9dffb57",
+   "cce4285",
+   "5485200"
+  ],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F340-mpvlib-1.1.11.1",
+  "release": "v3.4.0",
+  "wg": "WG-01-native-mpvlib",
+  "title": "mpvlib 1.1.11.1 (GPU frame-timing stats, fast-but-exact hr-seek)",
+  "probes": [
+   [
+    "1\\.1\\.11\\.1",
+    "(native-artifacts\\.json|libs\\.versions\\.toml)$"
+   ]
+  ],
+  "evidence": [
+   "4251eac",
+   "fc81bc0"
+  ],
+  "probes_total": 1,
+  "valid": true,
+  "state": "missing",
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "fc81bc0",
+   "4251eac"
+  ],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F330-visualizer-voice",
+  "release": "v3.3.0",
+  "wg": "WG-05-visualizer",
+  "title": "Voice-reactive visualizers with 360\u00b0 rotation",
+  "probes": [
+   [
+    "VoiceBand|trackball"
+   ]
+  ],
+  "evidence": [
+   "2bb53b9",
+   "3d81986",
+   "f0f823d"
+  ],
+  "subjects": "visualizer",
+  "alt": [
+   [
+    "VoiceBandTracker|TrackballRotation"
+   ]
+  ],
+  "tests": [
+   [
+    "Trackball|VoiceBand"
+   ]
+  ],
+  "probes_total": 1,
+  "valid": true,
+  "state": "missing",
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "implemented",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "db63f6b",
+   "c660ced",
+   "70f9db1",
+   "25567cb",
+   "2520f96",
+   "ce2688f",
+   "eb237b3",
+   "68fe8f1"
+  ],
+  "disposition": "",
+  "pr_cover": [
+   "#266"
+  ],
+  "pr_own": []
+ },
+ {
+  "id": "F330-predictive-back-styles",
+  "release": "v3.3.0",
+  "wg": "WG-09-settings-prefs",
+  "title": "Predictive back with three animation styles",
+  "probes": [
+   [
+    "BackAnimationStyle|back_animation"
+   ]
+  ],
+  "evidence": [],
+  "subjects": "predictive back|back animation",
+  "probes_total": 1,
+  "valid": true,
+  "state": "needs-review",
+  "states": {
+   "upstream": "implemented",
+   "master": "needs-review",
+   "#264": "needs-review",
+   "#265": "needs-review",
+   "#266": "needs-review",
+   "#267": "needs-review",
+   "#268": "needs-review",
+   "#269": "needs-review",
+   "#270": "needs-review",
+   "#271": "needs-review",
+   "#272": "needs-review",
+   "#273": "needs-review",
+   "#274": "needs-review",
+   "#275": "needs-review",
+   "#276": "needs-review"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": false,
+  "evidence_commits": [
+   "ac54d0e",
+   "1885ea5"
+  ],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F330-folder-emblems-counts",
+  "release": "v3.3.0",
+  "wg": "WG-06-library-thumbnails",
+  "title": "Folder emblems, faster folders, accurate counts",
+  "probes": [
+   [
+    "FolderEmblem"
+   ]
+  ],
+  "evidence": [],
+  "subjects": "emblem|folder count|faster folder",
+  "paths": [
+   "FolderEmblem"
+  ],
+  "probes_total": 1,
+  "valid": true,
+  "state": "needs-review",
+  "states": {
+   "upstream": "implemented",
+   "master": "needs-review",
+   "#264": "needs-review",
+   "#265": "needs-review",
+   "#266": "needs-review",
+   "#267": "needs-review",
+   "#268": "needs-review",
+   "#269": "needs-review",
+   "#270": "needs-review",
+   "#271": "needs-review",
+   "#272": "needs-review",
+   "#273": "needs-review",
+   "#274": "needs-review",
+   "#275": "needs-review",
+   "#276": "needs-review"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": false,
+  "evidence_commits": [
+   "df5d3ca"
+  ],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F330-ftp-listing",
+  "release": "v3.3.0",
+  "wg": "WG-07-network-servers",
+  "title": "FTP MLSD/MLST listing client",
+  "probes": [
+   [
+    "ListingFtpClient"
+   ]
+  ],
+  "evidence": [
+   "6b4a01f",
+   "2722632"
+  ],
+  "alt": [
+   [
+    "FtpListing"
+   ]
+  ],
+  "tests": [
+   [
+    "FtpListing|MLSD"
+   ]
+  ],
+  "probes_total": 1,
+  "valid": true,
+  "state": "equivalent",
+  "states": {
+   "upstream": "implemented",
+   "master": "equivalent",
+   "#264": "equivalent",
+   "#265": "equivalent",
+   "#266": "equivalent",
+   "#267": "equivalent",
+   "#268": "equivalent",
+   "#269": "equivalent",
+   "#270": "equivalent",
+   "#271": "equivalent",
+   "#272": "equivalent",
+   "#273": "equivalent",
+   "#274": "equivalent",
+   "#275": "equivalent",
+   "#276": "equivalent"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": true,
+   "tests": true
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "2722632",
+   "6b4a01f"
+  ],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F330-smb-sftp-stability",
+  "release": "v3.3.0",
+  "wg": "WG-07-network-servers",
+  "title": "Steadier SMB/SFTP streaming; NetrShareEnum fallback",
+  "probes": [
+   [
+    "NetrShareEnum"
+   ]
+  ],
+  "evidence": [
+   "c3708c2",
+   "aafb6e6"
+  ],
+  "probes_total": 1,
+  "valid": true,
+  "state": "missing",
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "c3708c2",
+   "aafb6e6"
+  ],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F330-shoutcast",
+  "release": "v3.3.0",
+  "wg": "WG-07-network-servers",
+  "title": "SHOUTcast mounts open again",
+  "probes": [
+   [
+    "shoutcast"
+   ]
+  ],
+  "evidence": [],
+  "probes_total": 1,
+  "valid": true,
+  "state": "implemented",
+  "states": {
+   "upstream": "implemented",
+   "master": "implemented",
+   "#264": "implemented",
+   "#265": "implemented",
+   "#266": "implemented",
+   "#267": "implemented",
+   "#268": "implemented",
+   "#269": "implemented",
+   "#270": "implemented",
+   "#271": "implemented",
+   "#272": "implemented",
+   "#273": "implemented",
+   "#274": "implemented",
+   "#275": "implemented",
+   "#276": "implemented"
+  },
+  "evidence_detail": {
+   "hits": 1,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": false,
+  "evidence_commits": [],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F330-beta-update",
+  "release": "v3.3.0",
+  "wg": "WG-14-security-updates",
+  "title": "Beta update notifications for CI builds",
+  "probes": [
+   [
+    "BetaUpdate"
+   ]
+  ],
+  "evidence": [],
+  "probes_total": 1,
+  "valid": true,
+  "state": "superseded",
+  "states": {
+   "upstream": "implemented",
+   "master": "needs-review",
+   "#264": "needs-review",
+   "#265": "needs-review",
+   "#266": "needs-review",
+   "#267": "needs-review",
+   "#268": "needs-review",
+   "#269": "needs-review",
+   "#270": "needs-review",
+   "#271": "needs-review",
+   "#272": "needs-review",
+   "#273": "needs-review",
+   "#274": "needs-review",
+   "#275": "needs-review",
+   "#276": "needs-review"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": false,
+  "evidence_commits": [],
+  "disposition": "D002 keep (approved)",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F320-layout-switch",
+  "release": "v3.2.0",
+  "wg": "WG-02-player-core",
+  "title": "Switch player layout without changing the file",
+  "probes": [
+   [
+    "SWITCH_PLAYER_LAYOUT"
+   ]
+  ],
+  "evidence": [],
+  "probes_total": 1,
+  "valid": true,
+  "state": "implemented",
+  "states": {
+   "upstream": "implemented",
+   "master": "implemented",
+   "#264": "implemented",
+   "#265": "implemented",
+   "#266": "implemented",
+   "#267": "implemented",
+   "#268": "implemented",
+   "#269": "implemented",
+   "#270": "implemented",
+   "#271": "implemented",
+   "#272": "implemented",
+   "#273": "implemented",
+   "#274": "implemented",
+   "#275": "implemented",
+   "#276": "implemented"
+  },
+  "evidence_detail": {
+   "hits": 1,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": false,
+  "evidence_commits": [],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F320-sleep-timer-end-of-song",
+  "release": "v3.2.0",
+  "wg": "WG-04-music-lyrics",
+  "title": "Sleep timer, including end of song",
+  "probes": [
+   [
+    "SleepTimer"
+   ],
+   [
+    "sleep_timer_end_of_song|SleepTimerEndOfSong|endOfSong"
+   ]
+  ],
+  "evidence": [],
+  "subjects": "sleep timer",
+  "probes_total": 2,
+  "valid": true,
+  "state": "partial",
+  "states": {
+   "upstream": "implemented",
+   "master": "partial",
+   "#264": "partial",
+   "#265": "partial",
+   "#266": "partial",
+   "#267": "partial",
+   "#268": "partial",
+   "#269": "partial",
+   "#270": "partial",
+   "#271": "partial",
+   "#272": "partial",
+   "#273": "partial",
+   "#274": "partial",
+   "#275": "partial",
+   "#276": "partial"
+  },
+  "evidence_detail": {
+   "hits": 1,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "10be7b1",
+   "7770c64",
+   "dd901d4",
+   "7be92b0"
+  ],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F320-watched-threshold",
+  "release": "v3.2.0",
+  "wg": "WG-06-library-thumbnails",
+  "title": "Choose the watched threshold",
+  "probes": [
+   [
+    "watched_threshold"
+   ]
+  ],
+  "evidence": [],
+  "probes_total": 1,
+  "valid": true,
+  "state": "implemented",
+  "states": {
+   "upstream": "implemented",
+   "master": "implemented",
+   "#264": "implemented",
+   "#265": "implemented",
+   "#266": "implemented",
+   "#267": "implemented",
+   "#268": "implemented",
+   "#269": "implemented",
+   "#270": "implemented",
+   "#271": "implemented",
+   "#272": "implemented",
+   "#273": "implemented",
+   "#274": "implemented",
+   "#275": "implemented",
+   "#276": "implemented"
+  },
+  "evidence_detail": {
+   "hits": 1,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": false,
+  "evidence_commits": [],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F320-linear-passthrough",
+  "release": "v3.2.0",
+  "wg": "WG-02-player-core",
+  "title": "Linear Passthrough HDR mode",
+  "probes": [
+   [
+    "linear.?passthrough"
+   ]
+  ],
+  "evidence": [],
+  "probes_total": 1,
+  "valid": true,
+  "state": "implemented",
+  "states": {
+   "upstream": "implemented",
+   "master": "implemented",
+   "#264": "implemented",
+   "#265": "implemented",
+   "#266": "implemented",
+   "#267": "implemented",
+   "#268": "implemented",
+   "#269": "implemented",
+   "#270": "implemented",
+   "#271": "implemented",
+   "#272": "implemented",
+   "#273": "implemented",
+   "#274": "implemented",
+   "#275": "implemented",
+   "#276": "implemented"
+  },
+  "evidence_detail": {
+   "hits": 1,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": false,
+  "evidence_commits": [],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F320-nearby-servers",
+  "release": "v3.2.0",
+  "wg": "WG-07-network-servers",
+  "title": "Find nearby local network servers",
+  "probes": [
+   [
+    "Ssdp"
+   ]
+  ],
+  "evidence": [
+   "589ad5d"
+  ],
+  "alt": [
+   [
+    "LanDiscoveryPolicy"
+   ]
+  ],
+  "tests": [
+   [
+    "LanDiscovery|Ssdp"
+   ]
+  ],
+  "probes_total": 1,
+  "valid": true,
+  "state": "implemented",
+  "states": {
+   "upstream": "implemented",
+   "master": "implemented",
+   "#264": "implemented",
+   "#265": "implemented",
+   "#266": "implemented",
+   "#267": "implemented",
+   "#268": "implemented",
+   "#269": "implemented",
+   "#270": "implemented",
+   "#271": "implemented",
+   "#272": "implemented",
+   "#273": "implemented",
+   "#274": "implemented",
+   "#275": "implemented",
+   "#276": "implemented"
+  },
+  "evidence_detail": {
+   "hits": 1,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "589ad5d"
+  ],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F311-dlna",
+  "release": "v3.1.1",
+  "wg": "WG-07-network-servers",
+  "title": "DLNA / UPnP browsing",
+  "probes": [
+   [
+    "Dlna"
+   ]
+  ],
+  "evidence": [],
+  "probes_total": 1,
+  "valid": true,
+  "state": "implemented",
+  "states": {
+   "upstream": "implemented",
+   "master": "implemented",
+   "#264": "implemented",
+   "#265": "implemented",
+   "#266": "implemented",
+   "#267": "implemented",
+   "#268": "implemented",
+   "#269": "implemented",
+   "#270": "implemented",
+   "#271": "implemented",
+   "#272": "implemented",
+   "#273": "implemented",
+   "#274": "implemented",
+   "#275": "implemented",
+   "#276": "implemented"
+  },
+  "evidence_detail": {
+   "hits": 1,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": false,
+  "evidence_commits": [],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F311-lyrics-editor-floating",
+  "release": "v3.1.1",
+  "wg": "WG-04-music-lyrics",
+  "title": "Lyrics editor with tap-to-sync and floating lyrics",
+  "probes": [
+   [
+    "LyricsEditor"
+   ],
+   [
+    "FloatingLyrics"
+   ]
+  ],
+  "evidence": [],
+  "probes_total": 2,
+  "valid": true,
+  "state": "implemented",
+  "states": {
+   "upstream": "implemented",
+   "master": "implemented",
+   "#264": "implemented",
+   "#265": "implemented",
+   "#266": "implemented",
+   "#267": "implemented",
+   "#268": "implemented",
+   "#269": "implemented",
+   "#270": "implemented",
+   "#271": "implemented",
+   "#272": "implemented",
+   "#273": "implemented",
+   "#274": "implemented",
+   "#275": "implemented",
+   "#276": "implemented"
+  },
+  "evidence_detail": {
+   "hits": 2,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": false,
+  "evidence_commits": [],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F311-live-player-settings",
+  "release": "v3.1.1",
+  "wg": "WG-03-player-controls-ui",
+  "title": "Live player settings panel with search and favorites",
+  "probes": [
+   [
+    "PlayerSettingsPanel"
+   ]
+  ],
+  "evidence": [],
+  "probes_total": 1,
+  "valid": true,
+  "state": "implemented",
+  "states": {
+   "upstream": "implemented",
+   "master": "implemented",
+   "#264": "implemented",
+   "#265": "implemented",
+   "#266": "implemented",
+   "#267": "implemented",
+   "#268": "implemented",
+   "#269": "implemented",
+   "#270": "implemented",
+   "#271": "implemented",
+   "#272": "implemented",
+   "#273": "implemented",
+   "#274": "implemented",
+   "#275": "implemented",
+   "#276": "implemented"
+  },
+  "evidence_detail": {
+   "hits": 1,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": false,
+  "evidence_commits": [],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F311-motion-interpolation",
+  "release": "v3.1.1",
+  "wg": "WG-02-player-core",
+  "title": "Motion interpolation (FongMi build)",
+  "probes": [
+   [
+    "motion_interpolation|MotionInterpolation"
+   ]
+  ],
+  "evidence": [],
+  "probes_total": 1,
+  "valid": true,
+  "state": "implemented",
+  "states": {
+   "upstream": "implemented",
+   "master": "implemented",
+   "#264": "implemented",
+   "#265": "implemented",
+   "#266": "implemented",
+   "#267": "implemented",
+   "#268": "implemented",
+   "#269": "implemented",
+   "#270": "implemented",
+   "#271": "implemented",
+   "#272": "implemented",
+   "#273": "implemented",
+   "#274": "implemented",
+   "#275": "implemented",
+   "#276": "implemented"
+  },
+  "evidence_detail": {
+   "hits": 1,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": false,
+  "evidence_commits": [],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F311-format-badges-mediainfo",
+  "release": "v3.1.1",
+  "wg": "WG-13-media-tools",
+  "title": "Media format badges and rebuilt Media Info",
+  "probes": [
+   [
+    "MediaFormatBadge"
+   ]
+  ],
+  "evidence": [],
+  "probes_total": 1,
+  "valid": true,
+  "state": "implemented",
+  "states": {
+   "upstream": "implemented",
+   "master": "implemented",
+   "#264": "implemented",
+   "#265": "implemented",
+   "#266": "implemented",
+   "#267": "implemented",
+   "#268": "implemented",
+   "#269": "implemented",
+   "#270": "implemented",
+   "#271": "implemented",
+   "#272": "implemented",
+   "#273": "implemented",
+   "#274": "implemented",
+   "#275": "implemented",
+   "#276": "implemented"
+  },
+  "evidence_detail": {
+   "hits": 1,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": false,
+  "evidence_commits": [],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F311-torrent-downloads",
+  "release": "v3.1.1",
+  "wg": "WG-11-ytdlp-torrent-flavors",
+  "title": "Torrent downloads for offline viewing",
+  "probes": [
+   [
+    "TorrentStreamingEngine"
+   ]
+  ],
+  "evidence": [
+   "0258efb7",
+   "ef78e6a5"
+  ],
+  "probes_total": 1,
+  "valid": true,
+  "state": "implemented",
+  "states": {
+   "upstream": "implemented",
+   "master": "implemented",
+   "#264": "implemented",
+   "#265": "implemented",
+   "#266": "implemented",
+   "#267": "implemented",
+   "#268": "implemented",
+   "#269": "implemented",
+   "#270": "implemented",
+   "#271": "implemented",
+   "#272": "implemented",
+   "#273": "implemented",
+   "#274": "implemented",
+   "#275": "implemented",
+   "#276": "implemented"
+  },
+  "evidence_detail": {
+   "hits": 1,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": false,
+  "evidence_commits": [
+   "0258efb",
+   "ef78e6a"
+  ],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F311-flavors-sideload-play",
+  "release": "v3.1.1",
+  "wg": "WG-11-ytdlp-torrent-flavors",
+  "title": "Sideload / Play Store build flavors with bundled yt-dlp Python",
+  "probes": [
+   [
+    "sideloadImplementation|flavorDimensions"
+   ]
+  ],
+  "evidence": [],
+  "gate": "Architectural: changes build flavors, ships libpython .so binaries and a Python zip. Needs owner decision and provenance review.",
+  "probes_total": 1,
+  "valid": true,
+  "state": "implemented",
+  "states": {
+   "upstream": "implemented",
+   "master": "implemented",
+   "#264": "implemented",
+   "#265": "implemented",
+   "#266": "implemented",
+   "#267": "implemented",
+   "#268": "implemented",
+   "#269": "implemented",
+   "#270": "implemented",
+   "#271": "implemented",
+   "#272": "implemented",
+   "#273": "implemented",
+   "#274": "implemented",
+   "#275": "implemented",
+   "#276": "implemented"
+  },
+  "evidence_detail": {
+   "hits": 1,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": false,
+  "evidence_commits": [],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F311-tv-file-picker",
+  "release": "v3.1.1",
+  "wg": "WG-12-tv-remote",
+  "title": "Remote-friendly file picker on Android TV",
+  "probes": [
+   [
+    "DocumentsProvider"
+   ]
+  ],
+  "evidence": [
+   "7d32137",
+   "1e005aa"
+  ],
+  "gate": "Exported documents provider is a new IPC surface. Phase 2 deferred it pending security review.",
+  "probes_total": 1,
+  "valid": true,
+  "state": "missing",
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "7d32137",
+   "1e005aa"
+  ],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F300-profile-hub",
+  "release": "v3.0.0",
+  "wg": "WG-08-database-snapshots-stats",
+  "title": "Profile hub (Recents, Playlists)",
+  "probes": [
+   [
+    "ProfileScreen"
+   ]
+  ],
+  "evidence": [],
+  "paths": [
+   "ui/browser/profile/"
+  ],
+  "probes_total": 1,
+  "valid": true,
+  "state": "implemented",
+  "states": {
+   "upstream": "implemented",
+   "master": "implemented",
+   "#264": "implemented",
+   "#265": "implemented",
+   "#266": "implemented",
+   "#267": "implemented",
+   "#268": "implemented",
+   "#269": "implemented",
+   "#270": "implemented",
+   "#271": "implemented",
+   "#272": "implemented",
+   "#273": "implemented",
+   "#274": "implemented",
+   "#275": "implemented",
+   "#276": "implemented"
+  },
+  "evidence_detail": {
+   "hits": 1,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F300-snapshots",
+  "release": "v3.0.0",
+  "wg": "WG-08-database-snapshots-stats",
+  "title": "Snapshots (frame capture library) with Room table",
+  "probes": [
+   [
+    "SnapshotFolder"
+   ]
+  ],
+  "evidence": [],
+  "alt": [
+   [
+    "SnapshotRepository|SnapshotLibraryPolicy"
+   ]
+  ],
+  "subjects": "snapshot",
+  "tests": [
+   [
+    "SnapshotLibraryPolicy|SnapshotMapper"
+   ]
+  ],
+  "probes_total": 1,
+  "valid": true,
+  "state": "missing",
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "equivalent",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "553b466",
+   "3500e9b",
+   "b17b9b4",
+   "7a9d980",
+   "6535276",
+   "124bbd9",
+   "9beb6a2",
+   "cb2b770"
+  ],
+  "disposition": "",
+  "pr_cover": [
+   "#271"
+  ],
+  "pr_own": [
+   "#271"
+  ]
+ },
+ {
+  "id": "F300-watch-stats",
+  "release": "v3.0.0",
+  "wg": "WG-08-database-snapshots-stats",
+  "title": "Watching statistics",
+  "probes": [
+   [
+    "WatchStatsRepository"
+   ]
+  ],
+  "evidence": [],
+  "probes_total": 1,
+  "valid": true,
+  "state": "implemented",
+  "states": {
+   "upstream": "implemented",
+   "master": "implemented",
+   "#264": "implemented",
+   "#265": "implemented",
+   "#266": "implemented",
+   "#267": "implemented",
+   "#268": "implemented",
+   "#269": "implemented",
+   "#270": "implemented",
+   "#271": "implemented",
+   "#272": "implemented",
+   "#273": "implemented",
+   "#274": "implemented",
+   "#275": "implemented",
+   "#276": "implemented"
+  },
+  "evidence_detail": {
+   "hits": 1,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": false,
+  "evidence_commits": [],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F300-ambient-modes",
+  "release": "v3.0.0",
+  "wg": "WG-02-player-core",
+  "title": "Ambient modes (Ambilight, Cinema, Echo, Mirror) and black-bar trimming",
+  "probes": [
+   [
+    "ambient_ambilight_intensity"
+   ],
+   [
+    "ambient_mirror_opacity"
+   ]
+  ],
+  "evidence": [],
+  "subjects": "ambient|ambilight",
+  "probes_total": 2,
+  "valid": true,
+  "state": "missing",
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "27f0b87",
+   "fb3f05f",
+   "08d1253",
+   "c8a63b9",
+   "cfdbcc0",
+   "f295852",
+   "f3c0db2",
+   "0470f8e"
+  ],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F300-subtitle-gestures",
+  "release": "v3.0.0",
+  "wg": "WG-03-player-controls-ui",
+  "title": "Subtitle drag-to-reposition and pinch-to-resize",
+  "probes": [
+   [
+    "SubtitleDrag|subtitle_drag|subtitleReposition"
+   ]
+  ],
+  "evidence": [],
+  "subjects": "subtitle.*(drag|pinch|reposition|resiz)",
+  "probes_total": 1,
+  "valid": true,
+  "state": "missing",
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "b0607fa",
+   "b53a53b",
+   "13d3cf0",
+   "22c11ab",
+   "7fc1876",
+   "762257f"
+  ],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F300-liquid-glass",
+  "release": "v3.0.0",
+  "wg": "WG-10-theme-ui-kit",
+  "title": "Liquid Glass (experimental, player controls only)",
+  "probes": [
+   [
+    "LiquidGlass"
+   ]
+  ],
+  "evidence": [],
+  "probes_total": 1,
+  "valid": true,
+  "state": "implemented",
+  "states": {
+   "upstream": "implemented",
+   "master": "implemented",
+   "#264": "implemented",
+   "#265": "implemented",
+   "#266": "implemented",
+   "#267": "implemented",
+   "#268": "implemented",
+   "#269": "implemented",
+   "#270": "implemented",
+   "#271": "implemented",
+   "#272": "implemented",
+   "#273": "implemented",
+   "#274": "implemented",
+   "#275": "implemented",
+   "#276": "implemented"
+  },
+  "evidence_detail": {
+   "hits": 1,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": false,
+  "evidence_commits": [],
+  "disposition": "D004 adapt (approved)",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F300-animated-backgrounds",
+  "release": "v3.0.0",
+  "wg": "WG-10-theme-ui-kit",
+  "title": "Animated seasonal backgrounds",
+  "probes": [
+   [
+    "path:/ui/background/"
+   ]
+  ],
+  "evidence": [],
+  "paths": [
+   "ui/background/"
+  ],
+  "probes_total": 1,
+  "valid": true,
+  "state": "missing",
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [],
+  "disposition": "D005 exclude (proposed)",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F300-icon-builder",
+  "release": "v3.0.0",
+  "wg": "WG-10-theme-ui-kit",
+  "title": "mpvRx icon variants and icon builder",
+  "probes": [
+   [
+    "LauncherIconManager"
+   ]
+  ],
+  "evidence": [],
+  "probes_total": 1,
+  "valid": true,
+  "state": "needs-review",
+  "states": {
+   "upstream": "implemented",
+   "master": "needs-review",
+   "#264": "needs-review",
+   "#265": "needs-review",
+   "#266": "needs-review",
+   "#267": "needs-review",
+   "#268": "needs-review",
+   "#269": "needs-review",
+   "#270": "needs-review",
+   "#271": "needs-review",
+   "#272": "needs-review",
+   "#273": "needs-review",
+   "#274": "needs-review",
+   "#275": "needs-review",
+   "#276": "needs-review"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": false,
+  "evidence_commits": [],
+  "disposition": "D003 exclude (approved)",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F300-m3-expressive",
+  "release": "v3.0.0",
+  "wg": "WG-10-theme-ui-kit",
+  "title": "Material 3 Expressive restyle (connected shapes, toasts)",
+  "probes": [
+   [
+    "AppToast|Sonner"
+   ]
+  ],
+  "evidence": [],
+  "gate": "Touches every screen and conflicts with QuantumMPV's Quiet Geometry design. Port per screen, not wholesale.",
+  "probes_total": 1,
+  "valid": true,
+  "state": "implemented",
+  "states": {
+   "upstream": "implemented",
+   "master": "implemented",
+   "#264": "implemented",
+   "#265": "implemented",
+   "#266": "implemented",
+   "#267": "implemented",
+   "#268": "implemented",
+   "#269": "implemented",
+   "#270": "implemented",
+   "#271": "implemented",
+   "#272": "implemented",
+   "#273": "implemented",
+   "#274": "implemented",
+   "#275": "implemented",
+   "#276": "implemented"
+  },
+  "evidence_detail": {
+   "hits": 1,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": false,
+  "evidence_commits": [],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F300-ytdlp-python",
+  "release": "v3.0.0",
+  "wg": "WG-11-ytdlp-torrent-flavors",
+  "title": "Bundled yt-dlp Python runtime",
+  "probes": [
+   [
+    "libpython"
+   ]
+  ],
+  "evidence": [],
+  "gate": "Binary libraries need provenance; QuantumMPV has its own yt-dlp persistence design (docs/yt-dlp-download-persistence.md).",
+  "probes_total": 1,
+  "valid": true,
+  "state": "implemented",
+  "states": {
+   "upstream": "implemented",
+   "master": "implemented",
+   "#264": "implemented",
+   "#265": "implemented",
+   "#266": "implemented",
+   "#267": "implemented",
+   "#268": "implemented",
+   "#269": "implemented",
+   "#270": "implemented",
+   "#271": "implemented",
+   "#272": "implemented",
+   "#273": "implemented",
+   "#274": "implemented",
+   "#275": "implemented",
+   "#276": "implemented"
+  },
+  "evidence_detail": {
+   "hits": 1,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": false,
+  "evidence_commits": [],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F300-remote-pairing",
+  "release": "v3.0.2",
+  "wg": "WG-12-tv-remote",
+  "title": "TV remote pairing server and phone remote",
+  "probes": [
+   [
+    "PairingServer|RemotePairing"
+   ]
+  ],
+  "evidence": [],
+  "gate": "Opens a local network listener; requires opt-in design and security review (Phase 2 evaluation).",
+  "subjects": "pairing|remote control|phone remote",
+  "probes_total": 1,
+  "valid": true,
+  "state": "missing",
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "a3b0cd5",
+   "a825ac2",
+   "ec3af89"
+  ],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F34x-skipdb",
+  "release": "v3.4.0",
+  "wg": "WG-07-network-servers",
+  "title": "SkipDB skip-segment provider",
+  "probes": [
+   [
+    "SkipDb"
+   ]
+  ],
+  "evidence": [],
+  "subjects": "skipdb|skip db",
+  "paths": [
+   "SkipDb"
+  ],
+  "probes_total": 1,
+  "valid": true,
+  "state": "needs-review",
+  "states": {
+   "upstream": "implemented",
+   "master": "needs-review",
+   "#264": "needs-review",
+   "#265": "needs-review",
+   "#266": "needs-review",
+   "#267": "needs-review",
+   "#268": "needs-review",
+   "#269": "needs-review",
+   "#270": "needs-review",
+   "#271": "needs-review",
+   "#272": "needs-review",
+   "#273": "needs-review",
+   "#274": "needs-review",
+   "#275": "needs-review",
+   "#276": "implemented"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": false,
+  "evidence_commits": [],
+  "disposition": "",
+  "pr_cover": [
+   "#276"
+  ],
+  "pr_own": []
+ },
+ {
+  "id": "F300-securefolder-pin-length",
+  "release": "v3.0.0",
+  "wg": "WG-14-security-updates",
+  "title": "Secure Folder: selectable 4 or 6 digit PIN, PIN-gated biometric enable",
+  "probes": [
+   [
+    "PinLengthSelector|SUPPORTED_PIN_LENGTHS"
+   ],
+   [
+    "VerifyPinDialog"
+   ]
+  ],
+  "evidence": [
+   "623d675"
+  ],
+  "alt": [
+   [
+    "requiredPinLength|LEGACY_PIN_LENGTH"
+   ]
+  ],
+  "tests": [
+   [
+    "SecureFolderPreferencesTest"
+   ]
+  ],
+  "paths": [
+   "ui/securefolder/"
+  ],
+  "gate": null,
+  "probes_total": 2,
+  "valid": true,
+  "state": "missing",
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "partial",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": true
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "623d675"
+  ],
+  "disposition": "D006 keep (proposed)",
+  "pr_cover": [
+   "#264"
+  ],
+  "pr_own": []
+ },
+ {
+  "id": "F300-securefolder-settings-screen",
+  "release": "v3.0.0",
+  "wg": "WG-14-security-updates",
+  "title": "Secure Folder settings screen: destroy, hide/unhide, forgot-PIN steps",
+  "probes": [
+   [
+    "SecureFolderSettingsScreen|secure_folder_destroy_title|ForgotPinStep"
+   ]
+  ],
+  "evidence": [
+   "24935b6"
+  ],
+  "alt": [
+   [
+    "SecureFolderResetProof"
+   ]
+  ],
+  "paths": [
+   "ui/securefolder/SecureFolderSettingsScreen"
+  ],
+  "gate": null,
+  "probes_total": 1,
+  "valid": true,
+  "state": "missing",
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "needs-review",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "24935b6"
+  ],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F302-update-persistent-downloads",
+  "release": "v3.0.2",
+  "wg": "WG-14-security-updates",
+  "title": "Persistent update downloads with notifications and installer hand-off",
+  "probes": [
+   [
+    "UpdateNotifications|UpdateWork"
+   ],
+   [
+    "UpdateInstaller"
+   ]
+  ],
+  "evidence": [
+   "cf65aa2",
+   "ee2f3ea",
+   "8f33862",
+   "2868e19"
+  ],
+  "alt": [
+   [
+    "UpdateWorker"
+   ],
+   [
+    "UpdatePreflight"
+   ]
+  ],
+  "tests": [
+   [
+    "UpdateIntegrity|UpdateInstallActivity"
+   ]
+  ],
+  "paths": [
+   "domain/update/"
+  ],
+  "gate": null,
+  "probes_total": 2,
+  "valid": true,
+  "state": "missing",
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "partial",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": true
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "2868e19",
+   "8f33862",
+   "cf65aa2",
+   "ee2f3ea"
+  ],
+  "disposition": "",
+  "pr_cover": [
+   "#264"
+  ],
+  "pr_own": []
+ },
+ {
+  "id": "F302-crash-monitor",
+  "release": "v3.0.2",
+  "wg": "WG-14-security-updates",
+  "title": "Crash monitor: native crashes and freezes via ApplicationExitInfo",
+  "probes": [
+   [
+    "CrashMonitor"
+   ]
+  ],
+  "evidence": [
+   "3602c58",
+   "fe735ae"
+  ],
+  "paths": [
+   "presentation/crash/CrashMonitor"
+  ],
+  "gate": null,
+  "probes_total": 1,
+  "valid": true,
+  "state": "missing",
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "3602c58",
+   "fe735ae"
+  ],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F300-debug-logs-share-save",
+  "release": "v3.0.0",
+  "wg": "WG-14-security-updates",
+  "title": "Debug logs: share full file, save to the configuration folder",
+  "probes": [
+   [
+    "shareDebugLogsFile|saveDebugLogsToConfigDir"
+   ]
+  ],
+  "evidence": [
+   "9584311",
+   "ce968e8"
+  ],
+  "paths": [
+   "presentation/crash/DebugLog"
+  ],
+  "gate": null,
+  "probes_total": 1,
+  "valid": true,
+  "state": "missing",
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "9584311",
+   "ce968e8"
+  ],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F302-settings-restore-guard",
+  "release": "v3.0.2",
+  "wg": "WG-09-settings-prefs",
+  "title": "Settings restore survives damaged backups and never reverts valid keys",
+  "probes": [
+   [
+    "SettingsRestoreGuard"
+   ]
+  ],
+  "evidence": [
+   "63e2457",
+   "8169193"
+  ],
+  "alt": [
+   [
+    "SettingsRestorePlanner"
+   ]
+  ],
+  "tests": [
+   [
+    "SettingsRestorePlanner"
+   ]
+  ],
+  "paths": [
+   "preferences/"
+  ],
+  "gate": null,
+  "probes_total": 1,
+  "valid": true,
+  "state": "missing",
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "equivalent",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "63e2457",
+   "8169193"
+  ],
+  "disposition": "",
+  "pr_cover": [
+   "#275"
+  ],
+  "pr_own": [
+   "#275"
+  ]
+ }
+]

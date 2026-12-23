@@ -166,3 +166,6 @@ graft/
 # Python bytecode
 __pycache__/
 *.pyc
+
+# Upstream sync tooling cache (patch bundles)
+.sync-cache/

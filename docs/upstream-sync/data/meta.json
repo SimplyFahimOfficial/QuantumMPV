@@ -1,0 +1,135 @@
+{
+ "bundles": {
+  "WG-02-player-core": {
+   "build_compatibility": "not-verified",
+   "build_risk": "needs groups: WG-06-library-thumbnails, WG-09-settings-prefs, WG-10-theme-ui-kit, WG-13-media-tools, WG-15-ai-misc, WG-16-resources-i18n",
+   "bytes": 1425196,
+   "files": 55,
+   "sha256": "03bb9ece6e7100511a1f001f5529fbf867dc3b49d96baef57c9893149ccadb3b",
+   "textual_apply": "pass"
+  },
+  "WG-03-player-controls-ui": {
+   "build_compatibility": "not-verified",
+   "build_risk": "needs groups: WG-02-player-core, WG-04-music-lyrics, WG-10-theme-ui-kit, WG-15-ai-misc, WG-16-resources-i18n",
+   "bytes": 184990,
+   "files": 25,
+   "sha256": "e4d241bfc06aedcf44df7b3417d2d192306620710f8907a2acc34a7094fabe89",
+   "textual_apply": "pass"
+  },
+  "WG-04-music-lyrics": {
+   "build_compatibility": "not-verified",
+   "build_risk": "needs groups: WG-02-player-core, WG-06-library-thumbnails, WG-10-theme-ui-kit, WG-15-ai-misc, WG-16-resources-i18n",
+   "bytes": 397322,
+   "files": 52,
+   "sha256": "2a27b37adb7b2add984be9eae3fd3429fb518a6007c07a5db4b34b797352a576",
+   "textual_apply": "pass"
+  },
+  "WG-05-visualizer": {
+   "build_compatibility": "not-verified",
+   "build_risk": "needs groups: WG-02-player-core, WG-04-music-lyrics",
+   "bytes": 85823,
+   "files": 19,
+   "sha256": "20d00ae9f724175351bac65c5ff5b0a96d853a5f43c9379c47b3e671d7e67478",
+   "textual_apply": "pass"
+  },
+  "WG-06-library-thumbnails": {
+   "build_compatibility": "not-verified",
+   "build_risk": "needs groups: WG-02-player-core, WG-03-player-controls-ui, WG-07-network-servers, WG-10-theme-ui-kit, WG-12-tv-remote, WG-13-media-tools, WG-15-ai-misc, WG-16-resources-i18n",
+   "bytes": 286173,
+   "files": 81,
+   "sha256": "202535a2d5c3eacf75613ef47b0b89f539d58d895732570334d8fde50642f421",
+   "textual_apply": "pass"
+  },
+  "WG-07-network-servers": {
+   "build_compatibility": "not-verified",
+   "build_risk": "needs groups: WG-02-player-core, WG-10-theme-ui-kit, WG-15-ai-misc, WG-16-resources-i18n",
+   "bytes": 143405,
+   "files": 23,
+   "sha256": "7531f5c0b17284953c4d823e3aebcaea481a235b8a12dbf3e93b4d15834d6fe5",
+   "textual_apply": "pass"
+  },
+  "WG-08-database-snapshots-stats": {
+   "build_compatibility": "not-verified",
+   "build_risk": "needs groups: WG-15-ai-misc, WG-16-resources-i18n",
+   "bytes": 369182,
+   "files": 32,
+   "sha256": "a2f66f2aa004c8e2423704186b14088caa51523af92dc89150320443bf0e632a",
+   "textual_apply": "pass"
+  },
+  "WG-09-settings-prefs": {
+   "build_compatibility": "not-verified",
+   "build_risk": "needs groups: WG-10-theme-ui-kit, WG-11-ytdlp-torrent-flavors, WG-12-tv-remote, WG-15-ai-misc, WG-16-resources-i18n",
+   "bytes": 99156,
+   "files": 25,
+   "sha256": "6e60d37ac9aa41e899a7464d26d8d86b0d03618ba579cc9f86150e5ad69f2bd5",
+   "textual_apply": "pass"
+  },
+  "WG-10-theme-ui-kit": {
+   "build_compatibility": "not-verified",
+   "build_risk": "needs groups: WG-02-player-core, WG-12-tv-remote, WG-15-ai-misc, WG-16-resources-i18n",
+   "bytes": 308817,
+   "files": 34,
+   "sha256": "85a9f47d182cdf7263864990cfa0dc5c77b2ae8b3ac92f37407af266862f6ac4",
+   "textual_apply": "pass"
+  },
+  "WG-11-ytdlp-torrent-flavors": {
+   "build_compatibility": "not-verified",
+   "build_risk": "needs groups: WG-10-theme-ui-kit, WG-15-ai-misc, WG-16-resources-i18n",
+   "bytes": 164776,
+   "files": 21,
+   "sha256": "f0e53afa29c90179d174314c0a79b393bd845c84164e5c2d93d0e9bbb137c0f9",
+   "textual_apply": "pass"
+  },
+  "WG-12-tv-remote": {
+   "build_compatibility": "not-verified",
+   "build_risk": "needs groups: WG-10-theme-ui-kit, WG-15-ai-misc, WG-16-resources-i18n",
+   "bytes": 96506,
+   "files": 12,
+   "sha256": "76bbd515c3ed019497a4df2d1bdb2f728f008286ffde622ca8dc678f4bb12a67",
+   "textual_apply": "pass"
+  },
+  "WG-13-media-tools": {
+   "build_compatibility": "not-verified",
+   "build_risk": "needs groups: WG-02-player-core, WG-07-network-servers, WG-12-tv-remote, WG-15-ai-misc, WG-16-resources-i18n",
+   "bytes": 724277,
+   "files": 213,
+   "sha256": "7ac36ee0ad87db757cc5d5b41ae5cf10cd687a8b6ee2b667f4cd56597cece56c",
+   "textual_apply": "pass"
+  },
+  "WG-14-security-updates": {
+   "build_compatibility": "not-verified",
+   "build_risk": "needs groups: WG-15-ai-misc, WG-16-resources-i18n",
+   "bytes": 101387,
+   "files": 9,
+   "sha256": "856653d662b0a79c846928ffaa16d82d545ea60b47b09139df9b7876a076512b",
+   "textual_apply": "pass"
+  },
+  "WG-15-ai-misc": {
+   "build_compatibility": "not-verified",
+   "build_risk": "needs groups: WG-02-player-core, WG-14-security-updates, WG-16-resources-i18n",
+   "bytes": 83980,
+   "files": 17,
+   "sha256": "29135a3618929dc750667e0a0d994e0e5762454219fe4b597764788f60606319",
+   "textual_apply": "pass"
+  },
+  "WG-16-resources-i18n": {
+   "build_compatibility": "not-verified",
+   "build_risk": "no cross-group imports found (still unbuilt)",
+   "bytes": 2728256,
+   "files": 86,
+   "sha256": "97799313a5d38909c0194b8a22d012fa4c20e315b6e2c71ba8f20d4513302ac9",
+   "textual_apply": "pass"
+  },
+  "WG-17-build-deps": {
+   "build_compatibility": "not-verified",
+   "build_risk": "no cross-group imports found (still unbuilt)",
+   "bytes": 12657,
+   "files": 3,
+   "sha256": "61d512179f28cc26579acf37de71bf591f0edfdbbf5965c46622a05138a3ba1b",
+   "textual_apply": "pass"
+  }
+ },
+ "target_ref": "master",
+ "target_sha": "ab40e36008e46543fe83641390dad42f94408eaa",
+ "upstream_sha": "899ecafb9c79e71b5ea8b26a8e2b92ed7880abeb"
+}
