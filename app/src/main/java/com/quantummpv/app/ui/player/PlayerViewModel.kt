@@ -3868,7 +3868,8 @@ val isBrightnessSliderShown = MutableStateFlow(false)
   }
 
   private fun mergeSkipSegments() {
-    val merged = SkipMarkerResolver.merge(resolveIntroDbSegments() + chapterDerivedSegments)
+    val merged =
+      SkipMarkerResolver.mergeWithPrecedence(resolveIntroDbSegments() + chapterDerivedSegments)
     skipSegmentsSnapshot = merged
     _skipSegments.value = merged
   }
@@ -3921,6 +3922,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
         mediaType = lookupHints.mediaType,
         season = lookupHints.season,
         episode = lookupHints.episode,
+        durationSeconds = currentDurationSeconds().toInt().takeIf { it > 0 },
         provider = provider,
       )
     val cacheKey = buildIntroMarkerCacheKey(lookupRequest)
@@ -3949,6 +3951,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
                 IntroSegmentProvider.THE_INTRO_DB,
                 IntroSegmentProvider.ANI_SKIP,
                 IntroSegmentProvider.ANIME_SKIP,
+                IntroSegmentProvider.SKIP_DB,
               )
             val receivedOutcomes =
               providers
@@ -4053,6 +4056,10 @@ val isBrightnessSliderShown = MutableStateFlow(false)
       append(request.season?.toString().orEmpty())
       append('|')
       append(request.episode?.toString().orEmpty())
+      if (request.provider == IntroSegmentProvider.SKIP_DB || request.provider == IntroSegmentProvider.HYBRID) {
+        append('|')
+        append(request.durationSeconds?.toString().orEmpty())
+      }
     }.md5()
 
   private fun readIntroMarkerCacheEntry(cacheKey: String): IntroMarkerCacheEntry? {

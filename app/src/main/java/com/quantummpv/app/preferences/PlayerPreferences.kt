@@ -33,6 +33,7 @@ enum class IntroSegmentProvider(
   THE_INTRO_DB("TIDB", "theintrodb"),
   ANI_SKIP("AniSkip (Anime)", "aniskip"),
   ANIME_SKIP("Anime Skip", "animeskip"),
+  SKIP_DB("SkipDB", "skipdb"),
   HYBRID("Hybrid (Fastest)", "hybrid"),
 }
 
@@ -172,6 +173,10 @@ class PlayerPreferences(
   // New: autoplay next video when current file ends
   val autoplayNextVideo = preferenceStore.getBoolean("autoplay_next_video", true)
   val autoplayNextAudio = preferenceStore.getBoolean("autoplay_next_audio", true)
+
+  /** Queue availability serves autoplay even when the user hides next/previous controls. */
+  fun shouldBuildAutomaticQueue(isAudio: Boolean): Boolean =
+    playlistMode.get() || (if (isAudio) autoplayNextAudio.get() else autoplayNextVideo.get())
 
   val autoPiPOnNavigation = preferenceStore.getBoolean("auto_pip_on_navigation", false)
 

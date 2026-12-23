@@ -47,6 +47,7 @@ data class IntroDbLookupRequest(
   val mediaType: String? = null,
   val season: Int? = null,
   val episode: Int? = null,
+  val durationSeconds: Int? = null,
   val provider: IntroSegmentProvider = IntroSegmentProvider.INTRO_DB,
 )
 
@@ -267,6 +268,15 @@ class IntroDbRepository(
               episode = effectiveEpisode,
             )
 
+          IntroSegmentProvider.SKIP_DB ->
+            lookupViaSkipDb(
+              request = request,
+              normalizedTitle = normalizedTitle,
+              mediaType = effectiveMediaType,
+              season = effectiveSeason,
+              episode = effectiveEpisode,
+            )
+
           IntroSegmentProvider.HYBRID ->
             IntroDbLookupOutcome.Error(
               reason = "Hybrid provider cannot be resolved sequentially",
@@ -325,6 +335,52 @@ class IntroDbRepository(
           }.filter { it.hasTimingBounds }
       }.onFailure { error ->
         Log.w(TAG, "Failed to fetch IntroDB data for $imdbId", error)
+      }
+    }
+
+  suspend fun getSkipDbSegments(
+    imdbId: String,
+    season: Int? = null,
+    episode: Int? = null,
+    durationSeconds: Int? = null,
+  ): Result<List<IntroDbSegment>> =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        val urlBuilder =
+          SKIP_DB_SEGMENTS_URL
+            .toHttpUrl()
+            .newBuilder()
+            .addQueryParameter("imdb_id", imdbId)
+
+        if (season != null) urlBuilder.addQueryParameter("season", season.toString())
+        if (episode != null) urlBuilder.addQueryParameter("episode", episode.toString())
+        if (durationSeconds != null && durationSeconds > 0) {
+          urlBuilder.addQueryParameter("duration", durationSeconds.toString())
+          urlBuilder.addQueryParameter("adjust", "conservative")
+        }
+
+        val request =
+          Request
+            .Builder()
+            .url(urlBuilder.build())
+            .header("User-Agent", MARKER_PROVIDER_USER_AGENT)
+            .header("Accept", "application/json")
+            .get()
+            .build()
+
+        var responseBody = ""
+        client.newCall(request).execute().use { response ->
+          when {
+            response.isSuccessful -> responseBody = response.body.string()
+            // No segments for this media.
+            response.code == 404 -> Unit
+            else -> error("SkipDB request failed with HTTP ${response.code}")
+          }
+        }
+
+        if (responseBody.isBlank()) emptyList() else parseSkipDbSegments(responseBody, durationSeconds)
+      }.onFailure { error ->
+        Log.w(TAG, "Failed to fetch SkipDB data for $imdbId", error)
       }
     }
 
@@ -559,6 +615,40 @@ class IntroDbRepository(
         }
     }.getOrDefault(emptyList())
 
+  internal fun parseSkipDbSegments(
+    body: String,
+    durationSeconds: Int? = null,
+  ): List<IntroDbSegment> {
+    val payload =
+      runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
+        ?: return emptyList()
+    val segments = payload["segments"] as? JsonObject ?: return emptyList()
+    val duration = durationSeconds?.takeIf { it > 0 }?.toDouble()
+    return segments.mapNotNull { (segmentType, value) ->
+      val segment = value as? JsonObject ?: return@mapNotNull null
+      val match = (segment["match"] as? JsonPrimitive)?.content
+      if (match.equals("out-of-range", ignoreCase = true)) return@mapNotNull null
+      val start =
+        segment["start_ms"]?.jsonPrimitive?.doubleOrNull?.div(1000.0)
+          ?: segment["start_sec"]?.jsonPrimitive?.doubleOrNull
+          ?: return@mapNotNull null
+      val end =
+        segment["end_ms"]?.jsonPrimitive?.doubleOrNull?.div(1000.0)
+          ?: segment["end_sec"]?.jsonPrimitive?.doubleOrNull
+          ?: if (segmentType.equals("outro", ignoreCase = true) || segmentType.equals("credits", ignoreCase = true)) {
+            duration
+          } else {
+            null
+          }
+          ?: return@mapNotNull null
+      if (start < 0.0 || end <= start) return@mapNotNull null
+      if (duration != null && start >= duration) return@mapNotNull null
+      val clampedEnd = if (duration != null) minOf(end, duration) else end
+      if (clampedEnd <= start) return@mapNotNull null
+      IntroDbSegment(segmentType = segmentType, start = start, end = clampedEnd)
+    }
+  }
+
   private fun parseTheIntroDbMediaBody(body: String): List<IntroDbSegment> =
     runCatching {
       val element = json.parseToJsonElement(body)
@@ -686,6 +776,49 @@ class IntroDbRepository(
       title = normalizedTitle,
       provider = request.provider,
     )
+  }
+
+  private suspend fun lookupViaSkipDb(
+    request: IntroDbLookupRequest,
+    normalizedTitle: String,
+    mediaType: String,
+    season: Int?,
+    episode: Int?,
+  ): IntroDbLookupOutcome {
+    val imdbId =
+      request.imdbId?.takeIf { it.isNotBlank() }
+        ?: extractImdbId(request.mediaTitle, request.lookupHint, request.canonicalTitle)
+        ?: return IntroDbLookupOutcome.Unresolved(
+          title = normalizedTitle,
+          provider = request.provider,
+        )
+    val useEpisodeHints = mediaType.equals("tv", ignoreCase = true)
+    val segments =
+      getSkipDbSegments(
+        imdbId = imdbId,
+        season = season.takeIf { useEpisodeHints },
+        episode = episode.takeIf { useEpisodeHints },
+        durationSeconds = request.durationSeconds?.takeIf { it > 0 },
+      ).getOrElse { error ->
+        return IntroDbLookupOutcome.Error(
+          reason = error.message ?: "unknown error",
+          provider = request.provider,
+        )
+      }
+    return if (segments.isEmpty()) {
+      IntroDbLookupOutcome.NoSegments(
+        imdbId = imdbId,
+        source = IntroDbResolutionSource.DIRECT_IMDB,
+        provider = request.provider,
+      )
+    } else {
+      IntroDbLookupOutcome.Loaded(
+        imdbId = imdbId,
+        segments = segments,
+        source = IntroDbResolutionSource.DIRECT_IMDB,
+        provider = request.provider,
+      )
+    }
   }
 
   private suspend fun lookupViaTheIntroDb(
@@ -899,6 +1032,9 @@ class IntroDbRepository(
 
         IntroSegmentProvider.ANIME_SKIP ->
           Result.failure(IllegalArgumentException("Anime Skip provider does not use fetchSegmentsForResolvedId"))
+
+        IntroSegmentProvider.SKIP_DB ->
+          Result.failure(IllegalArgumentException("SkipDB provider does not use fetchSegmentsForResolvedId"))
 
         IntroSegmentProvider.HYBRID ->
           Result.failure(IllegalArgumentException("Hybrid provider cannot be resolved sequentially"))
@@ -1239,6 +1375,7 @@ class IntroDbRepository(
   companion object {
     private const val TAG = "IntroDbRepository"
     private const val THEINTRODB_MEDIA_URL = "https://api.theintrodb.org/v4/media"
+    private const val SKIP_DB_SEGMENTS_URL = "https://api.skipdb.tv/api/segments"
     private const val ANISKIP_SKIP_TIMES_URL = "https://api.aniskip.com/v1/skip-times"
     private const val JIKAN_SEARCH_URL = "https://api.jikan.moe/v4/anime"
     private const val MARKER_PROVIDER_USER_AGENT =

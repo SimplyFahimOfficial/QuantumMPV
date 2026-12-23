@@ -27,6 +27,16 @@ internal data class ProviderSkipMarker(
 /** Shared, deterministic skip-marker rules kept independent from mpv and Android lifecycle state. */
 internal object SkipMarkerResolver {
   private const val DUPLICATE_TOLERANCE_SECONDS = 0.001
+  private const val DEFAULT_PROVIDER_PRECEDENCE = 1
+  private val SOURCE_PRECEDENCE =
+    mapOf(
+      "chapter" to 0,
+      "introdb" to 1,
+      "theintrodb" to 2,
+      "aniskip" to 3,
+      "animeskip" to 3,
+      "skipdb" to 4,
+    )
   private const val EOF_SEEK_GUARD_SECONDS = 0.25
   private val MARKER_SEPARATORS = Regex("""[\p{P}\p{Z}\s_]+""")
   private val LATIN_DIACRITICS = Regex("""(?<=[A-Za-z])\p{M}+""")
@@ -232,6 +242,73 @@ internal object SkipMarkerResolver {
       }
     return merged
   }
+
+  /**
+   * Merges chapter-derived and provider markers with a fixed precedence: explicit providers beat
+   * chapter markers, SkipDB beats the other providers, and overlapping cues of different types are
+   * resolved by type specificity (recap > credits > outro > preview > intro).
+   */
+  fun mergeWithPrecedence(segments: Iterable<SkipSegment>): List<SkipSegment> {
+    val valid =
+      segments.filter { segment ->
+        segment.startSeconds.isFinite() &&
+          segment.endSeconds.isFinite() &&
+          segment.startSeconds >= 0.0 &&
+          segment.isValid
+      }
+    val coalesced = coalesceSameSource(valid)
+    val accepted = mutableListOf<SkipSegment>()
+    coalesced
+      .sortedWith(
+        compareByDescending<SkipSegment> { sourcePrecedence(it.source) }
+          .thenByDescending { typePrecedence(it.type) }
+          .thenByDescending { it.endSeconds - it.startSeconds }
+          .thenBy { it.startSeconds },
+      ).forEach { candidate ->
+        if (accepted.none { overlaps(it, candidate) }) accepted += candidate
+      }
+    return merge(accepted)
+  }
+
+  private fun coalesceSameSource(segments: List<SkipSegment>): List<SkipSegment> {
+    val coalesced = mutableListOf<SkipSegment>()
+    segments
+      .sortedWith(compareBy<SkipSegment>(SkipSegment::startSeconds).thenBy(SkipSegment::endSeconds))
+      .forEach { segment ->
+        val last = coalesced.lastOrNull()
+        if (
+          last != null &&
+            last.type == segment.type &&
+            last.source == segment.source &&
+            segment.startSeconds <= last.endSeconds + DUPLICATE_TOLERANCE_SECONDS
+        ) {
+          coalesced[coalesced.lastIndex] =
+            last.copy(endSeconds = maxOf(last.endSeconds, segment.endSeconds))
+        } else {
+          coalesced += segment
+        }
+      }
+    return coalesced
+  }
+
+  private fun overlaps(
+    first: SkipSegment,
+    second: SkipSegment,
+  ): Boolean =
+    first.startSeconds < second.endSeconds - DUPLICATE_TOLERANCE_SECONDS &&
+      second.startSeconds < first.endSeconds - DUPLICATE_TOLERANCE_SECONDS
+
+  private fun sourcePrecedence(source: String): Int =
+    SOURCE_PRECEDENCE[source.trim().lowercase(Locale.ROOT)] ?: DEFAULT_PROVIDER_PRECEDENCE
+
+  private fun typePrecedence(type: SkipSegmentType): Int =
+    when (type) {
+      SkipSegmentType.INTRO -> 1
+      SkipSegmentType.PREVIEW -> 2
+      SkipSegmentType.OUTRO -> 3
+      SkipSegmentType.CREDITS -> 4
+      SkipSegmentType.RECAP -> 5
+    }
 
   /** Avoids seeking to mpv's exact EOF while still allowing a final marker to be skipped. */
   fun seekTarget(

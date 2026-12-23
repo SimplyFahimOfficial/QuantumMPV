@@ -13,6 +13,7 @@ import android.content.Context
 import android.util.Log
 import com.quantummpv.app.database.dao.SecureMediaDao
 import com.quantummpv.app.database.entities.SecureMediaEntity
+import com.quantummpv.app.domain.fileops.ProgressEmissionThrottle
 import com.quantummpv.app.domain.media.model.Video
 import com.quantummpv.app.repository.WatchStatsRepository
 import com.quantummpv.app.ui.player.PlaybackIdentity
@@ -450,15 +451,19 @@ class SecureFolderRepository(
           val buffer = ByteArray(BUFFER_SIZE)
           var bytesCopied = 0L
           var bytesRead: Int
+          val throttle = ProgressEmissionThrottle()
 
           while (input.read(buffer).also { bytesRead = it } != -1) {
             checkCancellation()
             output.write(buffer, 0, bytesRead)
             bytesCopied += bytesRead
             val fileProgress = if (fileSize > 0) bytesCopied.toFloat() / fileSize else 1f
-            onProgress(fileProgress.coerceIn(0f, 1f))
+            if (throttle.shouldEmit(fileProgress)) {
+              onProgress(fileProgress.coerceIn(0f, 1f))
+            }
           }
           output.flush()
+          onProgress(1f)
         }
       }
       destination.setLastModified(source.lastModified())

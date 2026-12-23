@@ -14,7 +14,7 @@ package com.quantummpv.app.presentation.components
 import android.annotation.SuppressLint
 import android.content.res.Configuration.ORIENTATION_LANDSCAPE
 import android.os.SystemClock
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.rememberSplineBasedDecay
 import androidx.compose.foundation.background
@@ -74,7 +74,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import com.quantummpv.app.ui.player.controls.components.rememberTvInitialFocusRequester
 import com.quantummpv.app.ui.player.controls.components.tvFocusGroup
+import com.quantummpv.app.ui.player.controls.components.tvInitialFocus
 import com.quantummpv.app.ui.theme.AppMotion
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filter
@@ -99,6 +101,7 @@ fun PlayerSheet(
   content: @Composable () -> Unit,
 ) {
   val scope = rememberCoroutineScope()
+  val sheetInitialFocus = rememberTvInitialFocusRequester()
   val density = LocalDensity.current
   val latestOnDismissRequest by rememberUpdatedState(onDismissRequest)
   val configuration = LocalConfiguration.current
@@ -205,6 +208,7 @@ fun PlayerSheet(
             },
           ).then(modifier)
           .tvFocusGroup()
+          .tvInitialFocus(sheetInitialFocus)
           .offset {
             val baseOffset =
               anchoredDraggableState.offset
@@ -224,10 +228,12 @@ fun PlayerSheet(
       color = surfaceColor ?: MaterialTheme.colorScheme.surface,
       tonalElevation = tonalElevation,
       content = {
-        BackHandler(
+        PredictiveBackHandler(
           enabled = anchoredDraggableState.targetValue == 0,
-          onBack = internalOnDismissRequest,
-        )
+        ) { events ->
+          events.collect { }
+          internalOnDismissRequest()
+        }
         // The whole sheet already drags to dismiss; the handle makes that discoverable. The
         // title is announced as the pane title instead of being drawn twice (sheets render their own).
         Column(modifier = if (title != null) Modifier.semantics { paneTitle = title } else Modifier) {
