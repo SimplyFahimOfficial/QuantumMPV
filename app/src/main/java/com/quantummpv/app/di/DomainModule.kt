@@ -10,6 +10,7 @@
 package com.quantummpv.app.di
 
 import com.quantummpv.app.domain.anime4k.Anime4KManager
+import com.quantummpv.app.domain.fonts.GoogleFontsRepository
 import com.quantummpv.app.domain.hdr.HdrToysManager
 import com.quantummpv.app.domain.hdr.MpvShaderRuntime
 import com.quantummpv.app.domain.torrent.TorrentStreamingEngine
@@ -53,6 +54,7 @@ val domainModule =
     single { Anime4KManager(androidContext()) }
     single<MpvShaderRuntime> { PlaybackSessionShaderRuntime }
     single { HdrToysManager(androidContext(), get()) }
+    single { GoogleFontsRepository(androidContext(), get()) }
     single { OnlineSubtitleFileStore(androidContext(), get()) }
     single { WyzieSearchRepository(androidContext(), get(), get(), get(), get()) }
     single { MpvRxSubtitleHubRepository(get(), get(), get(), get()) }
