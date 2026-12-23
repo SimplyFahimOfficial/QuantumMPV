@@ -1,0 +1,113 @@
+{
+ "upstream": "Riteshp2001/mpvRx",
+ "target": "v3.4.0",
+ "target_sha": "899ecafb9",
+ "master": "ab40e3600",
+ "merge_base": "a83c34932",
+ "merge_base_matches_config": true,
+ "merge_base_date": "2026-08-21",
+ "merge_base_tag": "v2.2.2",
+ "upstream_tags_reachable_from_master": [],
+ "master_commits_since_base": 1889,
+ "upstream_commits_since_base": 1480,
+ "releases": [
+  {
+   "tag": "v2.3.0",
+   "sha": "f677273ad",
+   "date": "2026-08-25",
+   "non_merge_commits": 62,
+   "ancestor_of_master": false
+  },
+  {
+   "tag": "v2.4.0",
+   "sha": "6fd12fe32",
+   "date": "2026-08-27",
+   "non_merge_commits": 51,
+   "ancestor_of_master": false
+  },
+  {
+   "tag": "v2.5.0",
+   "sha": "2c5d469a8",
+   "date": "2026-09-01",
+   "non_merge_commits": 66,
+   "ancestor_of_master": false
+  },
+  {
+   "tag": "v2.6.0",
+   "sha": "55d762ed8",
+   "date": "2026-09-18",
+   "non_merge_commits": 140,
+   "ancestor_of_master": false
+  },
+  {
+   "tag": "v2.7.0",
+   "sha": "b88da2ee2",
+   "date": "2026-09-30",
+   "non_merge_commits": 130,
+   "ancestor_of_master": false
+  },
+  {
+   "tag": "v2.7.1",
+   "sha": "62c35bd75",
+   "date": "2026-09-30",
+   "non_merge_commits": 3,
+   "ancestor_of_master": false
+  },
+  {
+   "tag": "v2.7.2",
+   "sha": "cfaefc789",
+   "date": "2026-10-01",
+   "non_merge_commits": 17,
+   "ancestor_of_master": false
+  },
+  {
+   "tag": "v3.0.0",
+   "sha": "c25ab5526",
+   "date": "2026-10-18",
+   "non_merge_commits": 356,
+   "ancestor_of_master": false
+  },
+  {
+   "tag": "v3.0.1",
+   "sha": "28a33eb46",
+   "date": "2026-10-21",
+   "non_merge_commits": 35,
+   "ancestor_of_master": false
+  },
+  {
+   "tag": "v3.0.2",
+   "sha": "f6c14077c",
+   "date": "2026-10-25",
+   "non_merge_commits": 51,
+   "ancestor_of_master": false
+  },
+  {
+   "tag": "v3.1.1",
+   "sha": "fa0f5a487",
+   "date": "2026-11-23",
+   "non_merge_commits": 230,
+   "ancestor_of_master": false
+  },
+  {
+   "tag": "v3.2.0",
+   "sha": "36c40eb8e",
+   "date": "2026-11-28",
+   "non_merge_commits": 87,
+   "ancestor_of_master": false
+  },
+  {
+   "tag": "v3.3.0",
+   "sha": "eadd6178f",
+   "date": "2026-12-05",
+   "non_merge_commits": 45,
+   "ancestor_of_master": false
+  },
+  {
+   "tag": "v3.4.0",
+   "sha": "899ecafb9",
+   "date": "2026-12-13",
+   "non_merge_commits": 79,
+   "ancestor_of_master": false
+  }
+ ]
+}

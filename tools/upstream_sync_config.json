@@ -1,0 +1,1395 @@
+{
+ "upstream": "Riteshp2001/mpvRx",
+ "base": "a83c34932760eb0b20b54bbecda2e232b8ff1946",
+ "target": "v3.4.0",
+ "releases": [
+  "v2.3.0",
+  "v2.4.0",
+  "v2.5.0",
+  "v2.6.0",
+  "v2.7.0",
+  "v2.7.1",
+  "v2.7.2",
+  "v3.0.0",
+  "v3.0.1",
+  "v3.0.2",
+  "v3.1.1",
+  "v3.2.0",
+  "v3.3.0",
+  "v3.4.0"
+ ],
+ "rename": [
+  [
+   "app.gyrolet.mpvrx",
+   "com.quantummpv.app"
+  ],
+  [
+   "app/gyrolet/mpvrx",
+   "com/quantummpv/app"
+  ]
+ ],
+ "parity_prs": [
+  264,
+  265,
+  266,
+  267,
+  268,
+  269,
+  270,
+  271,
+  272,
+  273,
+  274,
+  275,
+  276
+ ],
+ "protected": [
+  "^app/build\\.gradle\\.kts$",
+  "^app/src/main/AndroidManifest\\.xml$",
+  "/domain/update/UpdateManager\\.kt$",
+  "/data/jellyfin/JellyfinClient\\.kt$",
+  "/preferences/MediaServerPreferences\\.kt$",
+  "network_security_config\\.xml$",
+  "^\\.github/workflows/",
+  "^(CHANGELOG|README|CITATION)\\.",
+  "^native-artifacts\\.",
+  "^app/src/[^/]+/proguard",
+  "signing|keystore"
+ ],
+ "ignore": [],
+ "groups": [
+  {
+   "id": "WG-01-native-mpvlib",
+   "title": "Native mpvlib pin and cpp",
+   "paths": [
+    "^native-artifacts",
+    "^app/src/main/cpp/",
+    "^app/src/main/jniLibs/",
+    "^app/libs/"
+   ]
+  },
+  {
+   "id": "WG-17-build-deps",
+   "title": "Gradle, dependencies and build config",
+   "paths": [
+    "^gradle/",
+    "^settings\\.gradle",
+    "^build\\.gradle",
+    "^app/build\\.gradle",
+    "^gradle\\.properties$",
+    "proguard",
+    "^app/src/[^/]+/AndroidManifest\\.xml$",
+    "baseline-prof"
+   ]
+  },
+  {
+   "id": "WG-11-ytdlp-torrent-flavors",
+   "title": "yt-dlp, torrent and Play/sideload flavors",
+   "paths": [
+    "^app/src/(sideload|playstore|ytdlp)/",
+    "/ui/player/ytdlp/",
+    "/ui/torrent/",
+    "/domain/torrent/",
+    "^app/src/main/assets/ytdl/",
+    "/domain/download/"
+   ]
+  },
+  {
+   "id": "WG-08-database-snapshots-stats",
+   "title": "Room schema, snapshots and watch statistics",
+   "paths": [
+    "^app/schemas/",
+    "^app/src/[^/]+/java/com/quantummpv/app/database/",
+    "^app/src/[^/]+/java/com/quantummpv/app/(ui|domain)/framecapture",
+    "^app/src/[^/]+/java/com/quantummpv/app/ui/browser/profile/",
+    "WatchStats"
+   ]
+  },
+  {
+   "id": "WG-05-visualizer",
+   "title": "Music visualizers",
+   "paths": [
+    "^app/src/[^/]+/java/com/quantummpv/app/ui/player/visualizer/",
+    "^app/src/main/assets/shaders/visualizer/"
+   ]
+  },
+  {
+   "id": "WG-04-music-lyrics",
+   "title": "Music player, lyrics and audiobooks",
+   "paths": [
+    "^app/src/[^/]+/java/com/quantummpv/app/(data|domain|repository)/lyrics",
+    "^app/src/[^/]+/java/com/quantummpv/app/ui/browser/(music|audiobooks|playlist)/",
+    "^app/src/[^/]+/java/com/quantummpv/app/ui/player/(floating|scopes)/",
+    "^app/src/[^/]+/java/com/quantummpv/app/data/artwork/",
+    "^app/src/main/assets/audio_format_logos/",
+    "^app/src/[^/]+/java/com/quantummpv/app/domain/audiobook"
+   ]
+  },
+  {
+   "id": "WG-13-media-tools",
+   "title": "Image viewer, clip editor, Media Info, screenshots",
+   "paths": [
+    "^app/src/[^/]+/java/com/quantummpv/app/ui/(imageviewer|editor|mediainfo)/",
+    "^app/src/[^/]+/java/com/quantummpv/app/ui/player/(clip|screenshot)/",
+    "^app/src/main/assets/(media_format_logos|textmate)/",
+    "^app/src/[^/]+/java/com/quantummpv/app/ui/lua/"
+   ]
+  },
+  {
+   "id": "WG-02-player-core",
+   "title": "Player core, seeking, HDR and shaders",
+   "paths": [
+    "^app/src/[^/]+/java/com/quantummpv/app/ui/player/[^/]+\\.kt$",
+    "^app/src/[^/]+/java/com/quantummpv/app/ui/player/anime4k/",
+    "^app/src/[^/]+/java/com/quantummpv/app/domain/(hdr|media)/",
+    "^app/src/main/assets/(shaders|mpv|mpv_manual|eq_targets)/",
+    "^app/src/[^/]+/java/com/quantummpv/app/utils/media/"
+   ]
+  },
+  {
+   "id": "WG-03-player-controls-ui",
+   "title": "Player controls, sheets and gestures",
+   "paths": [
+    "^app/src/[^/]+/java/com/quantummpv/app/ui/player/(controls|components|motion)/"
+   ]
+  },
+  {
+   "id": "WG-07-network-servers",
+   "title": "Network, media servers, Syncplay, DLNA/SMB/FTP",
+   "paths": [
+    "^app/src/[^/]+/java/com/quantummpv/app/(data|domain)/(network|jellyfin|syncplay)",
+    "^app/src/[^/]+/java/com/quantummpv/app/network/",
+    "^app/src/[^/]+/java/com/quantummpv/app/ui/browser/(networkstreaming|jellyfin|navidrome)/",
+    "^app/src/[^/]+/java/com/quantummpv/app/ui/cast/",
+    "^app/src/[^/]+/java/com/quantummpv/app/repository/subtitlehub",
+    "^app/src/[^/]+/java/com/quantummpv/app/data/(audiobookshelf|navidrome)/"
+   ]
+  },
+  {
+   "id": "WG-06-library-thumbnails",
+   "title": "Library, folders, thumbnails and storage",
+   "paths": [
+    "^app/src/[^/]+/java/com/quantummpv/app/ui/browser/",
+    "^app/src/[^/]+/java/com/quantummpv/app/domain/thumbnail",
+    "^app/src/[^/]+/java/com/quantummpv/app/utils/storage/",
+    "^app/src/main/assets/folder_icons/",
+    "^app/src/[^/]+/java/com/quantummpv/app/ui/(downloads|selection)/"
+   ]
+  },
+  {
+   "id": "WG-14-security-updates",
+   "title": "Secure Folder and update flow",
+   "paths": [
+    "^app/src/[^/]+/java/com/quantummpv/app/ui/securefolder/",
+    "^app/src/[^/]+/java/com/quantummpv/app/ui/update/",
+    "^app/src/[^/]+/java/com/quantummpv/app/domain/update/",
+    "^app/src/[^/]+/java/com/quantummpv/app/presentation/crash/"
+   ]
+  },
+  {
+   "id": "WG-12-tv-remote",
+   "title": "Android TV controls and remote pairing",
+   "paths": [
+    "^app/src/[^/]+/java/com/quantummpv/app/(ui/tv|ui/remote|remote)/"
+   ]
+  },
+  {
+   "id": "WG-10-theme-ui-kit",
+   "title": "Theme, shared components, backgrounds, Liquid Glass",
+   "paths": [
+    "^app/src/[^/]+/java/com/quantummpv/app/ui/(theme|components|background|liquidglass|utils)/",
+    "^app/src/[^/]+/java/com/quantummpv/app/presentation/components/"
+   ]
+  },
+  {
+   "id": "WG-09-settings-prefs",
+   "title": "Preferences and settings screens",
+   "paths": [
+    "^app/src/[^/]+/java/com/quantummpv/app/preferences/",
+    "^app/src/[^/]+/java/com/quantummpv/app/ui/preferences/"
+   ]
+  },
+  {
+   "id": "WG-15-ai-misc",
+   "title": "AI endpoint, DI and device utilities",
+   "paths": [
+    "^app/src/[^/]+/java/com/quantummpv/app/(repository|di|utils|presentation|domain)/",
+    "^app/src/[^/]+/java/com/quantummpv/app/[^/]+\\.kt$"
+   ]
+  },
+  {
+   "id": "WG-16-resources-i18n",
+   "title": "Strings, drawables and layouts",
+   "paths": [
+    "^app/src/main/res/"
+   ]
+  }
+ ],
+ "exclusions": [
+  {
+   "id": "not-app-code",
+   "reason": "Upstream marketing site, README art, store listing, docs and agent files. QuantumMPV has its own.",
+   "paths": [
+    "^\\.github/readme/",
+    "^website/",
+    "^fastlane/",
+    "^[A-Z_]+\\.(md|cff)$",
+    "^\\.claude/",
+    "^vercel\\.json$",
+    "^skills-lock\\.json$",
+    "^\\.ignore$",
+    "^\\.gitignore$",
+    "^\\.editorconfig$",
+    "^app/src/playstore/res/",
+    "^\\.agents/",
+    "^scripts/"
+   ]
+  },
+  {
+   "id": "launcher-identity",
+   "reason": "Owner decision (docs/upstream-sync-audit-2026-11.md): keep the QuantumMPV launcher icon and single launcher identity; no mpvRx icon variants, icon builder or splash art.",
+   "paths": [
+    "^app/src/main/res/mipmap",
+    "colors_app_icon\\.xml$",
+    "splash_app_icon\\.xml$",
+    "/(ClassicMainActivity|PurpleMainActivity|LauncherIconManager)\\.kt$",
+    "/ui/icons/"
+   ]
+  },
+  {
+   "id": "upstream-ci-release",
+   "reason": "Upstream release, CI and update-channel work. QuantumMPV keeps its own workflows, updater and APK verification (docs/UPSTREAM_SYNC.md).",
+   "paths": [
+    "^\\.github/",
+    "^vercel\\.json$",
+    "/BetaUpdate",
+    "gradle/wrapper/"
+   ]
+  }
+ ],
+ "features": [
+  {
+   "id": "F340-scrub-seek",
+   "release": "v3.4.0",
+   "wg": "WG-02-player-core",
+   "title": "Scrub follows the finger to the exact frame; precise seeks land precisely",
+   "probes": [
+    [
+     "awaitScrubSeekSettled|SCRUB_SEEK_STEP_SECONDS"
+    ]
+   ],
+   "decision": null,
+   "reason": "",
+   "evidence": [
+    "29d8302"
+   ]
+  },
+  {
+   "id": "F340-anime4k-applied",
+   "release": "v3.4.0",
+   "wg": "WG-02-player-core",
+   "title": "Anime4K applies the picked mode; no silent downgrades; mpv.conf ownership message",
+   "probes": [
+    [
+     "selectThermalSafeAnime4K"
+    ],
+    [
+     "player_anime4k_unavailable"
+    ]
+   ],
+   "decision": null,
+   "reason": "",
+   "evidence": [
+    "eafc631"
+   ]
+  },
+  {
+   "id": "F340-dv7-vp9-hdr-crashes",
+   "release": "v3.4.0",
+   "wg": "WG-02-player-core",
+   "title": "Crash fixes: Dolby Vision P7 on gpu-next, VP9 black screen, HDR on Samsung, Android 11 setFrameRate",
+   "probes": [
+    [
+     "applyDolbyVisionProfile7HwdecGuardLocked"
+    ],
+    [
+     "hardwareSupportsVp9Profile"
+    ],
+    [
+     "isSecondarySubtitleActiveCached|getCachedPropertyString"
+    ]
+   ],
+   "decision": null,
+   "reason": "",
+   "evidence": [
+    "74805bb",
+    "b50b08c",
+    "20afb81"
+   ]
+  },
+  {
+   "id": "F340-subtitle-manual-tracking",
+   "release": "v3.4.0",
+   "wg": "WG-02-player-core",
+   "title": "Manual subtitle selection tracked and persisted; transcoded text tracks handled",
+   "probes": [
+    [
+     "ManualSubtitleSelectionTracker"
+    ]
+   ],
+   "decision": null,
+   "reason": "",
+   "evidence": [
+    "d233adb",
+    "6a9d34e"
+   ]
+  },
+  {
+   "id": "F340-reset-speed-longpress",
+   "release": "v3.4.0",
+   "wg": "WG-03-player-controls-ui",
+   "title": "Long-press resets playback speed",
+   "probes": [
+    [
+     "resetPlaybackSpeed"
+    ]
+   ],
+   "decision": null,
+   "reason": "",
+   "evidence": [
+    "29d6eca"
+   ]
+  },
+  {
+   "id": "F340-shuffle-repeat-per-type",
+   "release": "v3.4.0",
+   "wg": "WG-02-player-core",
+   "title": "Shuffle and repeat remembered separately for audio and video",
+   "probes": [
+    [
+     "shuffle_enabled_audio"
+    ],
+    [
+     "repeat_mode_audio"
+    ]
+   ],
+   "decision": null,
+   "reason": "",
+   "evidence": [
+    "4762896",
+    "decd0cd"
+   ]
+  },
+  {
+   "id": "F340-playlist-swipe-remove",
+   "release": "v3.4.0",
+   "wg": "WG-03-player-controls-ui",
+   "title": "Swipe to remove from audio and video playlists",
+   "probes": [
+    [
+     "removePlaylistItem"
+    ]
+   ],
+   "decision": null,
+   "reason": "",
+   "evidence": [
+    "f327643"
+   ]
+  },
+  {
+   "id": "F340-crossfade",
+   "release": "v3.4.0",
+   "wg": "WG-02-player-core",
+   "title": "Crossfade between songs",
+   "probes": [
+    [
+     "crossfadeSeconds|audio_crossfade_seconds"
+    ]
+   ],
+   "decision": null,
+   "reason": "",
+   "evidence": [
+    "ae1d014",
+    "218bb8f"
+   ]
+  },
+  {
+   "id": "F340-skip-silence",
+   "release": "v3.4.0",
+   "wg": "WG-02-player-core",
+   "title": "Skip silence with correct autoplay advance",
+   "probes": [
+    [
+     "audio_skip_silence"
+    ]
+   ],
+   "decision": null,
+   "reason": "",
+   "evidence": [
+    "289e564",
+    "218bb8f"
+   ]
+  },
+  {
+   "id": "F340-music-volume-slider",
+   "release": "v3.4.0",
+   "wg": "WG-04-music-lyrics",
+   "title": "Opt-in volume slider in music controls",
+   "probes": [
+    [
+     "audio_show_volume_slider"
+    ]
+   ],
+   "decision": null,
+   "reason": "",
+   "evidence": [
+    "1cef229"
+   ]
+  },
+  {
+   "id": "F340-playback-notification-prefs",
+   "release": "v3.4.0",
+   "wg": "WG-09-settings-prefs",
+   "title": "Playback notification preferences screen",
+   "probes": [
+    [
+     "PlaybackNotificationPreferencesScreen|playback_notification_mode"
+    ]
+   ],
+   "decision": null,
+   "reason": "",
+   "evidence": [
+    "9726413"
+   ]
+  },
+  {
+   "id": "F340-keep-music-after-recents",
+   "release": "v3.4.0",
+   "wg": "WG-02-player-core",
+   "title": "Music keeps playing after task removal (configurable)",
+   "probes": [
+    [
+     "audio_keep_on_task_removed"
+    ]
+   ],
+   "decision": null,
+   "reason": "",
+   "evidence": [
+    "de94bf9",
+    "07bfc6c"
+   ]
+  },
+  {
+   "id": "F340-quickplay-resume-per-section",
+   "release": "v3.4.0",
+   "wg": "WG-06-library-thumbnails",
+   "title": "Quick-play resumes last queue per section; play-from-folder queues the folder; token search",
+   "probes": [
+    [
+     "showNothingToResume"
+    ],
+    [
+     "matchesSearchTokens"
+    ]
+   ],
+   "decision": null,
+   "reason": "",
+   "evidence": [
+    "0ebd6d0",
+    "1070334",
+    "c2c1fc4",
+    "923f6f4"
+   ]
+  },
+  {
+   "id": "F340-song-metadata-autofill",
+   "release": "v3.4.0",
+   "wg": "WG-04-music-lyrics",
+   "title": "Metadata autofill and Best Part artwork badge",
+   "probes": [
+    [
+     "SongMetadataAutofill"
+    ]
+   ],
+   "decision": "review",
+   "reason": "Calls a third-party page (YouTube replay peak). Needs the privacy review that governs lyrics providers before any port.",
+   "evidence": [
+    "cf512af",
+    "56b06da",
+    "382b96e"
+   ]
+  },
+  {
+   "id": "F340-lyrics-ttml-gaps",
+   "release": "v3.4.0",
+   "wg": "WG-04-music-lyrics",
+   "title": "TTML through shared parser; instrumental dots in vocal gaps",
+   "probes": [
+    [
+     "withInstrumentalGaps"
+    ],
+    [
+     "stripDoctype|timedParagraphs"
+    ]
+   ],
+   "decision": null,
+   "reason": "",
+   "evidence": [
+    "5a4fc0b",
+    "53857a6",
+    "0cd100f"
+   ],
+   "alt": [
+    [
+     "LyricsTimingPolicy"
+    ]
+   ]
+  },
+  {
+   "id": "F340-lyrics-fullscreen-button",
+   "release": "v3.4.0",
+   "wg": "WG-04-music-lyrics",
+   "title": "Lyrics fullscreen toggle and wave-pulse dots; queue number column",
+   "probes": [
+    [
+     "onToggleLyricsFullscreen"
+    ]
+   ],
+   "decision": null,
+   "reason": "",
+   "evidence": [
+    "e766858",
+    "a8770cc"
+   ]
+  },
+  {
+   "id": "F340-scrollbar",
+   "release": "v3.4.0",
+   "wg": "WG-06-library-thumbnails",
+   "title": "LazyColumnScrollbar replaces custom scrollbar",
+   "probes": [
+    [
+     "scrollbar_drag_label_scale|thumbThickness"
+    ],
+    [
+     "lazycolumnscrollbar",
+     "(libs\\.versions\\.toml|\\.gradle\\.kts)$"
+    ]
+   ],
+   "decision": null,
+   "reason": "",
+   "evidence": [
+    "ef7230a",
+    "ef7c052",
+    "8d733e9"
+   ]
+  },
+  {
+   "id": "F340-tab-order",
+   "release": "v3.4.0",
+   "wg": "WG-06-library-thumbnails",
+   "title": "Swap bottom tab order freely; first tab is the default",
+   "probes": [
+    [
+     "savedOrder"
+    ]
+   ],
+   "decision": null,
+   "reason": "",
+   "evidence": [
+    "4251eac"
+   ]
+  },
+  {
+   "id": "F340-tablet-miniplayer",
+   "release": "v3.4.0",
+   "wg": "WG-06-library-thumbnails",
+   "title": "Mini player beside the navbar in tablet single-pane mode; IME inset fix",
+   "probes": [
+    [
+     "canPlaceMiniPlayerBeside"
+    ]
+   ],
+   "decision": null,
+   "reason": "",
+   "evidence": [
+    "ccac4cf",
+    "7402981"
+   ]
+  },
+  {
+   "id": "F340-thumbnail-throttle",
+   "release": "v3.4.0",
+   "wg": "WG-06-library-thumbnails",
+   "title": "MediaStore thumbnail generation throttled in the background",
+   "probes": [
+    [
+     "backgroundParallelism",
+     "ThumbnailRepository"
+    ]
+   ],
+   "decision": null,
+   "reason": "",
+   "evidence": [
+    "f812d1c"
+   ]
+  },
+  {
+   "id": "F340-jellyfin-downloads-watched",
+   "release": "v3.4.0",
+   "wg": "WG-07-network-servers",
+   "title": "Jellyfin downloads revamp (posters, series grouping, multi-select) and mark-as-watched",
+   "probes": [
+    [
+     "groupJellyfinSeries"
+    ],
+    [
+     "EpisodeDownloadState"
+    ]
+   ],
+   "decision": null,
+   "reason": "",
+   "evidence": [
+    "05f4d8e",
+    "1dc3f62"
+   ]
+  },
+  {
+   "id": "F340-screenshot-sdr-editor-crashes",
+   "release": "v3.4.0",
+   "wg": "WG-13-media-tools",
+   "title": "SDR screenshot colors, HDR detection; script editor crash fixes",
+   "probes": [
+    [
+     "captureDirectVideoFrame"
+    ],
+    [
+     "LayoutStateChangeEvent|interceptTargets"
+    ]
+   ],
+   "decision": null,
+   "reason": "",
+   "evidence": [
+    "306471d",
+    "fe518cf",
+    "cce4285",
+    "5485200",
+    "9dffb57"
+   ]
+  },
+  {
+   "id": "F340-mpvlib-1.1.11.1",
+   "release": "v3.4.0",
+   "wg": "WG-01-native-mpvlib",
+   "title": "mpvlib 1.1.11.1 (GPU frame-timing stats, fast-but-exact hr-seek)",
+   "probes": [
+    [
+     "1\\.1\\.11\\.1",
+     "(native-artifacts\\.json|libs\\.versions\\.toml)$"
+    ]
+   ],
+   "decision": null,
+   "reason": "",
+   "evidence": [
+    "4251eac",
+    "fc81bc0"
+   ]
+  },
+  {
+   "id": "F330-visualizer-voice",
+   "release": "v3.3.0",
+   "wg": "WG-05-visualizer",
+   "title": "Voice-reactive visualizers with 360\u00b0 rotation",
+   "probes": [
+    [
+     "VoiceBand|trackball"
+    ]
+   ],
+   "decision": null,
+   "reason": "",
+   "evidence": [
+    "2bb53b9",
+    "3d81986",
+    "f0f823d"
+   ]
+  },
+  {
+   "id": "F330-predictive-back-styles",
+   "release": "v3.3.0",
+   "wg": "WG-09-settings-prefs",
+   "title": "Predictive back with three animation styles",
+   "probes": [
+    [
+     "BackAnimationStyle|back_animation"
+    ]
+   ],
+   "decision": null,
+   "reason": "",
+   "evidence": []
+  },
+  {
+   "id": "F330-folder-emblems-counts",
+   "release": "v3.3.0",
+   "wg": "WG-06-library-thumbnails",
+   "title": "Folder emblems, faster folders, accurate counts",
+   "probes": [
+    [
+     "FolderEmblem"
+    ]
+   ],
+   "decision": null,
+   "reason": "",
+   "evidence": []
+  },
+  {
+   "id": "F330-ftp-listing",
+   "release": "v3.3.0",
+   "wg": "WG-07-network-servers",
+   "title": "FTP MLSD/MLST listing client",
+   "probes": [
+    [
+     "ListingFtpClient"
+    ]
+   ],
+   "decision": null,
+   "reason": "",
+   "evidence": [
+    "6b4a01f",
+    "2722632"
+   ]
+  },
+  {
+   "id": "F330-smb-sftp-stability",
+   "release": "v3.3.0",
+   "wg": "WG-07-network-servers",
+   "title": "Steadier SMB/SFTP streaming; NetrShareEnum fallback",
+   "probes": [
+    [
+     "NetrShareEnum"
+    ]
+   ],
+   "decision": null,
+   "reason": "",
+   "evidence": [
+    "c3708c2",
+    "aafb6e6"
+   ]
+  },
+  {
+   "id": "F330-shoutcast",
+   "release": "v3.3.0",
+   "wg": "WG-07-network-servers",
+   "title": "SHOUTcast mounts open again",
+   "probes": [
+    [
+     "shoutcast"
+    ]
+   ],
+   "decision": null,
+   "reason": "",
+   "evidence": []
+  },
+  {
+   "id": "F330-beta-update",
+   "release": "v3.3.0",
+   "wg": "WG-14-security-updates",
+   "title": "Beta update notifications for CI builds",
+   "probes": [
+    [
+     "BetaUpdate"
+    ]
+   ],
+   "decision": "different",
+   "reason": "QuantumMPV keeps its own updater, channels and APK verification (docs/UPSTREAM_SYNC.md).",
+   "evidence": []
+  },
+  {
+   "id": "F320-layout-switch",
+   "release": "v3.2.0",
+   "wg": "WG-02-player-core",
+   "title": "Switch player layout without changing the file",
+   "probes": [
+    [
+     "switchPlayerLayout|SwitchToAudio|LayoutSwitch"
+    ]
+   ],
+   "decision": null,
+   "reason": "",
+   "evidence": []
+  },
+  {
+   "id": "F320-sleep-timer-end-of-song",
+   "release": "v3.2.0",
+   "wg": "WG-04-music-lyrics",
+   "title": "Sleep timer, including end of song",
+   "probes": [
+    [
+     "SleepTimer"
+    ],
+    [
+     "sleep_timer_end_of_song|SleepTimerEndOfSong|endOfSong"
+    ]
+   ],
+   "decision": null,
+   "reason": "",
+   "evidence": []
+  },
+  {
+   "id": "F320-watched-threshold",
+   "release": "v3.2.0",
+   "wg": "WG-06-library-thumbnails",
+   "title": "Choose the watched threshold",
+   "probes": [
+    [
+     "watched_threshold"
+    ]
+   ],
+   "decision": null,
+   "reason": "",
+   "evidence": []
+  },
+  {
+   "id": "F320-linear-passthrough",
+   "release": "v3.2.0",
+   "wg": "WG-02-player-core",
+   "title": "Linear Passthrough HDR mode",
+   "probes": [
+    [
+     "linear.?passthrough"
+    ]
+   ],
+   "decision": null,
+   "reason": "",
+   "evidence": []
+  },
+  {
+   "id": "F320-nearby-servers",
+   "release": "v3.2.0",
+   "wg": "WG-07-network-servers",
+   "title": "Find nearby local network servers",
+   "probes": [
+    [
+     "Ssdp"
+    ]
+   ],
+   "decision": null,
+   "reason": "",
+   "evidence": [
+    "589ad5d"
+   ],
+   "alt": [
+    [
+     "LanDiscoveryPolicy"
+    ]
+   ]
+  },
+  {
+   "id": "F311-dlna",
+   "release": "v3.1.1",
+   "wg": "WG-07-network-servers",
+   "title": "DLNA / UPnP browsing",
+   "probes": [
+    [
+     "Dlna"
+    ]
+   ],
+   "decision": null,
+   "reason": "",
+   "evidence": []
+  },
+  {
+   "id": "F311-lyrics-editor-floating",
+   "release": "v3.1.1",
+   "wg": "WG-04-music-lyrics",
+   "title": "Lyrics editor with tap-to-sync and floating lyrics",
+   "probes": [
+    [
+     "LyricsEditor"
+    ],
+    [
+     "FloatingLyrics"
+    ]
+   ],
+   "decision": null,
+   "reason": "",
+   "evidence": []
+  },
+  {
+   "id": "F311-live-player-settings",
+   "release": "v3.1.1",
+   "wg": "WG-03-player-controls-ui",
+   "title": "Live player settings panel with search and favorites",
+   "probes": [
+    [
+     "PlayerSettingsPanel"
+    ]
+   ],
+   "decision": null,
+   "reason": "",
+   "evidence": []
+  },
+  {
+   "id": "F311-motion-interpolation",
+   "release": "v3.1.1",
+   "wg": "WG-02-player-core",
+   "title": "Motion interpolation (FongMi build)",
+   "probes": [
+    [
+     "motion_interpolation|MotionInterpolation"
+    ]
+   ],
+   "decision": null,
+   "reason": "",
+   "evidence": []
+  },
+  {
+   "id": "F311-format-badges-mediainfo",
+   "release": "v3.1.1",
+   "wg": "WG-13-media-tools",
+   "title": "Media format badges and rebuilt Media Info",
+   "probes": [
+    [
+     "MediaFormatBadge"
+    ]
+   ],
+   "decision": null,
+   "reason": "",
+   "evidence": []
+  },
+  {
+   "id": "F311-torrent-downloads",
+   "release": "v3.1.1",
+   "wg": "WG-11-ytdlp-torrent-flavors",
+   "title": "Torrent downloads for offline viewing",
+   "probes": [
+    [
+     "TorrentStreamingEngine"
+    ]
+   ],
+   "decision": null,
+   "reason": "",
+   "evidence": [
+    "0258efb7",
+    "ef78e6a5"
+   ]
+  },
+  {
+   "id": "F311-flavors-sideload-play",
+   "release": "v3.1.1",
+   "wg": "WG-11-ytdlp-torrent-flavors",
+   "title": "Sideload / Play Store build flavors with bundled yt-dlp Python",
+   "probes": [
+    [
+     "sideloadImplementation|flavorDimensions"
+    ]
+   ],
+   "decision": "review",
+   "reason": "Architectural: changes build flavors, ships libpython .so binaries and a Python zip. Needs owner decision and provenance review.",
+   "evidence": []
+  },
+  {
+   "id": "F311-tv-file-picker",
+   "release": "v3.1.1",
+   "wg": "WG-12-tv-remote",
+   "title": "Remote-friendly file picker on Android TV",
+   "probes": [
+    [
+     "DocumentsProvider"
+    ]
+   ],
+   "decision": "review",
+   "reason": "Exported documents provider is a new IPC surface. Phase 2 deferred it pending security review.",
+   "evidence": [
+    "7d32137",
+    "1e005aa"
+   ]
+  },
+  {
+   "id": "F300-profile-hub",
+   "release": "v3.0.0",
+   "wg": "WG-08-database-snapshots-stats",
+   "title": "Profile hub (Recents, Playlists)",
+   "probes": [
+    [
+     "ProfileScreen"
+    ]
+   ],
+   "decision": null,
+   "reason": "",
+   "evidence": []
+  },
+  {
+   "id": "F300-snapshots",
+   "release": "v3.0.0",
+   "wg": "WG-08-database-snapshots-stats",
+   "title": "Snapshots (frame capture library) with Room table",
+   "probes": [
+    [
+     "SnapshotFolder"
+    ]
+   ],
+   "decision": null,
+   "reason": "",
+   "evidence": [],
+   "alt": [
+    [
+     "SnapshotRepository|SnapshotLibraryPolicy"
+    ]
+   ]
+  },
+  {
+   "id": "F300-watch-stats",
+   "release": "v3.0.0",
+   "wg": "WG-08-database-snapshots-stats",
+   "title": "Watching statistics",
+   "probes": [
+    [
+     "WatchStatsRepository"
+    ]
+   ],
+   "decision": null,
+   "reason": "",
+   "evidence": []
+  },
+  {
+   "id": "F300-ambient-modes",
+   "release": "v3.0.0",
+   "wg": "WG-02-player-core",
+   "title": "Ambient modes (Ambilight, Cinema, Echo, Mirror) and black-bar trimming",
+   "probes": [
+    [
+     "ambient_ambilight_intensity"
+    ],
+    [
+     "ambient_mirror_opacity"
+    ]
+   ],
+   "decision": null,
+   "reason": "",
+   "evidence": []
+  },
+  {
+   "id": "F300-subtitle-gestures",
+   "release": "v3.0.0",
+   "wg": "WG-03-player-controls-ui",
+   "title": "Subtitle drag-to-reposition and pinch-to-resize",
+   "probes": [
+    [
+     "SubtitleDrag|subtitle_drag|subtitleReposition"
+    ]
+   ],
+   "decision": null,
+   "reason": "",
+   "evidence": []
+  },
+  {
+   "id": "F300-liquid-glass",
+   "release": "v3.0.0",
+   "wg": "WG-10-theme-ui-kit",
+   "title": "Liquid Glass (experimental, player controls only)",
+   "probes": [
+    [
+     "LiquidGlass"
+    ]
+   ],
+   "decision": "different",
+   "reason": "Owner decision (Nov 2026): port as a separate experimental option for player controls only; app-wide style stays Classic/Clear Glass.",
+   "evidence": []
+  },
+  {
+   "id": "F300-animated-backgrounds",
+   "release": "v3.0.0",
+   "wg": "WG-10-theme-ui-kit",
+   "title": "Animated seasonal backgrounds",
+   "probes": [
+    [
+     "path:/ui/background/"
+    ]
+   ],
+   "decision": "exclude",
+   "reason": "Decorative; conflicts with QuantumMPV wallpaper and surface styles (docs/upstream-sync-audit-2026-11.md).",
+   "evidence": []
+  },
+  {
+   "id": "F300-icon-builder",
+   "release": "v3.0.0",
+   "wg": "WG-10-theme-ui-kit",
+   "title": "mpvRx icon variants and icon builder",
+   "probes": [
+    [
+     "LauncherIconManager"
+    ]
+   ],
+   "decision": "exclude",
+   "reason": "Owner decision: keep the QuantumMPV launcher icon and single launcher identity.",
+   "evidence": []
+  },
+  {
+   "id": "F300-m3-expressive",
+   "release": "v3.0.0",
+   "wg": "WG-10-theme-ui-kit",
+   "title": "Material 3 Expressive restyle (connected shapes, toasts)",
+   "probes": [
+    [
+     "AppToast|Sonner"
+    ]
+   ],
+   "decision": "review",
+   "reason": "Touches every screen and conflicts with QuantumMPV's Quiet Geometry design. Port per screen, not wholesale.",
+   "evidence": []
+  },
+  {
+   "id": "F300-ytdlp-python",
+   "release": "v3.0.0",
+   "wg": "WG-11-ytdlp-torrent-flavors",
+   "title": "Bundled yt-dlp Python runtime",
+   "probes": [
+    [
+     "libpython"
+    ]
+   ],
+   "decision": "review",
+   "reason": "Binary libraries need provenance; QuantumMPV has its own yt-dlp persistence design (docs/yt-dlp-download-persistence.md).",
+   "evidence": []
+  },
+  {
+   "id": "F300-remote-pairing",
+   "release": "v3.0.2",
+   "wg": "WG-12-tv-remote",
+   "title": "TV remote pairing server and phone remote",
+   "probes": [
+    [
+     "PairingServer|RemotePairing"
+    ]
+   ],
+   "decision": "review",
+   "reason": "Opens a local network listener; requires opt-in design and security review (Phase 2 evaluation).",
+   "evidence": []
+  },
+  {
+   "id": "F34x-skipdb",
+   "release": "v3.4.0",
+   "wg": "WG-07-network-servers",
+   "title": "SkipDB skip-segment provider",
+   "probes": [
+    [
+     "SkipDb"
+    ]
+   ],
+   "decision": null,
+   "reason": "",
+   "evidence": []
+  }
+ ],
+ "wg_meta": {
+  "WG-01-native-mpvlib": {
+   "pr": "R1",
+   "accept": {
+    "unit": [
+     "python3 tools/test_native_artifacts.py",
+     "python3 tools/verify_native_artifacts.py --download"
+    ],
+    "manual": [
+     "Play a 4K HEVC HDR file and a VP9 file on arm64 and one 32-bit device.",
+     "Open stats page 2: pass timings are non-zero in standard GPU mode."
+    ]
+   }
+  },
+  "WG-17-build-deps": {
+   "pr": "R1",
+   "accept": {
+    "unit": [
+     "./gradlew :app:assembleStandardDebug :app:assembleFongmiDebug :app:assembleNoVulkanDebug",
+     "./gradlew :app:dependencies --configuration standardReleaseRuntimeClasspath"
+    ],
+    "manual": [
+     "Dependency review job passes; no new repository outside Maven Central/Google/JitPack allow-list."
+    ]
+   }
+  },
+  "WG-02-player-core": {
+   "pr": "R2",
+   "accept": {
+    "unit": [
+     "./gradlew :app:testStandardDebugUnitTest --tests '*PlaybackSession*' --tests '*Scrub*' --tests '*SubtitleSelection*' --tests '*Shuffle*'",
+     "python3 tools/test_upstream_release_ports.py"
+    ],
+    "manual": [
+     "Scrub slowly across a 60 s keyframe gap in both seek modes: the frame updates under the finger; release lands within 0.1 s.",
+     "Select each Anime4K mode: the chip and the mpv shader chain match; with mpv.conf shaders the app says so.",
+     "Play DV P7, a VP9 profile 2 file and enable HDR on a Samsung device: no crash.",
+     "Crossfade and skip silence: autoplay advances after a skipped silent tail."
+    ]
+   }
+  },
+  "WG-03-player-controls-ui": {
+   "pr": "R2",
+   "accept": {
+    "unit": [
+     "./gradlew :app:testStandardDebugUnitTest --tests '*PlayerControls*'",
+     "python3 tools/test_quantummpv_custom_features.py"
+    ],
+    "manual": [
+     "Long-press speed pill resets to 1.0x.",
+     "Swipe a playlist row away in audio and video; the current item never disappears."
+    ]
+   }
+  },
+  "WG-04-music-lyrics": {
+   "pr": "R3",
+   "accept": {
+    "unit": [
+     "./gradlew :app:testStandardDebugUnitTest --tests '*Lyrics*' --tests '*Ttml*' --tests '*SleepTimer*'"
+    ],
+    "manual": [
+     "Lyrics fullscreen toggle works and does not auto-trigger after 5 s idle.",
+     "Instrumental gap shows travelling-pulse dots; TTML file parses with word sweep.",
+     "Privacy review recorded before any new network lyric or metadata source ships."
+    ]
+   }
+  },
+  "WG-05-visualizer": {
+   "pr": "R3",
+   "accept": {
+    "unit": [
+     "./gradlew :app:testStandardDebugUnitTest --tests '*Visualizer*'"
+    ],
+    "manual": [
+     "Galaxy and Blob visualizers react to voice and rotate 360 degrees on a mid-range GPU; reduced-motion disables rotation."
+    ]
+   }
+  },
+  "WG-06-library-thumbnails": {
+   "pr": "R4",
+   "accept": {
+    "unit": [
+     "./gradlew :app:testStandardDebugUnitTest --tests '*Folder*' --tests '*Thumbnail*' --tests '*Search*'"
+    ],
+    "manual": [
+     "Reorder tabs so Videos is last: first tab is the app's default root after restart.",
+     "Scrollbar: thin at rest, fat while dragging, letters only while dragging; works with 10k-item library.",
+     "Tablet: mini player sits beside the navbar; IME open does not move navbar."
+    ]
+   }
+  },
+  "WG-07-network-servers": {
+   "pr": "R5",
+   "accept": {
+    "unit": [
+     "./gradlew :app:testStandardDebugUnitTest --tests '*Ftp*' --tests '*Smb*' --tests '*Jellyfin*' --tests '*Dlna*' --tests '*Syncplay*'",
+     "python3 tools/validate_quantummpv_identity.py"
+    ],
+    "manual": [
+     "FTP server with bracketed folder names lists correctly; macOS SMB share enumeration works.",
+     "Jellyfin downloads grouped by series, multi-select delete, per-episode watched toggle updates server."
+    ]
+   }
+  },
+  "WG-08-database-snapshots-stats": {
+   "pr": "R6",
+   "accept": {
+    "unit": [
+     "./gradlew :app:testStandardDebugUnitTest --tests '*Migration*' --tests '*Snapshot*' --tests '*WatchStats*'",
+     "./gradlew :app:connectedStandardDebugAndroidTest --tests '*MigrationTest*'"
+    ],
+    "manual": [
+     "Upgrade a device from the current release with data: library, history, playlists, bookmarks intact.",
+     "Take a snapshot; it appears on Profile; watch stats accumulate across a played file."
+    ]
+   }
+  },
+  "WG-09-settings-prefs": {
+   "pr": "distributed",
+   "accept": {
+    "unit": [
+     "./gradlew :app:testStandardDebugUnitTest --tests '*Preferences*'"
+    ],
+    "manual": [
+     "Every new preference key has a default, a settings row, a string, and is in backup/restore."
+    ]
+   }
+  },
+  "WG-10-theme-ui-kit": {
+   "pr": "R7",
+   "accept": {
+    "unit": [
+     "python3 tools/test_quantummpv_custom_features.py"
+    ],
+    "manual": [
+     "Surface-style picker still offers only Classic and Clear Glass.",
+     "Liquid Glass (if built) is player-only, off by default, and falls back below Android 12."
+    ]
+   }
+  },
+  "WG-11-ytdlp-torrent-flavors": {
+   "pr": "decision-gated",
+   "accept": {
+    "unit": [
+     "python3 tools/check_android_security.py",
+     "python3 tools/verify_native_artifacts.py --download"
+    ],
+    "manual": [
+     "Every new binary has a recorded source, license and sha256 in native-artifacts.json."
+    ]
+   }
+  },
+  "WG-12-tv-remote": {
+   "pr": "decision-gated",
+   "accept": {
+    "unit": [
+     "python3 tools/check_android_security.py",
+     "./gradlew :app:testStandardDebugUnitTest --tests '*Tv*' --tests '*Remote*'"
+    ],
+    "manual": [
+     "Pairing listener is opt-in, LAN-only, rate-limited; verified with a port scan from another host while disabled."
+    ]
+   }
+  },
+  "WG-13-media-tools": {
+   "pr": "R5b",
+   "accept": {
+    "unit": [
+     "./gradlew :app:testStandardDebugUnitTest --tests '*Screenshot*' --tests '*MediaInfo*' --tests '*Editor*'"
+    ],
+    "manual": [
+     "HDR screenshot has SDR-correct colors; script editor opens on a release build without crashing."
+    ]
+   }
+  },
+  "WG-14-security-updates": {
+   "pr": "R8",
+   "accept": {
+    "unit": [
+     "./gradlew :app:testStandardDebugUnitTest --tests '*UpdateIntegrity*' --tests '*SecureFolder*'"
+    ],
+    "manual": [
+     "Updater still verifies package, version, signer and ABI before install."
+    ]
+   }
+  },
+  "WG-15-ai-misc": {
+   "pr": "R8",
+   "accept": {
+    "unit": [
+     "./gradlew :app:testStandardDebugUnitTest"
+    ],
+    "manual": [
+     "Custom AI endpoint still HTTPS-only with redacted logs."
+    ]
+   }
+  },
+  "WG-16-resources-i18n": {
+   "pr": "R9",
+   "accept": {
+    "unit": [
+     "./gradlew :app:lintStandardDebug",
+     "python3 tools/upstream_sync.py files --target HEAD"
+    ],
+    "manual": [
+     "No 'mpvRx' string visible in any locale."
+    ]
+   }
+  }
+ },
+ "fork": "SimplyFahimOfficial/QuantumMPV"
+}
