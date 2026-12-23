@@ -69,6 +69,36 @@
    "status": "proposed",
    "reason": "#264 requires 6 digits for new PINs and still unlocks legacy 4-digit PINs, which is stricter than upstream's user-selectable 4 or 6. Keep #264's policy.",
    "source": "PR #264 body; tools/upstream_sync.py features (alt probe)"
+  },
+  {
+   "id": "D007",
+   "match": {
+    "path": "^app/src/main/cpp/third_party/quickjs/(quickjs\\.c|cutils\\.h|quickjs\\.h|quickjs-opcode\\.h)$"
+   },
+   "decision": "keep",
+   "status": "proposed",
+   "reason": "QuantumMPV's vendored QuickJS-NG is newer than v3.4.0's: it carries the stack-shuffling and class-static-initializer fixes (#48, #49) that v3.4.0 lacks, so importing upstream would revert them.",
+   "source": "docs/upstream-sync/REMAINING_PLAN.md#r1; git diff HEAD refs/upstream-tags/v3.4.0 -- app/src/main/cpp/third_party/quickjs"
+  },
+  {
+   "id": "D008",
+   "match": {
+    "path": "^app/src/main/jniLibs/(arm64-v8a|armeabi-v7a|x86|x86_64)/libpython\\.so$"
+   },
+   "decision": "keep",
+   "status": "proposed",
+   "reason": "v3.4.0 moves libpython.so into the sideload-only src/ytdlp/jniLibs; that needs the Play/sideload flavor decision and a provenance record (gate G1, F300-ytdlp-python). R1 changes no flavor, so master keeps its packaging.",
+   "source": "docs/upstream-sync/REMAINING_PLAN.md#gated-no-pr-until-decided"
+  },
+  {
+   "id": "D009",
+   "match": {
+    "path": "^gradle\\.properties$"
+   },
+   "decision": "keep",
+   "status": "proposed",
+   "reason": "master already sets kotlin.daemon.jvmargs=-Xmx4g, which covers v3.4.0's -Xmx4096m setting; the remaining hunk only adds -Xms512m and a code cache size.",
+   "source": "gradle.properties; refs/upstream-tags/v3.4.0:gradle.properties"
   }
  ]
 }

@@ -61,6 +61,13 @@ libtorrent4j = "2.1.0-39"
 libarchiveAndroid = "1.1.7"
 ktlint = "14.2.0"
 zxing = "3.5.4"
+# Catalog entries for upstream mpvRx 3.4.0 features; each is wired when its work group lands.
+dcerpc = "0.12.13"
+guava = "33.8.0-android"
+androidxCoreSplashScreen = "1.2.0"
+androidsvg = "1.4"
+timber = "5.0.1"
+telephoto = "1.0.0-alpha02"
 
 [libraries]
 androidx-benchmark-macro-junit4 = { module = "androidx.benchmark:benchmark-macro-junit4", version.ref = "benchmark" }
@@ -152,6 +159,12 @@ libtorrent4j-android-arm = { module = "org.libtorrent4j:libtorrent4j-android-arm
 libtorrent4j-android-x86 = { module = "org.libtorrent4j:libtorrent4j-android-x86", version.ref = "libtorrent4j" }
 libtorrent4j-android-x8664 = { module = "org.libtorrent4j:libtorrent4j-android-x86_64", version.ref = "libtorrent4j" }
 libarchive-android = { module = "me.zhanghai.android.libarchive:library", version.ref = "libarchiveAndroid" }
+dcerpc = { module = "com.rapid7.client:dcerpc", version.ref = "dcerpc" }
+guava = { module = "com.google.guava:guava", version.ref = "guava" }
+androidx-core-splashscreen = { module = "androidx.core:core-splashscreen", version.ref = "androidxCoreSplashScreen" }
+androidsvg = { module = "com.caverock:androidsvg-aar", version.ref = "androidsvg" }
+timber = { module = "com.jakewharton.timber:timber", version.ref = "timber" }
+telephoto-zoomable = { module = "me.saket.telephoto:zoomable", version.ref = "telephoto" }
 
 [bundles]
 koin = ["koin-core", "koin-android", "koin-compose", "koin-viewmodel"]
