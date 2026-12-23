@@ -135,6 +135,9 @@ class PlayerPreferences(
   val persistentStatusProgressLine = preferenceStore.getBoolean("persistent_status_progress_line", false)
   val reduceMotion = preferenceStore.getBoolean("reduce_motion", true)
   val playerTimeToDisappear = preferenceStore.getInt("player_time_to_disappear", 4000)
+
+  /** Remote D-pad seek step on Android TV (clamped to 1–120 s by TvScrubPolicy). */
+  val tvScrubStepSeconds = preferenceStore.getInt("tv_scrub_step_seconds", 10)
   val clockFormat = preferenceStore.getEnum("player_clock_format", PlayerClockFormat.SYSTEM)
 
   val defaultVideoZoom = preferenceStore.getFloat("default_video_zoom", 0f)
@@ -172,6 +175,10 @@ class PlayerPreferences(
   // New: autoplay next video when current file ends
   val autoplayNextVideo = preferenceStore.getBoolean("autoplay_next_video", true)
   val autoplayNextAudio = preferenceStore.getBoolean("autoplay_next_audio", true)
+
+  /** Queue availability serves autoplay even when the user hides next/previous controls. */
+  fun shouldBuildAutomaticQueue(isAudio: Boolean): Boolean =
+    playlistMode.get() || (if (isAudio) autoplayNextAudio.get() else autoplayNextVideo.get())
 
   val autoPiPOnNavigation = preferenceStore.getBoolean("auto_pip_on_navigation", false)
 

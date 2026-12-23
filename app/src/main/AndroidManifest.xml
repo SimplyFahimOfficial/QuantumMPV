@@ -146,7 +146,7 @@
         <activity
             android:name=".ui.player.PlayerActivity"
             android:windowSoftInputMode="adjustResize"
-            android:enableOnBackInvokedCallback="false"
+            android:enableOnBackInvokedCallback="true"
             android:autoRemoveFromRecents="true"
             android:noHistory="false"
             android:excludeFromRecents="false"
