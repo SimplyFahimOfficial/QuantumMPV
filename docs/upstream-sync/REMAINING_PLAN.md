@@ -24,7 +24,7 @@ Generated from `data/` by `tools/upstream_sync.py report`. Plan only: nothing he
 | decided-keep (approved ledger decision: keep QuantumMPV's version) | 1 |
 | done | 189 |
 | excluded | 251 |
-| qmpv-only | 402 |
+| qmpv-only | 424 |
 
 ## Consolidated sequence
 
@@ -179,6 +179,9 @@ Ledger:
 | D004 | `feature:F300-liquid-glass` | adapt | approved | docs/upstream-sync-audit-2026-11.md#owner-decisions-november-2026 |
 | D005 | `feature:F300-animated-backgrounds` | exclude | proposed | docs/upstream-sync-audit-2026-11.md (comparison matrix) |
 | D006 | `feature:F300-securefolder-pin-length` | keep | proposed | PR #264 body; tools/upstream_sync.py features (alt probe) |
+| D007 | `^app/src/main/cpp/third_party/quickjs/(quickjs\.c|cutils\.h|quickjs\.h|quickjs-opcode\.h)$` | keep | proposed | docs/upstream-sync/REMAINING_PLAN.md#r1; git diff HEAD refs/upstream-tags/v3.4.0 -- app/src/main/cpp/third_party/quickjs |
+| D008 | `^app/src/main/jniLibs/(arm64-v8a|armeabi-v7a|x86|x86_64)/libpython\.so$` | keep | proposed | docs/upstream-sync/REMAINING_PLAN.md#gated-no-pr-until-decided |
+| D009 | `^gradle\.properties$` | keep | proposed | gradle.properties; refs/upstream-tags/v3.4.0:gradle.properties |
 
 ## Dependencies, native libraries, migrations
 

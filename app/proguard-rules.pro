@@ -20,8 +20,10 @@
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
 -dontobfuscate
--keep,allowoptimization class is.xyz.mpv.** { public protected *; }
--keep,allowoptimization class net.mediaarea.mediainfo.lib.** { public protected *; }
+# Native code resolves bridge classes, fields and callbacks by their original JNI names/signatures.
+# Keep private members too; they are entry points that are invisible to R8's Java call graph.
+-keep class is.xyz.mpv.** { *; }
+-keep class net.mediaarea.mediainfo.lib.** { *; }
 -keep class org.libtorrent4j.swig.libtorrent_jni { *; }
 -dontwarn org.xmlpull.v1.**
 -dontnote org.xmlpull.v1.**

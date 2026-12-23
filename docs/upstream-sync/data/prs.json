@@ -1899,14 +1899,9 @@
  },
  "other_open": [
   {
-   "number": 279,
-   "title": "docs(sync): mpvRx v3.4.0 parity audit, tracker, plan and sync tooling",
-   "head": "docs/upstream-sync-v3.4.0-audit"
-  },
-  {
-   "number": 278,
-   "title": "build(deps): bump the github-actions group across 1 directory with 6 updates",
-   "head": "dependabot/github_actions/github-actions-1f0b0acc0c"
+   "number": 280,
+   "title": "build(deps): bump the github-actions group across 1 directory with 7 updates",
+   "head": "dependabot/github_actions/github-actions-33e1c7cc5f"
   },
   {
    "number": 277,

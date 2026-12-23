@@ -100,6 +100,29 @@ The unused `mpvlibGitHubReleases` Ivy repository was removed from `settings.grad
 the `app.gyrolet.mpvlib` group, because the mpvlib AARs are fetched and SHA-256 verified by
 `tools/verify_native_artifacts.py` and consumed as local files.
 
+## mpvlib 1.1.11.1 (mpvRx 3.4.0)
+
+All three flavors moved from [`v1.1.8.9`](https://github.com/Riteshp2001/mpvlibAndroid/releases/tag/v1.1.8.9) to
+[`v1.1.11.1`](https://github.com/Riteshp2001/mpvlibAndroid/releases/tag/v1.1.11.1), the version mpvRx 3.4.0 pins.
+The AARs stay local files verified by `tools/verify_native_artifacts.py`. mpvRx resolves them through a GitHub
+Releases Ivy repository, which QuantumMPV does not add: the SHA-256 pin and the final-package comparison stay.
+
+| Check | Result |
+| --- | --- |
+| SHA-256 of each AAR against the GitHub release asset digest, the `.sha256` file and the checksum block of `release-notes-v1.1.11.1.md` | Match for all three |
+| `source_revision` | The three "Source commits" of the release notes: `library` (standard), `no-vulkan`, `mpv-fongmi` |
+| ABI set and library names | Same four ABIs and the same library files as 1.1.8.9 in every AAR |
+| 16 KB page alignment (`readelf -lW`) | `0x4000` for every `LOAD` segment of every `arm64-v8a` and `x86_64` library |
+| AAR `minSdkVersion` | 24 |
+| Java API (`javap -p` of `classes.jar`, old against new) | Standard and no-Vulkan: identical. FongMi: only additions (`MPVLib.BitmapSubtitleFrame`, `getBitmapSubtitleFrame`, `supportsAudioPcm`, `setAudioPcmCapture`, `readAudioPcm`) |
+| String literals in the app that name a libmpv option or property and exist in the 1.1.8.9 `libmpv.so` | All still present in the 1.1.11.1 `libmpv.so` of every flavor |
+| Versions reported by the binaries | Standard and no-Vulkan: `mpv v0.42.0`, `FFmpeg n9.1` (unchanged). FongMi: `mpv v0.42.0-dev-gc39c8316e` (was `g78fcc8320`) and `FFmpeg fb1a6aa` (was `git-2026-11-21-1a6411b`) |
+
+Native changes since 1.1.8.9 that this pin carries and that could not be exercised here (no device): the GPU timer
+fallback and the fast-but-exact `hr-seek` frame-drop margin (the 1.1.11.1 commits), plus FongMi's new PCM capture and
+bitmap subtitle entry points, which no app code calls yet. `quickjs_revision` is unchanged because the vendored
+QuickJS tree under `app/src/main/cpp/third_party/quickjs` is not touched.
+
 ## mpvlib 1.1.8.9 (December 2026)
 
 All three flavors moved from `mpvlib-v1.0.10` (FongMi `v1.0.9`) to the upstream release
