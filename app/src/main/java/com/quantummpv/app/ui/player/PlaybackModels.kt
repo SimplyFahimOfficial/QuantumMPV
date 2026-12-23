@@ -9,7 +9,9 @@
 
 package com.quantummpv.app.ui.player
 
+import android.content.Intent
 import android.net.Uri
+import com.quantummpv.app.domain.jellyfin.JellyfinResourceIdentity
 import com.quantummpv.app.utils.media.HttpUtils
 import com.quantummpv.app.utils.media.fileExtension
 import com.quantummpv.app.utils.storage.FileTypeUtils
@@ -63,6 +65,8 @@ data class PlaybackItem(
   /** File index inside a multi-file torrent; lets a series episode restart its stream. */
   val torrentFileIndex: Int? = null,
   val audiobook: AudiobookPlaybackInfo? = null,
+  /** Jellyfin identity for this queue item only; other queue items never inherit it. */
+  val jellyfinIdentity: JellyfinResourceIdentity? = null,
   /** UI identity of this queue entry: copies and moves keep it, even for the same media twice (mpvRx 1f40eb7c). */
   val queueEntryId: Long = nextPlaybackQueueEntryId.getAndIncrement(),
 ) {
@@ -83,6 +87,7 @@ data class PlaybackItem(
       playlistItemId: Int? = null,
       artworkUri: String? = null,
       durationSeconds: Int? = null,
+      jellyfinIdentity: JellyfinResourceIdentity? = null,
     ): PlaybackItem =
       PlaybackItem(
         stableId =
@@ -100,6 +105,7 @@ data class PlaybackItem(
         playlistItemId = playlistItemId,
         artworkUri = artworkUri,
         durationSeconds = durationSeconds,
+        jellyfinIdentity = jellyfinIdentity,
       )
   }
 }
@@ -413,6 +419,18 @@ object PlaybackIdentity {
     fileIndex: Int,
   ): String = digest("torrent\u0000${infoHash.trim().lowercase(Locale.ROOT)}\u0000$fileIndex")
 
+  /** Binds Jellyfin playback state to server, account, item and edition instead of a credentialed URL. */
+  fun forJellyfin(
+    serverId: Long,
+    accountId: String,
+    itemId: String,
+    editionId: String? = null,
+  ): String =
+    digest(
+      "jellyfin\u0000" +
+        com.quantummpv.app.domain.jellyfin.JellyfinResourceIdentity(serverId, accountId, itemId, editionId).key,
+    )
+
   private fun digest(value: String): String {
     val bytes = MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
     return VERSION_PREFIX +
@@ -460,4 +478,19 @@ object PlaybackIdentity {
       ).normalize().toString()
     }.getOrDefault(raw.trim())
   }
+}
+
+/** Reads the trusted Jellyfin identity from an in-process launch; extras on foreign intents are ignored. */
+fun jellyfinIdentityFromLaunch(intent: Intent?): JellyfinResourceIdentity? {
+  if (!InternalPlayerLaunch.isInternal(intent)) return null
+  val serverId = intent?.getLongExtra(PlayerActivity.EXTRA_JELLYFIN_SERVER_ID, -1L) ?: -1L
+  val accountId = intent?.getStringExtra(PlayerActivity.EXTRA_JELLYFIN_ACCOUNT_ID).orEmpty()
+  val itemId = intent?.getStringExtra(PlayerActivity.EXTRA_JELLYFIN_ITEM_ID).orEmpty()
+  if (serverId <= 0L || accountId.isBlank() || itemId.isBlank()) return null
+  return JellyfinResourceIdentity(
+    serverId = serverId,
+    accountId = accountId,
+    itemId = itemId,
+    editionId = intent?.getStringExtra(PlayerActivity.EXTRA_JELLYFIN_EDITION_ID),
+  )
 }

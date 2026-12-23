@@ -16,6 +16,7 @@ import com.quantummpv.app.database.converters.NetworkProtocolConverter
 import com.quantummpv.app.database.converters.NetworkStreamEntryTypeConverter
 import com.quantummpv.app.database.dao.DirectoryScanDao
 import com.quantummpv.app.database.dao.DownloadItemDao
+import com.quantummpv.app.database.dao.JellyfinPendingOpDao
 import com.quantummpv.app.database.dao.JellyfinServerDao
 import com.quantummpv.app.database.dao.NavidromeServerDao
 import com.quantummpv.app.database.dao.NetworkConnectionDao
@@ -28,6 +29,7 @@ import com.quantummpv.app.database.dao.VideoMetadataDao
 import com.quantummpv.app.database.dao.YtdlpDownloadJobDao
 import com.quantummpv.app.database.entities.DirectoryScanEntity
 import com.quantummpv.app.database.entities.DownloadItemEntity
+import com.quantummpv.app.database.entities.JellyfinPendingOpEntity
 import com.quantummpv.app.database.entities.JellyfinServerEntity
 import com.quantummpv.app.database.entities.NavidromeServerEntity
 import com.quantummpv.app.database.entities.NetworkStreamEntryEntity
@@ -54,6 +56,7 @@ import com.quantummpv.app.domain.network.NetworkConnection
     SecureMediaEntity::class,
     NetworkStreamEntryEntity::class,
     JellyfinServerEntity::class,
+    JellyfinPendingOpEntity::class,
     DownloadItemEntity::class,
     NavidromeServerEntity::class,
     YtdlpDownloadJobEntity::class,
@@ -63,7 +66,7 @@ import com.quantummpv.app.domain.network.NetworkConnection
     com.quantummpv.app.database.entities.AudiobookshelfServerEntity::class,
     com.quantummpv.app.database.entities.PlaybackBookmarkEntity::class,
   ],
-  version = 27,
+  version = 28,
   exportSchema = true,
 )
 @TypeConverters(NetworkProtocolConverter::class, NetworkStreamEntryTypeConverter::class)
@@ -86,6 +89,8 @@ abstract class MpvRxDatabase : RoomDatabase() {
   abstract fun secureMediaDao(): SecureMediaDao
 
   abstract fun jellyfinServerDao(): JellyfinServerDao
+
+  abstract fun jellyfinPendingOpDao(): JellyfinPendingOpDao
 
   abstract fun downloadItemDao(): DownloadItemDao
 

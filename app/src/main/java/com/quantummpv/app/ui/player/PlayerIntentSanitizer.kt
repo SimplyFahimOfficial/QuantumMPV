@@ -131,6 +131,12 @@ object PlayerIntentSanitizer {
       "playlist_id",
       "torrent_preparation_id",
       "media_identifier",
+      "jellyfin_server_id",
+      "jellyfin_account_id",
+      "jellyfin_item_id",
+      "jellyfin_edition_id",
+      PlayerActivity.EXTRA_PREPARED_PLAYBACK_QUEUE,
+      PlayerActivity.EXTRA_PREPARED_PLAYBACK_TOKEN,
     )
 
   fun policyFor(context: Context): PrivateStoragePolicy {

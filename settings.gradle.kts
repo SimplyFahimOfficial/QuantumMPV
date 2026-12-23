@@ -30,6 +30,8 @@ dependencyResolutionManagement {
   repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
   repositories {
     google()
+    // Resolve dependencies through the Maven Central mirror to avoid CI rate limits.
+    maven("https://maven-central.storage-download.googleapis.com/maven2")
     mavenCentral()
     maven(url = "https://www.jitpack.io") {
       content {

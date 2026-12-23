@@ -140,6 +140,9 @@ object MediaUtils {
     playlistArtworkUrls: List<String> = emptyList(),
     isAudio: Boolean = false,
     playlistDurationsSeconds: List<Int> = emptyList(),
+    mediaIdentifier: String? = null,
+    jellyfinIdentity: com.quantummpv.app.domain.jellyfin.JellyfinResourceIdentity? = null,
+    playlistJellyfinIdentities: List<com.quantummpv.app.domain.jellyfin.JellyfinResourceIdentity?> = emptyList(),
   ) {
     val uri =
       when (source) {
@@ -211,6 +214,9 @@ object MediaUtils {
             playlistArtworkUrls = playlistArtworkUrls,
             isAudio = isAudio,
             playlistDurationsSeconds = playlistDurationsSeconds,
+            mediaIdentifier = mediaIdentifier,
+            jellyfinIdentity = jellyfinIdentity,
+            playlistJellyfinIdentities = playlistJellyfinIdentities,
           )
           PlaybackPerformanceTrace.mark("OPEN_REQUEST", "source=${launchSource ?: "library"} kind=video")
           // Clip-reveals the player from the tapped thumbnail when one was just recorded.
@@ -279,6 +285,7 @@ object MediaUtils {
     )
     intent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
     intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    intent.putExtra("internal_launch", true).also { com.quantummpv.app.ui.player.InternalPlayerLaunch.mark(it) }
     localPath?.let { intent.putExtra("local_media_path", it) }
     applyPlaybackExtras(
       intent = intent,
@@ -302,6 +309,9 @@ object MediaUtils {
       playlistArtworkUrls = playlistArtworkUrls,
       isAudio = isAudio,
       playlistDurationsSeconds = playlistDurationsSeconds,
+      mediaIdentifier = mediaIdentifier,
+      jellyfinIdentity = jellyfinIdentity,
+      playlistJellyfinIdentities = playlistJellyfinIdentities,
     )
     PlaybackPerformanceTrace.mark("OPEN_REQUEST", "source=${launchSource ?: "direct"} kind=${uri.scheme ?: "path"}")
     startPlayer(context, intent)
@@ -343,7 +353,7 @@ object MediaUtils {
     }.getOrNull()
   }
 
-  private fun applyPlaybackExtras(
+  internal fun applyPlaybackExtras(
     intent: Intent,
     launchSource: String?,
     title: String?,
@@ -365,7 +375,17 @@ object MediaUtils {
     playlistArtworkUrls: List<String> = emptyList(),
     isAudio: Boolean = false,
     playlistDurationsSeconds: List<Int> = emptyList(),
+    mediaIdentifier: String? = null,
+    jellyfinIdentity: com.quantummpv.app.domain.jellyfin.JellyfinResourceIdentity? = null,
+    playlistJellyfinIdentities: List<com.quantummpv.app.domain.jellyfin.JellyfinResourceIdentity?> = emptyList(),
   ) {
+    mediaIdentifier?.takeIf { it.isNotBlank() }?.let { intent.putExtra("media_identifier", it) }
+    jellyfinIdentity?.let { identity ->
+      intent.putExtra(PlayerActivity.EXTRA_JELLYFIN_SERVER_ID, identity.serverId)
+      intent.putExtra(PlayerActivity.EXTRA_JELLYFIN_ACCOUNT_ID, identity.accountId)
+      intent.putExtra(PlayerActivity.EXTRA_JELLYFIN_ITEM_ID, identity.itemId)
+      identity.editionId?.let { intent.putExtra(PlayerActivity.EXTRA_JELLYFIN_EDITION_ID, it) }
+    }
     if (isAudio) {
       intent.putExtra("is_audio", true)
       intent.putExtra("media_library_audio", true)
@@ -374,8 +394,11 @@ object MediaUtils {
       val selectedIndex = playlistIndex.coerceIn(playlist.indices)
       val queueItems =
         playlist.mapIndexed { index, uri ->
+          val queueIdentity = playlistJellyfinIdentities.getOrNull(index) ?: jellyfinIdentity.takeIf { index == selectedIndex }
           PlaybackItem.fromUri(
             uri = uri.toString(),
+            // Saved state of a Jellyfin entry is bound to server, account and item, not to its token-free URL.
+            stableId = queueIdentity?.let { PlaybackIdentity.forJellyfin(it.serverId, it.accountId, it.itemId, it.editionId) },
             title = playlistTitles.getOrNull(index),
             artist = playlistArtists.getOrNull(index),
             mimeType = if (isAudio) "audio/*" else "video/*",
@@ -384,6 +407,8 @@ object MediaUtils {
               playlistArtworkUrls.getOrNull(index)?.takeIf(String::isNotBlank)
                 ?: posterUrl?.takeIf { index == selectedIndex },
             durationSeconds = playlistDurationsSeconds.getOrNull(index)?.takeIf { it > 0 },
+            // Each queue item reports under its own identity so auto-advance never reuses the first item's.
+            jellyfinIdentity = queueIdentity,
           )
         }
       val launchToken =

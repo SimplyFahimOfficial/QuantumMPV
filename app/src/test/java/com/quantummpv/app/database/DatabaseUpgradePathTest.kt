@@ -6,6 +6,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import com.quantummpv.app.database.dao.MediaIndexFtsQuery
+import com.quantummpv.app.database.entities.JellyfinPendingOpEntity
 import com.quantummpv.app.database.entities.MediaIndexEntity
 import com.quantummpv.app.di.DATABASE_MIGRATIONS
 import com.quantummpv.app.di.MIGRATION_23_24
@@ -20,6 +21,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -95,6 +97,73 @@ class DatabaseUpgradePathTest {
   }
 
   @Test
+  fun version27UpgradesTo28ScrubsJellyfinTokensAndKeepsDownloads() {
+    createLegacyDatabase(version = 27) { db ->
+      db.execSQL(
+        "INSERT INTO jellyfin_servers (id, name, serverUrl, userId, username, accessToken, lastConnected) " +
+          "VALUES (7, 'Home', 'https://jf.example', 'acct', 'me', 'enc', 0)",
+      )
+      db.execSQL(
+        "INSERT INTO download_items (systemDownloadId, url, dirPath, fileName, stagingPath, status, " +
+          "progress, totalBytes, timeQueued, source, title, posterUrl, sourceUrl, jellyfinServerId, " +
+          "jellyfinItemId, isAudio) VALUES (0, " +
+          "'https://jf.example/Videos/42/stream?api_key=SECRET&static=true', '/tmp', 'ep.mkv', " +
+          "'X-Emby-Token: SECRET', 'COMPLETED', 0, 0, 0, 'jellyfin', 'Ep', " +
+          "'https://jf.example/Items/42/Images/Primary?api_key=SECRET', " +
+          "'https://jf.example/Videos/42/stream?api_key=SECRET', '7', '42', 0)",
+      )
+      db.execSQL(
+        "INSERT INTO download_items (systemDownloadId, url, dirPath, fileName, stagingPath, status, " +
+          "progress, totalBytes, timeQueued, source, title, posterUrl, sourceUrl, jellyfinServerId, " +
+          "jellyfinItemId, isAudio) VALUES (0, " +
+          "'https://cdn.example/file.mp4?token=abc&x=1', '/tmp', 'link.mp4', " +
+          "'Authorization: Bearer keep-me', 'QUEUED', 0, 0, 0, 'link', 'Link', " +
+          "NULL, NULL, NULL, NULL, 0)",
+      )
+    }
+
+    withCurrentDatabase { db ->
+      db.query(
+        androidx.sqlite.db.SimpleSQLiteQuery(
+          "SELECT url, posterUrl, sourceUrl, stagingPath, jellyfinAccountId, jellyfinEditionId " +
+            "FROM download_items WHERE jellyfinItemId = '42'",
+        ),
+      ).use { cursor ->
+        assertTrue(cursor.moveToFirst())
+        assertEquals("https://jf.example/Videos/42/stream?static=true", cursor.getString(0))
+        assertEquals("https://jf.example/Items/42/Images/Primary", cursor.getString(1))
+        assertEquals("https://jf.example/Videos/42/stream", cursor.getString(2))
+        assertNull("legacy persisted credentials must be removed", cursor.getString(3))
+        assertEquals("acct", cursor.getString(4))
+        assertNull(cursor.getString(5))
+      }
+      db.query(
+        androidx.sqlite.db.SimpleSQLiteQuery(
+          "SELECT url, stagingPath FROM download_items WHERE fileName = 'link.mp4'",
+        ),
+      ).use { cursor ->
+        assertTrue(cursor.moveToFirst())
+        assertEquals("https://cdn.example/file.mp4?token=abc&x=1", cursor.getString(0))
+        assertEquals("Authorization: Bearer keep-me", cursor.getString(1))
+      }
+      runBlocking {
+        val op =
+          JellyfinPendingOpEntity(
+            opKey = "7|acct|42||played",
+            serverId = 7,
+            accountId = "acct",
+            itemId = "42",
+            operation = "played",
+            updatedAt = 1L,
+          )
+        db.jellyfinPendingOpDao().upsert(op)
+        assertEquals(listOf(op), db.jellyfinPendingOpDao().getForAccount(7, "acct"))
+        assertEquals(0, db.jellyfinPendingOpDao().getForAccount(7, "other").size)
+      }
+    }
+  }
+
+  @Test
   fun upgradedMediaIndexSearchMatchesByPrefix() {
     createLegacyDatabase(version = 23)
 
@@ -153,11 +222,20 @@ class DatabaseUpgradePathTest {
           )
           // Version 24 preview builds were version 23 plus the 23→24 media-index migration.
           if (version == 24) MIGRATION_23_24.migrate(db)
-          db.execSQL(
-            "INSERT INTO PlaybackStateEntity (mediaTitle, lastPosition, playbackSpeed, videoZoom, sid, " +
-              "secondarySid, subDelay, subSpeed, aid, audioDelay, timeRemaining, externalSubtitles, " +
-              "hasBeenWatched) VALUES ('movie.mkv', 4200, 1.0, 0.0, 1, -1, 0, 1.0, 1, 0, 60, '', 0)",
-          )
+          if (version >= 27) {
+            db.execSQL(
+              "INSERT INTO PlaybackStateEntity (mediaTitle, lastPosition, playbackSpeed, videoZoom, sid, " +
+                "secondarySid, subDelay, subSpeed, aid, audioDelay, timeRemaining, externalSubtitles, " +
+                "hasBeenWatched, aidManual, externalAudio) " +
+                "VALUES ('movie.mkv', 4200, 1.0, 0.0, 1, -1, 0, 1.0, 1, 0, 60, '', 0, 0, '')",
+            )
+          } else {
+            db.execSQL(
+              "INSERT INTO PlaybackStateEntity (mediaTitle, lastPosition, playbackSpeed, videoZoom, sid, " +
+                "secondarySid, subDelay, subSpeed, aid, audioDelay, timeRemaining, externalSubtitles, " +
+                "hasBeenWatched) VALUES ('movie.mkv', 4200, 1.0, 0.0, 1, -1, 0, 1.0, 1, 0, 60, '', 0)",
+            )
+          }
           seed(db)
         }
 
