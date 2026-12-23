@@ -1899,6 +1899,11 @@
  },
  "other_open": [
   {
+   "number": 282,
+   "title": "feat(sync): upstream resources, strings and translations (R2: WG-16)",
+   "head": "sync/r2-resources-i18n"
+  },
+  {
    "number": 280,
    "title": "build(deps): bump the github-actions group across 1 directory with 7 updates",
    "head": "dependabot/github_actions/github-actions-33e1c7cc5f"
