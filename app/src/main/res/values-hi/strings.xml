@@ -1,4 +1,4 @@
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
   <string name="app_name">QuantumMPV</string>
   <string name="generic_reset">रीसेट करें</string>
   <string name="generic_share">शेयर करें</string>
@@ -2633,7 +2633,7 @@
     <item quantity="one">प्लेलिस्ट से %1$d वीडियो हटाएँ?</item>
     <item quantity="other">प्लेलिस्ट से %1$d वीडियो हटाएँ?</item>
   </plurals>
-    <plurals name="playlist_remove_dialog_message">
+    <plurals name="playlist_remove_dialog_message" tools:ignore="ImpliedQuantity">
     <item quantity="one">चुना गया वीडियो इस प्लेलिस्ट से हटा दिया जाएगा। मूल फ़ाइल नहीं हटाई जाएगी।</item>
     <item quantity="other">चुने गए वीडियो इस प्लेलिस्ट से हटा दिए जाएंगे। मूल फ़ाइलें नहीं हटाई जाएंगी।</item>
   </plurals>
