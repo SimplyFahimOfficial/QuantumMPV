@@ -111,6 +111,12 @@ def merge_order(c: dict, prs: dict, edges: dict[tuple[str, str], int]) -> tuple[
             if f"#{n}" != owner and f"#{n}" in before:
                 before[f"#{n}"].add(owner)
     why = []
+    draft_pr = {f"#{d}": k for k, d in c["scopes"]["draft_of"].items() if d}
+    for node, pr_name in draft_pr.items():  # the audit's own "requires merged groups" table
+        for req in c["scopes"].get("requires", {}).get(pr_name, []):
+            dep = c["scopes"]["draft_of"].get(req)
+            if node in before and dep and f"#{dep}" in before and f"#{dep}" != node:
+                before[node].add(f"#{dep}")
     for (a, b), cnt in sorted(edges.items(), key=lambda kv: -kv[1]):
         x, y = (pr_nodes_of(c, a) or [None])[0], (pr_nodes_of(c, b) or [None])[0]
         if cnt >= HARD_EDGE and x and y and x != y and x in before and y in before and y not in before[x]:  # 1-2 file edges are soft: move the symbol instead
@@ -159,6 +165,19 @@ def merge_order(c: dict, prs: dict, edges: dict[tuple[str, str], int]) -> tuple[
 def pr_nodes_of(c: dict, wg: str) -> list[str]:
     n = pr_nodes(c, wg)
     return n[:1]
+
+
+def host_owner_mismatches(c: dict, cps: list[dict]) -> list[str]:
+    """A group's host draft should own at least one of the audit checkpoints tracked by that group."""
+    wg_of = {f["id"]: f["wg"] for f in c["features"]}
+    owners = collections.defaultdict(collections.Counter)
+    for x in cps:
+        owners[wg_of.get(x["tracker"], x["tracker"])][x["owner_draft"]] += 1
+    out = []
+    for wg, h in c["plan"]["hosts"].items():
+        if h["pr"] and owners.get(wg) and str(h["pr"]) not in owners[wg]:
+            out.append(f"{wg}: host #{h['pr']} owns none of its checkpoints (owners: {dict(owners[wg])})")
+    return out
 
 
 def render(c: dict, out_dir: Path) -> None:
@@ -240,6 +259,13 @@ def render(c: dict, out_dir: Path) -> None:
                 if d and d != r["group"] and d in wgs:
                     edges[(r["group"], d)] += 1
     order, order_why = merge_order(c, prs, edges)
+    breakers = []  # single hard edges whose removal shrinks the largest mutual-import train
+    big = max(len(t) for t in order)
+    if big > 1:
+        for e in sorted(e for e, n in edges.items() if n >= HARD_EDGE):
+            t2, _ = merge_order(c, prs, {k: v for k, v in edges.items() if k != e})
+            if max(len(t) for t in t2) < big:
+                breakers.append(f"{short(e[0])} importing {short(e[1])} ({edges[e]} files) leaves a longest train of {max(len(t) for t in t2)}")
     totals = collections.Counter(r["class"] for r in files)
     p = [f"# Remaining implementation plan to mpvRx {c['target']}\n\n",
          "Generated from `data/` by `tools/upstream_sync.py report`. Plan only: nothing here changes a draft PR, and adding work to a draft happens only after you approve it.\n\n",
@@ -260,13 +286,19 @@ def render(c: dict, out_dir: Path) -> None:
         ov = prs[str(h["pr"])]["groups"].get(wg, 0) if h.get("pr") else 0
         rows.append([wg, destination(c, wg), pl["risk"].get(wg, "-"), pend_n(wg), delta[wg], ov if h.get("pr") else "-", h.get("why", "-")])
     p.append(table(["Group", "Destination", "High-risk category", "Pending files", "Lines", "Host files touched", "Why"], rows))
+    wg_of = {f["id"]: f["wg"] for f in c["features"]}
+    own = collections.defaultdict(collections.Counter)
+    for x in load("checkpoints.csv"):
+        own[wg_of.get(x["tracker"], x["tracker"])]["#" + x["owner_draft"] if x["owner_draft"] else "PR-11"] += 1
+    p.append("\n" + table(["Group", "Audit checkpoint owners", "Host"], [[g, ", ".join(f"{k} {v}" for k, v in own[g].most_common()), destination(c, g)] for g in wgs if own.get(g)])
+             + "\nHost cross-check against the audit ledger: " + ("every host owns at least one checkpoint of its group." if not host_owner_mismatches(c, load("checkpoints.csv")) else "; ".join(host_owner_mismatches(c, load("checkpoints.csv")))) + "\n")
     p.append("\n`Host files touched` is how many pending files of the group the host draft already changes; 0 means the host is chosen by subject (its commits are QuantumMPV-original policy code), not by file overlap. Feature-level overrides: "
              + ", ".join(f"`{k}` to #{v}" for k, v in sorted(pl["feature_hosts"].items())) + ".\n")
     p.append("\n### New PRs\n\n" + "".join(f"- **{n['id']}** ({', '.join(short(g) for g in n['groups'])}, {sum(pend_n(g) for g in n['groups'])} pending files): {n['why']}\n" for n in pl["new"]))
     p.append("\n### Gated (no PR until decided)\n\n" + "".join(f"- **{n['id']}** ({', '.join(short(g) for g in n['groups'])}): needs {n['needs']}. Features: " + ", ".join(f"`{f['id']}`" for f in feats if f["wg"] in n["groups"] and f.get("gate")) + "\n" for n in pl["gated"]))
     p.append("\n### Merge order\n\n" + "".join(f"{i}. " + (", ".join(t) if len(t) == 1 else "**one integration train**: " + ", ".join(t) + " (they import each other, so no single-PR order compiles; land them on one integration branch or first move the shared symbols into the earliest PR)") + "\n" for i, t in enumerate(order, 1))
-             + "\nConstraints: new PRs first, in id order (every draft carries a v1.1.9 repin that conflicts with R1; strings and shared utilities are imported by most features); the owner of the shared commits before the PRs that repeat them; plus "
-             f"{len(order_why)} hard import edges (3+ files; 1-2 file edges are soft and are fixed by moving the symbol), for example: " + "; ".join(order_why[:6]) + ".\n")
+             + "\nConstraints: new PRs first, in id order (every draft carries a v1.1.9 repin that conflicts with R1; strings and shared utilities are imported by most features); the owner of the shared commits before the PRs that repeat them; plus the audit's own prerequisite table and "
+             f"{len(order_why)} hard import edges (3+ files; 1-2 file edges are soft and are fixed by moving the symbol), for example: " + "; ".join(order_why[:6]) + ".\n" + ("\nCycle breakers (move the imported symbols, then the train shrinks): " + "; ".join(breakers) + ".\n" if breakers else ""))
     # existing PRs
     p += ["\n## Existing draft PRs\n\n",
           table(["PR", "State", "Commits", "Unique", "Shared", "Files", "Room v", "Migrations", "Subset of", "Closer", "Farther", "Own-design files"],
@@ -353,17 +385,30 @@ def render(c: dict, out_dir: Path) -> None:
     (docs / "WG14_ASSESSMENT.md").write_text("".join(a))
 
     # ---------------------------------------------------------------- scopes
-    sc = [f"# Original audit scopes and checkpoints\n\n",
-          f"The audit pack behind #263-#276 has {scopes['expected_scopes']} scopes and {scopes['expected_checkpoints']} checkpoints (`CHECKPOINTS.csv`, named in each PR body). "
-          f"**The pack is not in the repository, in any PR body or in any comment.** Ledger rows found at `{scopes['ledger_path']}`: {scopes['ledger_rows']}. "
-          f"Without it, only the scopes that commit subjects and PR bodies name can be accounted for: {len(scopes['referenced'])} of {scopes['expected_scopes']}. "
-          + (f"At least {scopes.get('unaccounted_scopes_min')} scopes are unaccounted for and cannot be named.\n\n" if not scopes["ledger_rows"] else
-             f"Ledger scopes: {scopes.get('ledger_scopes')}; unaccounted checkpoints: {len(scopes.get('ledger_unaccounted', []))}.\n\n"),
-          "To close this gap, add the pack's CSV with the columns `scope_id,checkpoint_id,title,pr,tracker` (`tracker` = a feature id, work group or ledger id) and rerun `all`. Every row without a `tracker` value and without a referenced scope id is reported as unaccounted, and the scope gate in `accept` fails until none remain.\n\n",
-          "## Scopes named in commit subjects and PR bodies\n\n",
-          table(["Scope", "Where", "Work groups touched", "Commits"], [[k, ", ".join(v["where"]), ", ".join(short(g) for g in v["groups"]) or "-", " ".join(f"`{h}`" for h in v["commits"][:3])] for k, v in scopes["referenced"].items()]),
-          "\n## Checkpoint commits per draft PR\n\n", table(["PR", "Commits titled `PR-NN:`"], [[k, v] for k, v in sorted(scopes["pr_checkpoint_commits"].items())]),
-          "\nPR bodies state checkpoint counts per PR (for example `PR-02` has two). Those are PR-level counts and do not enumerate the 163.\n"]
+    cps = load("checkpoints.csv")
+    st_c = collections.Counter(x["status"] for x in cps)
+    by_pr = collections.defaultdict(collections.Counter)
+    by_sc = collections.defaultdict(list)
+    for x in cps:
+        by_pr[x["pr"]][x["status"]] += 1
+        by_sc[x["scope_id"]].append(x)
+    STATUS_HELP = {"merged-recheck": "owning PR (#263) merged and the scope is named on master; recheck against its acceptance gate and the two confirmed defects",
+                   "merged-unnamed": "owning PR merged but no commit names the scope", "feature-on-master": "the tracker feature exists on master (probes, or alternative plus tests); checkpoint-level behavior is not verified",
+                   "feature-in-draft": "the tracker feature is in a better state on the owning draft head than on master; checkpoint-level behavior is not verified", "draft-named": "a commit or PR body of the owning draft names the scope; unverified",
+                   "draft-touches": "the owning draft changes files of the tracker's work group; nothing names the checkpoint", "open": "no evidence on master or the owning draft",
+                   "no-draft": "the plan's owning PR does not exist yet (PR-11)", "gated": "needs an approved ledger decision or security review first",
+                   "decided": "approved ledger keep/exclude", "decided-conditional": "approved decision with a condition (see evidence)", "superseded-target": "the v3.4.0 target replaces what the plan specifies"}
+    ok_gate, gate_msg = u.scope_gate(c)
+    drafts = c["scopes"]["draft_of"]
+    sc = [f"# Original audit scopes and checkpoints\n\nSource: {c['scopes']['source']}. Ledger `{c['scopes']['ledger']}` is extracted from it. Gate: **{'PASS' if ok_gate else 'FAIL'}**, {gate_msg}. "
+          "The gate compares the ledger with the plan's own structure (each scope with its PR and checkpoint count, 62 scopes and 163 checkpoints in total) and rejects missing, duplicate and fabricated ids, wrong PR, wrong scope prefix, unknown trackers and empty fields. "
+          "Every checkpoint maps to a feature, work group or ledger id in the tracker.\n\n",
+          "Statuses are evidence classes, not completion. The tool marks no checkpoint done; the acceptance gates in ACCEPTANCE.md and the device checks decide that.\n\n",
+          table(["Status", "Checkpoints", "Meaning"], [[k, v, STATUS_HELP.get(k, "")] for k, v in sorted(st_c.items(), key=lambda kv: -kv[1])]),
+          "\n## By owning PR\n\n", table(["Plan PR", "Draft", "Checkpoints", "Statuses"], [[k, f"#{drafts[k]}" if drafts[k] else "none", sum(v.values()), ", ".join(f"{a} {b}" for a, b in sorted(v.items()))] for k, v in sorted(by_pr.items())]),
+          "\n## By scope\n\n", table(["Scope", "PR", "Checkpoints", "Trackers", "Statuses"], [[k, v[0]["pr"], len(v), ", ".join(sorted({x["tracker"] for x in v}))[:100], ", ".join(f"{a} {b}" for a, b in sorted(collections.Counter(x["status"] for x in v).items()))] for k, v in sorted(by_sc.items())]),
+          "\nPer-checkpoint evidence: `data/checkpoints.csv`. Scope ids named in commit subjects or PR bodies: " + ", ".join(sorted(scopes["referenced"])) + ". "
+          f"Draft PRs carry {sum(scopes['pr_checkpoint_commits'].values())} commits titled `PR-NN:`.\n"]
     (docs / "SCOPES.md").write_text("".join(sc))
 
     # ---------------------------------------------------------------- acceptance
@@ -381,7 +426,7 @@ def render(c: dict, out_dir: Path) -> None:
             alt = (" OR alternative " + " AND ".join(f"`{pr[0]}`" for pr in f["alt"]) + (" with test " + " AND ".join(f"`{pr[0]}`" for pr in f["tests"]) if f.get("tests") else "")) if f.get("alt") else ""
             ac.append(f"{i}. Feature `{f['id']}`: {probe}{alt}; or an approved ledger decision.\n")
         if wg == wg14:
-            ac.append(f"{len(fs) + 3}. Scope gate: the audit pack ledger is present and every checkpoint is accounted for.\n")
+            ac.append(f"{len(fs) + 3}. Scope gate: CHECKPOINTS.csv holds exactly the plan's 62 scopes and 163 checkpoints, each with the right PR, no duplicate or fabricated ids and a valid tracker.\n")
         ac.append("\nCommands (CI):\n\n" + "".join(f"- `{u_}`\n" for u_ in m["accept"]["unit"]))
         ac.append("\nManual (device):\n\n" + "".join(f"- [ ] {x}\n" for x in m["accept"]["manual"]))
     (docs / "ACCEPTANCE.md").write_text("".join(ac))
@@ -420,9 +465,8 @@ def run_acceptance(c: dict, only: str | None) -> int:
             print(f"[{'PASS' if ok and not gate_fail else 'FAIL'}] {wg} feature {f['id']}: {state}" + (" (decision required)" if gate_fail else ""))
             failed += not (ok and not gate_fail)
         if wg == "WG-14-security-updates":
-            sc = load("scopes.json")
-            ok = bool(sc["ledger_rows"]) and not sc.get("ledger_unaccounted")
-            print(f"[{'PASS' if ok else 'FAIL'}] {wg} scope gate: {sc['ledger_rows']} of {sc['expected_checkpoints']} checkpoints in ledger")
+            ok, msg = u.scope_gate(c)
+            print(f"[{'PASS' if ok else 'FAIL'}] {wg} scope gate: {msg}")
             failed += not ok
         for cmd in m["accept"]["unit"]:
             if cmd.startswith("python3 tools/") and "upstream_sync" not in cmd and "--download" not in cmd:  # network checks run in CI

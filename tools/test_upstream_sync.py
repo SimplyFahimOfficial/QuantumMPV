@@ -256,9 +256,80 @@ finally:
     u.ROOT, u.OUT, u.CACHE, u.MASTER = saved
     u.LEDGER_PATH = real_ledger
 
-# ---------------------------------------------------------------- the committed plan satisfies its own rules
+# ---------------------------------------------------------------- audit ledger: the gate must reject incomplete and invalid ledgers
 c = u.cfg()
+exp = c["scopes"]["expected"]
+assert len(exp) == 62 and sum(e["n"] for e in exp.values()) == 163, "the plan has 62 scopes and 163 checkpoints"
+real_rows, real_errs = u.load_checkpoints(c)
+assert real_errs == [] and len(real_rows) == 163 and len({r["scope_id"] for r in real_rows}) == 62, real_errs
+trk = u.tracker_ids(c)
+V = lambda rows: u.validate_checkpoints(rows, exp, trk)
+assert V(real_rows) == []
+copy = lambda rows: [dict(r) for r in rows]
+has = lambda errs, text: any(text in e for e in errs)
+one = V(real_rows[:1])  # the reported defect: a one-row ledger used to pass
+assert one and has(one, "162 of 163 expected checkpoints missing") and has(one, "61 of 62 scopes have no checkpoint")
+assert V([]) and has(V([]), "empty")
+assert has(V(real_rows[:-1]), "1 of 163 expected checkpoints missing")
+no_scope = [r for r in real_rows if r["scope_id"] != "S44"]
+assert has(V(no_scope), "S44") and has(V(no_scope), "3 of 163")
+d = copy(real_rows) + [dict(real_rows[10])]
+assert has(V(d), "duplicate checkpoint ids: " + real_rows[10]["checkpoint_id"])
+d = copy(real_rows); d[5]["checkpoint_id"] = d[6]["checkpoint_id"]  # a duplicate that also leaves one id missing
+assert has(V(d), "duplicate") and has(V(d), "missing")
+f = copy(real_rows) + [{"scope_id": "S63", "checkpoint_id": "S63.1", "title": "x", "pr": "PR-15", "tracker": "WG-02-player-core"}]
+assert has(V(f), "S63") and has(V(f), "fabricated")
+f = copy(real_rows) + [{"scope_id": "S05", "checkpoint_id": "S05.4", "title": "x", "pr": "PR-02", "tracker": "WG-14-security-updates"}]
+assert has(V(f), "not in the original plan")  # S05 has three checkpoints
+f = copy(real_rows); f[0]["checkpoint_id"] = "S01.9"
+assert has(V(f), "S01.9") and has(V(f), "S01.1")  # renumbered: one fabricated, one missing
+f = copy(real_rows); f[0]["checkpoint_id"] = "S5.1"
+assert has(V(f), "malformed")
+f = copy(real_rows); f[0]["scope_id"] = "S02"
+assert has(V(f), "does not match its id")
+f = copy(real_rows); f[0]["pr"] = "PR-02"
+assert has(V(f), "puts S01 in PR-01")
+f = copy(real_rows); f[0]["tracker"] = "F999-made-up"
+assert has(V(f), "is not a feature, work group or ledger id")
+f = copy(real_rows); f[0]["title"] = " "
+assert has(V(f), "empty title")
+f = copy(real_rows); f[0]["tracker"] = ""
+assert has(V(f), "empty tracker")
+assert not has(V(real_rows), "fabricated")
+# the gate itself, from a CSV on disk (columns, truncated file, extra scope)
+with tempfile.TemporaryDirectory() as td:
+    old_root = u.ROOT
+    u.ROOT = Path(td)
+    c3 = {**c, "scopes": {**c["scopes"], "ledger": "l.csv"}}
+    write_csv = lambda rows, cols=u.CP_COLS: (Path(td) / "l.csv").write_text(",".join(cols) + "\n" + "".join(",".join('"' + r[k].replace('"', "'") + '"' for k in cols) + "\n" for r in rows))
+    try:
+        assert u.scope_gate(c3)[0] is False and "missing" in u.scope_gate(c3)[1]  # no file
+        write_csv(real_rows[:1])
+        ok, msg = u.scope_gate(c3)
+        assert not ok and "1/163 checkpoints" in msg and "1/62 scopes" in msg, msg
+        write_csv(real_rows[:-3])
+        assert not u.scope_gate(c3)[0]
+        write_csv(real_rows)
+        assert u.scope_gate(c3) == (True, "62/62 scopes, 163/163 checkpoints")
+        write_csv(real_rows, ("scope_id", "checkpoint_id", "title", "pr"))
+        assert not u.scope_gate(c3)[0] and "columns" in u.scope_gate(c3)[1]
+    finally:
+        u.ROOT = old_root
+# reconciliation output covers exactly the ledger and names a valid tracker and status for each
+rec = list(__import__("csv").DictReader((u.OUT / "checkpoints.csv").open()))
+assert [r["checkpoint_id"] for r in rec] == [r["checkpoint_id"] for r in real_rows] and all(r["tracker"] in trk and r["status"] for r in rec)
+assert set(c["scopes"]["overrides"]) <= {r["checkpoint_id"] for r in real_rows}
+assert all(r["status"] != "open" or r["owner_draft"] for r in rec), "an open checkpoint needs an owning draft or the no-draft status"
+# WG-14: every pending file has a verdict with a stated basis, and no verdict is unread or dangling
+files14 = [r for r in __import__("csv").DictReader((u.OUT / "files.csv").open()) if r["group"] == "WG-14-security-updates" and r["class"] in u.PENDING]
+for r in files14:
+    assert any(re.search(x["paths"], r["path"]) for x in c["wg14"]), "WG-14 file without a verdict: " + r["path"]
+assert all(any(re.search(x["paths"], r["path"]) for r in files14) for x in c["wg14"]), "WG-14 verdict matching no pending file"
+assert all("not read" not in x["basis"] and x["verdict"] and x["note"] for x in c["wg14"])
+
+# ---------------------------------------------------------------- the committed plan satisfies its own rules
 assert rep.validate_plan(c) == [], rep.validate_plan(c)
+assert rep.host_owner_mismatches(c, list(__import__("csv").DictReader((u.OUT / "checkpoints.csv").open()))) == []
 ids = {g["id"] for g in c["groups"]}
 assert ids == set(c["wg_meta"]) and all(f["wg"] in ids and f["probes"] and f["release"] in c["releases"] for f in c["features"])
 assert all(m["accept"]["unit"] and m["accept"]["manual"] for m in c["wg_meta"].values())

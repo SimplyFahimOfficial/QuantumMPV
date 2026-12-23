@@ -38,47 +38,70 @@ The first plan proposed 10 new PRs. This one puts work into the 10 existing draf
 | WG-08-database-snapshots-stats | #271 | migration | 57 | 18024 | 2 | PR-09 already adds the snapshot table and its migration; keep all Room changes in it |
 | WG-05-visualizer | #266 | - | 34 | 2856 | 6 | PR-04 owns visualizer input, trackball rotation and voice-band tracking |
 | WG-04-music-lyrics | #270 | - | 77 | 24615 | 1 | PR-08 owns lyrics timing, parsing and provider policy |
-| WG-13-media-tools | #275 | - | 224 | 12172 | 0 | PR-14 imports and edits Lua/JS/mpv scripts, where the editor crash fixes belong |
+| WG-13-media-tools | distributed | - | 224 | 12172 | - | split by audit scope: S22 clip export to #271, S35/S36 image previews and Media Info to #272, S55 editor to #275 |
 | WG-02-player-core | #265 | - | 186 | 62621 | 3 | PR-03 owns playback lifecycle, queue and native-event ordering |
-| WG-03-player-controls-ui | #265 | - | 96 | 36723 | 1 | PR-03 already wires predictive back and player sheets |
+| WG-03-player-controls-ui | #271 | - | 96 | 36723 | 2 | the audit assigns 11 of its 12 checkpoints (gestures, layout, live settings, subtitles) to PR-09 |
 | WG-07-network-servers | #269 | - | 78 | 23362 | 2 | PR-07 owns SMB, LAN discovery and Xtream streaming |
 | WG-06-library-thumbnails | #267 | - | 143 | 36531 | 6 | PR-05 owns folder identity, metadata batching and file operations |
 | WG-14-security-updates | #264 | security | 24 | 6817 | 6 | PR-02 is the reference design for Secure Folder and the update flow; crash and debug-log files go to #275 |
 | WG-12-tv-remote | #272 + G2 (gated) | ipc-listener | 14 | 3438 | 0 | only the D-pad and settings focus part; pairing listener and documents provider stay gated |
-| WG-10-theme-ui-kit | R3 | - | 72 | 15349 | - | imported by player, settings and library code; lives in R3, with predictive-back styles hosted by #274 |
+| WG-10-theme-ui-kit | #274 | - | 72 | 15349 | 1 | the audit assigns 10 of its 13 checkpoints (navigation, themes, shared components) to PR-13; it is imported by other groups, so #274 merges before them |
 | WG-09-settings-prefs | distributed | - | 97 | 32752 | - | preference keys travel with the feature that reads them |
-| WG-15-ai-misc | R3 | - | 52 | 9548 | - | utility hub imported by player, lyrics, library and settings files; lives in R3. #276 keeps SkipDB and endpoint validation |
+| WG-15-ai-misc | R3 | - | 52 | 9548 | - | utility hub imported by eight groups; lives in R3. #276 keeps S57-S62 (distribution, profile, AI check, SkipDB, Compose performance) |
 | WG-16-resources-i18n | R2 | - | 92 | 31320 | - | - |
+
+| Group | Audit checkpoint owners | Host |
+|---|---|---|
+| WG-01-native-mpvlib | #265 3 | R1 |
+| WG-17-build-deps | #276 2 | R1 |
+| WG-11-ytdlp-torrent-flavors | #263 6, #273 6, #276 1 | #273 + G1 (gated) |
+| WG-08-database-snapshots-stats | #271 3, #276 1 | #271 |
+| WG-05-visualizer | #266 3 | #266 |
+| WG-04-music-lyrics | #270 10, #268 5 | #270 |
+| WG-13-media-tools | #272 4, #271 3, #275 2, #267 1 | distributed |
+| WG-02-player-core | #265 9, #266 7, #268 4, #275 2 | #265 |
+| WG-03-player-controls-ui | #271 11, #268 1 | #271 |
+| WG-07-network-servers | #269 14, #263 6, #264 3, #270 3, #276 2 | #269 |
+| WG-06-library-thumbnails | #267 17 | #267 |
+| WG-14-security-updates | #264 6, #275 2 | #264 |
+| WG-12-tv-remote | #272 4, PR-11 3 | #272 + G2 (gated) |
+| WG-10-theme-ui-kit | #274 10, #276 3 | #274 |
+| WG-09-settings-prefs | #275 2, #274 1 | distributed |
+| WG-15-ai-misc | #276 2 | R3 |
+| WG-16-resources-i18n | #276 1 | R2 |
+
+Host cross-check against the audit ledger: every host owns at least one checkpoint of its group.
 
 `Host files touched` is how many pending files of the group the host draft already changes; 0 means the host is chosen by subject (its commits are QuantumMPV-original policy code), not by file overlap. Feature-level overrides: `F300-ambient-modes` to #265, `F300-debug-logs-share-save` to #275, `F300-snapshots` to #271, `F300-subtitle-gestures` to #271, `F300-watch-stats` to #271, `F302-crash-monitor` to #275, `F302-settings-restore-guard` to #275, `F330-ftp-listing` to #269, `F330-predictive-back-styles` to #274, `F330-smb-sftp-stability` to #269, `F340-jellyfin-downloads-watched` to #269, `F340-screenshot-sdr-editor-crashes` to #275, `F340-song-metadata-autofill` to #270, `F34x-skipdb` to #276.
 
 ### New PRs
 
 - **R1** (WG-01, WG-17, 18 pending files): mpvlib 1.1.11.1 and catalog entries. The native pin touches every build, so it stays alone and goes first. #265 and #271-#276 carry a v1.1.9 repin; they drop it on rebase.
-- **R2** (WG-16, 92 pending files): Strings for every locale from the keyed merge patch. Features reference R.string ids that only this PR adds (18+ pending files), so it lands before them. Lint: UnusedResources is a warning in this repo (no lint.xml escalation found), MissingTranslation is not, and the merge adds upstream's translated values.
-- **R3** (WG-15, WG-10, 124 pending files): Shared utilities and UI kit that most features import (WG-15 is imported by 8 groups, WG-10 by 7). Low risk; extracting them first removes most cycles between the feature drafts. Liquid Glass stays player-only and experimental (D004), and no launcher-icon work.
+- **R2** (WG-16, 92 pending files): Strings for every locale from the keyed merge patch. Features reference R.string ids that only this PR adds (18+ pending files), so it lands before them. Lint: UnusedResources is a warning in this repo (no lint.xml escalation found), MissingTranslation is not, and the merge adds upstream's translated values. It also carries S58.2's Ukrainian resources, which the audit assigns to #276; #276 keeps the profile work.
+- **R3** (WG-15, 52 pending files): Shared utilities, DI and domain helpers imported by eight groups (14 files from lyrics, 11 from player core). Low risk; extracting them first removes most import cycles between the feature drafts.
 
 ### Gated (no PR until decided)
 
 - **G1** (WG-11): needs owner decision on Play/sideload flavors and a provenance record for libpython .so files and the Python zip. Features: `F311-flavors-sideload-play`, `F300-ytdlp-python`
-- **G2** (WG-12): needs security review of the pairing listener and the exported documents provider. Features: `F311-tv-file-picker`, `F300-remote-pairing`
+- **G2** (WG-12): needs security review of the pairing listener (S44.1, the audit's PR-11 `parity/combined-11`, opened only after #272 merges) and of any exported documents provider (S43.2; the private picker comes first). Features: `F311-tv-file-picker`, `F300-remote-pairing`
 
 ### Merge order
 
 1. R1
 2. R2
-3. **one integration train**: R3, #265, #270, #272 (they import each other, so no single-PR order compiles; land them on one integration branch or first move the shared symbols into the earliest PR)
+3. R3
 4. #264
-5. #266
-6. #267
+5. #265
+6. #266
 7. #269
-8. #271
+8. **one integration train**: #267, #270, #271, #272, #274 (they import each other, so no single-PR order compiles; land them on one integration branch or first move the shared symbols into the earliest PR)
 9. #273
-10. #274
-11. #275
-12. #276
+10. #275
+11. #276
 
-Constraints: new PRs first, in id order (every draft carries a v1.1.9 repin that conflicts with R1; strings and shared utilities are imported by most features); the owner of the shared commits before the PRs that repeat them; plus 4 hard import edges (3+ files; 1-2 file edges are soft and are fixed by moving the symbol), for example: #265 needs #270 (WG-03 imports WG-04, 5 files); #267 needs #265 (WG-06 imports WG-02, 4 files); #270 needs #265 (WG-04 imports WG-02, 3 files); R3 needs #272 (WG-10 imports WG-12, 3 files).
+Constraints: new PRs first, in id order (every draft carries a v1.1.9 repin that conflicts with R1; strings and shared utilities are imported by most features); the owner of the shared commits before the PRs that repeat them; plus the audit's own prerequisite table and 8 hard import edges (3+ files; 1-2 file edges are soft and are fixed by moving the symbol), for example: #271 needs #274 (WG-03 imports WG-10, 8 files); #271 needs #270 (WG-03 imports WG-04, 5 files); #267 needs #265 (WG-06 imports WG-02, 4 files); #267 needs #274 (WG-06 imports WG-10, 4 files); #270 needs #265 (WG-04 imports WG-02, 3 files); #274 needs #272 (WG-10 imports WG-12, 3 files).
+
+Cycle breakers (move the imported symbols, then the train shrinks): WG-03 importing WG-04 (5 files) leaves a longest train of 4; WG-04 importing WG-10 (3 files) leaves a longest train of 4; WG-06 importing WG-10 (4 files) leaves a longest train of 4; WG-10 importing WG-12 (3 files) leaves a longest train of 1.
 
 ## Existing draft PRs
 

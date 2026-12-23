@@ -114,7 +114,7 @@ Manual (device):
 - [ ] Instrumental gap shows travelling-pulse dots; TTML file parses with word sweep.
 - [ ] Privacy review recorded before any new network lyric or metadata source ships.
 
-## WG-13-media-tools (#275)
+## WG-13-media-tools (distributed)
 
 Auto:
 
@@ -162,7 +162,7 @@ Manual (device):
 - [ ] Play DV P7, a VP9 profile 2 file and enable HDR on a Samsung device: no crash.
 - [ ] Crossfade and skip silence: autoplay advances after a skipped silent tail.
 
-## WG-03-player-controls-ui (#265)
+## WG-03-player-controls-ui (#271)
 
 Auto:
 
@@ -243,7 +243,7 @@ Auto:
 6. Feature `F302-update-persistent-downloads`: `UpdateNotifications|UpdateWork` AND `UpdateInstaller` OR alternative `UpdateWorker` AND `UpdatePreflight` with test `UpdateIntegrity|UpdateInstallActivity`; or an approved ledger decision.
 7. Feature `F302-crash-monitor`: `CrashMonitor`; or an approved ledger decision.
 8. Feature `F300-debug-logs-share-save`: `shareDebugLogsFile|saveDebugLogsToConfigDir`; or an approved ledger decision.
-9. Scope gate: the audit pack ledger is present and every checkpoint is accounted for.
+9. Scope gate: CHECKPOINTS.csv holds exactly the plan's 62 scopes and 163 checkpoints, each with the right PR, no duplicate or fabricated ids and a valid tracker.
 
 Commands (CI):
 
@@ -271,7 +271,7 @@ Manual (device):
 
 - [ ] Pairing listener is opt-in, LAN-only, rate-limited; verified with a port scan from another host while disabled.
 
-## WG-10-theme-ui-kit (R3)
+## WG-10-theme-ui-kit (#274)
 
 Auto:
 

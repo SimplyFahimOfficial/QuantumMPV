@@ -1,8 +1,10 @@
 {
+ "error_count": 0,
+ "errors": [],
  "expected_checkpoints": 163,
  "expected_scopes": 62,
  "ledger_path": "docs/upstream-sync/scopes/CHECKPOINTS.csv",
- "ledger_rows": 0,
+ "ledger_rows": 163,
  "pr_checkpoint_commits": {
   "#264": 2,
   "#265": 6,
@@ -269,5 +271,5 @@
    ]
   }
  },
- "unaccounted_scopes_min": 42
+ "valid": true
 }

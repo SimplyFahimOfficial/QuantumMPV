@@ -8,8 +8,9 @@ Deterministic audit of QuantumMPV against [Riteshp2001/mpvRx](https://github.com
 | [REMAINING_PLAN.md](REMAINING_PLAN.md) | Consolidated sequence (host drafts, new PRs, gated groups), merge trains, redundancy, migration order, signals |
 | [ACCEPTANCE.md](ACCEPTANCE.md) | Auto, CI and device checks for every work group |
 | [WG14_ASSESSMENT.md](WG14_ASSESSMENT.md) | Secure Folder, update flow and crash reporting against #264 and v3.4.0 |
-| [SCOPES.md](SCOPES.md) | Reconciliation of the original 62 audit scopes / 163 checkpoints with what git can prove |
-| `data/` | `files.csv`, `commits.csv`, `features.json`, `prs.json`, `signals.json`, `scopes.json`, `refs.json`, `meta.json`, `decision_proposals.csv` |
+| [SCOPES.md](SCOPES.md) | The original plan's 62 scopes and 163 checkpoints, each mapped to a tracker entry and reconciled with master, its draft PR and v3.4.0 |
+| [scopes/CHECKPOINTS.csv](scopes/CHECKPOINTS.csv) | The extracted ledger: `scope_id,checkpoint_id,title,pr,tracker` |
+| `data/` | `files.csv`, `commits.csv`, `features.json`, `prs.json`, `signals.json`, `scopes.json`, `checkpoints.csv`, `refs.json`, `meta.json`, `decision_proposals.csv` |
 
 The documents are generated. Edit `tools/upstream_sync_config.json` or the ledger and rerun.
 
@@ -32,6 +33,10 @@ It keeps the existing `upstream` remote and its fetch configuration, refuses a r
 ### Patch bundles
 
 `.sync-cache/patches/<master>-<upstream>/<group>.patch` with a `manifest.json`. Only `clean` and new text files outside protected paths are bundled. Each bundle is checked with `git apply --cached --check`; the manifest records `textual_apply` (pass or the error) and `build_compatibility: not-verified`. Applying cleanly says nothing about compiling; `build_risk` lists the groups whose files a bundle imports.
+
+### Audit ledger gate
+
+`accept --group 14` (and `scopes`) fail unless `CHECKPOINTS.csv` has exactly the plan's 62 scopes and 163 checkpoints: no missing, duplicate or extra ids, ids that match their scope, the PR the plan assigns to the scope, no empty field, and a tracker that is a feature, work group or ledger id. A one-row file fails with `1/163`.
 
 ### Decision ledger
 
@@ -56,7 +61,8 @@ Probes are regexes over `app/` and `gradle/` (tests excluded), evaluated on upst
 | `files` | package-normalized 3-way `git merge-file` (base v2.2.2); keyed strings merge; import and resource checks; ledger; bundles |
 | `commits` | forward and reverse `git apply --check` against master and v3.4.0 using index-only trees; reverts, citations, prior reviews |
 | `signals` | version catalog, native pin, Room schema, manifest, preference keys |
-| `scopes` | audit scope ids named in commit subjects, PR checkpoint commits, optional `CHECKPOINTS.csv` |
+| `scopes` | strict validation of `CHECKPOINTS.csv` against the plan's structure (`scopes.expected` in the config: each scope's PR and checkpoint count), scope ids named in commits and PR bodies |
+| `checkpoints` | reconciles each checkpoint with its tracker feature or group on master, the owning draft and v3.4.0 |
 | `features` | probe states per ref |
 | `prs` | distance to upstream, shared patch-ids, unique commits, Room version and migrations, other open PRs |
 
@@ -66,7 +72,7 @@ Probes are regexes over `app/` and `gradle/` (tests excluded), evaluated on upst
 - Import edges between groups come from a regex over Kotlin declarations; 1-2 file edges are treated as soft.
 - PR heads forked at `08fbbe36`, before #263. Files master changed after that are `stale-base`.
 - Commit status `modified-later` does not mean the work was done; the file classes are the work measure.
-- The audit pack (62 scopes, 163 checkpoints) is not in the repository. Add it as `docs/upstream-sync/scopes/CHECKPOINTS.csv` (`scope_id,checkpoint_id,title,pr,tracker`) and rerun; the scope gate in `accept` fails until every checkpoint is accounted for.
+- Checkpoint statuses are evidence classes. `feature-on-master` and `feature-in-draft` mean the tracker feature is there, not that the checkpoint's behavior was verified.
 - Thresholds in `portability()` and `HARD_EDGE` are heuristics.
 
 ## Next upstream release

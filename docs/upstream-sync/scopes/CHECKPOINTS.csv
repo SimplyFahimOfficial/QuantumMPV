@@ -1,0 +1,164 @@
+scope_id,checkpoint_id,title,pr,tracker
+S01,S01.1,"Trace enqueue, claim, transfer, publish, cancel and delete for direct, yt-dlp and torrent; reproduce Film2 deletion and zero-byte collision",PR-01,WG-11-ytdlp-torrent-flavors
+S01,S01.2,One ownership/reservation contract on existing job IDs and conditional DAO transitions; private job-specific staging and owned sidecars,PR-01,WG-11-ytdlp-torrent-flavors
+S01,S01.3,Wire all transfer paths to publish without replacement and delete only recorded owned output; quarantine ambiguous legacy parts,PR-01,WG-11-ytdlp-torrent-flavors
+S02,S02.1,"Table-driven HTTP response and validator tests; keep safe bytes until status, validator and Content-Range are validated",PR-01,WG-11-ytdlp-torrent-flavors
+S02,S02.2,Cancellable stream copy; persist resume state; close the response on every exit,PR-01,WG-11-ytdlp-torrent-flavors
+S02,S02.3,Handle API 35+ foreground-service timeout in both download services; stop claiming and recover via conditional state,PR-01,WG-11-ytdlp-torrent-flavors
+S03,S03.1,"Inventory persisted Jellyfin URLs, headers, logs and backups; add composite server/account/item/edition identity with migration",PR-01,WG-07-network-servers
+S03,S03.2,"Store credential references, not tokens; resolve at request time; redact URLs and deny cross-origin credential forwarding",PR-01,WG-07-network-servers
+S03,S03.3,"Wire download, subtitle and playback call sites; test logout, account switch, token rotation, duplicate IDs and redirects",PR-01,WG-07-network-servers
+S04,S04.1,Port endpoint parsing and error taxonomy into the Syncplay UI and client; cover IPv6 and malformed endpoints,PR-02,WG-07-network-servers
+S04,S04.2,"Bound handshake and reads, ownership-tag attempts, cap line length before allocation, redact raw input",PR-02,WG-07-network-servers
+S04,S04.3,"Test slow, oversized and malformed fake peer and reconnect; preserve session generation",PR-02,WG-07-network-servers
+S05,S05.1,Require fresh PIN before enabling biometrics and other sensitive settings; keep rate limit and key proof,PR-02,WG-14-security-updates
+S05,S05.2,6-digit setup and change with non-destructive migration for 4-digit users; preserve lockout,PR-02,WG-14-security-updates
+S05,S05.3,Recovery and hide/unhide only with equivalent authentication strength; destructive reset needs device credential and confirmation,PR-02,F300-securefolder-settings-screen
+S06,S06.1,"Archive package, version and signer-lineage preflight around the verified cache; no downgrade or signature bypass",PR-02,WG-14-security-updates
+S06,S06.2,"Resumable notification transfer and state; scheduled signed-preview check; keep feed, channel and cache integrity",PR-02,F302-update-persistent-downloads
+S06,S06.3,"Explicit auto-install opt-in through the platform installer only; eligibility, cancellation, retry, process death and rollback warning",PR-02,F302-update-persistent-downloads
+S07,S07.1,Segment-aware scan policy and per-kind filters before folder aggregation; reuse index cancellation,PR-05,WG-06-library-thumbnails
+S07,S07.2,"Merge indexed and unindexed counts with canonical identity and generation-aware refresh; keep ZIP, image and hidden rules",PR-05,WG-06-library-thumbnails
+S07,S07.3,Free-space check and exact selection confirmation for copy and move; rollback on failure,PR-05,WG-06-library-thumbnails
+S08,S08.1,Publish initial rows before bounded metadata enrichment; ignore stale results after delete or refresh,PR-05,WG-06-library-thumbnails
+S08,S08.2,Version the metadata cache; one Media Info report read; route 32-bit to platform fallback,PR-05,WG-06-library-thumbnails
+S08,S08.3,"Wire external URI, report and compression fallback; test malformed media, revoked grants and read-only destination",PR-05,WG-13-media-tools
+S09,S09.1,Opt PlayerActivity into predictive callbacks while keeping generation and state guards,PR-03,WG-02-player-core
+S09,S09.2,"Wire cancel/commit and focus in player sheets and controls; keep double-back, lock, PiP, audio handoff, reduced motion",PR-03,WG-02-player-core
+S09,S09.3,Test TV focus and mini-player bottom spacing; leave broader navigation motion to S49/S52,PR-03,WG-02-player-core
+S10,S10.1,Pending chapter keyed to playback generation until the seek is acknowledged; no integer rounding or late events,PR-06,WG-02-player-core
+S10,S10.2,"Wire PlaybackBookmarkDao to UI CRUD and seek; define identity for local, remote and audiobook media",PR-06,WG-03-player-controls-ui
+S11,S11.1,Suspend paused hidden JNI polling and volume sync when no visible consumer needs it,PR-06,WG-02-player-core
+S11,S11.2,Row-sized queue artwork; count plus limited preview for playlists instead of loading all songs,PR-06,WG-04-music-lyrics
+S11,S11.3,Validate lyrics identity with the existing matcher; isolate editor position reads; throttle Secure Folder copy progress with final emission,PR-06,WG-04-music-lyrics
+S12,S12.1,Obtain verified native artifacts for all three flavors and compare full hashes to trusted release evidence,PR-03,F340-mpvlib-1.1.11.1
+S12,S12.2,"Repin manifest, properties, metadata and audit together; no other dependency upgrades",PR-03,F340-mpvlib-1.1.11.1
+S12,S12.3,"Verify packaged ABI alignment, JNI loading and display; run the device matrix; missing binaries or devices mean blocked",PR-03,F340-mpvlib-1.1.11.1
+S13,S13.1,Baseline on identical SMB/ISO/seek fixture; bounded connect/list/reconnect and read-ahead separate from proxy range reuse; keep version pinning,PR-07,F330-smb-sftp-stability
+S13,S13.2,"Cancellable bounded cache keyed by source, version and range; invalidate on replacement and disconnect",PR-07,WG-07-network-servers
+S13,S13.3,"Compare throughput, bytes re-read, latency and memory; keep the simpler path only with measured equivalence",PR-07,WG-07-network-servers
+S14,S14.1,Pure voice DSP and shader/wave inputs first; deterministic synthetic tests,PR-04,F330-visualizer-voice
+S14,S14.2,"Full trackball rotation, touch and hover for supported visualizers; keep reduced motion and GL ownership",PR-04,F330-visualizer-voice
+S14,S14.3,Capability-gate decoded PCM to FongMi; keep consent fallback; stop when hidden,PR-04,F330-visualizer-voice
+S15,S15.1,Define pending local state keyed by S03 identity and operation version; persist intent and overlay UI,PR-01,WG-07-network-servers
+S15,S15.2,Idempotent replay with conflict policy preserving newer server progress; isolate queue on logout and account switch,PR-01,WG-07-network-servers
+S15,S15.3,"Wire app startup, reconnect and player progress; exercise offline restart, retry and stale item or account",PR-01,WG-07-network-servers
+S16,S16.1,"Runtime native property/command ordering after init and before first load; capability-gated GPU output, surface/rect, rotation, DV and HDR policy",PR-04,WG-02-player-core
+S16,S16.2,Motion interpolation picker and renderer requirement/restart feedback,PR-04,F311-motion-interpolation
+S16,S16.3,"Persist effects and presets with config ownership; ambient geometry, fade, OSD stacking, glass",PR-04,F300-ambient-modes
+S17,S17.1,Extend playback and orientation policy; decouple automatic queue creation from explicit queue and autoplay,PR-03,WG-02-player-core
+S17,S17.2,"Preserve manual rotation, startup aspect, resume thresholds, retained frames, PiP and mini-player choices",PR-03,WG-02-player-core
+S17,S17.3,"Wire Back, screen-off, recents, unlock and notification outcomes with lifecycle tests",PR-03,WG-02-player-core
+S18,S18.1,Gesture state transitions and cached/remote seek distinction in GestureHandler; keep two-finger speed,PR-09,WG-03-player-controls-ui
+S18,S18.2,"Directional feedback, fresh-pair/repeat controls, middle-only tap; fix hold cancellation, pinch aspect, scrub, playlist zone",PR-09,WG-03-player-controls-ui
+S18,S18.3,"Test races between taps, hold, seeks, buffering and end; no wholesale replacement",PR-09,WG-03-player-controls-ui
+S19,S19.1,Map preference defaults and layouts; independent portrait/landscape transport and seek placement with preview,PR-09,WG-03-player-controls-ui
+S19,S19.2,"Title/HUD, capsules, edge drawer, custom actions, speed controls and spacing on existing state",PR-09,WG-03-player-controls-ui
+S19,S19.3,"First-frame and control animation options with saved choices and motion-off; cold/warm, RTL, lock, cancel, overlap",PR-09,WG-03-player-controls-ui
+S20,S20.1,Classify every player setting as live or restart-only by native capability; keep pins and config ownership,PR-09,F311-live-player-settings
+S20,S20.2,"HW+ conflict explanation and deliberate compatible switch; test cancel, reset, timeout; never override user mpv.conf",PR-09,F311-live-player-settings
+S21,S21.1,Subtitle discovery and language/format selection first; keep external audio and SubHub behavior and manual-selection precedence,PR-09,WG-03-player-controls-ui
+S21,S21.2,"Independent secondary gesture, scale, offset and capability-gated image-subtitle adjustments",PR-09,F300-subtitle-gestures
+S21,S21.3,Separate TV focus targets; keep RTL and font security; test late restore and duplicates,PR-09,WG-03-player-controls-ui
+S22,S22.1,"Map selected audio and subtitle to container stream IDs, offsets and crop coordinates",PR-09,WG-13-media-tools
+S22,S22.2,Embedded cue loading with cancellation and bounded input; keep external SRT/VTT; report unsupported bitmap burn-in before export,PR-09,WG-13-media-tools
+S22,S22.3,"Preview, endpoints and presets; compare output audio, subtitle timing and crop",PR-09,WG-13-media-tools
+S23,S23.1,Reuse screenshot save path and SDR/HDR correctness; snapshot grouping and history with explicit Room migration,PR-09,F300-snapshots
+S23,S23.2,"Profile and snapshot UI: sort, thumbnails, detail, frame swipe, share, delete, owned storage",PR-09,F300-snapshots
+S23,S23.3,"Test missing or external files, rapid capture, recreation, native dimensions and subtitles",PR-09,F300-snapshots
+S24,S24.1,Connect ExternalDisplayManager to the current lifecycle with one authoritative surface owner,PR-04,WG-02-player-core
+S24,S24.2,"Opt-in, attach/detach, controls and restoration; handle PiP, recreation and private display without a second owner",PR-04,WG-02-player-core
+S25,S25.1,"Inventory stats scripts and Q pages; port localized pages, persistence, console, cache/torrent/battery diagnostics",PR-04,WG-02-player-core
+S25,S25.2,"Preserve user scripts and scopes; test upgrade, insets, stacking and idle polling",PR-04,WG-02-player-core
+S26,S26.1,Extend the current session and mini-player rather than a second playback engine; map expand/collapse and handoff,PR-06,WG-04-music-lyrics
+S26,S26.2,"Artwork, quality, transport, swipe, queue, waveform, A-B and properties as small UI slices",PR-06,WG-04-music-lyrics
+S26,S26.3,"End-of-track and timed sleep using session ownership; test background, rotation, no restart",PR-06,F320-sleep-timer-end-of-song
+S27,S27.1,"Persist equalizer mode, tone/bands, curves, boost and active filter with the existing manager",PR-06,WG-02-player-core
+S27,S27.2,"Output routing, passthrough, gain, focus and spatial settings; respect user af ownership; no filter stacking",PR-06,WG-02-player-core
+S28,S28.1,"Provider adapter contract with existing providers: explicit opt-in, per-provider cache keys, bounded cancellable requests; one permitted provider at a time",PR-08,WG-04-music-lyrics
+S28,S28.2,"Provider picker, retry/loading/error and identity matching; mocked contract fixtures per provider",PR-08,WG-04-music-lyrics
+S28,S28.3,"TTML, word/line rendering, translation, romanization and timing precedence with deterministic fixtures and RTL tests",PR-08,F340-lyrics-ttml-gaps
+S29,S29.1,Touch-through by default; explicit drag mode with bounded controls and persisted position and style,PR-08,F311-lyrics-editor-floating
+S29,S29.2,"Enforce visibility, permission and session ownership; removal target; opacity, accessibility, rotation",PR-08,F311-lyrics-editor-floating
+S30,S30.1,Embedded still and motion artwork and local folder/file URI with bounded decode and fallback,PR-08,WG-04-music-lyrics
+S30,S30.2,"Permitted remote high-resolution/motion providers: consent, identity checks, bounded cache, no credential extraction",PR-08,WG-04-music-lyrics
+S30,S30.3,"Stop animation when hidden or reduced motion; test corrupt or oversized media, offline and track changes",PR-08,WG-04-music-lyrics
+S31,S31.1,"Reuse watched threshold, pins and markers; add per-video pin, audio/video action policy, sorting and columns",PR-05,F320-watched-threshold
+S31,S31.2,Selection summary and Info drill-down with bounded metadata; archive and delete breakdown,PR-05,WG-06-library-thumbnails
+S31,S31.3,Separate media recents from playlist history; keep audiobook resume and profile history,PR-05,WG-06-library-thumbnails
+S32,S32.1,Merge scoped and indexed media with normalized identity and per-view rules; keep grants and direct-storage safety,PR-05,WG-06-library-thumbnails
+S32,S32.2,Download child folder and permission recovery; scoped Secure Folder move/restore with existing transfer primitives,PR-05,WG-06-library-thumbnails
+S32,S32.3,"Test revoked grant, traversal, overlapping roots, rollback and space failure",PR-05,WG-06-library-thumbnails
+S33,S33.1,Lifecycle-scoped M3U/M3U8 discovery with bounded parsing and relative path resolution; no duplicate roots,PR-05,WG-06-library-thumbnails
+S33,S33.2,"Playlist repository and DAO: read-only ZIP playlists, ordering, atomic favorite toggles",PR-05,WG-06-library-thumbnails
+S33,S33.3,"Badges, details, unavailable reasons, save queue and UI order; concurrent writes and stale grants",PR-05,WG-06-library-thumbnails
+S34,S34.1,"Coalesce coherent snapshots, visible-directory watcher and generation invalidation on current caches",PR-05,WG-06-library-thumbnails
+S34,S34.2,"Bound decode and parallelism, version cache keys, retention and trim; no duplicate thumbnail engine",PR-05,F340-thumbnail-throttle
+S34,S34.3,"Benchmark cold/warm scans, fast scroll, memory and eviction; keep simpler paths when equivalent",PR-05,WG-06-library-thumbnails
+S35,S35.1,"Wire the network image producer to the local viewer; adjacent navigation, bounded oriented decode, cancellation, error state",PR-10,WG-13-media-tools
+S35,S35.2,Verify stored ZIP range thumbnails; 35b compressed previews in private bounded temp storage with expansion cap and traversal/encryption rejection,PR-10,WG-13-media-tools
+S36,S36.1,"Single-report pipeline for in-player structured details and external URI; full-value popup, report copy, compression fallback",PR-10,F311-format-badges-mediainfo
+S36,S36.2,Accessible format labels and chips and original or licensed artwork; no extra CC badge; 32-bit fallback,PR-10,F311-format-badges-mediainfo
+S37,S37.1,"Probe before save using the existing client and route; keep focus, normalization and redaction",PR-07,WG-07-network-servers
+S37,S37.2,Credential-free tombstone or relink instead of unsafe deletion; verify remove and re-add,PR-07,WG-07-network-servers
+S37,S37.3,"WebDAV ISO, Cast routes, radio user agent and shared URL/script paths; keep ICY and process Cast",PR-07,WG-07-network-servers
+S38,S38.1,"User-initiated scoped DNS-SD and bounded LAN discovery; bind selected interface, cap concurrency, cancel on leave",PR-07,F320-nearby-servers
+S38,S38.2,"Merge with current DLNA; keep pinned redirects and XML safety; test denial, multi-network, malformed response",PR-07,F320-nearby-servers
+S39,S39.1,Check an Android-compatible RPC implementation and resolved dependency tree before adding share enumeration; licenses and R8,PR-07,WG-07-network-servers
+S39,S39.2,Root enumeration with manual fallback; no credential exposure; no silent admin share choice,PR-07,F330-smb-sftp-stability
+S40,S40.1,Fixture-driven per-entry MLSD/MLST fallback on FtpListing; keep literal paths and CWD restore,PR-07,F330-ftp-listing
+S40,S40.2,"Keep strict SFTP trust and channel ownership; key change, close/cancel, pool exhaustion; never copy disabled host verification",PR-07,F330-ftp-listing
+S41,S41.1,Xtream API live/VOD/series catalogs with normalized endpoints and playlist fallback on existing auth,PR-07,WG-07-network-servers
+S41,S41.2,"Upstream-scale catalogs through bounded streaming and paging with cancellation, not raised parser limits",PR-07,WG-07-network-servers
+S42,S42.1,"Remote-first navigation, focus and settings eligibility over the current TV layout",PR-10,WG-12-tv-remote
+S42,S42.2,"Independent scrub step and repeats, decoder picker, refresh/reorder, stream entry; overscan, no-touch, focus restore",PR-10,WG-12-tv-remote
+S43,S43.1,System picker first; private searchable D-pad fallback with root/history and typed returns,PR-10,F311-tv-file-picker
+S43,S43.2,"If an exported provider is necessary: narrow grants and MANAGE_DOCUMENTS; test unauthorized access, traversal, revoked roots",PR-10,F311-tv-file-picker
+S44,S44.1,"Verify pinned protocol, transcript, vetted crypto APIs and threat model before any network pairing; no invented cryptography",PR-11,F300-remote-pairing
+S44,S44.2,"Opt-in interface-scoped listener, TV approval and comparison, authenticated encrypted bounded frames, replay protection, secure key storage, revocation",PR-11,F300-remote-pairing
+S44,S44.3,"Phone controls and constrained input; stop on idle or background; malformed frames, failed comparison, replay, disconnect, re-pair",PR-11,F300-remote-pairing
+S45,S45.1,Only missing dynamic Jellyfin sections and filmography with lazy visible fetch; reuse shelves and S03/S15 identity,PR-08,WG-07-network-servers
+S45,S45.2,"Episode grouping, hero/trailer/quick play, resume/restart, next queue, request/library/quality states, account switching",PR-08,F340-jellyfin-downloads-watched
+S45,S45.3,"Offline overlays, stale fetches and duplicate Continue Watching",PR-08,WG-07-network-servers
+S46,S46.1,Narrator-aware cover matching via permitted iTunes/Open Library; bounded previews; explicit choice before server update,PR-08,WG-04-music-lyrics
+S46,S46.2,"Quick match and chapter details; keep audiobook identity and resume; denial, offline, ambiguous results",PR-08,WG-04-music-lyrics
+S47,S47.1,Eligible quality downloads with verified stream and audio pairing on S01-S03 ownership and existing yt-dlp,PR-12,WG-11-ytdlp-torrent-flavors
+S47,S47.2,"HLS choice, caption reload, cookie conflict and sign-in recovery without overriding user config or persisting secrets",PR-12,WG-11-ytdlp-torrent-flavors
+S47,S47.3,"Search, filters, location, progress, retry and mini-player inset; 32-bit, malformed imports, restart, offline",PR-12,WG-11-ytdlp-torrent-flavors
+S48,S48.1,"Torrent selection, MIME/magnet routing and display on the existing engine; shared ownership and bounded cache",PR-12,F311-torrent-downloads
+S48,S48.2,"Safe publish, cancel and retry with piece verification; distinguish restart from resume",PR-12,F311-torrent-downloads
+S48,S48.3,48b: durable private staging keyed by torrent identity and file index; recheck pieces; restart transfers only missing pieces,PR-12,F311-torrent-downloads
+S49,S49.1,Map transitions onto current navigation and mini-player; shared progress/cancel model before effects,PR-13,WG-10-theme-ui-kit
+S49,S49.2,"Expressive, Peek and Soft presets, Card migration, dock/blur/shape controls and pager behavior from a measured baseline",PR-13,F330-predictive-back-styles
+S49,S49.3,"Capture start/mid/cancel/end for tab, back and settings return; deep links and wallpaper continuity",PR-13,WG-10-theme-ui-kit
+S50,S50.1,Editable themes and palettes; bounded wallpaper import and preview with migration,PR-13,WG-10-theme-ui-kit
+S50,S50.2,Background effects and seasonal selection one renderer family at a time; stop when hidden or reduced motion,PR-13,F300-animated-backgrounds
+S50,S50.3,"Cadence, contrast, locked/unlocked preview and power; keep Q branding",PR-13,WG-10-theme-ui-kit
+S51,S51.1,"Q-branded launcher aliases, shortcuts and splash with recovery; verify manifest and upgrade with a reachable default launcher",PR-13,F300-icon-builder
+S51,S51.2,"Permitted fonts, catalog, cache, install/remove, safe mpv sync and independent UI scale; file and license validation",PR-13,WG-10-theme-ui-kit
+S52,S52.1,"Shared sheet lifecycle, responsive sizing, scrim and drag/scroll on current primitives",PR-13,WG-10-theme-ui-kit
+S52,S52.2,"Menus, fields, haptics, slider and color controls, glass and typed toasts in small batches",PR-13,WG-10-theme-ui-kit
+S52,S52.3,"IME, stale activity, TalkBack, reduced motion, contrast and bottom insets; no expensive blur or duplicate feedback",PR-13,WG-10-theme-ui-kit
+S53,S53.1,"Keep the Media3 session and widget producer; compare notification actions, repeat/queue/art/position and wake lock semantics",PR-14,WG-02-player-core
+S53,S53.2,"Widget layouts and idle state; verify API 26/33/36, Bluetooth, process death and permission behavior",PR-14,WG-02-player-core
+S54,S54.1,Extend validated manual backup with explicit changed-only opt-in; keep secret exclusions and typed schema,PR-14,F302-settings-restore-guard
+S54,S54.2,"Onboarding restore, newest-valid fallback, atomic restore and undo, crash rollback; reject unsafe keys and corruption",PR-14,F302-settings-restore-guard
+S55,S55.1,Safe external editor intent; reuse Sora and the script/config owner; imported URI is data,PR-14,WG-13-media-tools
+S55,S55.2,"Completions, search, manual cache and deliberate reload preserving position and tracks; conflicts and offline",PR-14,F340-screenshot-sdr-editor-crashes
+S56,S56.1,Distinguish OS kills via exit history and conservative old-device markers; keep CrashX and redaction,PR-14,F302-crash-monitor
+S56,S56.2,"Bounded logs and filters with consented export; crash/restart, freezes, low memory, expiry and credentials",PR-14,F300-debug-logs-share-save
+S57,S57.1,"Inventory shipped flavors and build types and upstream restricted-distribution behavior; keep signing, CI and verified AARs",PR-15,WG-17-build-deps
+S57,S57.2,Restricted profile only where needed; remove unsupported payloads and actions by variant capability; merged manifests and R8,PR-15,F311-flavors-sideload-play
+S57,S57.3,"Test every shipped ABI and channel variant, notices and provenance; no store submission or signing secrets",PR-15,WG-17-build-deps
+S58,S58.1,"Extend profile layout, shelves and watch stats; keep Q insights and support",PR-15,F300-profile-hub
+S58,S58.2,Missing Ukrainian resources and translation comparison without replacing Q branding; long locales and RTL,PR-15,WG-16-resources-i18n
+S59,S59.1,Reuse existing skip providers and add a separate permitted SkipDB contract; normalize time units and duration identity,PR-15,F34x-skipdb
+S59,S59.2,"Merge intro, recap, preview, credits with precedence and multilingual chapter markers; overlaps, stale responses, seek, cancel",PR-15,F34x-skipdb
+S60,S60.1,"Baseline traces first; move per-frame reads to the smallest consumer, not blanket stability annotations",PR-15,WG-10-theme-ui-kit
+S60,S60.2,"Stable rows, content types and derived sorting; throttle progress with final emission",PR-15,WG-10-theme-ui-kit
+S60,S60.3,"Compare recomposition, allocations, frame timing and low-memory scroll; reopen unmeasured claims",PR-15,WG-10-theme-ui-kit
+S61,S61.1,Map native core/surface owner transitions; serialize callbacks; reject stale owners on all backends; keep start gate and stopAsync,PR-03,WG-02-player-core
+S61,S61.2,"Parallel startup and readiness, script cache, no UI wait on native lock; handle surface loss without premature audio/cache stop",PR-03,WG-02-player-core
+S61,S61.3,"Stale events, rapid relaunch, delayed stop, seek units, special-character paths, header reset, video to audio, TV exit",PR-03,WG-02-player-core
+S62,S62.1,"Verification first: trace the encrypted key, endpoint validation and client; do not duplicate or replace",PR-15,WG-15-ai-misc
+S62,S62.2,"Compare model refresh, prompts, rename, transcription and subtitle flows, cancellation, malformed responses, consent; implement only demonstrated gaps",PR-15,WG-15-ai-misc

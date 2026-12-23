@@ -1512,69 +1512,448 @@
  "base_tag": "v2.2.2",
  "scopes": {
   "ledger": "docs/upstream-sync/scopes/CHECKPOINTS.csv",
-  "expected_scopes": 62,
-  "expected_checkpoints": 163
+  "expected": {
+   "S01": {
+    "pr": "PR-01",
+    "n": 3
+   },
+   "S02": {
+    "pr": "PR-01",
+    "n": 3
+   },
+   "S03": {
+    "pr": "PR-01",
+    "n": 3
+   },
+   "S04": {
+    "pr": "PR-02",
+    "n": 3
+   },
+   "S05": {
+    "pr": "PR-02",
+    "n": 3
+   },
+   "S06": {
+    "pr": "PR-02",
+    "n": 3
+   },
+   "S07": {
+    "pr": "PR-05",
+    "n": 3
+   },
+   "S08": {
+    "pr": "PR-05",
+    "n": 3
+   },
+   "S09": {
+    "pr": "PR-03",
+    "n": 3
+   },
+   "S10": {
+    "pr": "PR-06",
+    "n": 2
+   },
+   "S11": {
+    "pr": "PR-06",
+    "n": 3
+   },
+   "S12": {
+    "pr": "PR-03",
+    "n": 3
+   },
+   "S13": {
+    "pr": "PR-07",
+    "n": 3
+   },
+   "S14": {
+    "pr": "PR-04",
+    "n": 3
+   },
+   "S15": {
+    "pr": "PR-01",
+    "n": 3
+   },
+   "S16": {
+    "pr": "PR-04",
+    "n": 3
+   },
+   "S17": {
+    "pr": "PR-03",
+    "n": 3
+   },
+   "S18": {
+    "pr": "PR-09",
+    "n": 3
+   },
+   "S19": {
+    "pr": "PR-09",
+    "n": 3
+   },
+   "S20": {
+    "pr": "PR-09",
+    "n": 2
+   },
+   "S21": {
+    "pr": "PR-09",
+    "n": 3
+   },
+   "S22": {
+    "pr": "PR-09",
+    "n": 3
+   },
+   "S23": {
+    "pr": "PR-09",
+    "n": 3
+   },
+   "S24": {
+    "pr": "PR-04",
+    "n": 2
+   },
+   "S25": {
+    "pr": "PR-04",
+    "n": 2
+   },
+   "S26": {
+    "pr": "PR-06",
+    "n": 3
+   },
+   "S27": {
+    "pr": "PR-06",
+    "n": 2
+   },
+   "S28": {
+    "pr": "PR-08",
+    "n": 3
+   },
+   "S29": {
+    "pr": "PR-08",
+    "n": 2
+   },
+   "S30": {
+    "pr": "PR-08",
+    "n": 3
+   },
+   "S31": {
+    "pr": "PR-05",
+    "n": 3
+   },
+   "S32": {
+    "pr": "PR-05",
+    "n": 3
+   },
+   "S33": {
+    "pr": "PR-05",
+    "n": 3
+   },
+   "S34": {
+    "pr": "PR-05",
+    "n": 3
+   },
+   "S35": {
+    "pr": "PR-10",
+    "n": 2
+   },
+   "S36": {
+    "pr": "PR-10",
+    "n": 2
+   },
+   "S37": {
+    "pr": "PR-07",
+    "n": 3
+   },
+   "S38": {
+    "pr": "PR-07",
+    "n": 2
+   },
+   "S39": {
+    "pr": "PR-07",
+    "n": 2
+   },
+   "S40": {
+    "pr": "PR-07",
+    "n": 2
+   },
+   "S41": {
+    "pr": "PR-07",
+    "n": 2
+   },
+   "S42": {
+    "pr": "PR-10",
+    "n": 2
+   },
+   "S43": {
+    "pr": "PR-10",
+    "n": 2
+   },
+   "S44": {
+    "pr": "PR-11",
+    "n": 3
+   },
+   "S45": {
+    "pr": "PR-08",
+    "n": 3
+   },
+   "S46": {
+    "pr": "PR-08",
+    "n": 2
+   },
+   "S47": {
+    "pr": "PR-12",
+    "n": 3
+   },
+   "S48": {
+    "pr": "PR-12",
+    "n": 3
+   },
+   "S49": {
+    "pr": "PR-13",
+    "n": 3
+   },
+   "S50": {
+    "pr": "PR-13",
+    "n": 3
+   },
+   "S51": {
+    "pr": "PR-13",
+    "n": 2
+   },
+   "S52": {
+    "pr": "PR-13",
+    "n": 3
+   },
+   "S53": {
+    "pr": "PR-14",
+    "n": 2
+   },
+   "S54": {
+    "pr": "PR-14",
+    "n": 2
+   },
+   "S55": {
+    "pr": "PR-14",
+    "n": 2
+   },
+   "S56": {
+    "pr": "PR-14",
+    "n": 2
+   },
+   "S57": {
+    "pr": "PR-15",
+    "n": 3
+   },
+   "S58": {
+    "pr": "PR-15",
+    "n": 2
+   },
+   "S59": {
+    "pr": "PR-15",
+    "n": 2
+   },
+   "S60": {
+    "pr": "PR-15",
+    "n": 3
+   },
+   "S61": {
+    "pr": "PR-03",
+    "n": 3
+   },
+   "S62": {
+    "pr": "PR-15",
+    "n": 2
+   }
+  },
+  "draft_of": {
+   "PR-01": 263,
+   "PR-02": 264,
+   "PR-03": 265,
+   "PR-04": 266,
+   "PR-05": 267,
+   "PR-06": 268,
+   "PR-07": 269,
+   "PR-08": 270,
+   "PR-09": 271,
+   "PR-10": 272,
+   "PR-11": null,
+   "PR-12": 273,
+   "PR-13": 274,
+   "PR-14": 275,
+   "PR-15": 276
+  },
+  "source": "QuantumMPV-Full-Remaining-Plan (22 December 2026), scope index and PR cards",
+  "overrides": {
+   "S12.1": {
+    "status": "superseded-target",
+    "reason": "the plan pins mpvlib 1.1.9 (v3.3.0); the v3.4.0 target pins 1.1.11.1, delivered by R1"
+   },
+   "S12.2": {
+    "status": "superseded-target",
+    "reason": "the plan pins mpvlib 1.1.9 (v3.3.0); the v3.4.0 target pins 1.1.11.1, delivered by R1"
+   },
+   "S12.3": {
+    "status": "superseded-target",
+    "reason": "the plan pins mpvlib 1.1.9 (v3.3.0); the v3.4.0 target pins 1.1.11.1, delivered by R1"
+   },
+   "S51.1": {
+    "status": "decided-conditional",
+    "reason": "D003 excludes mpvRx icon variants; Q-branded aliases are allowed only with QuantumMPV artwork"
+   }
+  },
+  "requires": {
+   "PR-02": [],
+   "PR-03": [],
+   "PR-04": [
+    "PR-03"
+   ],
+   "PR-05": [
+    "PR-02"
+   ],
+   "PR-06": [
+    "PR-03"
+   ],
+   "PR-07": [
+    "PR-01"
+   ],
+   "PR-08": [
+    "PR-01",
+    "PR-06",
+    "PR-07"
+   ],
+   "PR-09": [
+    "PR-03",
+    "PR-04",
+    "PR-05"
+   ],
+   "PR-10": [
+    "PR-03",
+    "PR-05",
+    "PR-07",
+    "PR-09"
+   ],
+   "PR-11": [
+    "PR-10"
+   ],
+   "PR-12": [
+    "PR-01",
+    "PR-05",
+    "PR-09"
+   ],
+   "PR-13": [
+    "PR-03",
+    "PR-06"
+   ],
+   "PR-14": [
+    "PR-02",
+    "PR-03",
+    "PR-05",
+    "PR-06",
+    "PR-09"
+   ],
+   "PR-15": [
+    "PR-02",
+    "PR-03",
+    "PR-05",
+    "PR-06",
+    "PR-09",
+    "PR-13"
+   ]
+  }
  },
  "wg14": [
   {
    "paths": "domain/update/(UpdateWork|UpdateNotifications|UpdateInstaller)\\.kt$",
    "verdict": "equivalent-in-#264",
-   "basis": "function-level comparison (read)",
-   "note": "#264 has UpdateScheduler, UpdateNotifications (progress, ready, failure, install-blocked), UpdateDownloadStore, UpdateInstallPolicy, UpdatePreflight (package, version, signer, ABI). Upstream's beta offers are rejected (D002). One gap: upstream's UpdateInstaller.reconcile/completed (post-install result reconciliation, UpdateInstallReceiver) has no counterpart in #264; #264 deliberately starts the installer from a user-opened activity."
+   "basis": "source read: function-level comparison",
+   "note": "#264 has UpdateScheduler, UpdateNotifications (progress, ready, failure, install-blocked), UpdateDownloadStore, UpdateInstallPolicy and UpdatePreflight (package, version, signer, ABI). Upstream's beta offers and CI channel are rejected (D002). Gap: upstream's UpdateInstaller.reconcile/completed and UpdateInstallReceiver reconcile the install result after the system installer returns; #264 starts the installer from a user-opened activity and has no such step."
   },
   {
    "paths": "domain/update/UpdateManager\\.kt$",
-   "verdict": "review-after-264",
-   "basis": "protected path; #264 modifies it",
-   "note": "18 hunks against upstream. Re-run `files` after #264 lands and review the remaining hunks by hand. Never take upstream's file."
+   "verdict": "keep-264-review",
+   "basis": "source read: declaration delta (52 upstream-only, 6 added by #264) and #264 body",
+   "note": "Protected path. Upstream-only names are mostly CI channel constants (D002) and Content-Range resume handling (HTTP_PARTIAL_CONTENT, RetryWithoutRangeSignal, CONTENT_RANGE_REGEX). #264 adds offset, partialFile, resumed and validateApkForInstall. Compare #264's range validation with upstream's after it lands; never take upstream's file."
   },
   {
    "paths": "domain/update/UpdateModels\\.kt$",
-   "verdict": "adapt",
-   "basis": "identifier probe: UpdateStage, UpdateTaskState, isInstalledRelease exist only upstream (checked master, #264, v3.4.0)",
-   "note": "State model for update and install stages. Needed only if the sheet shows install states; decide after #264."
+   "verdict": "adapt-after-264",
+   "basis": "source read: declaration delta",
+   "note": "Upstream-only: APK variant and ABI constants (APK_VARIANT_*, APK_ABIS), CI_RELEASE_TAG, SHA256 helpers. #264's preflight covers ABI; take only the SHA-256 and variant helpers it lacks, never the CI constants."
   },
   {
-   "paths": "ui/update/(UpdateViewModel|UpdateSheet)\\.kt$",
+   "paths": "ui/update/UpdateViewModel\\.kt$",
    "verdict": "adapt-after-264",
-   "basis": "#264 edits UpdateViewModel; UpdateSheet untouched",
-   "note": "Upstream 8f33862 keeps the download sheet stable through update and install states. Port on top of #264's ViewModel."
+   "basis": "source read: declaration delta (36 upstream-only, 13 added by #264)",
+   "note": "#264 already adds cancelDownload, isAutoInstallEnabled, downloadError and downloadStore. Upstream-only UpdateUiState/applyTask/awaitingApproval is a state model worth porting on top; CI_CHECK_INTERVAL_MS is excluded (D002)."
+  },
+  {
+   "paths": "ui/update/UpdateSheet\\.kt$",
+   "verdict": "adapt-after-264",
+   "basis": "source read: declaration delta",
+   "note": "UI only: release notes scroll, busy state and file-size formatting. Not touched by #264."
   },
   {
    "paths": "securefolder/DeviceCredentialPrompt\\.kt$",
    "verdict": "superseded-by-#264",
-   "basis": "source read",
-   "note": "Upstream calls onSuccess after any accepted credential. #264 binds the reset to a per-use Keystore cipher (SecureFolderResetProof, setUserAuthenticationRequired). Do not port the weaker prompt."
+   "basis": "source read: both implementations",
+   "note": "Upstream calls onSuccess after any accepted credential, including the legacy confirm-credential screen. #264 binds the reset to a per-use Keystore cipher (SecureFolderResetProof, setUserAuthenticationRequired). Do not port the weaker prompt; upstream's destroy uses it."
   },
   {
    "paths": "securefolder/SecureFolderSettingsScreen\\.kt$",
    "verdict": "port",
-   "basis": "identifier probe: SecureFolderSettingsScreen, secure_folder_destroy_title, ForgotPinStep absent in master and #264",
-   "note": "Settings screen with destroy, hide/unhide and PIN-gated biometric enable. Rebuild its credential step on #264's reset proof, not on DeviceCredentialPrompt."
+   "basis": "source read: identifier probe plus call-site read",
+   "note": "Settings screen with change PIN, change question, hide entry, biometric enable and destroy. Upstream gates all but destroy with requirePin and destroy with the weak credential prompt. Rebuild the destroy step on #264's reset proof and keep #264's PIN-length policy (D006)."
   },
   {
    "paths": "securefolder/(SecureConfirmDialog|SecureFolderProgressDialog)\\.kt$",
    "verdict": "port-clean",
-   "basis": "clean 3-way merge (13 and 66 lines); not read",
-   "note": "Both files already exist in master; upstream's change merges without conflict. Take them together with the settings screen."
+   "basis": "clean 3-way merge; declaration delta shows no new declarations",
+   "note": "Both files exist in master and upstream's change merges without conflict; take them with the settings screen."
   },
   {
-   "paths": "securefolder/(SecureFolderGateScreen|SecureFolderAccountDialogs|SecureFolderViewModel|SecureFolderScreen|SecureFolderAddFilesScreen)\\.kt$",
+   "paths": "securefolder/SecureFolderViewModel\\.kt$",
    "verdict": "keep-264-review",
-   "basis": "#264 edits four of five; PIN-length policy differs",
-   "note": "PIN length: #264 requires 6 digits for new PINs and still unlocks 4-digit PINs; upstream lets the user pick 4 or 6 (D006, proposed keep). Review the other hunks after #264."
+   "basis": "source read: reset and destroy bodies",
+   "note": "#264's resetSecureFolder deletes files and only completes when no id failed, as upstream's destroySecureFolder does, plus recovery-proof and legacy-PIN-length state. Upstream-only: setEntryPointHidden (master already has the isEntryPointHidden preference) and destroySecureFolder."
+  },
+  {
+   "paths": "securefolder/(SecureFolderGateScreen|SecureFolderAccountDialogs|SecureFolderScreen)\\.kt$",
+   "verdict": "keep-264-review",
+   "basis": "source read: declaration deltas and call sites",
+   "note": "#264 adds VerifyPinDialog, biometricPinPromptOpen and entryPointPinPromptOpen (the PIN re-check upstream does through biometricPinOpen and requirePin). Upstream-only: PinLengthSelector and ForgotPinStep (D006 proposed keep #264's 6-digit policy), isSettingsEntryHidden and pinLength in the gate, and UI items (grayscale watched thumbnails, bottom clearance, scrollbar)."
+  },
+  {
+   "paths": "securefolder/SecureFolderAddFilesScreen\\.kt$",
+   "verdict": "adapt",
+   "basis": "source read: declaration delta (2 upstream-only names)",
+   "note": "Only contentPadding and showSubtitleIndicator are new upstream: UI polish."
+  },
+  {
+   "paths": "presentation/crash/GlobalExceptionHandler\\.kt$",
+   "verdict": "port",
+   "basis": "source read: both handlers",
+   "note": "Master puts the whole stack trace into an Intent extra (binder size limit), has no re-entrancy guard, and exits with code 0 after calling the previous handler. Upstream persists the report first through CrashReportStore, guards re-entry (exit 10), presents by report id and falls back to the platform handler only when recovery cannot start. Port the guard and persist-then-present flow."
+  },
+  {
+   "paths": "presentation/crash/(CrashReportStore|CrashActivity)\\.kt$",
+   "verdict": "adapt",
+   "basis": "source read: declaration deltas and share path",
+   "note": "Upstream stores pending reports with metadata under no_backup and presents by id (pendingReport, markPresented, captureExits). Master builds the report in-process and shares it from the cache directory through the app-wide FileProvider as mpvrx_logs.txt (a branding leftover). Port with GlobalExceptionHandler and CrashMonitor."
+  },
+  {
+   "paths": "presentation/crash/CrashReportProvider\\.kt$",
+   "verdict": "port-manifest-review",
+   "basis": "source read: provider and manifest",
+   "note": "Upstream registers a dedicated non-exported FileProvider in the :crash process over no_backup/crash-reports. Master shares crash and debug logs from cache-path crash_logs and shared_logs through the shared provider. The manifest is a protected path: needs a human diff review."
   },
   {
    "paths": "presentation/crash/CrashMonitor\\.kt$",
    "verdict": "port",
-   "basis": "identifier probe: CrashMonitor absent in master and #264",
-   "note": "Native crash and freeze reports from ApplicationExitInfo (3602c58, fe735ae). Fits #275 (crash journal and recovery)."
+   "basis": "source read: limits and call sites",
+   "note": "Reads the app's own exit history (getHistoricalProcessExitReasons, at most 16 exits, trace capped at 512 KiB, tombstone text at 96 KiB) and a session marker for the previous session. Needs an API 30 guard for exit history and the marker for API 26-29 (S56.1). Reports stay local until the user shares them."
   },
   {
-   "paths": "presentation/crash/",
-   "verdict": "adapt",
-   "basis": "file class and delta only (not read)",
-   "note": "CrashX is already integrated (v2.6.0). Remaining delta is log sharing, save-to-configuration-folder and the global handler. Fits #275."
+   "paths": "presentation/crash/(DebugLogRepository|DebugLogsScreen|DebugLogsActivity)\\.kt$",
+   "verdict": "adapt-with-redaction",
+   "basis": "source read: declaration deltas, share path and a redaction grep",
+   "note": "Upstream adds a bounded in-app log buffer (capacity setting, rolled files, logcat tap), share-full-file and save-to-configuration-folder. Neither tree has a redaction step in the crash package (grep for redact, sanitize, token, password, authorization), so adding upstream's capture without one widens exposure of URLs and tokens in shared logs. Add a redaction pass before share or save (beyond upstream) and rename mpvrx- file prefixes to QuantumMPV."
   }
  ],
  "plan": {
@@ -1591,8 +1970,8 @@
     "why": "PR-03 owns playback lifecycle, queue and native-event ordering"
    },
    "WG-03-player-controls-ui": {
-    "pr": 265,
-    "why": "PR-03 already wires predictive back and player sheets"
+    "pr": 271,
+    "why": "the audit assigns 11 of its 12 checkpoints (gestures, layout, live settings, subtitles) to PR-09"
    },
    "WG-04-music-lyrics": {
     "pr": 270,
@@ -1619,8 +1998,8 @@
     "why": "preference keys travel with the feature that reads them"
    },
    "WG-10-theme-ui-kit": {
-    "pr": null,
-    "why": "imported by player, settings and library code; lives in R3, with predictive-back styles hosted by #274"
+    "pr": 274,
+    "why": "the audit assigns 10 of its 13 checkpoints (navigation, themes, shared components) to PR-13; it is imported by other groups, so #274 merges before them"
    },
    "WG-11-ytdlp-torrent-flavors": {
     "pr": 273,
@@ -1631,8 +2010,8 @@
     "why": "only the D-pad and settings focus part; pairing listener and documents provider stay gated"
    },
    "WG-13-media-tools": {
-    "pr": 275,
-    "why": "PR-14 imports and edits Lua/JS/mpv scripts, where the editor crash fixes belong"
+    "pr": null,
+    "why": "split by audit scope: S22 clip export to #271, S35/S36 image previews and Media Info to #272, S55 editor to #275"
    },
    "WG-14-security-updates": {
     "pr": 264,
@@ -1640,7 +2019,7 @@
    },
    "WG-15-ai-misc": {
     "pr": null,
-    "why": "utility hub imported by player, lyrics, library and settings files; lives in R3. #276 keeps SkipDB and endpoint validation"
+    "why": "utility hub imported by eight groups; lives in R3. #276 keeps S57-S62 (distribution, profile, AI check, SkipDB, Compose performance)"
    }
   },
   "feature_hosts": {
@@ -1673,15 +2052,14 @@
     "groups": [
      "WG-16-resources-i18n"
     ],
-    "why": "Strings for every locale from the keyed merge patch. Features reference R.string ids that only this PR adds (18+ pending files), so it lands before them. Lint: UnusedResources is a warning in this repo (no lint.xml escalation found), MissingTranslation is not, and the merge adds upstream's translated values."
+    "why": "Strings for every locale from the keyed merge patch. Features reference R.string ids that only this PR adds (18+ pending files), so it lands before them. Lint: UnusedResources is a warning in this repo (no lint.xml escalation found), MissingTranslation is not, and the merge adds upstream's translated values. It also carries S58.2's Ukrainian resources, which the audit assigns to #276; #276 keeps the profile work."
    },
    {
     "id": "R3",
     "groups": [
-     "WG-15-ai-misc",
-     "WG-10-theme-ui-kit"
+     "WG-15-ai-misc"
     ],
-    "why": "Shared utilities and UI kit that most features import (WG-15 is imported by 8 groups, WG-10 by 7). Low risk; extracting them first removes most cycles between the feature drafts. Liquid Glass stays player-only and experimental (D004), and no launcher-icon work."
+    "why": "Shared utilities, DI and domain helpers imported by eight groups (14 files from lyrics, 11 from player core). Low risk; extracting them first removes most import cycles between the feature drafts."
    }
   ],
   "gated": [
@@ -1697,7 +2075,7 @@
     "groups": [
      "WG-12-tv-remote"
     ],
-    "needs": "security review of the pairing listener and the exported documents provider"
+    "needs": "security review of the pairing listener (S44.1, the audit's PR-11 `parity/combined-11`, opened only after #272 merges) and of any exported documents provider (S43.2; the private picker comes first)"
    }
   ]
  }

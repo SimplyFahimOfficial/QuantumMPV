@@ -1061,19 +1061,148 @@ def cmd_scopes(a, c) -> int:
         for m in sorted(set(re.findall(r"\bS\d{2}(?:\.\d+)?\b", body))):
             e = found.setdefault(m.split(".")[0], {"commits": [], "where": set(), "groups": set()})
             e["where"].add(f"#{n} body")
-    ledger = ROOT / sc["ledger"]
-    rows = list(csv.DictReader(ledger.open())) if ledger.exists() else []
-    out = {"expected_scopes": sc["expected_scopes"], "expected_checkpoints": sc["expected_checkpoints"], "ledger_path": sc["ledger"], "ledger_rows": len(rows),
+    rows, errs = load_checkpoints(c)
+    out = {"expected_scopes": len(sc["expected"]), "expected_checkpoints": sum(e["n"] for e in sc["expected"].values()), "ledger_path": sc["ledger"], "ledger_rows": len(rows),
+           "valid": not errs, "errors": errs[:25], "error_count": len(errs),
            "referenced": {k: {"commits": sorted(set(v["commits"]))[:6], "where": sorted(v["where"]), "groups": sorted(v["groups"])} for k, v in sorted(found.items())},
            "pr_checkpoint_commits": checkpoints}
-    if rows:
-        ids = {r["scope_id"] for r in rows}
-        out |= {"ledger_scopes": len(ids), "ledger_unaccounted": [r["checkpoint_id"] for r in rows if not (r.get("tracker") or r["scope_id"] in found)]}
-    else:
-        out["unaccounted_scopes_min"] = sc["expected_scopes"] - len(found)
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "scopes.json").write_text(json.dumps(out, indent=1, sort_keys=True) + "\n")
-    print(f"scopes referenced in git history: {len(found)} of {sc['expected_scopes']} expected; ledger rows: {len(rows)} of {sc['expected_checkpoints']} checkpoints; PR checkpoint commits: {sum(checkpoints.values())}")
+    print(f"audit ledger: {len(rows)} of {out['expected_checkpoints']} checkpoints, {len({r.get('scope_id') for r in rows})} of {out['expected_scopes']} scopes, "
+          f"{'valid' if not errs else str(len(errs)) + ' errors, first: ' + errs[0]}; scopes named in history/bodies: {len(found)}; PR checkpoint commits: {sum(checkpoints.values())}")
+    return 1 if errs else 0
+
+
+CP_ID = re.compile(r"^(S\d{2})\.([1-9]\d*)$")
+CP_COLS = ("scope_id", "checkpoint_id", "title", "pr", "tracker")
+
+
+def validate_checkpoints(rows: list[dict], expected: dict, trackers: set[str]) -> list[str]:
+    """Strict check of an audit ledger against the original plan's structure (scope -> PR and checkpoint count).
+    Reports missing, duplicate and fabricated ids, wrong PR, wrong scope prefix, empty fields and unknown trackers."""
+    errs: list[str] = []
+    exp_ids = {f"{sc}.{i}" for sc, e in expected.items() for i in range(1, e["n"] + 1)}
+    if not rows:
+        return [f"ledger is empty: expected {len(exp_ids)} checkpoints in {len(expected)} scopes"]
+    for r in rows:
+        miss = [k for k in CP_COLS if not (r.get(k) or "").strip()]
+        if miss:
+            errs.append(f"{r.get('checkpoint_id') or '?'}: empty {', '.join(miss)}")
+    ids = [(r.get("checkpoint_id") or "").strip() for r in rows]
+    dup = sorted(i for i, n in collections.Counter(ids).items() if n > 1)
+    if dup:
+        errs.append(f"duplicate checkpoint ids: {', '.join(dup[:8])}{' ...' if len(dup) > 8 else ''}")
+    for r in rows:
+        cid, sc, pr, tr = ((r.get(k) or "").strip() for k in ("checkpoint_id", "scope_id", "pr", "tracker"))
+        m = CP_ID.match(cid)
+        if not m:
+            errs.append(f"{cid or '?'}: malformed checkpoint id")
+        elif m.group(1) != sc:
+            errs.append(f"{cid}: scope_id {sc} does not match its id")
+        if sc not in expected:
+            errs.append(f"{cid or '?'}: scope {sc or '?'} is not in the original plan (fabricated)")
+        elif pr != expected[sc]["pr"]:
+            errs.append(f"{cid}: pr {pr} but the original plan puts {sc} in {expected[sc]['pr']}")
+        if tr and tr not in trackers:
+            errs.append(f"{cid}: tracker {tr!r} is not a feature, work group or ledger id")
+    have = set(ids)
+    missing, fabricated = sorted(exp_ids - have), sorted(have - exp_ids)
+    if missing:
+        errs.append(f"{len(missing)} of {len(exp_ids)} expected checkpoints missing: {', '.join(missing[:8])}{' ...' if len(missing) > 8 else ''}")
+    if fabricated:
+        errs.append(f"{len(fabricated)} checkpoint ids not in the original plan: {', '.join(fabricated[:8])}{' ...' if len(fabricated) > 8 else ''}")
+    uncovered = sorted(set(expected) - {(r.get("scope_id") or "").strip() for r in rows})
+    if uncovered:
+        errs.append(f"{len(uncovered)} of {len(expected)} scopes have no checkpoint: {', '.join(uncovered[:8])}")
+    return errs
+
+
+def tracker_ids(c: dict) -> set[str]:
+    return {f["id"] for f in c["features"]} | {g["id"] for g in c["groups"]} | {e["id"] for e in load_ledger()}
+
+
+def load_checkpoints(c: dict) -> tuple[list[dict], list[str]]:
+    path = ROOT / c["scopes"]["ledger"]
+    if not path.exists():
+        return [], [f"{c['scopes']['ledger']} is missing"]
+    with path.open() as f:
+        reader = csv.DictReader(f)
+        if tuple(reader.fieldnames or ()) != CP_COLS:
+            return [], [f"columns must be exactly {','.join(CP_COLS)}"]
+        rows = list(reader)
+    return rows, validate_checkpoints(rows, c["scopes"]["expected"], tracker_ids(c))
+
+
+def scope_gate(c: dict) -> tuple[bool, str]:
+    rows, errs = load_checkpoints(c)
+    n = sum(e["n"] for e in c["scopes"]["expected"].values())
+    ok = not errs
+    return ok, f"{len({r['scope_id'] for r in rows})}/{len(c['scopes']['expected'])} scopes, {len({r['checkpoint_id'] for r in rows})}/{n} checkpoints" + ("" if ok else f"; {len(errs)} errors, first: {errs[0]}")
+
+
+def cmd_checkpoints(a, c) -> int:
+    """Reconcile every audit checkpoint against master, its owning draft PR and upstream v3.4.0 via its tracker entry."""
+    rows, errs = load_checkpoints(c)
+    if errs:
+        print("error: invalid audit ledger: " + errs[0], file=sys.stderr)
+        return 1
+    feats = {f["id"]: f for f in json.loads((OUT / "features.json").read_text())}
+    prs = json.loads((OUT / "prs.json").read_text())
+    scopes = json.loads((OUT / "scopes.json").read_text())["referenced"]
+    files = list(csv.DictReader((OUT / "files.csv").open()))
+    pending = collections.Counter(r["group"] for r in files if r["class"] in PENDING)
+    sc, led = c["scopes"], load_ledger()
+    over = sc.get("overrides", {})
+    bad = sorted(set(over) - {r["checkpoint_id"] for r in rows})
+    if bad:
+        print(f"error: overrides name unknown checkpoints: {bad}", file=sys.stderr)
+        return 1
+    out = []
+    for r in rows:
+        owner = sc["draft_of"][r["pr"]]
+        tr, ref = r["tracker"], scopes.get(r["scope_id"], {})
+        named = [w for w in ref.get("where", []) if owner and w in (f"#{owner}", f"#{owner} body")] + (["master"] if owner == 263 and "master" in ref.get("where", []) else [])
+        f = feats.get(tr)
+        if f:
+            kind, master = "feature", f["state"]
+            drafts = f["states"].get(f"#{owner}") if owner and f"#{owner}" in f["states"] else None
+            v340 = f"{f['release']} {'probe-valid' if f['valid'] else 'PROBE-INVALID'}"
+            decided = bool(f["disposition"]) and "approved" in f["disposition"] and any(k in f["disposition"] for k in ("keep", "exclude"))
+            gated = bool(f.get("gate")) and "approved" not in f["disposition"]
+            better = bool(drafts) and RANK[drafts] > RANK[f["states"]["master"]] and drafts in ("implemented", "equivalent", "partial")
+            ev = f"feature {tr}: master={master}" + (f", {owner}={drafts}" if drafts else "") + (f", {f['disposition']}" if f["disposition"] else "")
+        else:
+            kind = "work-group" if tr.startswith("WG-") else "ledger"
+            master = f"pending={pending[tr]}" if kind == "work-group" else "ledger-entry"
+            drafts, decided, gated, better = None, kind == "ledger", False, False
+            touch = prs[str(owner)]["groups"].get(tr, 0) if owner and str(owner) in prs else 0
+            v340 = f"{pending[tr]} pending files" if kind == "work-group" else "-"
+            ev = f"group {tr}: {pending[tr]} pending files at v3.4.0" + (f"; #{owner} touches {touch}" if owner else "")
+        touches = kind == "work-group" and owner and prs.get(str(owner), {}).get("groups", {}).get(tr, 0) > 0
+        if r["checkpoint_id"] in over:
+            status, ev = over[r["checkpoint_id"]]["status"], over[r["checkpoint_id"]]["reason"] + "; " + ev
+        elif decided:
+            status = "decided"
+        elif owner is None:
+            status = "no-draft"
+        elif gated:
+            status = "gated"
+        elif r["pr"] == "PR-01":
+            status = "merged-recheck" if named else "merged-unnamed"
+        elif kind == "feature" and master in ("implemented", "equivalent", "superseded"):
+            status = "feature-on-master"
+        elif better:
+            status = "feature-in-draft"
+        elif named:
+            status = "draft-named"
+        elif touches:
+            status = "draft-touches"
+        else:
+            status = "open"
+        out.append({"checkpoint_id": r["checkpoint_id"], "scope_id": r["scope_id"], "pr": r["pr"], "owner_draft": owner or "", "tracker": tr, "tracker_kind": kind, "master": master,
+                    "owner_draft_state": drafts or "", "v340": v340, "status": status, "named_in": ";".join(named), "evidence": ev})
+    write_csv(OUT / "checkpoints.csv", out, ["checkpoint_id", "scope_id", "pr", "owner_draft", "tracker", "tracker_kind", "master", "owner_draft_state", "v340", "status", "named_in", "evidence"])
+    print(f"reconciled {len(out)} checkpoints:", dict(collections.Counter(x["status"] for x in out)))
     return 0
 
 
@@ -1126,7 +1255,7 @@ def cmd_all(a, c) -> int:
     rc = check_stale(a, c)
     if rc:
         return rc
-    for fn in (cmd_refs, cmd_files, cmd_commits, cmd_signals, cmd_scopes, cmd_features, cmd_prs, cmd_report):
+    for fn in (cmd_refs, cmd_files, cmd_commits, cmd_signals, cmd_scopes, cmd_features, cmd_prs, cmd_checkpoints, cmd_report):
         print(f"== {fn.__name__[4:]}")
         rc = fn(a, c)
         if rc:
@@ -1156,7 +1285,7 @@ def main() -> None:
 
 
 COMMANDS = {"setup": cmd_setup, "refs": cmd_refs, "files": cmd_files, "commits": cmd_commits, "signals": cmd_signals, "features": cmd_features, "prs": cmd_prs,
-            "scopes": cmd_scopes, "report": cmd_report, "accept": cmd_accept, "list": cmd_list, "decide": cmd_decide, "all": cmd_all}
+            "scopes": cmd_scopes, "checkpoints": cmd_checkpoints, "report": cmd_report, "accept": cmd_accept, "list": cmd_list, "decide": cmd_decide, "all": cmd_all}
 
 
 if __name__ == "__main__":

@@ -46,14 +46,14 @@ Classes: `clean-patch` 3-way merge is clean; patch bundle available; `clean-need
 | WG-08-database-snapshots-stats | #271 | 57 | 10 | 22 | 10 | 7 | 8 | 0 | 21 | 18024 | 2/3 |
 | WG-05-visualizer | #266 | 34 | 13 | 6 | 8 | 6 | 1 | 0 | 4 | 2856 | 0/1 |
 | WG-04-music-lyrics | #270 | 77 | 3 | 49 | 3 | 9 | 13 | 0 | 3 | 24615 | 1/6 |
-| WG-13-media-tools | #275 | 224 | 3 | 210 | 1 | 6 | 4 | 0 | 10 | 12172 | 1/2 |
+| WG-13-media-tools | distributed | 224 | 3 | 210 | 1 | 6 | 4 | 0 | 10 | 12172 | 1/2 |
 | WG-02-player-core | #265 | 186 | 20 | 35 | 17 | 29 | 15 | 70 | 37 | 62621 | 3/12 |
-| WG-03-player-controls-ui | #265 | 96 | 5 | 20 | 7 | 30 | 26 | 8 | 2 | 36723 | 2/4 |
+| WG-03-player-controls-ui | #271 | 96 | 5 | 20 | 7 | 30 | 26 | 8 | 2 | 36723 | 2/4 |
 | WG-07-network-servers | #269 | 78 | 10 | 13 | 11 | 23 | 20 | 1 | 8 | 23362 | 4/7 |
 | WG-06-library-thumbnails | #267 | 143 | 10 | 71 | 4 | 20 | 32 | 6 | 3 | 36531 | 1/7 |
 | WG-14-security-updates | #264 | 24 | 3 | 6 | 1 | 9 | 5 | 0 | 0 | 6817 | 1/6 |
 | WG-12-tv-remote | #272 + G2 (gated) | 14 | 0 | 12 | 0 | 0 | 2 | 0 | 0 | 3438 | 0/2 |
-| WG-10-theme-ui-kit | R3 | 72 | 6 | 28 | 7 | 15 | 15 | 1 | 0 | 15349 | 2/4 |
+| WG-10-theme-ui-kit | #274 | 72 | 6 | 28 | 7 | 15 | 15 | 1 | 0 | 15349 | 2/4 |
 | WG-09-settings-prefs | distributed | 97 | 6 | 19 | 12 | 19 | 37 | 4 | 0 | 32752 | 0/3 |
 | WG-15-ai-misc | R3 | 52 | 7 | 10 | 15 | 10 | 10 | 0 | 12 | 9548 | 0/0 |
 | WG-16-resources-i18n | R2 | 92 | 11 | 75 | 3 | 1 | 0 | 2 | 12 | 31320 | 0/0 |
