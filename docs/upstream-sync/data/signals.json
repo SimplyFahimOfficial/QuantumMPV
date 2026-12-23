@@ -3,8 +3,8 @@
   {
    "base": null,
    "key": "libraries:androidsvg",
-   "master": null,
-   "state": "missing",
+   "master": "com.caverock:androidsvg-aar@androidsvg",
+   "state": "same-as-upstream",
    "upstream": "com.caverock:androidsvg-aar@androidsvg"
   },
   {
@@ -24,8 +24,8 @@
   {
    "base": null,
    "key": "libraries:androidx-core-splashscreen",
-   "master": null,
-   "state": "missing",
+   "master": "androidx.core:core-splashscreen@androidxCoreSplashScreen",
+   "state": "same-as-upstream",
    "upstream": "androidx.core:core-splashscreen@androidxCoreSplashScreen"
   },
   {
@@ -87,15 +87,15 @@
   {
    "base": null,
    "key": "libraries:dcerpc",
-   "master": null,
-   "state": "missing",
+   "master": "com.rapid7.client:dcerpc@dcerpc",
+   "state": "same-as-upstream",
    "upstream": "com.rapid7.client:dcerpc@dcerpc"
   },
   {
    "base": null,
    "key": "libraries:guava",
-   "master": null,
-   "state": "missing",
+   "master": "com.google.guava:guava@guava",
+   "state": "same-as-upstream",
    "upstream": "com.google.guava:guava@guava"
   },
   {
@@ -199,15 +199,15 @@
   {
    "base": null,
    "key": "libraries:telephoto-zoomable",
-   "master": null,
-   "state": "missing",
+   "master": "me.saket.telephoto:zoomable@telephoto",
+   "state": "same-as-upstream",
    "upstream": "me.saket.telephoto:zoomable@telephoto"
   },
   {
    "base": null,
    "key": "libraries:timber",
-   "master": null,
-   "state": "missing",
+   "master": "com.jakewharton.timber:timber@timber",
+   "state": "same-as-upstream",
    "upstream": "com.jakewharton.timber:timber@timber"
   },
   {
@@ -234,8 +234,8 @@
   {
    "base": null,
    "key": "versions:androidsvg",
-   "master": null,
-   "state": "missing",
+   "master": "1.4",
+   "state": "same-as-upstream",
    "upstream": "1.4"
   },
   {
@@ -269,8 +269,8 @@
   {
    "base": null,
    "key": "versions:androidxCoreSplashScreen",
-   "master": null,
-   "state": "missing",
+   "master": "1.2.0",
+   "state": "same-as-upstream",
    "upstream": "1.2.0"
   },
   {
@@ -311,8 +311,8 @@
   {
    "base": null,
    "key": "versions:dcerpc",
-   "master": null,
-   "state": "missing",
+   "master": "0.12.13",
+   "state": "same-as-upstream",
    "upstream": "0.12.13"
   },
   {
@@ -332,8 +332,8 @@
   {
    "base": null,
    "key": "versions:guava",
-   "master": null,
-   "state": "missing",
+   "master": "33.8.0-android",
+   "state": "same-as-upstream",
    "upstream": "33.8.0-android"
   },
   {
@@ -549,15 +549,15 @@
   {
    "base": null,
    "key": "versions:telephoto",
-   "master": null,
-   "state": "missing",
+   "master": "1.0.0-alpha02",
+   "state": "same-as-upstream",
    "upstream": "1.0.0-alpha02"
   },
   {
    "base": null,
    "key": "versions:timber",
-   "master": null,
-   "state": "missing",
+   "master": "5.0.1",
+   "state": "same-as-upstream",
    "upstream": "5.0.1"
   },
   {
@@ -937,7 +937,7 @@
  },
  "native": {
   "base_mpvlib": null,
-  "master": "v1.1.8.9",
+  "master": "v1.1.11.1",
   "upstream_mpvlib": "1.1.11.1"
  },
  "preferences": {

@@ -502,7 +502,7 @@ b29709211,v3.0.0,2026-10-04,perf,player,modified-later,,,0,7,WG-02-player-core;W
 af04f5af0,v3.0.0,2026-10-05,perf,player,modified-later,,,0,7,WG-02-player-core;WG-09-settings-prefs;WG-11-ytdlp-torrent-flavors,perf(player): take idle work off the video-open path
 0b0dd66df,v3.0.0,2026-10-05,fix,player,modified-later,,,0,6,WG-02-player-core;WG-06-library-thumbnails,fix(player): pick correct orientation on first frame
 e9d19f746,v3.0.0,2026-10-05,fix,browser,modified-later,,,0,7,WG-06-library-thumbnails,fix(browser): stop rescanning the library on every cold boot
-b9cee86e4,v3.0.0,2026-10-05,feat,app,modified-later,deps,,0,8,WG-10-theme-ui-kit;WG-15-ai-misc;WG-16-resources-i18n;WG-17-build-deps,feat(app): add themed splash screen
+b9cee86e4,v3.0.0,2026-10-05,feat,app,modified-later,deps,,0,8,WG-10-theme-ui-kit;WG-15-ai-misc;WG-17-build-deps;excluded,feat(app): add themed splash screen
 597eec6b6,v3.0.0,2026-10-05,fix,ui,modified-later,,,0,6,WG-06-library-thumbnails;WG-15-ai-misc;WG-16-resources-i18n,fix(ui): add gap between checkbox and its label
 6b7f215c6,v3.0.0,2026-10-05,other,,modified-later,behavior;deps,,0,24,UNASSIGNED;WG-02-player-core;WG-09-settings-prefs;WG-16-resources-i18n,Remove Anitomy and GuessIt filename parsers
 61e8a9fb2,v3.0.0,2026-10-05,other,,modified-later,,,0,2,WG-02-player-core,Optimize video click startup path
@@ -542,10 +542,10 @@ a899a4d5e,v3.0.0,2026-10-06,other,,modified-later,,,0,6,WG-02-player-core;WG-06-
 aad3bfe7d,v3.0.0,2026-10-07,feat,player,modified-later,,,0,1,WG-03-player-controls-ui,feat(player): implement backdrop refraction and dynamic liquid thumb in LiquidSeekbar
 c2dd55fe2,v3.0.0,2026-10-07,refactor,preferences,modified-later,,,0,3,WG-09-settings-prefs,refactor(preferences): move liquid glass settings into appearance screen
 e12ca8e24,v3.0.0,2026-10-07,perf,profile,obsolete-superseded,,,0,1,WG-17-build-deps,perf(profile): add liquid glass and kyant backdrop rules to baseline profile
-9680896a8,v3.0.0,2026-10-07,fix,profile,modified-later,behavior,,0,11,WG-04-music-lyrics;WG-08-database-snapshots-stats;WG-16-resources-i18n;excluded,"fix(profile): polish sections, branding, and defaults"
+9680896a8,v3.0.0,2026-10-07,fix,profile,modified-later,behavior,,0,11,WG-04-music-lyrics;WG-08-database-snapshots-stats;excluded,"fix(profile): polish sections, branding, and defaults"
 186bd654f,v3.0.0,2026-10-07,refactor,ui,modified-later,security,,0,28,WG-02-player-core;WG-03-player-controls-ui;WG-06-library-thumbnails;WG-09-settings-prefs,refactor(ui): sanitize liquid glass and fix yt-dlp startup regression
 6d4b3d27b,v3.0.0,2026-10-07,fix,ui,modified-later,,,0,23,WG-02-player-core;WG-03-player-controls-ui;WG-06-library-thumbnails;WG-10-theme-ui-kit,fix(ui): synchronize Kyant glass controls and launcher icon
-3ec67694f,v3.0.0,2026-10-07,fix,icon,modified-later,,,0,17,WG-16-resources-i18n;excluded,fix(icon): center launcher artwork within safe zone
+3ec67694f,v3.0.0,2026-10-07,fix,icon,in-master,,,0,17,excluded,fix(icon): center launcher artwork within safe zone
 09eccf4a3,v3.0.0,2026-10-07,fix,glass,modified-later,behavior;deps,,0,9,WG-03-player-controls-ui;WG-06-library-thumbnails;WG-09-settings-prefs;WG-10-theme-ui-kit,fix(glass): reflect live video and migrate floating surfaces
 452916edd,v3.0.0,2026-10-07,revert,glass,modified-later,,,0,4,WG-03-player-controls-ui;WG-06-library-thumbnails,revert(glass): restore previous mini-player and video backdrop behavior
 57aadb17b,v3.0.0,2026-10-07,fix,navigation,modified-later,,,0,2,WG-06-library-thumbnails;WG-10-theme-ui-kit,fix(navigation): add compatibility check for SDK versions below S in NavigationGlassSurface
@@ -634,7 +634,7 @@ e36b41db7,v3.0.0,2026-10-10,feat,player,modified-later,,,0,8,WG-03-player-contro
 2f418c27b,v3.0.0,2026-10-10,fix,profile,modified-later,behavior,,0,1,WG-08-database-snapshots-stats,fix(profile): wrap edit-dialog photo buttons instead of squeezing them
 cf240e21c,v3.0.0,2026-10-10,feat,branding,modified-later,,,0,26,UNASSIGNED;WG-09-settings-prefs;WG-16-resources-i18n;WG-17-build-deps,feat(branding): selectable icons and native animated purple-gradient splash
 fd3c5713c,v3.0.0,2026-10-10,feat,hall-of-fame,modified-later,,,0,3,WG-09-settings-prefs;WG-10-theme-ui-kit;WG-16-resources-i18n,feat(hall-of-fame): redesign screen and cache contributor avatars for 72h
-745e55934,v3.0.0,2026-10-10,fix,branding,modified-later,,,0,14,WG-09-settings-prefs;WG-10-theme-ui-kit;WG-15-ai-misc;WG-16-resources-i18n,"fix(branding): normalize icon sizing, synchronize Classic/Purple branding and prevent splash clipping"
+745e55934,v3.0.0,2026-10-10,fix,branding,modified-later,,,0,14,WG-09-settings-prefs;WG-10-theme-ui-kit;WG-15-ai-misc;WG-17-build-deps,"fix(branding): normalize icon sizing, synchronize Classic/Purple branding and prevent splash clipping"
 b124f1723,v3.0.0,2026-10-10,fix,smb,modified-later,,,0,4,WG-07-network-servers,fix(smb): isolate root listings across shares and hide administrative shares (#841)
 708c0a182,v3.0.0,2026-10-10,style,hall-of-fame,modified-later,behavior,,0,2,WG-09-settings-prefs;WG-16-resources-i18n,style(hall-of-fame): remove rank badges and medal colours from lead cards
 b53a53b5f,v3.0.0,2026-10-10,fix,player,modified-later,,,0,2,WG-03-player-controls-ui;WG-16-resources-i18n,fix(player): require subtitle long press before dragging
@@ -684,7 +684,7 @@ be22f4c73,v3.0.0,2026-10-12,feat,preferences,modified-later,,,0,2,WG-06-library-
 e7c2cdc1a,v3.0.0,2026-10-12,other,,modified-later,,,0,3,WG-03-player-controls-ui,Add expanding seek ripple with soft glass halo
 24935b6ed,v3.0.0,2026-10-12,feat,secure-folder,modified-later,security;migration,,0,12,WG-08-database-snapshots-stats;WG-09-settings-prefs;WG-10-theme-ui-kit;WG-14-security-updates,"feat(secure-folder): add Secure Folder Settings screen with destroy, hide/unhide and gate settings icon"
 623d675f7,v3.0.0,2026-10-13,feat,secure-folder,modified-later,security,,0,7,WG-09-settings-prefs;WG-14-security-updates;WG-16-resources-i18n,"feat(secure-folder): settings screen, PIN-gated biometric enable, 4/6 digit PIN option"
-f892227aa,v3.0.0,2026-10-13,i18n,,modified-later,security,,0,9,WG-16-resources-i18n,i18n: translate Secure Folder settings strings
+f892227aa,v3.0.0,2026-10-13,i18n,,in-master,security,,0,9,WG-16-resources-i18n,i18n: translate Secure Folder settings strings
 798ef71f7,v3.0.0,2026-10-13,fix,player,modified-later,,,0,4,WG-02-player-core;WG-03-player-controls-ui,fix(player): recover background playback and unify seek ripple
 101882d23,v3.0.0,2026-10-13,other,,modified-later,,,0,17,WG-03-player-controls-ui;WG-10-theme-ui-kit;WG-13-media-tools,Refactor player control panels to use DraggablePanelHeader and connected shapes
 aff332d75,v3.0.0,2026-10-13,style,settings,modified-later,,,0,11,WG-09-settings-prefs,style(settings): position connected section markers across preference screens
@@ -692,7 +692,7 @@ dd51ba732,v3.0.0,2026-10-13,style,menus,modified-later,,,0,2,WG-04-music-lyrics;
 0f238aa7e,v3.0.0,2026-10-13,style,mediainfo,modified-later,,,0,1,WG-13-media-tools,"style(mediainfo): expressive overview hero and connected specs, tracks, metadata and tabs"
 3e35527c7,v3.0.0,2026-10-13,style,,modified-later,,,0,5,WG-03-player-controls-ui;WG-09-settings-prefs;WG-13-media-tools,"style: connected settings controls, expressive MediaInfo views and seekbar preview toggles"
 be7deeaf0,v3.0.0,2026-10-13,feat,lyrics,modified-later,,,0,16,WG-02-player-core;WG-03-player-controls-ui;WG-04-music-lyrics;WG-16-resources-i18n,"feat(lyrics): rework lyrics selection, picker, backing vocals and loading states"
-d2e55e596,v3.0.0,2026-10-13,other,,modified-later,,,0,10,WG-16-resources-i18n,Add localized strings for lyrics provider and loading states
+d2e55e596,v3.0.0,2026-10-13,other,,in-master,,,0,10,WG-16-resources-i18n,Add localized strings for lyrics provider and loading states
 641b23132,v3.0.0,2026-10-13,other,,modified-later,,,0,15,WG-03-player-controls-ui;WG-16-resources-i18n,Refactor lyrics placeholder lines to use individual string resources
 f0191e66d,v3.0.0,2026-10-13,style,,modified-later,,,0,3,WG-06-library-thumbnails;WG-10-theme-ui-kit,style: anchor selection menus and unify expressive dropdown surfaces
 a21b1b3c4,v3.0.0,2026-10-13,Feat,,modified-later,,,0,1,WG-06-library-thumbnails,Feat: reintroduce navigation with progressive backdrop
@@ -703,7 +703,7 @@ a21b1b3c4,v3.0.0,2026-10-13,Feat,,modified-later,,,0,1,WG-06-library-thumbnails,
 e0a75a8d5,v3.0.0,2026-10-13,feat,lyrics,modified-later,,,0,1,WG-03-player-controls-ui,feat(lyrics): smoother enter/exit animation for backing vocals
 fffd2f774,v3.0.0,2026-10-13,feat,player,modified-later,,,0,6,WG-02-player-core;WG-06-library-thumbnails;WG-15-ai-misc,feat(player): enhance player sheet transitions and browser caching
 5e02c368d,v3.0.0,2026-10-13,fix,scoped-storage,modified-later,,,0,2,WG-02-player-core;WG-15-ai-misc,fix(scoped-storage): discover media in nested SAF folders
-aa5e68891,v3.0.0,2026-10-13,docs,scoped-storage,modified-later,,,0,1,WG-16-resources-i18n,docs(scoped-storage): explain parent-folder access includes subfolders
+aa5e68891,v3.0.0,2026-10-13,docs,scoped-storage,in-master,,,0,1,WG-16-resources-i18n,docs(scoped-storage): explain parent-folder access includes subfolders
 979b5b004,v3.0.0,2026-10-13,perf,scoped-storage,modified-later,,,0,2,WG-02-player-core,perf(scoped-storage): reuse discovered SAF directories and fix Kotlin compilation
 d8bf217ad,v3.0.0,2026-10-13,fix,thumbnails,modified-later,,,0,4,WG-06-library-thumbnails,fix(thumbnails): prefer embedded covers in Smart mode before 33% frames
 17817aaea,v3.0.0,2026-10-13,fix,player,modified-later,,,0,4,WG-02-player-core,fix(player): restore video after screen-off background playback
@@ -720,7 +720,7 @@ b14111d6b,v3.0.0,2026-10-13,fix,playstore,modified-later,behavior,,0,4,WG-02-pla
 f6f113651,v3.0.0,2026-10-13,fix,player,modified-later,,,0,5,WG-02-player-core;WG-06-library-thumbnails;WG-15-ai-misc,fix(player): stabilize fullscreen and mini-player transitions
 7cba2f15a,v3.0.0,2026-10-13,fix,playstore,modified-later,migration,,0,20,WG-02-player-core;WG-04-music-lyrics;WG-06-library-thumbnails;WG-08-database-snapshots-stats,fix(playstore): complete scoped folder actions and playback state handling
 5925b06db,v3.0.0,2026-10-13,feat,icon,modified-later,,,0,33,WG-09-settings-prefs;WG-16-resources-i18n;WG-17-build-deps;excluded,feat(icon): background × logo app icon builder
-d717824e9,v3.0.0,2026-10-14,feat,splash,modified-later,,,0,4,WG-16-resources-i18n;excluded,feat(splash): match system splash to the chosen launcher icon
+d717824e9,v3.0.0,2026-10-14,feat,splash,in-master,,,0,4,excluded,feat(splash): match system splash to the chosen launcher icon
 74b82425e,v3.0.0,2026-10-14,feat,icon,modified-later,,,0,14,WG-09-settings-prefs;WG-16-resources-i18n;WG-17-build-deps;excluded,feat(icon): background × logo app icon builder with matching splash
 936db65bf,v3.0.0,2026-10-14,fix,playstore,modified-later,,,0,2,WG-02-player-core;WG-15-ai-misc,fix(playstore): deduplicate overlapping SAF folder access
 8338d67dc,v3.0.0,2026-10-14,feat,,modified-later,,,0,4,WG-09-settings-prefs;WG-16-resources-i18n,feat: refresh app icon picker with connected expressive shapes
@@ -783,7 +783,7 @@ d432ad435,v3.0.0,2026-10-16,docs,changelog,in-master,,,0,1,excluded,docs(changel
 30d9b4b99,v3.0.0,2026-10-16,fix,browser,modified-later,,,0,6,WG-06-library-thumbnails,fix(browser): keep sort sheet open across view modes
 1ef51603a,v3.0.0,2026-10-16,other,,modified-later,,,0,9,WG-02-player-core;WG-06-library-thumbnails;WG-09-settings-prefs;WG-16-resources-i18n,"Polish settings tabs, folder access ordering, and device info"
 93f5e0ec8,v3.0.0,2026-10-16,other,,modified-later,,,0,1,WG-09-settings-prefs,Correct Device Info clipboard and version interpolation
-0c52c2d0d,v3.0.0,2026-10-16,other,,conflict,,,1,1,WG-16-resources-i18n,refine hidden folder access section labels
+0c52c2d0d,v3.0.0,2026-10-16,other,,in-master,,,1,1,WG-16-resources-i18n,refine hidden folder access section labels
 0bb996675,v3.0.0,2026-10-16,other,,modified-later,security,,0,1,WG-09-settings-prefs,Show all native dependencies exported by mpvlib in Device Info
 93471cf5b,v3.0.0,2026-10-16,other,,modified-later,,,0,13,WG-09-settings-prefs;WG-16-resources-i18n,Match connected expressive tab rows and localize hidden-folder access headings
 aac5948b7,v3.0.0,2026-10-16,fix,ui,modified-later,,,0,10,WG-03-player-controls-ui;WG-06-library-thumbnails;WG-09-settings-prefs,"fix(ui): replace uneven grids, cap responsive folder previews, restore About, fix reorder and RTL drawer"
@@ -820,7 +820,7 @@ fac799e42,v3.0.0,2026-10-18,other,,modified-later,,,0,4,WG-03-player-controls-ui
 18d62c578,v3.0.0,2026-10-18,other,,modified-later,,,0,35,WG-09-settings-prefs;WG-16-resources-i18n;WG-17-build-deps;excluded,Apply custom launcher backgrounds through native icons and support wallpaper color
 e43fcd924,v3.0.0,2026-10-18,other,,modified-later,,,0,11,WG-09-settings-prefs;WG-10-theme-ui-kit;WG-16-resources-i18n;excluded,"Add icon background image mode, restore Kyant toggle, and reduce settings scroll work"
 056d2057d,v3.0.0,2026-10-18,other,,modified-later,behavior,,0,4,WG-09-settings-prefs;WG-16-resources-i18n;excluded,Remove custom image backgrounds from app icon picker
-b8bf649c4,v3.0.0,2026-10-18,fix,l10n,modified-later,behavior,,0,10,WG-16-resources-i18n,fix(l10n): complete translations and remove non-translatable locale copies
+b8bf649c4,v3.0.0,2026-10-18,fix,l10n,in-master,behavior,,0,10,WG-16-resources-i18n,fix(l10n): complete translations and remove non-translatable locale copies
 f02686f7a,v3.0.0,2026-10-18,feat,color-picker,modified-later,,,0,14,WG-03-player-controls-ui;WG-09-settings-prefs;WG-10-theme-ui-kit;WG-16-resources-i18n,feat(color-picker): integrate HSV wheel from PR #880 only
 9602cd1d2,v3.0.0,2026-10-18,fix,network,in-master,,done,0,2,WG-07-network-servers,fix(network): preserve NFD filenames in WebDAV playback URLs
 c25ab5526,v3.0.0,2026-10-18,chore,release,modified-later,deps,,0,2,WG-17-build-deps;excluded,chore(release): prepare mpvRx 3.0.0
@@ -1173,8 +1173,8 @@ d863e7237,v3.2.0,2026-11-24,feat,tv,decided-excluded,,excluded,0,19,WG-02-player
 2ab653727,v3.2.0,2026-11-25,revert,subtitles,in-master,,done,0,13,WG-02-player-core;WG-09-settings-prefs;WG-15-ai-misc;WG-16-resources-i18n,revert(subtitles): drop the missing-font downloader
 38b2adbe9,v3.2.0,2026-11-25,build,deps,in-master,deps,done,0,1,WG-17-build-deps,build(deps): update mpvlib to 1.1.8.9
 b5c50aaf5,v3.2.0,2026-11-25,chore,i18n,decided-excluded,behavior,excluded,0,11,WG-16-resources-i18n,chore(i18n): remove 41 unused strings
-ff30beaf3,v3.2.0,2026-11-25,chore,widget,decided-excluded,behavior,excluded,1,3,WG-16-resources-i18n,chore(widget): remove unused media widget resources
-e7b661e14,v3.2.0,2026-11-25,chore,assets,decided-excluded,behavior,excluded,1,6,UNASSIGNED;WG-13-media-tools;WG-16-resources-i18n,chore(assets): remove unused bundled images
+ff30beaf3,v3.2.0,2026-11-25,chore,widget,in-master,behavior,excluded,1,3,WG-16-resources-i18n,chore(widget): remove unused media widget resources
+e7b661e14,v3.2.0,2026-11-25,chore,assets,decided-excluded,behavior,excluded,1,6,UNASSIGNED;WG-13-media-tools;excluded,chore(assets): remove unused bundled images
 52d407dfb,v3.2.0,2026-11-25,refactor,ytdlp,decided-excluded,,excluded,0,3,WG-09-settings-prefs;WG-11-ytdlp-torrent-flavors,refactor(ytdlp): drop the unreachable format preferences
 5d07fe5c8,v3.2.0,2026-11-25,build,,decided-excluded,behavior;deps,excluded,1,2,WG-17-build-deps,build: remove the commented-out oniguruma dependency
 0d67ef739,v3.2.0,2026-11-25,refactor,hdr,decided-excluded,,excluded,0,81,WG-02-player-core;excluded,refactor(hdr): bundle only the hdr-toys shaders the HDR modes use

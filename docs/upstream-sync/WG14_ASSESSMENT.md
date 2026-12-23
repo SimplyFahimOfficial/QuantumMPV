@@ -8,7 +8,7 @@ Compares master, draft #264 (PR-02, head `8d21633d`) and mpvRx v3.4.0. Generated
 |---|---|---|---|---|---|
 | `F330-beta-update` | `v3.3.0` | superseded (ledger) | needs-review | - | D002 keep (approved) |
 | `F300-securefolder-pin-length` | `v3.0.0` | missing | partial | - | D006 keep (proposed) |
-| `F300-securefolder-settings-screen` | `v3.0.0` | missing | needs-review | - | none |
+| `F300-securefolder-settings-screen` | `v3.0.0` | implemented | needs-review | - | none |
 | `F302-update-persistent-downloads` | `v3.0.2` | missing | partial | - | none |
 | `F302-crash-monitor` | `v3.0.2` | missing | missing | - | none |
 | `F300-debug-logs-share-save` | `v3.0.0` | missing | missing | - | none |
