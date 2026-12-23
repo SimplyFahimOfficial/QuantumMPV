@@ -2,8 +2,8 @@
  "upstream": "Riteshp2001/mpvRx",
  "target": "v3.4.0",
  "target_sha": "899ecafb9",
- "master": "8a4060242",
- "master_full": "8a40602426242cd7a99d7b1218e141285a9522a2",
+ "master": "cab6dea9d",
+ "master_full": "cab6dea9d2ff46ccac2776613d720ad249143154",
  "origin_master": "8ade1ba900d297287a07a78ac1cbdf891e52f4e7",
  "pr_heads": {
   "264": "8d21633db22db81dcb0cfbca56dba5b16554a1ca",
@@ -25,7 +25,7 @@
  "merge_base_date": "2026-08-21",
  "merge_base_tag": "v2.2.2",
  "upstream_tags_reachable_from_master": [],
- "master_commits_since_base": 1892,
+ "master_commits_since_base": 1894,
  "upstream_commits_since_base": 1480,
  "releases": [
   {
