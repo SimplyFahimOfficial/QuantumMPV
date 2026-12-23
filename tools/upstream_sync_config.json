@@ -673,7 +673,7 @@
    "id": "F330-visualizer-voice",
    "release": "v3.3.0",
    "wg": "WG-05-visualizer",
-   "title": "Voice-reactive visualizers with 360\u00b0 rotation",
+   "title": "Voice-reactive visualizers with 360° rotation",
    "probes": [
     [
      "VoiceBand|trackball"
@@ -2059,14 +2059,14 @@
     "groups": [
      "WG-16-resources-i18n"
     ],
-    "why": "Strings for every locale from the keyed merge patch. Features reference R.string ids that only this PR adds (18+ pending files), so it lands before them. Lint: UnusedResources is a warning in this repo (no lint.xml escalation found), MissingTranslation is not, and the merge adds upstream's translated values. It also carries S58.2's Ukrainian resources, which the audit assigns to #276; #276 keeps the profile work."
+    "why": "Strings for every locale from the keyed merge, plus upstream's stats, background and media-widget resources. Features reference R.string ids that only this PR adds (18+ pending files), so it lands before them. Launcher and splash art, icon-builder strings and donation strings stay out (D003). Lint needed two exceptions (ImpliedQuantity on one plural, UseAppTint for RemoteViews layouts); MissingTranslation is disabled in this repo. Left with their owners: player_layout.xml (#265, with its view ids), the roboto_flex font files (decision), ic_seerr_logo.xml and themes.xml (D011 and D010, proposed keep). It also carries S58.2's Ukrainian resources, which the audit assigns to #276; #276 keeps the profile work."
    },
    {
     "id": "R3",
     "groups": [
      "WG-15-ai-misc"
     ],
-    "why": "Shared utilities, DI and domain helpers imported by eight groups (14 files from lyrics, 11 from player core). Low risk; extracting them first removes most import cycles between the feature drafts."
+    "why": "Shared helpers other groups import: Anime4KManager and SortUtils fixes, FileSystemItem.isHidden, VulkanCapabilities, DeviceFormFactor (PiP support), SystemBarsCompat, AppUiScale, BackgroundPriority, DevicePerformance, BitmapMemoryCache, PermissionRecovery, GoogleFontsRepository and its DI entry. ui/tv/TvLayout.kt holds only isTelevision() and TvSafeArea, which ends the WG-10/WG-12 import cycle; #272 adds the rest of upstream's file. Left with their owners: Log.kt and PermissionUtils (#275: Timber and AppLogging), ZipArchiveMedia and the MotionInterpolation move (#265), RecentlyPlayedOps and its repository (#267, #271: artworkUrl column, hidden-folder scanner), the Jellyfin, Seerr, Navidrome, Network and Audiobookshelf repositories and models (#269), MediaFileRepository (#267), the AI clients (#276), MainActivity and App.kt, and the DI modules (each registers its own feature's classes). SafeClipboard stays as on master, which is ahead of upstream."
    }
   ],
   "gated": [
@@ -2083,6 +2083,12 @@
      "WG-12-tv-remote"
     ],
     "needs": "security review of the pairing listener (S44.1, the audit's PR-11 `parity/combined-11`, opened only after #272 merges) and of any exported documents provider (S43.2; the private picker comes first)"
+   }
+  ],
+  "extra_prs": [
+   {
+    "pr": 268,
+    "why": "PR-06 (S10.1 chapter seeks keyed to the playback generation, S10.2 bookmark identity and CRUD, S27.1 equalizer persistence). It hosts no work group, so the group plan never placed it. It merges cleanly into R3 and pairwise with #266, #271 and #276 (all touch PlayerViewModel or PlayerControls), so it needs no slot before them; land it after R3. Upstream ports of PlayerViewModel and PlayerControls (#265, #271) must call ChapterSeekPolicy and PlaybackBookmarkRepository instead of upstream's inline state and direct DAO use. Open decision before either lands: #268 stores 5 integer bands under audio_equalizer_bands, upstream stores 7 float bands under the same key (plus mode, AutoEQ and tone keys), so do not port upstream's equalizer block in AudioPreferences until one model is chosen. Its other five checkpoints (S11.x, S26.x, S27.2) have no code in the draft and stay with #270 and #265."
    }
   ]
  }
