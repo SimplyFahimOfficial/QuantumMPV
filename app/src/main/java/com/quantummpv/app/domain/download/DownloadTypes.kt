@@ -42,7 +42,9 @@ data class DownloadMetadata(
   /** Canonical URL the user downloaded from (stream page or direct link). */
   val sourceUrl: String? = null,
   val jellyfinServerId: String? = null,
+  val jellyfinAccountId: String? = null,
   val jellyfinItemId: String? = null,
+  val jellyfinEditionId: String? = null,
   val jellyfinSeriesName: String? = null,
   val seasonNumber: Int? = null,
   val episodeNumber: Int? = null,

@@ -42,6 +42,17 @@ class DirectDownloadService : Service() {
 
   override fun onBind(intent: Intent?): IBinder? = null
 
+  override fun onTimeout(
+    startId: Int,
+    fgsType: Int,
+  ) {
+    // Android 15+ requires leaving the foreground promptly. Cancel the active transfer and
+    // stop claiming more rows; the interrupted row keeps its owned partial for retry.
+    downloadManager.interruptActiveTransfer()
+    drainJob?.cancel()
+    stopSelf(startId)
+  }
+
   override fun onStartCommand(
     intent: Intent?,
     flags: Int,

@@ -1383,6 +1383,15 @@ class MediaPlaybackService :
             .toInt(),
         )
         putExtra("launch_source", "notification")
+        currentItem?.jellyfinIdentity?.let { identity ->
+          putExtra(PlayerActivity.EXTRA_JELLYFIN_SERVER_ID, identity.serverId)
+          putExtra(PlayerActivity.EXTRA_JELLYFIN_ACCOUNT_ID, identity.accountId)
+          putExtra(PlayerActivity.EXTRA_JELLYFIN_ITEM_ID, identity.itemId)
+          identity.editionId?.let { putExtra(PlayerActivity.EXTRA_JELLYFIN_EDITION_ID, it) }
+        }
+        currentItem?.headers?.takeIf { it.isNotEmpty() }?.let { headers ->
+          putExtra("headers", headers.entries.flatMap { listOf(it.key, it.value) }.toTypedArray())
+        }
         putExtra("internal_launch", true).also { com.quantummpv.app.ui.player.InternalPlayerLaunch.mark(it) }
         putExtra("is_audio", isAudio)
         putExtra("media_library_audio", isAudio)

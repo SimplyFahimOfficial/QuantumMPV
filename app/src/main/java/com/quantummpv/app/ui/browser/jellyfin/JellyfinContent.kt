@@ -62,6 +62,7 @@ import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleFloatingActionButton
 import androidx.compose.material3.ToggleFloatingActionButtonDefaults.animateIcon
 import androidx.compose.material3.animateFloatingActionButton
@@ -82,6 +83,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -673,6 +675,22 @@ fun JellyfinContent(
           }
         }
         HorizontalDivider()
+      }
+    }
+
+    if (uiState.rejectedPendingCount > 0) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+      ) {
+        Text(
+          text = pluralStringResource(R.plurals.jellyfin_rejected_changes, uiState.rejectedPendingCount, uiState.rejectedPendingCount),
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.error,
+          modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = viewModel::retryRejectedChanges) { Text(stringResource(R.string.jellyfin_rejected_changes_retry)) }
+        TextButton(onClick = viewModel::discardRejectedChanges) { Text(stringResource(R.string.jellyfin_rejected_changes_discard)) }
       }
     }
 

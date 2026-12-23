@@ -79,6 +79,7 @@ import com.quantummpv.app.database.entities.PlaylistItemEntity
 import com.quantummpv.app.database.repository.NetworkStreamEntryRepository
 import com.quantummpv.app.databinding.PlayerLayoutBinding
 import com.quantummpv.app.domain.anime4k.Anime4KManager
+import com.quantummpv.app.domain.jellyfin.JellyfinResourceIdentity
 import com.quantummpv.app.domain.network.NetworkPlaybackUri
 import com.quantummpv.app.domain.playbackstate.repository.PlaybackStateRepository
 import com.quantummpv.app.domain.torrent.TorrentStreamException
@@ -103,6 +104,7 @@ import com.quantummpv.app.preferences.PlayerPreferences
 import com.quantummpv.app.preferences.SubtitlesPreferences
 import com.quantummpv.app.preferences.VideoSortType
 import com.quantummpv.app.preferences.YtdlPreferences
+import com.quantummpv.app.repository.JellyfinRepository
 import com.quantummpv.app.ui.browser.playlist.ALL_VIDEOS_PLAYLIST_ID
 import com.quantummpv.app.ui.browser.playlist.buildAllVideosPlaylistEntity
 import com.quantummpv.app.ui.browser.playlist.isAllVideosPlaylist
@@ -228,6 +230,7 @@ class PlayerActivity :
    * Repository for managing playback state.
    */
   private val playbackStateRepository: PlaybackStateRepository by inject()
+  private val jellyfinRepository: JellyfinRepository by inject()
   private val playbackStateCoordinator: PlaybackStateCoordinator by inject()
 
   private val torrentStreamingEngine: TorrentStreamingEngine by inject()
@@ -2656,7 +2659,7 @@ class PlayerActivity :
   /** Restores a process-local queue prepared by an internal browser without Binder-sized arrays. */
   private fun restorePreparedPlaybackQueue(sourceIntent: Intent): Boolean {
     if (!sourceIntent.getBooleanExtra(EXTRA_PREPARED_PLAYBACK_QUEUE, false) ||
-      !sourceIntent.getBooleanExtra("internal_launch", false)
+      !InternalPlayerLaunch.isInternal(sourceIntent)
     ) {
       return false
     }
@@ -4665,8 +4668,15 @@ class PlayerActivity :
     currentUri?.let { viewModel.calculateVideoHash(it) }
 
     reportJellyfinStop()
-    currentUri?.toString()?.let { url ->
-      jellyfinSessionReporter = JellyfinSessionReporter.create(url, lifecycleScope, networkHttpClient)
+    val currentQueueItem = PlaybackSession.queue.value.currentItem
+    val jellyfinIdentity =
+      if (currentQueueItem != null) {
+        currentQueueItem.jellyfinIdentity
+      } else {
+        jellyfinIdentityFromIntent(intent)
+      }
+    if (jellyfinIdentity != null) {
+      jellyfinSessionReporter = JellyfinSessionReporter.create(jellyfinIdentity, jellyfinRepository, lifecycleScope)
       jellyfinSessionReporter?.reportPlaybackStart((viewModel.pos ?: 0).toLong() * 1000L)
       startJellyfinProgressLoop()
     }
@@ -5155,6 +5165,8 @@ class PlayerActivity :
       jellyfinSessionReporter = null
     }
   }
+
+  private fun jellyfinIdentityFromIntent(intent: Intent?): JellyfinResourceIdentity? = jellyfinIdentityFromLaunch(intent)
 
   private fun capturePlaybackStateSnapshot(mediaTitle: String): PlaybackStateSnapshot? {
     // Use the save-specific identifier so a save fired mid-transition (when mediaIdentifier
@@ -6008,6 +6020,8 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
                 callerSuppliedHeaders = requestedCallerHeaders,
                 networkSource = networkSource,
                 torrentFileIndex = torrentResult?.selectedFile?.index,
+                // Standalone launches have no pre-built queue item; without this the reporter is never created.
+                jellyfinIdentity = jellyfinIdentityFromIntent(sourceIntent),
               )
           val cookieSource =
             sequenceOf(resolvedPlayableUri, resolvedOriginalUri)
@@ -8133,6 +8147,8 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
       return identifier
     }
 
+    intent.getStringExtra("media_identifier")?.takeIf { it.isNotBlank() }?.let { return it }
+
     val sourceUri = extractUriFromIntent(intent)
     val localPath =
       intent.getStringExtra("local_media_path")?.takeIf { it.isNotBlank() }
@@ -8140,8 +8156,6 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
     localPath?.let {
       return PlaybackIdentity.forLocalPath(it)
     }
-
-    intent.getStringExtra("media_identifier")?.takeIf { it.isNotBlank() }?.let { return it }
 
     val source = extractUriFromIntent(intent)?.toString() ?: parsePathFromIntent(intent) ?: fileName
     if (isTorrentSource(source, intent.type)) {
@@ -8284,6 +8298,7 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
               ?: existingItem?.artworkUri
               ?: (if (index == playlistIndex) launchPosterUrl else null),
           durationSeconds = existingItem?.durationSeconds,
+          jellyfinIdentity = if (index == playlistIndex) jellyfinIdentityFromIntent(intent) else null,
         )
       }
 
@@ -8796,6 +8811,10 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
      */
     const val TAG = "mpvrx"
 
+    const val EXTRA_JELLYFIN_SERVER_ID = "jellyfin_server_id"
+    const val EXTRA_JELLYFIN_ACCOUNT_ID = "jellyfin_account_id"
+    const val EXTRA_JELLYFIN_ITEM_ID = "jellyfin_item_id"
+    const val EXTRA_JELLYFIN_EDITION_ID = "jellyfin_edition_id"
     const val EXTRA_PREPARED_PLAYBACK_QUEUE = "prepared_playback_queue"
     const val EXTRA_PREPARED_PLAYBACK_TOKEN = "prepared_playback_token"
     const val EXTRA_VIDEO_WIDTH = "video_width"

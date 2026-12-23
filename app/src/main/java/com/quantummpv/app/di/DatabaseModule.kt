@@ -21,10 +21,12 @@ import com.quantummpv.app.database.repository.NetworkStreamEntryRepository
 import com.quantummpv.app.database.repository.PlaybackStateRepositoryImpl
 import com.quantummpv.app.database.repository.PlaylistRepository
 import com.quantummpv.app.database.repository.RecentlyPlayedRepositoryImpl
+import com.quantummpv.app.domain.jellyfin.JellyfinRequestPolicy
 import com.quantummpv.app.domain.playbackstate.repository.PlaybackStateRepository
 import com.quantummpv.app.domain.recentlyplayed.repository.RecentlyPlayedRepository
 import com.quantummpv.app.domain.thumbnail.ThumbnailRepository
 import com.quantummpv.app.preferences.MediaServerPreferences
+import com.quantummpv.app.utils.CredentialRedaction
 import kotlinx.serialization.json.Json
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.dsl.singleOf
@@ -1003,6 +1005,120 @@ val MIGRATION_26_27 =
     }
   }
 
+/**
+ * v28: bind Jellyfin downloads and offline pending changes to a composite server/account/item/
+ * edition identity. Legacy rows are scrubbed so tokens no longer remain in URLs or persisted
+ * request headers.
+ */
+val MIGRATION_27_28 =
+  object : Migration(27, 28) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+      if (!db.hasColumn("download_items", "jellyfinAccountId")) {
+        db.execSQL("ALTER TABLE `download_items` ADD COLUMN `jellyfinAccountId` TEXT")
+      }
+      if (!db.hasColumn("download_items", "jellyfinEditionId")) {
+        db.execSQL("ALTER TABLE `download_items` ADD COLUMN `jellyfinEditionId` TEXT")
+      }
+      db.execSQL(
+        "CREATE TABLE IF NOT EXISTS `jellyfin_pending_ops` (" +
+          "`opKey` TEXT NOT NULL, `serverId` INTEGER NOT NULL, `accountId` TEXT NOT NULL, " +
+          "`itemId` TEXT NOT NULL, `editionId` TEXT, `operation` TEXT NOT NULL, " +
+          "`positionTicks` INTEGER NOT NULL, `isPaused` INTEGER NOT NULL, " +
+          "`updatedAt` INTEGER NOT NULL, `attempts` INTEGER NOT NULL, `lastError` TEXT, " +
+          "`nextAttemptAt` INTEGER NOT NULL, `rejected` INTEGER NOT NULL, `serverBaseline` INTEGER, `unknownBaselineSince` INTEGER, PRIMARY KEY(`opKey`))",
+      )
+      db.execSQL(
+        "CREATE INDEX IF NOT EXISTS `index_jellyfin_pending_ops_serverId_accountId` " +
+          "ON `jellyfin_pending_ops` (`serverId`, `accountId`)",
+      )
+      scrubLegacyJellyfinRows(db)
+    }
+  }
+
+private fun scrubLegacyJellyfinRows(db: SupportSQLiteDatabase) {
+  val accounts =
+    mutableMapOf<String, String>()
+  val jellyfinOrigins = mutableListOf<String>()
+  db.query("SELECT `id`, `userId` FROM `jellyfin_servers`").use { cursor ->
+    while (cursor.moveToNext()) {
+      accounts[cursor.getLong(0).toString()] = cursor.getString(1).orEmpty()
+    }
+  }
+  db.query("SELECT `serverUrl` FROM `jellyfin_servers`").use { cursor ->
+    while (cursor.moveToNext()) {
+      cursor.getString(0)?.trimEnd('/')?.takeIf { it.isNotBlank() }?.let { jellyfinOrigins += it }
+    }
+  }
+  val downloadUpdates = mutableListOf<Pair<Int, List<Any?>>>()
+  db.query(
+    "SELECT `id`, `url`, `sourceUrl`, `posterUrl`, `stagingPath`, `source`, `jellyfinServerId`, " +
+      "`jellyfinAccountId` FROM `download_items`",
+  ).use { cursor ->
+    while (cursor.moveToNext()) {
+      val id = cursor.getInt(0)
+      val source = cursor.getString(5).orEmpty()
+      val originalUrl = cursor.getString(1).orEmpty()
+      val originalSourceUrl = cursor.getString(2)
+      val originalPosterUrl = cursor.getString(3)
+      val url =
+        if (source == "jellyfin") JellyfinRequestPolicy.stripCredentialQuery(originalUrl) else originalUrl
+      val sourceUrl =
+        if (source == "jellyfin") originalSourceUrl?.let { JellyfinRequestPolicy.stripCredentialQuery(it) } else originalSourceUrl
+      val posterUrl =
+        if (source == "jellyfin") originalPosterUrl?.let { JellyfinRequestPolicy.stripCredentialQuery(it) } else originalPosterUrl
+      val serverId = cursor.getString(6)
+      val accountId = cursor.getString(7) ?: serverId?.let { accounts[it] }
+      val stagingPath =
+        if (source == "jellyfin") {
+          null
+        } else {
+          cursor.getString(4)
+        }
+      downloadUpdates +=
+        id to listOf(url, sourceUrl, posterUrl, stagingPath, accountId)
+    }
+  }
+  downloadUpdates.forEach { (id, values) ->
+    db.execSQL(
+      "UPDATE `download_items` SET `url` = ?, `sourceUrl` = ?, `posterUrl` = ?, " +
+        "`stagingPath` = ?, `jellyfinAccountId` = ? WHERE `id` = ?",
+      arrayOf(values[0], values[1], values[2], values[3], values[4], id),
+    )
+  }
+  val playbackUpdates = mutableListOf<Pair<String, List<Any?>>>()
+  db.query(
+    "SELECT `mediaTitle`, `mediaLocation`, `externalSubtitles` FROM `PlaybackStateEntity`",
+  ).use { cursor ->
+    while (cursor.moveToNext()) {
+      val title = cursor.getString(0)
+      val location = cursor.getString(1)
+      val subtitles = cursor.getString(2)
+      val belongsToJellyfin =
+        location != null &&
+          jellyfinOrigins.any { origin ->
+            location == origin ||
+              location.startsWith("$origin/") ||
+              location.startsWith("$origin?") ||
+              location.startsWith("$origin#")
+          }
+      val cleanLocation =
+        if (belongsToJellyfin) JellyfinRequestPolicy.stripCredentialQuery(location) else location
+      val cleanSubtitles =
+        if (belongsToJellyfin) subtitles?.let { CredentialRedaction.redactMessage(it) } else subtitles
+      if (cleanLocation != location || cleanSubtitles != subtitles) {
+        playbackUpdates += title to listOf(cleanLocation, cleanSubtitles)
+      }
+    }
+  }
+  playbackUpdates.forEach { (title, values) ->
+    db.execSQL(
+      "UPDATE `PlaybackStateEntity` SET `mediaLocation` = ?, `externalSubtitles` = ? " +
+        "WHERE `mediaTitle` = ?",
+      arrayOf(values[0], values[1], title),
+    )
+  }
+}
+
 private val MEDIA_INDEX_FTS_TRIGGERS =
   listOf(
     "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_media_index_fts_BEFORE_UPDATE BEFORE UPDATE ON " +
@@ -1059,6 +1175,7 @@ val DATABASE_MIGRATIONS: Array<Migration> =
     MIGRATION_24_25,
     MIGRATION_25_26,
     MIGRATION_26_27,
+    MIGRATION_27_28,
   )
 
 val DatabaseModule =
@@ -1081,6 +1198,7 @@ val DatabaseModule =
 
     single { get<MpvRxDatabase>().mediaIndexDao() }
     single { get<MpvRxDatabase>().ytdlpDownloadJobDao() }
+    single { get<MpvRxDatabase>().jellyfinPendingOpDao() }
 
     // Audiobooks and Audiobookshelf. These definitions were lost when the v2.6.0 port resolved
     // DatabaseModule conflicts, so every screen creating AudiobookshelfViewModel (Media servers,
@@ -1197,6 +1315,7 @@ val DatabaseModule =
       com.quantummpv.app.repository.JellyfinRepository(
         dao = get(),
         client = get(),
+        pendingDao = get(),
       )
     }
 

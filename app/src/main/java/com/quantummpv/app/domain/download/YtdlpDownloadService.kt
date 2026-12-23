@@ -41,6 +41,17 @@ class YtdlpDownloadService : Service() {
 
   override fun onBind(intent: Intent?): IBinder? = null
 
+  override fun onTimeout(
+    startId: Int,
+    fgsType: Int,
+  ) {
+    // Android 15+ requires leaving the foreground promptly. Stop the subprocess, record the
+    // interrupted job as recoverable and stop claiming more rows.
+    engine.onTimeout()
+    drainJob?.cancel()
+    stopSelf(startId)
+  }
+
   override fun onStartCommand(
     intent: Intent?,
     flags: Int,
