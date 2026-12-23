@@ -96,7 +96,7 @@ def merge_order(c: dict, prs: dict, edges: dict[tuple[str, str], int]) -> tuple[
     commits before the PRs that repeat them, and every cross-group import edge. PRs that import each other form one
     strongly connected train: they cannot land in any single-PR order and must share an integration branch."""
     pl = c["plan"]
-    nodes = sorted({f"#{h['pr']}" for h in pl["hosts"].values() if h["pr"]} | {f"#{n}" for n in pl["feature_hosts"].values()} | {n["id"] for n in pl["new"]}, key=lambda x: (x[0] == "#", int(re.sub(r"\D", "", x))))
+    nodes = sorted({f"#{h['pr']}" for h in pl["hosts"].values() if h["pr"]} | {f"#{n}" for n in pl["feature_hosts"].values()} | {f"#{x['pr']}" for x in pl.get("extra_prs", [])} | {n["id"] for n in pl["new"]}, key=lambda x: (x[0] == "#", int(re.sub(r"\D", "", x))))
     new_ids = [n["id"] for n in pl["new"]]
     before: dict[str, set] = {n: set() for n in nodes}
     for i, n in enumerate(new_ids):
@@ -295,6 +295,8 @@ def render(c: dict, out_dir: Path) -> None:
     p.append("\n`Host files touched` is how many pending files of the group the host draft already changes; 0 means the host is chosen by subject (its commits are QuantumMPV-original policy code), not by file overlap. Feature-level overrides: "
              + ", ".join(f"`{k}` to #{v}" for k, v in sorted(pl["feature_hosts"].items())) + ".\n")
     p.append("\n### New PRs\n\n" + "".join(f"- **{n['id']}** ({', '.join(short(g) for g in n['groups'])}, {sum(pend_n(g) for g in n['groups'])} pending files): {n['why']}\n" for n in pl["new"]))
+    if pl.get("extra_prs"):
+        p.append("\n### Drafts outside the group plan\n\n" + "".join(f"- **#{x['pr']}**: {x['why']}\n" for x in pl["extra_prs"]))
     p.append("\n### Gated (no PR until decided)\n\n" + "".join(f"- **{n['id']}** ({', '.join(short(g) for g in n['groups'])}): needs {n['needs']}. Features: " + ", ".join(f"`{f['id']}`" for f in feats if f["wg"] in n["groups"] and f.get("gate")) + "\n" for n in pl["gated"]))
     p.append("\n### Merge order\n\n" + "".join(f"{i}. " + (", ".join(t) if len(t) == 1 else "**one integration train**: " + ", ".join(t) + " (they import each other, so no single-PR order compiles; land them on one integration branch or first move the shared symbols into the earliest PR)") + "\n" for i, t in enumerate(order, 1))
              + "\nConstraints: new PRs first, in id order (every draft carries a v1.1.9 repin that conflicts with R1; strings and shared utilities are imported by most features); the owner of the shared commits before the PRs that repeat them; plus the audit's own prerequisite table and "

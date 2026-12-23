@@ -353,6 +353,7 @@ assert ids == set(c["wg_meta"]) and all(f["wg"] in ids and f["probes"] and f["re
 assert all(m["accept"]["unit"] and m["accept"]["manual"] for m in c["wg_meta"].values())
 assert all(g.get("pr") is None or g["pr"] in c["parity_prs"] for g in c["plan"]["hosts"].values())
 assert all(v in c["parity_prs"] for v in c["plan"]["feature_hosts"].values())
+assert all(x["pr"] in c["parity_prs"] and x["why"] for x in c["plan"]["extra_prs"])
 assert all(x["verdict"] and x["basis"] for x in c["wg14"])
 g = u.Groups(c)
 assert g.of("app/src/main/java/com/quantummpv/app/ui/player/controls/A.kt") == "WG-03-player-controls-ui" and g.of(".github/readme/hero.svg") == "excluded"
@@ -360,7 +361,7 @@ bad_edge = {}  # no cross-group edges: order is R1, the hosts by number, R2 last
 shared_prs = {str(n): {"commits_shared_with_other_prs": 5 if n in (265, 271) else 0} for n in c["parity_prs"]}
 trains, _ = rep.merge_order(c, shared_prs, bad_edge)
 order = [n for t_ in trains for n in t_]
-assert order[:3] == ["R1", "R2", "R3"] and order.index("#265") < order.index("#271") and all(len(t_) == 1 for t_ in trains)
+assert order[:3] == ["R1", "R2", "R3"] and "#268" in order and order.index("#265") < order.index("#271") and all(len(t_) == 1 for t_ in trains)
 trains, _ = rep.merge_order(c, shared_prs, {("WG-08-database-snapshots-stats", "WG-02-player-core"): 3, ("WG-02-player-core", "WG-08-database-snapshots-stats"): 3})
 assert any({"#265", "#271"} <= set(t_) for t_ in trains), "mutual imports must form one train"
 print("ok")
