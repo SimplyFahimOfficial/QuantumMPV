@@ -70,10 +70,10 @@
   ],
   "probes_total": 2,
   "valid": true,
-  "state": "partial",
+  "state": "implemented",
   "states": {
    "upstream": "implemented",
-   "master": "partial",
+   "master": "implemented",
    "#264": "partial",
    "#265": "partial",
    "#266": "partial",
@@ -89,7 +89,7 @@
    "#276": "partial"
   },
   "evidence_detail": {
-   "hits": 1,
+   "hits": 2,
    "alt": false,
    "tests": false
   },
@@ -414,10 +414,10 @@
   "subjects": "skip silence",
   "probes_total": 1,
   "valid": true,
-  "state": "missing",
+  "state": "implemented",
   "states": {
    "upstream": "implemented",
-   "master": "missing",
+   "master": "implemented",
    "#264": "missing",
    "#265": "missing",
    "#266": "missing",
@@ -433,7 +433,7 @@
    "#276": "missing"
   },
   "evidence_detail": {
-   "hits": 0,
+   "hits": 1,
    "alt": false,
    "tests": false
   },
@@ -558,10 +558,10 @@
   ],
   "probes_total": 1,
   "valid": true,
-  "state": "missing",
+  "state": "implemented",
   "states": {
    "upstream": "implemented",
-   "master": "missing",
+   "master": "implemented",
    "#264": "missing",
    "#265": "missing",
    "#266": "missing",
@@ -577,7 +577,7 @@
    "#276": "missing"
   },
   "evidence_detail": {
-   "hits": 0,
+   "hits": 1,
    "alt": false,
    "tests": false
   },
@@ -1127,10 +1127,10 @@
   ],
   "probes_total": 1,
   "valid": true,
-  "state": "missing",
+  "state": "implemented",
   "states": {
    "upstream": "implemented",
-   "master": "missing",
+   "master": "implemented",
    "#264": "missing",
    "#265": "missing",
    "#266": "missing",
@@ -1146,7 +1146,7 @@
    "#276": "missing"
   },
   "evidence_detail": {
-   "hits": 0,
+   "hits": 1,
    "alt": false,
    "tests": false
   },
@@ -2319,10 +2319,10 @@
   "subjects": "subtitle.*(drag|pinch|reposition|resiz)",
   "probes_total": 1,
   "valid": true,
-  "state": "missing",
+  "state": "implemented",
   "states": {
    "upstream": "implemented",
-   "master": "missing",
+   "master": "implemented",
    "#264": "missing",
    "#265": "missing",
    "#266": "missing",
@@ -2338,7 +2338,7 @@
    "#276": "missing"
   },
   "evidence_detail": {
-   "hits": 0,
+   "hits": 1,
    "alt": false,
    "tests": false
   },
@@ -2635,10 +2635,10 @@
   ],
   "probes_total": 1,
   "valid": true,
-  "state": "needs-review",
+  "state": "implemented",
   "states": {
    "upstream": "implemented",
-   "master": "needs-review",
+   "master": "implemented",
    "#264": "needs-review",
    "#265": "needs-review",
    "#266": "needs-review",
@@ -2654,16 +2654,14 @@
    "#276": "implemented"
   },
   "evidence_detail": {
-   "hits": 0,
+   "hits": 1,
    "alt": false,
    "tests": false
   },
   "corroborated": false,
   "evidence_commits": [],
   "disposition": "",
-  "pr_cover": [
-   "#276"
-  ],
+  "pr_cover": [],
   "pr_own": []
  },
  {
@@ -2755,10 +2753,10 @@
   "gate": null,
   "probes_total": 1,
   "valid": true,
-  "state": "missing",
+  "state": "implemented",
   "states": {
    "upstream": "implemented",
-   "master": "missing",
+   "master": "implemented",
    "#264": "needs-review",
    "#265": "missing",
    "#266": "missing",
@@ -2774,7 +2772,7 @@
    "#276": "missing"
   },
   "evidence_detail": {
-   "hits": 0,
+   "hits": 1,
    "alt": false,
    "tests": false
   },
