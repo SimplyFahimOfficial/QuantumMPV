@@ -302,10 +302,11 @@ def entries(b: bytes) -> dict[str, str]:
     return {m.group(2): m.group(0) for m in ENTRY.finditer(b.decode(errors="replace"))}
 
 
-def merge_strings(cur: bytes, base: bytes, other: bytes) -> tuple[int, bytes, dict]:
-    """Key-level 3-way merge of an Android strings file. Never overwrites a value QuantumMPV changed.
+def merge_strings(cur: bytes, base: bytes, other: bytes, skip: str = "") -> tuple[int, bytes, dict]:
+    """Key-level 3-way merge of an Android strings file. Never overwrites a value QuantumMPV changed; keys matching `skip` stay out.
     Returns (conflicting keys, merged, stats)."""
     mc, bc, uc = entries(cur), entries(base), entries(other)
+    uc = {k: v for k, v in uc.items() if not (skip and re.search(skip, k))}
     text, add, upd, conf = cur.decode(errors="replace"), [], 0, 0
     for k, u in uc.items():
         m, b = mc.get(k), bc.get(k)
@@ -372,7 +373,7 @@ def analyze(c: dict, target_ref: str, only: set[str] | None = None, patches: boo
             n, m = merge3(tb, bb, ub, work) if text else (-1, b"")
             row["conflicts"], row["delta"] = max(n, 0), numstat(tb, ub, work) if text else 0
             if n != 0 and STRINGS_FILE.match(p) and text:
-                kept, m, st = merge_strings(tb, bb, ub)  # QuantumMPV's value wins where both sides changed a key
+                kept, m, st = merge_strings(tb, bb, ub, c.get("string_key_skip", ""))  # QuantumMPV's value wins where both sides changed a key
                 row["flags"] += f"keyed:+{st['added']}/~{st['updated']}/master-wins{kept};" + ("brand;" if st["brand"] else "")
                 n = 0
             if n == 0 and m == tb:
@@ -383,6 +384,12 @@ def analyze(c: dict, target_ref: str, only: set[str] | None = None, patches: boo
                 row["status"] = "binary" if not text else "conflict"
         elif cat == "added-in-both-differently":
             row["status"], row["delta"] = "conflict", numstat(tb, ub, work) if text else 0
+            if STRINGS_FILE.match(p) and text:  # a locale file QuantumMPV added itself (and rebranded): compare by key
+                kept, m, st = merge_strings(tb, b"", ub, c.get("string_key_skip", ""))
+                row["flags"] += f"keyed:+{st['added']}/master-wins{kept};"
+                row["status"], row["conflicts"] = ("done", 0) if m == tb else ("clean", 0)
+                if m != tb:
+                    merged[p] = m
         elif cat.startswith("upstream-deleted"):
             row["status"] = "delete-candidate" if cat.endswith("unchanged") else "keep-review"
         elif cat.startswith("quantummpv-deleted"):

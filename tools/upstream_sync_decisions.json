@@ -76,9 +76,11 @@
     "path": "^app/src/main/cpp/third_party/quickjs/(quickjs\\.c|cutils\\.h|quickjs\\.h|quickjs-opcode\\.h)$"
    },
    "decision": "keep",
-   "status": "proposed",
+   "status": "approved",
    "reason": "QuantumMPV's vendored QuickJS-NG is newer than v3.4.0's: it carries the stack-shuffling and class-static-initializer fixes (#48, #49) that v3.4.0 lacks, so importing upstream would revert them.",
-   "source": "docs/upstream-sync/REMAINING_PLAN.md#r1; git diff HEAD refs/upstream-tags/v3.4.0 -- app/src/main/cpp/third_party/quickjs"
+   "source": "docs/upstream-sync/REMAINING_PLAN.md#r1; git diff HEAD refs/upstream-tags/v3.4.0 -- app/src/main/cpp/third_party/quickjs",
+   "decided_by": "maintainer (SimplyFahimOfficial, session instruction)",
+   "date": "2026-12-23"
   },
   {
    "id": "D008",
@@ -87,7 +89,7 @@
    },
    "decision": "keep",
    "status": "proposed",
-   "reason": "v3.4.0 moves libpython.so into the sideload-only src/ytdlp/jniLibs; that needs the Play/sideload flavor decision and a provenance record (gate G1, F300-ytdlp-python). R1 changes no flavor, so master keeps its packaging.",
+   "reason": "v3.4.0 moves libpython.so into the sideload-only src/ytdlp/jniLibs; that needs the Play/sideload flavor decision and a provenance record (gate G1, F300-ytdlp-python). R1 changes no flavor, so master keeps its packaging. Interim retention only: gate G1 stays open until the flavor decision and the libpython provenance record exist.",
    "source": "docs/upstream-sync/REMAINING_PLAN.md#gated-no-pr-until-decided"
   },
   {
@@ -96,9 +98,31 @@
     "path": "^gradle\\.properties$"
    },
    "decision": "keep",
-   "status": "proposed",
+   "status": "approved",
    "reason": "master already sets kotlin.daemon.jvmargs=-Xmx4g, which covers v3.4.0's -Xmx4096m setting; the remaining hunk only adds -Xms512m and a code cache size.",
-   "source": "gradle.properties; refs/upstream-tags/v3.4.0:gradle.properties"
+   "source": "gradle.properties; refs/upstream-tags/v3.4.0:gradle.properties",
+   "decided_by": "maintainer (SimplyFahimOfficial, session instruction)",
+   "date": "2026-12-23"
+  },
+  {
+   "id": "D010",
+   "match": {
+    "path": "^app/src/main/res/values/themes\\.xml$"
+   },
+   "decision": "keep",
+   "status": "proposed",
+   "reason": "v3.4.0 drops the leak_canary_LeakCanary.Base style; master keeps leakcanary-android as a debug dependency and needs it.",
+   "source": "app/build.gradle.kts:331; refs/upstream-tags/v3.4.0:app/src/main/res/values/themes.xml"
+  },
+  {
+   "id": "D011",
+   "match": {
+    "path": "^app/src/main/res/drawable/ic_seerr_logo\\.xml$"
+   },
+   "decision": "keep",
+   "status": "proposed",
+   "reason": "QuantumMPV's Seerr logo is sized for MediaServersPreferencesScreen; upstream only wraps it in a 0.84 scale group. R2 keeps master's file.",
+   "source": "app/src/main/java/com/quantummpv/app/ui/preferences/MediaServersPreferencesScreen.kt:478"
   }
  ]
 }

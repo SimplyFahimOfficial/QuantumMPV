@@ -52,6 +52,7 @@ row = lambda **k: {"status": "conflict", "conflicts": 1, "delta": 10, "flags": "
 assert u.portability(row()) == "adapt-small" and u.portability(row(conflicts=9)) == "architectural"
 assert u.portability(row(status="new-file", flags="binary;")) == "binary-review"
 assert "decision" in u.PENDING  # unresolved decisions are pending work, not silently closed
+assert u.merge_strings(res(("a", "1")), res(), res(("a", "2"), ("app_icon_x", "1")), "^app_icon_")[1] == res(("a", "1")), "skipped keys stay out"
 assert u.expand_scopes("fix(x): thing (S01\u2013S03, S15)") == ["S01", "S02", "S03", "S15"] and u.expand_scopes("no scope here") == []
 
 # ---------------------------------------------------------------- group ids: exact, short, ambiguous, unknown
