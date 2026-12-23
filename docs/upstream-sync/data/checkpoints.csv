@@ -1,0 +1,164 @@
+checkpoint_id,scope_id,pr,owner_draft,tracker,tracker_kind,master,owner_draft_state,v340,status,named_in,evidence
+S01.1,S01,PR-01,263,WG-11-ytdlp-torrent-flavors,work-group,pending=47,,47 pending files,merged-recheck,#263 body;master,group WG-11-ytdlp-torrent-flavors: 47 pending files at v3.4.0; #263 touches 0
+S01.2,S01,PR-01,263,WG-11-ytdlp-torrent-flavors,work-group,pending=47,,47 pending files,merged-recheck,#263 body;master,group WG-11-ytdlp-torrent-flavors: 47 pending files at v3.4.0; #263 touches 0
+S01.3,S01,PR-01,263,WG-11-ytdlp-torrent-flavors,work-group,pending=47,,47 pending files,merged-recheck,#263 body;master,group WG-11-ytdlp-torrent-flavors: 47 pending files at v3.4.0; #263 touches 0
+S02.1,S02,PR-01,263,WG-11-ytdlp-torrent-flavors,work-group,pending=47,,47 pending files,merged-recheck,#263 body;master,group WG-11-ytdlp-torrent-flavors: 47 pending files at v3.4.0; #263 touches 0
+S02.2,S02,PR-01,263,WG-11-ytdlp-torrent-flavors,work-group,pending=47,,47 pending files,merged-recheck,#263 body;master,group WG-11-ytdlp-torrent-flavors: 47 pending files at v3.4.0; #263 touches 0
+S02.3,S02,PR-01,263,WG-11-ytdlp-torrent-flavors,work-group,pending=47,,47 pending files,merged-recheck,#263 body;master,group WG-11-ytdlp-torrent-flavors: 47 pending files at v3.4.0; #263 touches 0
+S03.1,S03,PR-01,263,WG-07-network-servers,work-group,pending=78,,78 pending files,merged-recheck,#263 body;master,group WG-07-network-servers: 78 pending files at v3.4.0; #263 touches 0
+S03.2,S03,PR-01,263,WG-07-network-servers,work-group,pending=78,,78 pending files,merged-recheck,#263 body;master,group WG-07-network-servers: 78 pending files at v3.4.0; #263 touches 0
+S03.3,S03,PR-01,263,WG-07-network-servers,work-group,pending=78,,78 pending files,merged-recheck,#263 body;master,group WG-07-network-servers: 78 pending files at v3.4.0; #263 touches 0
+S04.1,S04,PR-02,264,WG-07-network-servers,work-group,pending=78,,78 pending files,draft-named,#264 body,group WG-07-network-servers: 78 pending files at v3.4.0; #264 touches 4
+S04.2,S04,PR-02,264,WG-07-network-servers,work-group,pending=78,,78 pending files,draft-named,#264 body,group WG-07-network-servers: 78 pending files at v3.4.0; #264 touches 4
+S04.3,S04,PR-02,264,WG-07-network-servers,work-group,pending=78,,78 pending files,draft-named,#264 body,group WG-07-network-servers: 78 pending files at v3.4.0; #264 touches 4
+S05.1,S05,PR-02,264,WG-14-security-updates,work-group,pending=24,,24 pending files,draft-named,#264;#264 body,group WG-14-security-updates: 24 pending files at v3.4.0; #264 touches 6
+S05.2,S05,PR-02,264,WG-14-security-updates,work-group,pending=24,,24 pending files,draft-named,#264;#264 body,group WG-14-security-updates: 24 pending files at v3.4.0; #264 touches 6
+S05.3,S05,PR-02,264,F300-securefolder-settings-screen,feature,missing,needs-review,v3.0.0 probe-valid,draft-named,#264;#264 body,"feature F300-securefolder-settings-screen: master=missing, 264=needs-review"
+S06.1,S06,PR-02,264,WG-14-security-updates,work-group,pending=24,,24 pending files,draft-named,#264,group WG-14-security-updates: 24 pending files at v3.4.0; #264 touches 6
+S06.2,S06,PR-02,264,F302-update-persistent-downloads,feature,missing,partial,v3.0.2 probe-valid,feature-in-draft,#264,"feature F302-update-persistent-downloads: master=missing, 264=partial"
+S06.3,S06,PR-02,264,F302-update-persistent-downloads,feature,missing,partial,v3.0.2 probe-valid,feature-in-draft,#264,"feature F302-update-persistent-downloads: master=missing, 264=partial"
+S07.1,S07,PR-05,267,WG-06-library-thumbnails,work-group,pending=143,,143 pending files,draft-named,#267,group WG-06-library-thumbnails: 143 pending files at v3.4.0; #267 touches 6
+S07.2,S07,PR-05,267,WG-06-library-thumbnails,work-group,pending=143,,143 pending files,draft-named,#267,group WG-06-library-thumbnails: 143 pending files at v3.4.0; #267 touches 6
+S07.3,S07,PR-05,267,WG-06-library-thumbnails,work-group,pending=143,,143 pending files,draft-named,#267,group WG-06-library-thumbnails: 143 pending files at v3.4.0; #267 touches 6
+S08.1,S08,PR-05,267,WG-06-library-thumbnails,work-group,pending=143,,143 pending files,draft-touches,,group WG-06-library-thumbnails: 143 pending files at v3.4.0; #267 touches 6
+S08.2,S08,PR-05,267,WG-06-library-thumbnails,work-group,pending=143,,143 pending files,draft-touches,,group WG-06-library-thumbnails: 143 pending files at v3.4.0; #267 touches 6
+S08.3,S08,PR-05,267,WG-13-media-tools,work-group,pending=224,,224 pending files,draft-touches,,group WG-13-media-tools: 224 pending files at v3.4.0; #267 touches 1
+S09.1,S09,PR-03,265,WG-02-player-core,work-group,pending=186,,186 pending files,draft-named,#265;#265 body,group WG-02-player-core: 186 pending files at v3.4.0; #265 touches 3
+S09.2,S09,PR-03,265,WG-02-player-core,work-group,pending=186,,186 pending files,draft-named,#265;#265 body,group WG-02-player-core: 186 pending files at v3.4.0; #265 touches 3
+S09.3,S09,PR-03,265,WG-02-player-core,work-group,pending=186,,186 pending files,draft-named,#265;#265 body,group WG-02-player-core: 186 pending files at v3.4.0; #265 touches 3
+S10.1,S10,PR-06,268,WG-02-player-core,work-group,pending=186,,186 pending files,draft-named,#268,group WG-02-player-core: 186 pending files at v3.4.0; #268 touches 1
+S10.2,S10,PR-06,268,WG-03-player-controls-ui,work-group,pending=96,,96 pending files,draft-named,#268,group WG-03-player-controls-ui: 96 pending files at v3.4.0; #268 touches 1
+S11.1,S11,PR-06,268,WG-02-player-core,work-group,pending=186,,186 pending files,draft-touches,,group WG-02-player-core: 186 pending files at v3.4.0; #268 touches 1
+S11.2,S11,PR-06,268,WG-04-music-lyrics,work-group,pending=77,,77 pending files,open,,group WG-04-music-lyrics: 77 pending files at v3.4.0; #268 touches 0
+S11.3,S11,PR-06,268,WG-04-music-lyrics,work-group,pending=77,,77 pending files,open,,group WG-04-music-lyrics: 77 pending files at v3.4.0; #268 touches 0
+S12.1,S12,PR-03,265,F340-mpvlib-1.1.11.1,feature,missing,missing,v3.4.0 probe-valid,superseded-target,#265 body,"the plan pins mpvlib 1.1.9 (v3.3.0); the v3.4.0 target pins 1.1.11.1, delivered by R1; feature F340-mpvlib-1.1.11.1: master=missing, 265=missing"
+S12.2,S12,PR-03,265,F340-mpvlib-1.1.11.1,feature,missing,missing,v3.4.0 probe-valid,superseded-target,#265 body,"the plan pins mpvlib 1.1.9 (v3.3.0); the v3.4.0 target pins 1.1.11.1, delivered by R1; feature F340-mpvlib-1.1.11.1: master=missing, 265=missing"
+S12.3,S12,PR-03,265,F340-mpvlib-1.1.11.1,feature,missing,missing,v3.4.0 probe-valid,superseded-target,#265 body,"the plan pins mpvlib 1.1.9 (v3.3.0); the v3.4.0 target pins 1.1.11.1, delivered by R1; feature F340-mpvlib-1.1.11.1: master=missing, 265=missing"
+S13.1,S13,PR-07,269,F330-smb-sftp-stability,feature,missing,missing,v3.3.0 probe-valid,draft-named,#269,"feature F330-smb-sftp-stability: master=missing, 269=missing"
+S13.2,S13,PR-07,269,WG-07-network-servers,work-group,pending=78,,78 pending files,draft-named,#269,group WG-07-network-servers: 78 pending files at v3.4.0; #269 touches 2
+S13.3,S13,PR-07,269,WG-07-network-servers,work-group,pending=78,,78 pending files,draft-named,#269,group WG-07-network-servers: 78 pending files at v3.4.0; #269 touches 2
+S14.1,S14,PR-04,266,F330-visualizer-voice,feature,missing,implemented,v3.3.0 probe-valid,feature-in-draft,,"feature F330-visualizer-voice: master=missing, 266=implemented"
+S14.2,S14,PR-04,266,F330-visualizer-voice,feature,missing,implemented,v3.3.0 probe-valid,feature-in-draft,,"feature F330-visualizer-voice: master=missing, 266=implemented"
+S14.3,S14,PR-04,266,F330-visualizer-voice,feature,missing,implemented,v3.3.0 probe-valid,feature-in-draft,,"feature F330-visualizer-voice: master=missing, 266=implemented"
+S15.1,S15,PR-01,263,WG-07-network-servers,work-group,pending=78,,78 pending files,merged-recheck,#263 body;master,group WG-07-network-servers: 78 pending files at v3.4.0; #263 touches 0
+S15.2,S15,PR-01,263,WG-07-network-servers,work-group,pending=78,,78 pending files,merged-recheck,#263 body;master,group WG-07-network-servers: 78 pending files at v3.4.0; #263 touches 0
+S15.3,S15,PR-01,263,WG-07-network-servers,work-group,pending=78,,78 pending files,merged-recheck,#263 body;master,group WG-07-network-servers: 78 pending files at v3.4.0; #263 touches 0
+S16.1,S16,PR-04,266,WG-02-player-core,work-group,pending=186,,186 pending files,draft-named,#266,group WG-02-player-core: 186 pending files at v3.4.0; #266 touches 6
+S16.2,S16,PR-04,266,F311-motion-interpolation,feature,implemented,implemented,v3.1.1 probe-valid,feature-on-master,#266,"feature F311-motion-interpolation: master=implemented, 266=implemented"
+S16.3,S16,PR-04,266,F300-ambient-modes,feature,missing,missing,v3.0.0 probe-valid,draft-named,#266,"feature F300-ambient-modes: master=missing, 266=missing"
+S17.1,S17,PR-03,265,WG-02-player-core,work-group,pending=186,,186 pending files,draft-touches,,group WG-02-player-core: 186 pending files at v3.4.0; #265 touches 3
+S17.2,S17,PR-03,265,WG-02-player-core,work-group,pending=186,,186 pending files,draft-touches,,group WG-02-player-core: 186 pending files at v3.4.0; #265 touches 3
+S17.3,S17,PR-03,265,WG-02-player-core,work-group,pending=186,,186 pending files,draft-touches,,group WG-02-player-core: 186 pending files at v3.4.0; #265 touches 3
+S18.1,S18,PR-09,271,WG-03-player-controls-ui,work-group,pending=96,,96 pending files,draft-touches,,group WG-03-player-controls-ui: 96 pending files at v3.4.0; #271 touches 2
+S18.2,S18,PR-09,271,WG-03-player-controls-ui,work-group,pending=96,,96 pending files,draft-touches,,group WG-03-player-controls-ui: 96 pending files at v3.4.0; #271 touches 2
+S18.3,S18,PR-09,271,WG-03-player-controls-ui,work-group,pending=96,,96 pending files,draft-touches,,group WG-03-player-controls-ui: 96 pending files at v3.4.0; #271 touches 2
+S19.1,S19,PR-09,271,WG-03-player-controls-ui,work-group,pending=96,,96 pending files,draft-touches,,group WG-03-player-controls-ui: 96 pending files at v3.4.0; #271 touches 2
+S19.2,S19,PR-09,271,WG-03-player-controls-ui,work-group,pending=96,,96 pending files,draft-touches,,group WG-03-player-controls-ui: 96 pending files at v3.4.0; #271 touches 2
+S19.3,S19,PR-09,271,WG-03-player-controls-ui,work-group,pending=96,,96 pending files,draft-touches,,group WG-03-player-controls-ui: 96 pending files at v3.4.0; #271 touches 2
+S20.1,S20,PR-09,271,F311-live-player-settings,feature,implemented,implemented,v3.1.1 probe-valid,feature-on-master,,"feature F311-live-player-settings: master=implemented, 271=implemented"
+S20.2,S20,PR-09,271,F311-live-player-settings,feature,implemented,implemented,v3.1.1 probe-valid,feature-on-master,,"feature F311-live-player-settings: master=implemented, 271=implemented"
+S21.1,S21,PR-09,271,WG-03-player-controls-ui,work-group,pending=96,,96 pending files,draft-touches,,group WG-03-player-controls-ui: 96 pending files at v3.4.0; #271 touches 2
+S21.2,S21,PR-09,271,F300-subtitle-gestures,feature,missing,missing,v3.0.0 probe-valid,open,,"feature F300-subtitle-gestures: master=missing, 271=missing"
+S21.3,S21,PR-09,271,WG-03-player-controls-ui,work-group,pending=96,,96 pending files,draft-touches,,group WG-03-player-controls-ui: 96 pending files at v3.4.0; #271 touches 2
+S22.1,S22,PR-09,271,WG-13-media-tools,work-group,pending=224,,224 pending files,open,,group WG-13-media-tools: 224 pending files at v3.4.0; #271 touches 0
+S22.2,S22,PR-09,271,WG-13-media-tools,work-group,pending=224,,224 pending files,open,,group WG-13-media-tools: 224 pending files at v3.4.0; #271 touches 0
+S22.3,S22,PR-09,271,WG-13-media-tools,work-group,pending=224,,224 pending files,open,,group WG-13-media-tools: 224 pending files at v3.4.0; #271 touches 0
+S23.1,S23,PR-09,271,F300-snapshots,feature,missing,equivalent,v3.0.0 probe-valid,feature-in-draft,#271,"feature F300-snapshots: master=missing, 271=equivalent"
+S23.2,S23,PR-09,271,F300-snapshots,feature,missing,equivalent,v3.0.0 probe-valid,feature-in-draft,#271,"feature F300-snapshots: master=missing, 271=equivalent"
+S23.3,S23,PR-09,271,F300-snapshots,feature,missing,equivalent,v3.0.0 probe-valid,feature-in-draft,#271,"feature F300-snapshots: master=missing, 271=equivalent"
+S24.1,S24,PR-04,266,WG-02-player-core,work-group,pending=186,,186 pending files,draft-touches,,group WG-02-player-core: 186 pending files at v3.4.0; #266 touches 6
+S24.2,S24,PR-04,266,WG-02-player-core,work-group,pending=186,,186 pending files,draft-touches,,group WG-02-player-core: 186 pending files at v3.4.0; #266 touches 6
+S25.1,S25,PR-04,266,WG-02-player-core,work-group,pending=186,,186 pending files,draft-touches,,group WG-02-player-core: 186 pending files at v3.4.0; #266 touches 6
+S25.2,S25,PR-04,266,WG-02-player-core,work-group,pending=186,,186 pending files,draft-touches,,group WG-02-player-core: 186 pending files at v3.4.0; #266 touches 6
+S26.1,S26,PR-06,268,WG-04-music-lyrics,work-group,pending=77,,77 pending files,open,,group WG-04-music-lyrics: 77 pending files at v3.4.0; #268 touches 0
+S26.2,S26,PR-06,268,WG-04-music-lyrics,work-group,pending=77,,77 pending files,open,,group WG-04-music-lyrics: 77 pending files at v3.4.0; #268 touches 0
+S26.3,S26,PR-06,268,F320-sleep-timer-end-of-song,feature,partial,partial,v3.2.0 probe-valid,open,,"feature F320-sleep-timer-end-of-song: master=partial, 268=partial"
+S27.1,S27,PR-06,268,WG-02-player-core,work-group,pending=186,,186 pending files,draft-touches,,group WG-02-player-core: 186 pending files at v3.4.0; #268 touches 1
+S27.2,S27,PR-06,268,WG-02-player-core,work-group,pending=186,,186 pending files,draft-touches,,group WG-02-player-core: 186 pending files at v3.4.0; #268 touches 1
+S28.1,S28,PR-08,270,WG-04-music-lyrics,work-group,pending=77,,77 pending files,draft-named,#270,group WG-04-music-lyrics: 77 pending files at v3.4.0; #270 touches 1
+S28.2,S28,PR-08,270,WG-04-music-lyrics,work-group,pending=77,,77 pending files,draft-named,#270,group WG-04-music-lyrics: 77 pending files at v3.4.0; #270 touches 1
+S28.3,S28,PR-08,270,F340-lyrics-ttml-gaps,feature,partial,partial,v3.4.0 probe-valid,draft-named,#270,"feature F340-lyrics-ttml-gaps: master=partial, 270=partial"
+S29.1,S29,PR-08,270,F311-lyrics-editor-floating,feature,implemented,implemented,v3.1.1 probe-valid,feature-on-master,,"feature F311-lyrics-editor-floating: master=implemented, 270=implemented"
+S29.2,S29,PR-08,270,F311-lyrics-editor-floating,feature,implemented,implemented,v3.1.1 probe-valid,feature-on-master,,"feature F311-lyrics-editor-floating: master=implemented, 270=implemented"
+S30.1,S30,PR-08,270,WG-04-music-lyrics,work-group,pending=77,,77 pending files,draft-touches,,group WG-04-music-lyrics: 77 pending files at v3.4.0; #270 touches 1
+S30.2,S30,PR-08,270,WG-04-music-lyrics,work-group,pending=77,,77 pending files,draft-touches,,group WG-04-music-lyrics: 77 pending files at v3.4.0; #270 touches 1
+S30.3,S30,PR-08,270,WG-04-music-lyrics,work-group,pending=77,,77 pending files,draft-touches,,group WG-04-music-lyrics: 77 pending files at v3.4.0; #270 touches 1
+S31.1,S31,PR-05,267,F320-watched-threshold,feature,implemented,implemented,v3.2.0 probe-valid,feature-on-master,,"feature F320-watched-threshold: master=implemented, 267=implemented"
+S31.2,S31,PR-05,267,WG-06-library-thumbnails,work-group,pending=143,,143 pending files,draft-touches,,group WG-06-library-thumbnails: 143 pending files at v3.4.0; #267 touches 6
+S31.3,S31,PR-05,267,WG-06-library-thumbnails,work-group,pending=143,,143 pending files,draft-touches,,group WG-06-library-thumbnails: 143 pending files at v3.4.0; #267 touches 6
+S32.1,S32,PR-05,267,WG-06-library-thumbnails,work-group,pending=143,,143 pending files,draft-touches,,group WG-06-library-thumbnails: 143 pending files at v3.4.0; #267 touches 6
+S32.2,S32,PR-05,267,WG-06-library-thumbnails,work-group,pending=143,,143 pending files,draft-touches,,group WG-06-library-thumbnails: 143 pending files at v3.4.0; #267 touches 6
+S32.3,S32,PR-05,267,WG-06-library-thumbnails,work-group,pending=143,,143 pending files,draft-touches,,group WG-06-library-thumbnails: 143 pending files at v3.4.0; #267 touches 6
+S33.1,S33,PR-05,267,WG-06-library-thumbnails,work-group,pending=143,,143 pending files,draft-touches,,group WG-06-library-thumbnails: 143 pending files at v3.4.0; #267 touches 6
+S33.2,S33,PR-05,267,WG-06-library-thumbnails,work-group,pending=143,,143 pending files,draft-touches,,group WG-06-library-thumbnails: 143 pending files at v3.4.0; #267 touches 6
+S33.3,S33,PR-05,267,WG-06-library-thumbnails,work-group,pending=143,,143 pending files,draft-touches,,group WG-06-library-thumbnails: 143 pending files at v3.4.0; #267 touches 6
+S34.1,S34,PR-05,267,WG-06-library-thumbnails,work-group,pending=143,,143 pending files,draft-touches,,group WG-06-library-thumbnails: 143 pending files at v3.4.0; #267 touches 6
+S34.2,S34,PR-05,267,F340-thumbnail-throttle,feature,missing,missing,v3.4.0 probe-valid,open,,"feature F340-thumbnail-throttle: master=missing, 267=missing"
+S34.3,S34,PR-05,267,WG-06-library-thumbnails,work-group,pending=143,,143 pending files,draft-touches,,group WG-06-library-thumbnails: 143 pending files at v3.4.0; #267 touches 6
+S35.1,S35,PR-10,272,WG-13-media-tools,work-group,pending=224,,224 pending files,open,,group WG-13-media-tools: 224 pending files at v3.4.0; #272 touches 0
+S35.2,S35,PR-10,272,WG-13-media-tools,work-group,pending=224,,224 pending files,open,,group WG-13-media-tools: 224 pending files at v3.4.0; #272 touches 0
+S36.1,S36,PR-10,272,F311-format-badges-mediainfo,feature,implemented,implemented,v3.1.1 probe-valid,feature-on-master,,"feature F311-format-badges-mediainfo: master=implemented, 272=implemented"
+S36.2,S36,PR-10,272,F311-format-badges-mediainfo,feature,implemented,implemented,v3.1.1 probe-valid,feature-on-master,,"feature F311-format-badges-mediainfo: master=implemented, 272=implemented"
+S37.1,S37,PR-07,269,WG-07-network-servers,work-group,pending=78,,78 pending files,draft-named,#269,group WG-07-network-servers: 78 pending files at v3.4.0; #269 touches 2
+S37.2,S37,PR-07,269,WG-07-network-servers,work-group,pending=78,,78 pending files,draft-named,#269,group WG-07-network-servers: 78 pending files at v3.4.0; #269 touches 2
+S37.3,S37,PR-07,269,WG-07-network-servers,work-group,pending=78,,78 pending files,draft-named,#269,group WG-07-network-servers: 78 pending files at v3.4.0; #269 touches 2
+S38.1,S38,PR-07,269,F320-nearby-servers,feature,implemented,implemented,v3.2.0 probe-valid,feature-on-master,,"feature F320-nearby-servers: master=implemented, 269=implemented"
+S38.2,S38,PR-07,269,F320-nearby-servers,feature,implemented,implemented,v3.2.0 probe-valid,feature-on-master,,"feature F320-nearby-servers: master=implemented, 269=implemented"
+S39.1,S39,PR-07,269,WG-07-network-servers,work-group,pending=78,,78 pending files,draft-touches,,group WG-07-network-servers: 78 pending files at v3.4.0; #269 touches 2
+S39.2,S39,PR-07,269,F330-smb-sftp-stability,feature,missing,missing,v3.3.0 probe-valid,open,,"feature F330-smb-sftp-stability: master=missing, 269=missing"
+S40.1,S40,PR-07,269,F330-ftp-listing,feature,equivalent,equivalent,v3.3.0 probe-valid,feature-on-master,,"feature F330-ftp-listing: master=equivalent, 269=equivalent"
+S40.2,S40,PR-07,269,F330-ftp-listing,feature,equivalent,equivalent,v3.3.0 probe-valid,feature-on-master,,"feature F330-ftp-listing: master=equivalent, 269=equivalent"
+S41.1,S41,PR-07,269,WG-07-network-servers,work-group,pending=78,,78 pending files,draft-touches,,group WG-07-network-servers: 78 pending files at v3.4.0; #269 touches 2
+S41.2,S41,PR-07,269,WG-07-network-servers,work-group,pending=78,,78 pending files,draft-touches,,group WG-07-network-servers: 78 pending files at v3.4.0; #269 touches 2
+S42.1,S42,PR-10,272,WG-12-tv-remote,work-group,pending=14,,14 pending files,draft-named,#272,group WG-12-tv-remote: 14 pending files at v3.4.0; #272 touches 0
+S42.2,S42,PR-10,272,WG-12-tv-remote,work-group,pending=14,,14 pending files,draft-named,#272,group WG-12-tv-remote: 14 pending files at v3.4.0; #272 touches 0
+S43.1,S43,PR-10,272,F311-tv-file-picker,feature,missing,missing,v3.1.1 probe-valid,gated,,"feature F311-tv-file-picker: master=missing, 272=missing"
+S43.2,S43,PR-10,272,F311-tv-file-picker,feature,missing,missing,v3.1.1 probe-valid,gated,,"feature F311-tv-file-picker: master=missing, 272=missing"
+S44.1,S44,PR-11,,F300-remote-pairing,feature,missing,,v3.0.2 probe-valid,no-draft,,feature F300-remote-pairing: master=missing
+S44.2,S44,PR-11,,F300-remote-pairing,feature,missing,,v3.0.2 probe-valid,no-draft,,feature F300-remote-pairing: master=missing
+S44.3,S44,PR-11,,F300-remote-pairing,feature,missing,,v3.0.2 probe-valid,no-draft,,feature F300-remote-pairing: master=missing
+S45.1,S45,PR-08,270,WG-07-network-servers,work-group,pending=78,,78 pending files,open,,group WG-07-network-servers: 78 pending files at v3.4.0; #270 touches 0
+S45.2,S45,PR-08,270,F340-jellyfin-downloads-watched,feature,partial,partial,v3.4.0 probe-valid,open,,"feature F340-jellyfin-downloads-watched: master=partial, 270=partial"
+S45.3,S45,PR-08,270,WG-07-network-servers,work-group,pending=78,,78 pending files,open,,group WG-07-network-servers: 78 pending files at v3.4.0; #270 touches 0
+S46.1,S46,PR-08,270,WG-04-music-lyrics,work-group,pending=77,,77 pending files,draft-touches,,group WG-04-music-lyrics: 77 pending files at v3.4.0; #270 touches 1
+S46.2,S46,PR-08,270,WG-04-music-lyrics,work-group,pending=77,,77 pending files,draft-touches,,group WG-04-music-lyrics: 77 pending files at v3.4.0; #270 touches 1
+S47.1,S47,PR-12,273,WG-11-ytdlp-torrent-flavors,work-group,pending=47,,47 pending files,draft-touches,,group WG-11-ytdlp-torrent-flavors: 47 pending files at v3.4.0; #273 touches 1
+S47.2,S47,PR-12,273,WG-11-ytdlp-torrent-flavors,work-group,pending=47,,47 pending files,draft-touches,,group WG-11-ytdlp-torrent-flavors: 47 pending files at v3.4.0; #273 touches 1
+S47.3,S47,PR-12,273,WG-11-ytdlp-torrent-flavors,work-group,pending=47,,47 pending files,draft-touches,,group WG-11-ytdlp-torrent-flavors: 47 pending files at v3.4.0; #273 touches 1
+S48.1,S48,PR-12,273,F311-torrent-downloads,feature,implemented,implemented,v3.1.1 probe-valid,feature-on-master,#273,"feature F311-torrent-downloads: master=implemented, 273=implemented"
+S48.2,S48,PR-12,273,F311-torrent-downloads,feature,implemented,implemented,v3.1.1 probe-valid,feature-on-master,#273,"feature F311-torrent-downloads: master=implemented, 273=implemented"
+S48.3,S48,PR-12,273,F311-torrent-downloads,feature,implemented,implemented,v3.1.1 probe-valid,feature-on-master,#273,"feature F311-torrent-downloads: master=implemented, 273=implemented"
+S49.1,S49,PR-13,274,WG-10-theme-ui-kit,work-group,pending=72,,72 pending files,draft-touches,,group WG-10-theme-ui-kit: 72 pending files at v3.4.0; #274 touches 1
+S49.2,S49,PR-13,274,F330-predictive-back-styles,feature,needs-review,needs-review,v3.3.0 probe-valid,open,,"feature F330-predictive-back-styles: master=needs-review, 274=needs-review"
+S49.3,S49,PR-13,274,WG-10-theme-ui-kit,work-group,pending=72,,72 pending files,draft-touches,,group WG-10-theme-ui-kit: 72 pending files at v3.4.0; #274 touches 1
+S50.1,S50,PR-13,274,WG-10-theme-ui-kit,work-group,pending=72,,72 pending files,draft-touches,,group WG-10-theme-ui-kit: 72 pending files at v3.4.0; #274 touches 1
+S50.2,S50,PR-13,274,F300-animated-backgrounds,feature,missing,missing,v3.0.0 probe-valid,open,,"feature F300-animated-backgrounds: master=missing, 274=missing, D005 exclude (proposed)"
+S50.3,S50,PR-13,274,WG-10-theme-ui-kit,work-group,pending=72,,72 pending files,draft-touches,,group WG-10-theme-ui-kit: 72 pending files at v3.4.0; #274 touches 1
+S51.1,S51,PR-13,274,F300-icon-builder,feature,needs-review,needs-review,v3.0.0 probe-valid,decided-conditional,,"D003 excludes mpvRx icon variants; Q-branded aliases are allowed only with QuantumMPV artwork; feature F300-icon-builder: master=needs-review, 274=needs-review, D003 exclude (approved)"
+S51.2,S51,PR-13,274,WG-10-theme-ui-kit,work-group,pending=72,,72 pending files,draft-touches,,group WG-10-theme-ui-kit: 72 pending files at v3.4.0; #274 touches 1
+S52.1,S52,PR-13,274,WG-10-theme-ui-kit,work-group,pending=72,,72 pending files,draft-touches,,group WG-10-theme-ui-kit: 72 pending files at v3.4.0; #274 touches 1
+S52.2,S52,PR-13,274,WG-10-theme-ui-kit,work-group,pending=72,,72 pending files,draft-touches,,group WG-10-theme-ui-kit: 72 pending files at v3.4.0; #274 touches 1
+S52.3,S52,PR-13,274,WG-10-theme-ui-kit,work-group,pending=72,,72 pending files,draft-touches,,group WG-10-theme-ui-kit: 72 pending files at v3.4.0; #274 touches 1
+S53.1,S53,PR-14,275,WG-02-player-core,work-group,pending=186,,186 pending files,draft-touches,,group WG-02-player-core: 186 pending files at v3.4.0; #275 touches 3
+S53.2,S53,PR-14,275,WG-02-player-core,work-group,pending=186,,186 pending files,draft-touches,,group WG-02-player-core: 186 pending files at v3.4.0; #275 touches 3
+S54.1,S54,PR-14,275,F302-settings-restore-guard,feature,missing,equivalent,v3.0.2 probe-valid,feature-in-draft,,"feature F302-settings-restore-guard: master=missing, 275=equivalent"
+S54.2,S54,PR-14,275,F302-settings-restore-guard,feature,missing,equivalent,v3.0.2 probe-valid,feature-in-draft,,"feature F302-settings-restore-guard: master=missing, 275=equivalent"
+S55.1,S55,PR-14,275,WG-13-media-tools,work-group,pending=224,,224 pending files,draft-named,#275,group WG-13-media-tools: 224 pending files at v3.4.0; #275 touches 0
+S55.2,S55,PR-14,275,F340-screenshot-sdr-editor-crashes,feature,missing,missing,v3.4.0 probe-valid,draft-named,#275,"feature F340-screenshot-sdr-editor-crashes: master=missing, 275=missing"
+S56.1,S56,PR-14,275,F302-crash-monitor,feature,missing,missing,v3.0.2 probe-valid,open,,"feature F302-crash-monitor: master=missing, 275=missing"
+S56.2,S56,PR-14,275,F300-debug-logs-share-save,feature,missing,missing,v3.0.0 probe-valid,open,,"feature F300-debug-logs-share-save: master=missing, 275=missing"
+S57.1,S57,PR-15,276,WG-17-build-deps,work-group,pending=9,,9 pending files,draft-touches,,group WG-17-build-deps: 9 pending files at v3.4.0; #276 touches 1
+S57.2,S57,PR-15,276,F311-flavors-sideload-play,feature,implemented,implemented,v3.1.1 probe-valid,gated,,"feature F311-flavors-sideload-play: master=implemented, 276=implemented"
+S57.3,S57,PR-15,276,WG-17-build-deps,work-group,pending=9,,9 pending files,draft-touches,,group WG-17-build-deps: 9 pending files at v3.4.0; #276 touches 1
+S58.1,S58,PR-15,276,F300-profile-hub,feature,implemented,implemented,v3.0.0 probe-valid,feature-on-master,,"feature F300-profile-hub: master=implemented, 276=implemented"
+S58.2,S58,PR-15,276,WG-16-resources-i18n,work-group,pending=92,,92 pending files,open,,group WG-16-resources-i18n: 92 pending files at v3.4.0; #276 touches 0
+S59.1,S59,PR-15,276,F34x-skipdb,feature,needs-review,implemented,v3.4.0 probe-valid,feature-in-draft,,"feature F34x-skipdb: master=needs-review, 276=implemented"
+S59.2,S59,PR-15,276,F34x-skipdb,feature,needs-review,implemented,v3.4.0 probe-valid,feature-in-draft,,"feature F34x-skipdb: master=needs-review, 276=implemented"
+S60.1,S60,PR-15,276,WG-10-theme-ui-kit,work-group,pending=72,,72 pending files,draft-touches,,group WG-10-theme-ui-kit: 72 pending files at v3.4.0; #276 touches 1
+S60.2,S60,PR-15,276,WG-10-theme-ui-kit,work-group,pending=72,,72 pending files,draft-touches,,group WG-10-theme-ui-kit: 72 pending files at v3.4.0; #276 touches 1
+S60.3,S60,PR-15,276,WG-10-theme-ui-kit,work-group,pending=72,,72 pending files,draft-touches,,group WG-10-theme-ui-kit: 72 pending files at v3.4.0; #276 touches 1
+S61.1,S61,PR-03,265,WG-02-player-core,work-group,pending=186,,186 pending files,draft-named,#265 body,group WG-02-player-core: 186 pending files at v3.4.0; #265 touches 3
+S61.2,S61,PR-03,265,WG-02-player-core,work-group,pending=186,,186 pending files,draft-named,#265 body,group WG-02-player-core: 186 pending files at v3.4.0; #265 touches 3
+S61.3,S61,PR-03,265,WG-02-player-core,work-group,pending=186,,186 pending files,draft-named,#265 body,group WG-02-player-core: 186 pending files at v3.4.0; #265 touches 3
+S62.1,S62,PR-15,276,WG-15-ai-misc,work-group,pending=52,,52 pending files,draft-touches,,group WG-15-ai-misc: 52 pending files at v3.4.0; #276 touches 1
+S62.2,S62,PR-15,276,WG-15-ai-misc,work-group,pending=52,,52 pending files,draft-touches,,group WG-15-ai-misc: 52 pending files at v3.4.0; #276 touches 1

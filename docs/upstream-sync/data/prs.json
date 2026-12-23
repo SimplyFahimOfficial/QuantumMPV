@@ -1,0 +1,1956 @@
+{
+ "264": {
+  "touched": 27,
+  "stale-base": 1,
+  "closes": 0,
+  "closer": 4,
+  "farther": 9,
+  "no-upstream-counterpart": 13,
+  "groups": {
+   "WG-17-build-deps": 1,
+   "WG-07-network-servers": 4,
+   "WG-14-security-updates": 6,
+   "WG-09-settings-prefs": 2,
+   "WG-16-resources-i18n": 1
+  },
+  "touched_files": [
+   "app/src/main/AndroidManifest.xml",
+   "app/src/main/java/com/quantummpv/app/domain/syncplay/SyncplayClient.kt",
+   "app/src/main/java/com/quantummpv/app/domain/syncplay/SyncplayEndpoint.kt",
+   "app/src/main/java/com/quantummpv/app/domain/syncplay/SyncplayManager.kt",
+   "app/src/main/java/com/quantummpv/app/domain/update/UpdateDownloadStore.kt",
+   "app/src/main/java/com/quantummpv/app/domain/update/UpdateInstallPolicy.kt",
+   "app/src/main/java/com/quantummpv/app/domain/update/UpdateManager.kt",
+   "app/src/main/java/com/quantummpv/app/domain/update/UpdatePreflight.kt",
+   "app/src/main/java/com/quantummpv/app/domain/update/UpdateWorker.kt",
+   "app/src/main/java/com/quantummpv/app/preferences/SecureFolderPreferences.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/networkstreaming/SyncplayPanel.kt",
+   "app/src/main/java/com/quantummpv/app/ui/preferences/AboutScreen.kt",
+   "app/src/main/java/com/quantummpv/app/ui/securefolder/SecureFolderAccountDialogs.kt",
+   "app/src/main/java/com/quantummpv/app/ui/securefolder/SecureFolderGateScreen.kt",
+   "app/src/main/java/com/quantummpv/app/ui/securefolder/SecureFolderResetProof.kt",
+   "app/src/main/java/com/quantummpv/app/ui/securefolder/SecureFolderScreen.kt",
+   "app/src/main/java/com/quantummpv/app/ui/securefolder/SecureFolderViewModel.kt",
+   "app/src/main/java/com/quantummpv/app/ui/update/UpdateViewModel.kt",
+   "app/src/main/res/values/strings.xml",
+   "app/src/test/java/com/quantummpv/app/domain/syncplay/SyncplayClientTest.kt",
+   "app/src/test/java/com/quantummpv/app/domain/syncplay/SyncplayEndpointTest.kt",
+   "app/src/test/java/com/quantummpv/app/domain/syncplay/SyncplayManagerTest.kt",
+   "app/src/test/java/com/quantummpv/app/domain/update/UpdateInstallActivityTest.kt",
+   "app/src/test/java/com/quantummpv/app/domain/update/UpdateIntegrityTest.kt",
+   "app/src/test/java/com/quantummpv/app/domain/update/UpdateManagerCachedApkTest.kt",
+   "app/src/test/java/com/quantummpv/app/preferences/SecureFolderPreferencesTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/securefolder/SingleUseTokenTest.kt"
+  ],
+  "db_files": [],
+  "migrations": [],
+  "files": [
+   {
+    "path": "app/src/main/AndroidManifest.xml",
+    "group": "WG-17-build-deps",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 1570,
+    "delta_pr": 1584,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/domain/syncplay/SyncplayClient.kt",
+    "group": "WG-07-network-servers",
+    "master": "clean",
+    "pr": "conflict",
+    "delta_master": 215,
+    "delta_pr": 22,
+    "kind": "closer"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/domain/syncplay/SyncplayEndpoint.kt",
+    "group": "WG-07-network-servers",
+    "master": "new-file",
+    "pr": "conflict",
+    "delta_master": 88,
+    "delta_pr": 1,
+    "kind": "closer"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/domain/syncplay/SyncplayManager.kt",
+    "group": "WG-07-network-servers",
+    "master": "clean",
+    "pr": "conflict",
+    "delta_master": 133,
+    "delta_pr": 30,
+    "kind": "closer"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/domain/update/UpdateManager.kt",
+    "group": "WG-14-security-updates",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 509,
+    "delta_pr": 540,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/preferences/SecureFolderPreferences.kt",
+    "group": "WG-09-settings-prefs",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 239,
+    "delta_pr": 269,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/browser/networkstreaming/SyncplayPanel.kt",
+    "group": "WG-07-network-servers",
+    "master": "clean",
+    "pr": "conflict",
+    "delta_master": 96,
+    "delta_pr": 80,
+    "kind": "closer"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/preferences/AboutScreen.kt",
+    "group": "WG-09-settings-prefs",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 837,
+    "delta_pr": 879,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/securefolder/SecureFolderAccountDialogs.kt",
+    "group": "WG-14-security-updates",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 269,
+    "delta_pr": 344,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/securefolder/SecureFolderGateScreen.kt",
+    "group": "WG-14-security-updates",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 702,
+    "delta_pr": 717,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/securefolder/SecureFolderScreen.kt",
+    "group": "WG-14-security-updates",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 217,
+    "delta_pr": 369,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/securefolder/SecureFolderViewModel.kt",
+    "group": "WG-14-security-updates",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 143,
+    "delta_pr": 236,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/update/UpdateViewModel.kt",
+    "group": "WG-14-security-updates",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 408,
+    "delta_pr": 474,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/res/values/strings.xml",
+    "group": "WG-16-resources-i18n",
+    "master": "clean",
+    "pr": "clean",
+    "delta_master": 2681,
+    "delta_pr": 2691,
+    "kind": "stale-base"
+   }
+  ],
+  "commits": 5,
+  "room_version": 27,
+  "title": "PR-02 implementation (work in progress)",
+  "draft": true,
+  "mergeable_state": "behind",
+  "head": "8d21633d",
+  "commits_shared_with_other_prs": 0,
+  "unique_commits": 5,
+  "file_subset_of": []
+ },
+ "265": {
+  "touched": 25,
+  "stale-base": 1,
+  "closes": 0,
+  "closer": 6,
+  "farther": 3,
+  "no-upstream-counterpart": 14,
+  "groups": {
+   "WG-17-build-deps": 1,
+   "WG-09-settings-prefs": 1,
+   "WG-10-theme-ui-kit": 1,
+   "WG-06-library-thumbnails": 3,
+   "WG-07-network-servers": 1,
+   "WG-02-player-core": 3,
+   "WG-03-player-controls-ui": 1
+  },
+  "touched_files": [
+   "NATIVE_ARTIFACT_AUDIT.md",
+   "app/src/main/AndroidManifest.xml",
+   "app/src/main/assets/native-build-metadata.properties",
+   "app/src/main/java/com/quantummpv/app/preferences/PlayerPreferences.kt",
+   "app/src/main/java/com/quantummpv/app/presentation/components/PlayerSheet.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/filesystem/FileSystemBrowserScreen.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/medialibrary/MediaLibraryContent.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/networkstreaming/NetworkBrowserViewModel.kt",
+   "app/src/main/java/com/quantummpv/app/ui/downloads/DownloadsScreen.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlaybackEventQueue.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlaybackResumePolicy.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlaybackSession.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlayerActivity.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlayerOrientationPolicy.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/controls/components/sheets/SubtitleTracksSheet.kt",
+   "app/src/test/java/com/quantummpv/app/preferences/PreferenceDefaultsGenerationTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/PlaybackResumePolicyTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/PlayerLifecyclePolicyTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/PlayerOrientationPolicyTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/ScreenUnlockPlaybackControllerTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/SurfaceSwitchTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/TvPlayerRemotePolicyTest.kt",
+   "native-artifacts.json",
+   "native-artifacts.properties",
+   "tools/test_native_artifacts.py"
+  ],
+  "db_files": [],
+  "migrations": [],
+  "files": [
+   {
+    "path": "app/src/main/AndroidManifest.xml",
+    "group": "WG-17-build-deps",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 1570,
+    "delta_pr": 1568,
+    "kind": "closer"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/preferences/PlayerPreferences.kt",
+    "group": "WG-09-settings-prefs",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 380,
+    "delta_pr": 376,
+    "kind": "closer"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/presentation/components/PlayerSheet.kt",
+    "group": "WG-10-theme-ui-kit",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 733,
+    "delta_pr": 729,
+    "kind": "closer"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/browser/filesystem/FileSystemBrowserScreen.kt",
+    "group": "WG-06-library-thumbnails",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 1527,
+    "delta_pr": 1527,
+    "kind": "same"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/browser/medialibrary/MediaLibraryContent.kt",
+    "group": "WG-06-library-thumbnails",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 859,
+    "delta_pr": 856,
+    "kind": "closer"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/browser/networkstreaming/NetworkBrowserViewModel.kt",
+    "group": "WG-07-network-servers",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 190,
+    "delta_pr": 188,
+    "kind": "closer"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/downloads/DownloadsScreen.kt",
+    "group": "WG-06-library-thumbnails",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 1259,
+    "delta_pr": 1263,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/PlaybackSession.kt",
+    "group": "WG-02-player-core",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 3832,
+    "delta_pr": 3834,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/PlayerActivity.kt",
+    "group": "WG-02-player-core",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 6467,
+    "delta_pr": 6396,
+    "kind": "stale-base"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/PlayerOrientationPolicy.kt",
+    "group": "WG-02-player-core",
+    "master": "new-file",
+    "pr": "conflict",
+    "delta_master": 105,
+    "delta_pr": 111,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/controls/components/sheets/SubtitleTracksSheet.kt",
+    "group": "WG-03-player-controls-ui",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 717,
+    "delta_pr": 711,
+    "kind": "closer"
+   }
+  ],
+  "commits": 7,
+  "room_version": 27,
+  "title": "PR-03 implementation (work in progress)",
+  "draft": true,
+  "mergeable_state": "behind",
+  "head": "dd923764",
+  "commits_shared_with_other_prs": 5,
+  "unique_commits": 2,
+  "file_subset_of": []
+ },
+ "266": {
+  "touched": 28,
+  "stale-base": 1,
+  "closes": 0,
+  "closer": 0,
+  "farther": 15,
+  "no-upstream-counterpart": 12,
+  "groups": {
+   "WG-09-settings-prefs": 3,
+   "WG-02-player-core": 6,
+   "WG-03-player-controls-ui": 1,
+   "WG-05-visualizer": 6
+  },
+  "touched_files": [
+   "app/src/main/java/com/quantummpv/app/preferences/MpvConfigOverride.kt",
+   "app/src/main/java/com/quantummpv/app/preferences/PlayerPreferences.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/ExternalDisplayManager.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/MPVView.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/NativeInitCallBuffer.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlaybackSession.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlayerActivity.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlayerViewModel.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PostProcessingCodec.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/StatisticsDiagnostics.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/controls/AudioPlayerControls.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/visualizer/AudioFeatures.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/visualizer/AudioSpectrumAnalyzer.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/visualizer/BlobRenderer.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/visualizer/BlobVisualizerView.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/visualizer/FongMiPcmCapture.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/visualizer/GalaxyRenderer.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/visualizer/GalaxyVisualizerView.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/visualizer/PcmSpectrum.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/visualizer/VisualizerTrackball.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/visualizer/VoiceAnalyzer.kt",
+   "app/src/main/java/com/quantummpv/app/ui/preferences/PlayerPreferencesScreen.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/FxAmbientShaderBuilderTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/NativeInitCallBufferTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/StatisticsDiagnosticsTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/visualizer/VisualizerInteractionTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/visualizer/VisualizerTrackballTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/visualizer/VoiceAnalyzerTest.kt"
+  ],
+  "db_files": [],
+  "migrations": [],
+  "files": [
+   {
+    "path": "app/src/main/java/com/quantummpv/app/preferences/MpvConfigOverride.kt",
+    "group": "WG-09-settings-prefs",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 110,
+    "delta_pr": 112,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/preferences/PlayerPreferences.kt",
+    "group": "WG-09-settings-prefs",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 380,
+    "delta_pr": 381,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/ExternalDisplayManager.kt",
+    "group": "WG-02-player-core",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 9,
+    "delta_pr": 11,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/MPVView.kt",
+    "group": "WG-02-player-core",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 1327,
+    "delta_pr": 1328,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/PlaybackSession.kt",
+    "group": "WG-02-player-core",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 3832,
+    "delta_pr": 3912,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/PlayerActivity.kt",
+    "group": "WG-02-player-core",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 6467,
+    "delta_pr": 6447,
+    "kind": "stale-base"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/PlayerViewModel.kt",
+    "group": "WG-02-player-core",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 6695,
+    "delta_pr": 6716,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/StatisticsDiagnostics.kt",
+    "group": "WG-02-player-core",
+    "master": "new-file",
+    "pr": "conflict",
+    "delta_master": 329,
+    "delta_pr": 371,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/controls/AudioPlayerControls.kt",
+    "group": "WG-03-player-controls-ui",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 5371,
+    "delta_pr": 5397,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/visualizer/AudioFeatures.kt",
+    "group": "WG-05-visualizer",
+    "master": "clean",
+    "pr": "clean",
+    "delta_master": 19,
+    "delta_pr": 29,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/visualizer/AudioSpectrumAnalyzer.kt",
+    "group": "WG-05-visualizer",
+    "master": "clean",
+    "pr": "conflict",
+    "delta_master": 169,
+    "delta_pr": 214,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/visualizer/BlobRenderer.kt",
+    "group": "WG-05-visualizer",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 167,
+    "delta_pr": 187,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/visualizer/BlobVisualizerView.kt",
+    "group": "WG-05-visualizer",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 78,
+    "delta_pr": 114,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/visualizer/GalaxyRenderer.kt",
+    "group": "WG-05-visualizer",
+    "master": "clean",
+    "pr": "conflict",
+    "delta_master": 66,
+    "delta_pr": 86,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/visualizer/GalaxyVisualizerView.kt",
+    "group": "WG-05-visualizer",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 12,
+    "delta_pr": 40,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/preferences/PlayerPreferencesScreen.kt",
+    "group": "WG-09-settings-prefs",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 1375,
+    "delta_pr": 1395,
+    "kind": "farther"
+   }
+  ],
+  "commits": 9,
+  "room_version": 27,
+  "title": "PR-04 implementation (work in progress)",
+  "draft": true,
+  "mergeable_state": "behind",
+  "head": "179b0970",
+  "commits_shared_with_other_prs": 0,
+  "unique_commits": 9,
+  "file_subset_of": []
+ },
+ "267": {
+  "touched": 21,
+  "stale-base": 0,
+  "closes": 0,
+  "closer": 1,
+  "farther": 9,
+  "no-upstream-counterpart": 11,
+  "groups": {
+   "WG-08-database-snapshots-stats": 1,
+   "WG-06-library-thumbnails": 6,
+   "WG-13-media-tools": 1,
+   "WG-02-player-core": 2
+  },
+  "touched_files": [
+   "app/src/main/java/com/quantummpv/app/database/repository/VideoMetadataCacheRepository.kt",
+   "app/src/main/java/com/quantummpv/app/domain/browser/OptimisticFileActionPolicy.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/filesystem/FileSystemBrowserScreen.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/filesystem/TransferConfirmationDialog.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/filesystem/TransferConfirmationPolicy.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/folderlist/FolderListViewModel.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/medialibrary/LibraryEnrichment.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/medialibrary/MediaLibraryViewModel.kt",
+   "app/src/main/java/com/quantummpv/app/ui/mediainfo/MediaInfoActivity.kt",
+   "app/src/main/java/com/quantummpv/app/utils/media/CopyPasteOps.kt",
+   "app/src/main/java/com/quantummpv/app/utils/media/MediaInfoOps.kt",
+   "app/src/main/java/com/quantummpv/app/utils/storage/FolderMergePolicy.kt",
+   "app/src/main/java/com/quantummpv/app/utils/storage/MediaScanOptions.kt",
+   "app/src/main/java/com/quantummpv/app/utils/storage/MediaScanPolicies.kt",
+   "app/src/main/java/com/quantummpv/app/utils/storage/SafeFileTransfer.kt",
+   "app/src/main/java/com/quantummpv/app/utils/storage/TreeTransferPolicy.kt",
+   "app/src/main/java/com/quantummpv/app/utils/storage/VideoScanUtils.kt",
+   "app/src/test/java/com/quantummpv/app/domain/browser/OptimisticFileActionPolicyTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/browser/medialibrary/LibraryEnrichmentTest.kt",
+   "app/src/test/java/com/quantummpv/app/utils/storage/MediaScanOptionsTest.kt",
+   "app/src/test/java/com/quantummpv/app/utils/storage/SafeFileTransferTest.kt"
+  ],
+  "db_files": [
+   "app/src/main/java/com/quantummpv/app/database/repository/VideoMetadataCacheRepository.kt"
+  ],
+  "migrations": [],
+  "files": [
+   {
+    "path": "app/src/main/java/com/quantummpv/app/database/repository/VideoMetadataCacheRepository.kt",
+    "group": "WG-08-database-snapshots-stats",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 363,
+    "delta_pr": 367,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/browser/filesystem/FileSystemBrowserScreen.kt",
+    "group": "WG-06-library-thumbnails",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 1527,
+    "delta_pr": 1551,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/browser/folderlist/FolderListViewModel.kt",
+    "group": "WG-06-library-thumbnails",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 971,
+    "delta_pr": 981,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/browser/medialibrary/MediaLibraryViewModel.kt",
+    "group": "WG-06-library-thumbnails",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 394,
+    "delta_pr": 419,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/mediainfo/MediaInfoActivity.kt",
+    "group": "WG-13-media-tools",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 1189,
+    "delta_pr": 1183,
+    "kind": "closer"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/utils/media/CopyPasteOps.kt",
+    "group": "WG-02-player-core",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 262,
+    "delta_pr": 294,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/utils/media/MediaInfoOps.kt",
+    "group": "WG-02-player-core",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 735,
+    "delta_pr": 778,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/utils/storage/MediaScanOptions.kt",
+    "group": "WG-06-library-thumbnails",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 158,
+    "delta_pr": 168,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/utils/storage/MediaScanPolicies.kt",
+    "group": "WG-06-library-thumbnails",
+    "master": "clean",
+    "pr": "conflict",
+    "delta_master": 150,
+    "delta_pr": 157,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/utils/storage/VideoScanUtils.kt",
+    "group": "WG-06-library-thumbnails",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 577,
+    "delta_pr": 580,
+    "kind": "farther"
+   }
+  ],
+  "commits": 8,
+  "room_version": 27,
+  "title": "PR-05 implementation (work in progress)",
+  "draft": true,
+  "mergeable_state": "behind",
+  "head": "e0942ff9",
+  "commits_shared_with_other_prs": 0,
+  "unique_commits": 8,
+  "file_subset_of": []
+ },
+ "268": {
+  "touched": 11,
+  "stale-base": 0,
+  "closes": 0,
+  "closer": 0,
+  "farther": 3,
+  "no-upstream-counterpart": 8,
+  "groups": {
+   "WG-09-settings-prefs": 1,
+   "WG-02-player-core": 1,
+   "WG-03-player-controls-ui": 1
+  },
+  "touched_files": [
+   "app/src/main/java/com/quantummpv/app/preferences/AudioPreferences.kt",
+   "app/src/main/java/com/quantummpv/app/preferences/EqualizerSettingsCodec.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/BookmarkIdentity.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/ChapterSeekPolicy.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlaybackBookmarkRepository.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlayerViewModel.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/controls/PlayerControls.kt",
+   "app/src/test/java/com/quantummpv/app/preferences/EqualizerSettingsCodecTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/BookmarkIdentityTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/ChapterSeekPolicyTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/PlaybackBookmarkRepositoryTest.kt"
+  ],
+  "db_files": [],
+  "migrations": [],
+  "files": [
+   {
+    "path": "app/src/main/java/com/quantummpv/app/preferences/AudioPreferences.kt",
+    "group": "WG-09-settings-prefs",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 165,
+    "delta_pr": 171,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/PlayerViewModel.kt",
+    "group": "WG-02-player-core",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 6695,
+    "delta_pr": 6704,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/controls/PlayerControls.kt",
+    "group": "WG-03-player-controls-ui",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 4863,
+    "delta_pr": 4876,
+    "kind": "farther"
+   }
+  ],
+  "commits": 5,
+  "room_version": 27,
+  "title": "PR-06 implementation (work in progress)",
+  "draft": true,
+  "mergeable_state": "behind",
+  "head": "b0c12e8d",
+  "commits_shared_with_other_prs": 0,
+  "unique_commits": 5,
+  "file_subset_of": []
+ },
+ "269": {
+  "touched": 19,
+  "stale-base": 0,
+  "closes": 0,
+  "closer": 0,
+  "farther": 3,
+  "no-upstream-counterpart": 14,
+  "groups": {
+   "WG-15-ai-misc": 1,
+   "WG-06-library-thumbnails": 2,
+   "WG-07-network-servers": 2
+  },
+  "touched_files": [
+   "app/src/main/java/com/quantummpv/app/data/network/LanDiscoveryPolicy.kt",
+   "app/src/main/java/com/quantummpv/app/data/network/client/FtpListing.kt",
+   "app/src/main/java/com/quantummpv/app/data/network/client/SmbReadAheadPolicy.kt",
+   "app/src/main/java/com/quantummpv/app/data/network/proxy/BoundedRangeCache.kt",
+   "app/src/main/java/com/quantummpv/app/domain/network/ConnectionSavePolicy.kt",
+   "app/src/main/java/com/quantummpv/app/domain/network/ConnectionTombstonePolicy.kt",
+   "app/src/main/java/com/quantummpv/app/domain/network/SmbRelinkPolicy.kt",
+   "app/src/main/java/com/quantummpv/app/domain/network/SmbSharePolicy.kt",
+   "app/src/main/java/com/quantummpv/app/domain/network/XtreamCatalog.kt",
+   "app/src/main/java/com/quantummpv/app/domain/network/XtreamCatalogStream.kt",
+   "app/src/main/java/com/quantummpv/app/repository/NetworkRepository.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/dialogs/AddConnectionDialog.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/dialogs/EditConnectionDialog.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/networkstreaming/NetworkStreamingScreen.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/networkstreaming/NetworkStreamingViewModel.kt",
+   "app/src/test/java/com/quantummpv/app/data/network/client/FtpListingTest.kt",
+   "app/src/test/java/com/quantummpv/app/data/network/proxy/BoundedRangeCacheTest.kt",
+   "app/src/test/java/com/quantummpv/app/domain/network/ConnectionSavePolicyTest.kt",
+   "app/src/test/java/com/quantummpv/app/domain/network/SmbRelinkPolicyTest.kt"
+  ],
+  "db_files": [],
+  "migrations": [],
+  "files": [
+   {
+    "path": "app/src/main/java/com/quantummpv/app/repository/NetworkRepository.kt",
+    "group": "WG-15-ai-misc",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 126,
+    "delta_pr": 178,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/browser/dialogs/AddConnectionDialog.kt",
+    "group": "WG-06-library-thumbnails",
+    "master": "keep-review",
+    "pr": "keep-review",
+    "delta_master": 0,
+    "delta_pr": 0,
+    "kind": "same"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/browser/dialogs/EditConnectionDialog.kt",
+    "group": "WG-06-library-thumbnails",
+    "master": "keep-review",
+    "pr": "keep-review",
+    "delta_master": 0,
+    "delta_pr": 0,
+    "kind": "same"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/browser/networkstreaming/NetworkStreamingScreen.kt",
+    "group": "WG-07-network-servers",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 471,
+    "delta_pr": 498,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/browser/networkstreaming/NetworkStreamingViewModel.kt",
+    "group": "WG-07-network-servers",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 184,
+    "delta_pr": 236,
+    "kind": "farther"
+   }
+  ],
+  "commits": 11,
+  "room_version": 27,
+  "title": "PR-07 implementation (work in progress)",
+  "draft": true,
+  "mergeable_state": "behind",
+  "head": "0456bae7",
+  "commits_shared_with_other_prs": 0,
+  "unique_commits": 11,
+  "file_subset_of": []
+ },
+ "270": {
+  "touched": 8,
+  "stale-base": 0,
+  "closes": 0,
+  "closer": 0,
+  "farther": 1,
+  "no-upstream-counterpart": 7,
+  "groups": {
+   "WG-04-music-lyrics": 1
+  },
+  "touched_files": [
+   "app/src/main/java/com/quantummpv/app/data/lyrics/ExtraLyricsParser.kt",
+   "app/src/main/java/com/quantummpv/app/data/lyrics/ExtraLyricsProviders.kt",
+   "app/src/main/java/com/quantummpv/app/data/lyrics/LyricsProviderContract.kt",
+   "app/src/main/java/com/quantummpv/app/data/lyrics/LyricsTimingPolicy.kt",
+   "app/src/main/java/com/quantummpv/app/repository/lyrics/LyricsRepository.kt",
+   "app/src/test/java/com/quantummpv/app/data/lyrics/ExtraLyricsTest.kt",
+   "app/src/test/java/com/quantummpv/app/data/lyrics/LyricsProviderFixturesTest.kt",
+   "app/src/test/java/com/quantummpv/app/data/lyrics/LyricsTimingPolicyTest.kt"
+  ],
+  "db_files": [],
+  "migrations": [],
+  "files": [
+   {
+    "path": "app/src/main/java/com/quantummpv/app/repository/lyrics/LyricsRepository.kt",
+    "group": "WG-04-music-lyrics",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 988,
+    "delta_pr": 1005,
+    "kind": "farther"
+   }
+  ],
+  "commits": 6,
+  "room_version": 27,
+  "title": "PR-08 implementation (work in progress)",
+  "draft": true,
+  "mergeable_state": "behind",
+  "head": "62780226",
+  "commits_shared_with_other_prs": 0,
+  "unique_commits": 6,
+  "file_subset_of": []
+ },
+ "271": {
+  "touched": 38,
+  "stale-base": 4,
+  "closes": 0,
+  "closer": 5,
+  "farther": 4,
+  "no-upstream-counterpart": 23,
+  "groups": {
+   "WG-08-database-snapshots-stats": 2,
+   "WG-17-build-deps": 1,
+   "WG-15-ai-misc": 1,
+   "WG-09-settings-prefs": 1,
+   "WG-10-theme-ui-kit": 1,
+   "WG-06-library-thumbnails": 2,
+   "WG-07-network-servers": 1,
+   "WG-02-player-core": 4,
+   "WG-03-player-controls-ui": 2
+  },
+  "touched_files": [
+   "NATIVE_ARTIFACT_AUDIT.md",
+   "app/schemas/com.quantummpv.app.database.MpvRxDatabase/28.json",
+   "app/src/main/AndroidManifest.xml",
+   "app/src/main/assets/native-build-metadata.properties",
+   "app/src/main/java/com/quantummpv/app/database/MpvRxDatabase.kt",
+   "app/src/main/java/com/quantummpv/app/database/dao/SnapshotDao.kt",
+   "app/src/main/java/com/quantummpv/app/database/entities/SnapshotEntity.kt",
+   "app/src/main/java/com/quantummpv/app/database/repository/SnapshotRepository.kt",
+   "app/src/main/java/com/quantummpv/app/di/DatabaseModule.kt",
+   "app/src/main/java/com/quantummpv/app/domain/player/LiveSettingPolicy.kt",
+   "app/src/main/java/com/quantummpv/app/domain/player/SnapshotLibraryPolicy.kt",
+   "app/src/main/java/com/quantummpv/app/domain/player/SubtitleSelectionPolicy.kt",
+   "app/src/main/java/com/quantummpv/app/preferences/PlayerPreferences.kt",
+   "app/src/main/java/com/quantummpv/app/presentation/components/PlayerSheet.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/filesystem/FileSystemBrowserScreen.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/medialibrary/MediaLibraryContent.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/networkstreaming/NetworkBrowserViewModel.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlaybackEventQueue.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlaybackSession.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlayerActivity.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlayerOrientationPolicy.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlayerViewModel.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/clip/ClipPayloadPlanner.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/controls/GestureArbitrationPolicy.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/controls/GestureHandler.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/controls/PlayerControls.kt",
+   "app/src/test/java/com/quantummpv/app/database/repository/SnapshotMapperTest.kt",
+   "app/src/test/java/com/quantummpv/app/domain/player/LiveSettingPolicyTest.kt",
+   "app/src/test/java/com/quantummpv/app/domain/player/SnapshotLibraryPolicyTest.kt",
+   "app/src/test/java/com/quantummpv/app/domain/player/SubtitleSelectionPolicyTest.kt",
+   "app/src/test/java/com/quantummpv/app/preferences/PreferenceDefaultsGenerationTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/PlayerOrientationPolicyTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/SurfaceSwitchTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/clip/ClipPayloadPlannerTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/controls/TapClassifierTest.kt",
+   "native-artifacts.json",
+   "native-artifacts.properties",
+   "tools/test_native_artifacts.py"
+  ],
+  "db_files": [
+   "app/schemas/com.quantummpv.app.database.MpvRxDatabase/28.json",
+   "app/src/main/java/com/quantummpv/app/database/MpvRxDatabase.kt",
+   "app/src/main/java/com/quantummpv/app/database/dao/SnapshotDao.kt",
+   "app/src/main/java/com/quantummpv/app/database/entities/SnapshotEntity.kt",
+   "app/src/main/java/com/quantummpv/app/database/repository/SnapshotRepository.kt",
+   "app/src/main/java/com/quantummpv/app/di/DatabaseModule.kt",
+   "app/src/test/java/com/quantummpv/app/database/repository/SnapshotMapperTest.kt"
+  ],
+  "migrations": [
+   "27->28"
+  ],
+  "files": [
+   {
+    "path": "app/schemas/com.quantummpv.app.database.MpvRxDatabase/28.json",
+    "group": "WG-08-database-snapshots-stats",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 537,
+    "delta_pr": 419,
+    "kind": "stale-base"
+   },
+   {
+    "path": "app/src/main/AndroidManifest.xml",
+    "group": "WG-17-build-deps",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 1570,
+    "delta_pr": 1568,
+    "kind": "closer"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/database/MpvRxDatabase.kt",
+    "group": "WG-08-database-snapshots-stats",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 51,
+    "delta_pr": 49,
+    "kind": "stale-base"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/di/DatabaseModule.kt",
+    "group": "WG-15-ai-misc",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 738,
+    "delta_pr": 660,
+    "kind": "stale-base"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/preferences/PlayerPreferences.kt",
+    "group": "WG-09-settings-prefs",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 380,
+    "delta_pr": 376,
+    "kind": "closer"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/presentation/components/PlayerSheet.kt",
+    "group": "WG-10-theme-ui-kit",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 733,
+    "delta_pr": 729,
+    "kind": "closer"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/browser/filesystem/FileSystemBrowserScreen.kt",
+    "group": "WG-06-library-thumbnails",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 1527,
+    "delta_pr": 1527,
+    "kind": "same"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/browser/medialibrary/MediaLibraryContent.kt",
+    "group": "WG-06-library-thumbnails",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 859,
+    "delta_pr": 856,
+    "kind": "closer"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/browser/networkstreaming/NetworkBrowserViewModel.kt",
+    "group": "WG-07-network-servers",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 190,
+    "delta_pr": 188,
+    "kind": "closer"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/PlaybackSession.kt",
+    "group": "WG-02-player-core",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 3832,
+    "delta_pr": 3834,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/PlayerActivity.kt",
+    "group": "WG-02-player-core",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 6467,
+    "delta_pr": 6412,
+    "kind": "stale-base"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/PlayerOrientationPolicy.kt",
+    "group": "WG-02-player-core",
+    "master": "new-file",
+    "pr": "conflict",
+    "delta_master": 105,
+    "delta_pr": 111,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/PlayerViewModel.kt",
+    "group": "WG-02-player-core",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 6695,
+    "delta_pr": 6722,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/controls/GestureHandler.kt",
+    "group": "WG-03-player-controls-ui",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 2171,
+    "delta_pr": 2183,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/controls/PlayerControls.kt",
+    "group": "WG-03-player-controls-ui",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 4863,
+    "delta_pr": 4863,
+    "kind": "same"
+   }
+  ],
+  "commits": 15,
+  "room_version": 28,
+  "title": "PR-09 implementation (work in progress)",
+  "draft": true,
+  "mergeable_state": "dirty",
+  "head": "31ba094f",
+  "commits_shared_with_other_prs": 5,
+  "unique_commits": 10,
+  "file_subset_of": []
+ },
+ "272": {
+  "touched": 23,
+  "stale-base": 1,
+  "closes": 0,
+  "closer": 5,
+  "farther": 2,
+  "no-upstream-counterpart": 14,
+  "groups": {
+   "WG-17-build-deps": 1,
+   "WG-09-settings-prefs": 1,
+   "WG-10-theme-ui-kit": 1,
+   "WG-06-library-thumbnails": 2,
+   "WG-07-network-servers": 1,
+   "WG-02-player-core": 3
+  },
+  "touched_files": [
+   "NATIVE_ARTIFACT_AUDIT.md",
+   "app/src/main/AndroidManifest.xml",
+   "app/src/main/assets/native-build-metadata.properties",
+   "app/src/main/java/com/quantummpv/app/domain/archive/ArchivePreviewPolicy.kt",
+   "app/src/main/java/com/quantummpv/app/domain/player/TvControlPolicy.kt",
+   "app/src/main/java/com/quantummpv/app/preferences/PlayerPreferences.kt",
+   "app/src/main/java/com/quantummpv/app/presentation/components/PlayerSheet.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/filesystem/FileSystemBrowserScreen.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/medialibrary/MediaLibraryContent.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/networkstreaming/NetworkBrowserViewModel.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlaybackEventQueue.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlaybackSession.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlayerActivity.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlayerOrientationPolicy.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/controls/components/panels/PlayerSettingsPanel.kt",
+   "app/src/test/java/com/quantummpv/app/domain/archive/ArchivePreviewPolicyTest.kt",
+   "app/src/test/java/com/quantummpv/app/domain/player/TvControlPolicyTest.kt",
+   "app/src/test/java/com/quantummpv/app/preferences/PreferenceDefaultsGenerationTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/PlayerOrientationPolicyTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/SurfaceSwitchTest.kt",
+   "native-artifacts.json",
+   "native-artifacts.properties",
+   "tools/test_native_artifacts.py"
+  ],
+  "db_files": [],
+  "migrations": [],
+  "files": [
+   {
+    "path": "app/src/main/AndroidManifest.xml",
+    "group": "WG-17-build-deps",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 1570,
+    "delta_pr": 1568,
+    "kind": "closer"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/preferences/PlayerPreferences.kt",
+    "group": "WG-09-settings-prefs",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 380,
+    "delta_pr": 379,
+    "kind": "closer"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/presentation/components/PlayerSheet.kt",
+    "group": "WG-10-theme-ui-kit",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 733,
+    "delta_pr": 729,
+    "kind": "closer"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/browser/filesystem/FileSystemBrowserScreen.kt",
+    "group": "WG-06-library-thumbnails",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 1527,
+    "delta_pr": 1527,
+    "kind": "same"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/browser/medialibrary/MediaLibraryContent.kt",
+    "group": "WG-06-library-thumbnails",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 859,
+    "delta_pr": 856,
+    "kind": "closer"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/browser/networkstreaming/NetworkBrowserViewModel.kt",
+    "group": "WG-07-network-servers",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 190,
+    "delta_pr": 188,
+    "kind": "closer"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/PlaybackSession.kt",
+    "group": "WG-02-player-core",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 3832,
+    "delta_pr": 3834,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/PlayerActivity.kt",
+    "group": "WG-02-player-core",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 6467,
+    "delta_pr": 6428,
+    "kind": "stale-base"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/PlayerOrientationPolicy.kt",
+    "group": "WG-02-player-core",
+    "master": "new-file",
+    "pr": "conflict",
+    "delta_master": 105,
+    "delta_pr": 111,
+    "kind": "farther"
+   }
+  ],
+  "commits": 13,
+  "room_version": 27,
+  "title": "PR-10 implementation (work in progress)",
+  "draft": true,
+  "mergeable_state": "behind",
+  "head": "797a5bfa",
+  "commits_shared_with_other_prs": 5,
+  "unique_commits": 8,
+  "file_subset_of": []
+ },
+ "273": {
+  "touched": 21,
+  "stale-base": 1,
+  "closes": 0,
+  "closer": 5,
+  "farther": 2,
+  "no-upstream-counterpart": 11,
+  "groups": {
+   "WG-17-build-deps": 1,
+   "WG-11-ytdlp-torrent-flavors": 1,
+   "WG-09-settings-prefs": 1,
+   "WG-10-theme-ui-kit": 1,
+   "WG-06-library-thumbnails": 2,
+   "WG-07-network-servers": 1,
+   "WG-02-player-core": 3
+  },
+  "touched_files": [
+   "NATIVE_ARTIFACT_AUDIT.md",
+   "app/src/main/AndroidManifest.xml",
+   "app/src/main/assets/native-build-metadata.properties",
+   "app/src/main/java/com/quantummpv/app/domain/torrent/TorrentStagingPolicy.kt",
+   "app/src/main/java/com/quantummpv/app/domain/torrent/TorrentStreamingEngine.kt",
+   "app/src/main/java/com/quantummpv/app/preferences/PlayerPreferences.kt",
+   "app/src/main/java/com/quantummpv/app/presentation/components/PlayerSheet.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/filesystem/FileSystemBrowserScreen.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/medialibrary/MediaLibraryContent.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/networkstreaming/NetworkBrowserViewModel.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlaybackEventQueue.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlaybackSession.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlayerActivity.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlayerOrientationPolicy.kt",
+   "app/src/test/java/com/quantummpv/app/domain/torrent/TorrentStagingPolicyTest.kt",
+   "app/src/test/java/com/quantummpv/app/preferences/PreferenceDefaultsGenerationTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/PlayerOrientationPolicyTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/SurfaceSwitchTest.kt",
+   "native-artifacts.json",
+   "native-artifacts.properties",
+   "tools/test_native_artifacts.py"
+  ],
+  "db_files": [],
+  "migrations": [],
+  "files": [
+   {
+    "path": "app/src/main/AndroidManifest.xml",
+    "group": "WG-17-build-deps",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 1570,
+    "delta_pr": 1568,
+    "kind": "closer"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/domain/torrent/TorrentStreamingEngine.kt",
+    "group": "WG-11-ytdlp-torrent-flavors",
+    "master": "keep-review",
+    "pr": "keep-review",
+    "delta_master": 0,
+    "delta_pr": 0,
+    "kind": "same"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/preferences/PlayerPreferences.kt",
+    "group": "WG-09-settings-prefs",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 380,
+    "delta_pr": 376,
+    "kind": "closer"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/presentation/components/PlayerSheet.kt",
+    "group": "WG-10-theme-ui-kit",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 733,
+    "delta_pr": 729,
+    "kind": "closer"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/browser/filesystem/FileSystemBrowserScreen.kt",
+    "group": "WG-06-library-thumbnails",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 1527,
+    "delta_pr": 1527,
+    "kind": "same"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/browser/medialibrary/MediaLibraryContent.kt",
+    "group": "WG-06-library-thumbnails",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 859,
+    "delta_pr": 856,
+    "kind": "closer"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/browser/networkstreaming/NetworkBrowserViewModel.kt",
+    "group": "WG-07-network-servers",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 190,
+    "delta_pr": 188,
+    "kind": "closer"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/PlaybackSession.kt",
+    "group": "WG-02-player-core",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 3832,
+    "delta_pr": 3834,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/PlayerActivity.kt",
+    "group": "WG-02-player-core",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 6467,
+    "delta_pr": 6412,
+    "kind": "stale-base"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/PlayerOrientationPolicy.kt",
+    "group": "WG-02-player-core",
+    "master": "new-file",
+    "pr": "conflict",
+    "delta_master": 105,
+    "delta_pr": 111,
+    "kind": "farther"
+   }
+  ],
+  "commits": 9,
+  "room_version": 27,
+  "title": "PR-12 implementation (work in progress)",
+  "draft": true,
+  "mergeable_state": "behind",
+  "head": "8acdda8a",
+  "commits_shared_with_other_prs": 5,
+  "unique_commits": 4,
+  "file_subset_of": []
+ },
+ "274": {
+  "touched": 20,
+  "stale-base": 1,
+  "closes": 0,
+  "closer": 5,
+  "farther": 2,
+  "no-upstream-counterpart": 11,
+  "groups": {
+   "WG-17-build-deps": 1,
+   "WG-09-settings-prefs": 1,
+   "WG-10-theme-ui-kit": 1,
+   "WG-06-library-thumbnails": 2,
+   "WG-07-network-servers": 1,
+   "WG-02-player-core": 3
+  },
+  "touched_files": [
+   "NATIVE_ARTIFACT_AUDIT.md",
+   "app/src/main/AndroidManifest.xml",
+   "app/src/main/assets/native-build-metadata.properties",
+   "app/src/main/java/com/quantummpv/app/domain/player/MotionTransitionPolicy.kt",
+   "app/src/main/java/com/quantummpv/app/preferences/PlayerPreferences.kt",
+   "app/src/main/java/com/quantummpv/app/presentation/components/PlayerSheet.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/filesystem/FileSystemBrowserScreen.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/medialibrary/MediaLibraryContent.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/networkstreaming/NetworkBrowserViewModel.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlaybackEventQueue.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlaybackSession.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlayerActivity.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlayerOrientationPolicy.kt",
+   "app/src/test/java/com/quantummpv/app/domain/player/MotionTransitionPolicyTest.kt",
+   "app/src/test/java/com/quantummpv/app/preferences/PreferenceDefaultsGenerationTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/PlayerOrientationPolicyTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/SurfaceSwitchTest.kt",
+   "native-artifacts.json",
+   "native-artifacts.properties",
+   "tools/test_native_artifacts.py"
+  ],
+  "db_files": [],
+  "migrations": [],
+  "files": [
+   {
+    "path": "app/src/main/AndroidManifest.xml",
+    "group": "WG-17-build-deps",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 1570,
+    "delta_pr": 1568,
+    "kind": "closer"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/preferences/PlayerPreferences.kt",
+    "group": "WG-09-settings-prefs",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 380,
+    "delta_pr": 376,
+    "kind": "closer"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/presentation/components/PlayerSheet.kt",
+    "group": "WG-10-theme-ui-kit",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 733,
+    "delta_pr": 729,
+    "kind": "closer"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/browser/filesystem/FileSystemBrowserScreen.kt",
+    "group": "WG-06-library-thumbnails",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 1527,
+    "delta_pr": 1527,
+    "kind": "same"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/browser/medialibrary/MediaLibraryContent.kt",
+    "group": "WG-06-library-thumbnails",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 859,
+    "delta_pr": 856,
+    "kind": "closer"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/browser/networkstreaming/NetworkBrowserViewModel.kt",
+    "group": "WG-07-network-servers",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 190,
+    "delta_pr": 188,
+    "kind": "closer"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/PlaybackSession.kt",
+    "group": "WG-02-player-core",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 3832,
+    "delta_pr": 3834,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/PlayerActivity.kt",
+    "group": "WG-02-player-core",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 6467,
+    "delta_pr": 6412,
+    "kind": "stale-base"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/PlayerOrientationPolicy.kt",
+    "group": "WG-02-player-core",
+    "master": "new-file",
+    "pr": "conflict",
+    "delta_master": 105,
+    "delta_pr": 111,
+    "kind": "farther"
+   }
+  ],
+  "commits": 7,
+  "room_version": 27,
+  "title": "PR-13 implementation (work in progress)",
+  "draft": true,
+  "mergeable_state": "behind",
+  "head": "4e341451",
+  "commits_shared_with_other_prs": 5,
+  "unique_commits": 2,
+  "file_subset_of": []
+ },
+ "275": {
+  "touched": 31,
+  "stale-base": 2,
+  "closes": 0,
+  "closer": 5,
+  "farther": 8,
+  "no-upstream-counterpart": 15,
+  "groups": {
+   "WG-17-build-deps": 1,
+   "WG-15-ai-misc": 1,
+   "WG-09-settings-prefs": 6,
+   "WG-10-theme-ui-kit": 1,
+   "WG-06-library-thumbnails": 2,
+   "WG-07-network-servers": 1,
+   "WG-02-player-core": 3,
+   "WG-16-resources-i18n": 1
+  },
+  "touched_files": [
+   "NATIVE_ARTIFACT_AUDIT.md",
+   "app/src/main/AndroidManifest.xml",
+   "app/src/main/assets/native-build-metadata.properties",
+   "app/src/main/java/com/quantummpv/app/App.kt",
+   "app/src/main/java/com/quantummpv/app/preferences/AdvancedPreferences.kt",
+   "app/src/main/java/com/quantummpv/app/preferences/AutoSettingsBackup.kt",
+   "app/src/main/java/com/quantummpv/app/preferences/PlayerPreferences.kt",
+   "app/src/main/java/com/quantummpv/app/preferences/SettingsManager.kt",
+   "app/src/main/java/com/quantummpv/app/preferences/SettingsRestorePlanner.kt",
+   "app/src/main/java/com/quantummpv/app/presentation/components/PlayerSheet.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/filesystem/FileSystemBrowserScreen.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/medialibrary/MediaLibraryContent.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/networkstreaming/NetworkBrowserViewModel.kt",
+   "app/src/main/java/com/quantummpv/app/ui/editor/ScriptImportPolicy.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlaybackEventQueue.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlaybackSession.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlayerActivity.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlayerOrientationPolicy.kt",
+   "app/src/main/java/com/quantummpv/app/ui/preferences/AdvancedPreferencesScreen.kt",
+   "app/src/main/java/com/quantummpv/app/ui/preferences/LuaScriptEditorScreen.kt",
+   "app/src/main/java/com/quantummpv/app/ui/preferences/LuaScriptsScreen.kt",
+   "app/src/main/res/values/strings.xml",
+   "app/src/test/java/com/quantummpv/app/preferences/AutoSettingsBackupTest.kt",
+   "app/src/test/java/com/quantummpv/app/preferences/PreferenceDefaultsGenerationTest.kt",
+   "app/src/test/java/com/quantummpv/app/preferences/SettingsRestorePlannerTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/editor/ScriptImportPolicyTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/PlayerOrientationPolicyTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/SurfaceSwitchTest.kt",
+   "native-artifacts.json",
+   "native-artifacts.properties",
+   "tools/test_native_artifacts.py"
+  ],
+  "db_files": [],
+  "migrations": [],
+  "files": [
+   {
+    "path": "app/src/main/AndroidManifest.xml",
+    "group": "WG-17-build-deps",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 1570,
+    "delta_pr": 1568,
+    "kind": "closer"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/App.kt",
+    "group": "WG-15-ai-misc",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 403,
+    "delta_pr": 411,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/preferences/AdvancedPreferences.kt",
+    "group": "WG-09-settings-prefs",
+    "master": "clean",
+    "pr": "conflict",
+    "delta_master": 45,
+    "delta_pr": 46,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/preferences/PlayerPreferences.kt",
+    "group": "WG-09-settings-prefs",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 380,
+    "delta_pr": 376,
+    "kind": "closer"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/preferences/SettingsManager.kt",
+    "group": "WG-09-settings-prefs",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 598,
+    "delta_pr": 632,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/presentation/components/PlayerSheet.kt",
+    "group": "WG-10-theme-ui-kit",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 733,
+    "delta_pr": 729,
+    "kind": "closer"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/browser/filesystem/FileSystemBrowserScreen.kt",
+    "group": "WG-06-library-thumbnails",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 1527,
+    "delta_pr": 1527,
+    "kind": "same"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/browser/medialibrary/MediaLibraryContent.kt",
+    "group": "WG-06-library-thumbnails",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 859,
+    "delta_pr": 856,
+    "kind": "closer"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/browser/networkstreaming/NetworkBrowserViewModel.kt",
+    "group": "WG-07-network-servers",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 190,
+    "delta_pr": 188,
+    "kind": "closer"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/PlaybackSession.kt",
+    "group": "WG-02-player-core",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 3832,
+    "delta_pr": 3834,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/PlayerActivity.kt",
+    "group": "WG-02-player-core",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 6467,
+    "delta_pr": 6412,
+    "kind": "stale-base"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/PlayerOrientationPolicy.kt",
+    "group": "WG-02-player-core",
+    "master": "new-file",
+    "pr": "conflict",
+    "delta_master": 105,
+    "delta_pr": 111,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/preferences/AdvancedPreferencesScreen.kt",
+    "group": "WG-09-settings-prefs",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 1035,
+    "delta_pr": 1050,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/preferences/LuaScriptEditorScreen.kt",
+    "group": "WG-09-settings-prefs",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 1130,
+    "delta_pr": 1241,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/preferences/LuaScriptsScreen.kt",
+    "group": "WG-09-settings-prefs",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 135,
+    "delta_pr": 226,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/res/values/strings.xml",
+    "group": "WG-16-resources-i18n",
+    "master": "clean",
+    "pr": "clean",
+    "delta_master": 2681,
+    "delta_pr": 2682,
+    "kind": "stale-base"
+   }
+  ],
+  "commits": 11,
+  "room_version": 27,
+  "title": "PR-14 implementation (work in progress)",
+  "draft": true,
+  "mergeable_state": "behind",
+  "head": "32cb0c91",
+  "commits_shared_with_other_prs": 5,
+  "unique_commits": 6,
+  "file_subset_of": []
+ },
+ "276": {
+  "touched": 28,
+  "stale-base": 1,
+  "closes": 0,
+  "closer": 5,
+  "farther": 6,
+  "no-upstream-counterpart": 15,
+  "groups": {
+   "WG-17-build-deps": 1,
+   "WG-08-database-snapshots-stats": 1,
+   "WG-09-settings-prefs": 1,
+   "WG-10-theme-ui-kit": 1,
+   "WG-15-ai-misc": 1,
+   "WG-06-library-thumbnails": 2,
+   "WG-07-network-servers": 1,
+   "WG-02-player-core": 5
+  },
+  "touched_files": [
+   "NATIVE_ARTIFACT_AUDIT.md",
+   "app/src/main/AndroidManifest.xml",
+   "app/src/main/assets/native-build-metadata.properties",
+   "app/src/main/java/com/quantummpv/app/database/repository/SecureFolderRepository.kt",
+   "app/src/main/java/com/quantummpv/app/domain/fileops/ProgressEmissionThrottle.kt",
+   "app/src/main/java/com/quantummpv/app/domain/player/DistributionPolicy.kt",
+   "app/src/main/java/com/quantummpv/app/preferences/PlayerPreferences.kt",
+   "app/src/main/java/com/quantummpv/app/presentation/components/PlayerSheet.kt",
+   "app/src/main/java/com/quantummpv/app/repository/IntroDbRepository.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/filesystem/FileSystemBrowserScreen.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/medialibrary/MediaLibraryContent.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/networkstreaming/NetworkBrowserViewModel.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlaybackEventQueue.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlaybackSession.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlayerActivity.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlayerOrientationPolicy.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlayerViewModel.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/SkipMarkerResolver.kt",
+   "app/src/test/java/com/quantummpv/app/domain/fileops/ProgressEmissionThrottleTest.kt",
+   "app/src/test/java/com/quantummpv/app/domain/player/DistributionPolicyTest.kt",
+   "app/src/test/java/com/quantummpv/app/preferences/PreferenceDefaultsGenerationTest.kt",
+   "app/src/test/java/com/quantummpv/app/repository/SkipDbSegmentsTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/PlayerOrientationPolicyTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/SkipMarkerResolverTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/SurfaceSwitchTest.kt",
+   "native-artifacts.json",
+   "native-artifacts.properties",
+   "tools/test_native_artifacts.py"
+  ],
+  "db_files": [
+   "app/src/main/java/com/quantummpv/app/database/repository/SecureFolderRepository.kt"
+  ],
+  "migrations": [],
+  "files": [
+   {
+    "path": "app/src/main/AndroidManifest.xml",
+    "group": "WG-17-build-deps",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 1570,
+    "delta_pr": 1568,
+    "kind": "closer"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/database/repository/SecureFolderRepository.kt",
+    "group": "WG-08-database-snapshots-stats",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 784,
+    "delta_pr": 789,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/preferences/PlayerPreferences.kt",
+    "group": "WG-09-settings-prefs",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 380,
+    "delta_pr": 375,
+    "kind": "closer"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/presentation/components/PlayerSheet.kt",
+    "group": "WG-10-theme-ui-kit",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 733,
+    "delta_pr": 729,
+    "kind": "closer"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/repository/IntroDbRepository.kt",
+    "group": "WG-15-ai-misc",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 814,
+    "delta_pr": 911,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/browser/filesystem/FileSystemBrowserScreen.kt",
+    "group": "WG-06-library-thumbnails",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 1527,
+    "delta_pr": 1527,
+    "kind": "same"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/browser/medialibrary/MediaLibraryContent.kt",
+    "group": "WG-06-library-thumbnails",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 859,
+    "delta_pr": 856,
+    "kind": "closer"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/browser/networkstreaming/NetworkBrowserViewModel.kt",
+    "group": "WG-07-network-servers",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 190,
+    "delta_pr": 188,
+    "kind": "closer"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/PlaybackSession.kt",
+    "group": "WG-02-player-core",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 3832,
+    "delta_pr": 3834,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/PlayerActivity.kt",
+    "group": "WG-02-player-core",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 6467,
+    "delta_pr": 6412,
+    "kind": "stale-base"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/PlayerOrientationPolicy.kt",
+    "group": "WG-02-player-core",
+    "master": "new-file",
+    "pr": "conflict",
+    "delta_master": 105,
+    "delta_pr": 111,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/PlayerViewModel.kt",
+    "group": "WG-02-player-core",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 6695,
+    "delta_pr": 6702,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/SkipMarkerResolver.kt",
+    "group": "WG-02-player-core",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 106,
+    "delta_pr": 183,
+    "kind": "farther"
+   }
+  ],
+  "commits": 9,
+  "room_version": 27,
+  "title": "PR-15 implementation (work in progress)",
+  "draft": true,
+  "mergeable_state": "behind",
+  "head": "881a463b",
+  "commits_shared_with_other_prs": 5,
+  "unique_commits": 4,
+  "file_subset_of": []
+ },
+ "other_open": [
+  {
+   "number": 279,
+   "title": "docs(sync): mpvRx v3.4.0 parity audit, tracker, plan and sync tooling",
+   "head": "docs/upstream-sync-v3.4.0-audit"
+  },
+  {
+   "number": 278,
+   "title": "build(deps): bump the github-actions group across 1 directory with 6 updates",
+   "head": "dependabot/github_actions/github-actions-1f0b0acc0c"
+  },
+  {
+   "number": 277,
+   "title": "build(deps): bump hono from 4.13.18 to 4.13.28 in /website",
+   "head": "dependabot/npm_and_yarn/website/hono-4.13.28"
+  },
+  {
+   "number": 260,
+   "title": "build(deps): bump gradle-wrapper from 9.8.2 to 9.9.4",
+   "head": "dependabot/gradle/gradle-wrapper-9.9.3"
+  },
+  {
+   "number": 259,
+   "title": "build(deps): bump the kotlin-toolchain group across 1 directory with 4 updates",
+   "head": "dependabot/gradle/kotlin-toolchain-de20b8ae37"
+  },
+  {
+   "number": 251,
+   "title": "build(deps): bump io.netty:netty-codec from 4.2.19.Final to 4.2.21.Final",
+   "head": "dependabot/gradle/io.netty-netty-codec-4.2.21.Final"
+  },
+  {
+   "number": 249,
+   "title": "build(deps): bump ch.qos.logback:logback-core from 1.6.6 to 1.6.8",
+   "head": "dependabot/gradle/ch.qos.logback-logback-core-1.6.8"
+  },
+  {
+   "number": 246,
+   "title": "build(deps): bump com.squareup.wire:wire-runtime from 6.4.5 to 7.2.2",
+   "head": "dependabot/gradle/com.squareup.wire-wire-runtime-7.2.2"
+  },
+  {
+   "number": 245,
+   "title": "build(deps): bump fast-xml-parser from 5.12.0 to 5.12.1 in /website",
+   "head": "dependabot/npm_and_yarn/website/fast-xml-parser-5.12.1"
+  }
+ ],
+ "shared_commit_subjects": [
+  "PR-03: decouple autoplay queue and serialize native events",
+  "PR-03: extract player orientation policy",
+  "PR-03: extract player orientation policy with tests",
+  "PR-03: repin mpvlib v1.1.9 and enable player predictive back",
+  "PR-03: wire predictive back and TV focus in player sheets"
+ ],
+ "master_room_version": 28,
+ "upstream_room_version": 35
+}
