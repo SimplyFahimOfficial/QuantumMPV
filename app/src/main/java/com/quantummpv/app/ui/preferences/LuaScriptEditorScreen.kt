@@ -11,8 +11,11 @@
 
 package com.quantummpv.app.ui.preferences
 
+import android.content.ClipData
 import android.content.Intent
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,6 +55,7 @@ import com.quantummpv.app.presentation.Screen
 import com.quantummpv.app.presentation.components.ConfirmDialog
 import com.quantummpv.app.ui.editor.MpvHelpScreen
 import com.quantummpv.app.ui.editor.MpvScriptEditor
+import com.quantummpv.app.ui.editor.ScriptImportPolicy
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
 import com.quantummpv.app.ui.player.PlaybackSession
@@ -97,9 +101,16 @@ data class LuaScriptEditorScreen(
     }
     var hasUnsavedChanges by remember { mutableStateOf(isNewScript) }
     var showDeleteDialog by remember { mutableStateOf(false) }
+    var reloadKey by remember { mutableStateOf(0) }
+
+    val externalEditorLauncher =
+      rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        // Reload regardless of result code: some editors persist changes without RESULT_OK
+        reloadKey++
+      }
 
     // Load script content if editing existing script
-    LaunchedEffect(scriptName, mpvConfStorageLocation) {
+    LaunchedEffect(scriptName, mpvConfStorageLocation, reloadKey) {
       if (scriptName != null && mpvConfStorageLocation.isNotBlank()) {
         withContext(Dispatchers.IO) {
           val tempFile = kotlin.io.path.createTempFile()
@@ -307,6 +318,86 @@ data class LuaScriptEditorScreen(
       }
     }
 
+    fun openInExternalEditor() {
+      if (!ScriptImportPolicy.canOpenExternally(isNewScript, hasUnsavedChanges)) {
+        Toast
+          .makeText(
+            context,
+            context.getString(R.string.ui_save_before_external_edit),
+            Toast.LENGTH_SHORT,
+          )
+          .show()
+        return
+      }
+
+      scope.launch(Dispatchers.IO) {
+        try {
+          val tree = DocumentFile.fromTreeUri(context, mpvConfStorageLocation.toUri())
+          if (tree != null && tree.exists()) {
+            val scriptsDir =
+              tree.listFiles().firstOrNull {
+                it.isDirectory && it.name?.equals("scripts", ignoreCase = true) == true
+              } ?: tree
+
+            val currentScriptName = scriptName ?: return@launch
+            val scriptFile = scriptsDir.findFile(currentScriptName)
+            if (scriptFile == null || !scriptFile.exists()) {
+              withContext(Dispatchers.Main) {
+                Toast
+                  .makeText(
+                    context,
+                    context.getString(R.string.ui_script_file_not_found),
+                    Toast.LENGTH_SHORT,
+                  )
+                  .show()
+              }
+              return@launch
+            }
+
+            val scriptUri = scriptFile.uri
+            val editIntent =
+              Intent(Intent.ACTION_EDIT).apply {
+                setDataAndType(scriptUri, ScriptImportPolicy.mimeTypeFor(scriptExtension))
+                addFlags(
+                  Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
+                clipData = ClipData.newRawUri(currentScriptName, scriptUri)
+              }
+
+            withContext(Dispatchers.Main) {
+              if (editIntent.resolveActivity(context.packageManager) == null) {
+                Toast
+                  .makeText(
+                    context,
+                    context.getString(R.string.ui_no_external_editor),
+                    Toast.LENGTH_SHORT,
+                  )
+                  .show()
+              } else {
+                externalEditorLauncher.launch(
+                  Intent.createChooser(
+                    editIntent,
+                    context.getString(R.string.ui_open_in_external_editor),
+                  ),
+                )
+              }
+            }
+          }
+        } catch (e: Exception) {
+          withContext(Dispatchers.Main) {
+            Toast
+              .makeText(
+                context,
+                context.getString(R.string.ui_no_external_editor),
+                Toast.LENGTH_SHORT,
+              )
+              .show()
+          }
+        }
+      }
+    }
+
     fun deleteScript() {
       if (isNewScript) {
         backStack.popSafely()
@@ -461,6 +552,30 @@ data class LuaScriptEditorScreen(
                 androidx.compose.ui.res
                   .stringResource(com.quantummpv.app.R.string.ui_help),
             )
+          }
+
+          // Open in external editor (only for existing scripts)
+          if (!isNewScript) {
+            IconButton(
+              onClick = { openInExternalEditor() },
+              modifier =
+                Modifier
+                  .padding(horizontal = 4.dp)
+                  .size(40.dp),
+              colors =
+                IconButtonDefaults.iconButtonColors(
+                  containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                  contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                ),
+              shape = RoundedCornerShape(8.dp),
+            ) {
+              Icon(
+                Icons.RoundedFilled.OpenInNew,
+                contentDescription =
+                  androidx.compose.ui.res
+                    .stringResource(R.string.ui_open_in_external_editor),
+              )
+            }
           }
 
           // Share button (only for existing scripts)

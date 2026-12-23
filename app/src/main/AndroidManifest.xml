@@ -49,6 +49,10 @@
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="upi" />
         </intent>
+        <intent>
+            <action android:name="android.intent.action.EDIT" />
+            <data android:mimeType="text/plain" />
+        </intent>
     </queries>
 
     <application
@@ -146,7 +150,7 @@
         <activity
             android:name=".ui.player.PlayerActivity"
             android:windowSoftInputMode="adjustResize"
-            android:enableOnBackInvokedCallback="false"
+            android:enableOnBackInvokedCallback="true"
             android:autoRemoveFromRecents="true"
             android:noHistory="false"
             android:excludeFromRecents="false"

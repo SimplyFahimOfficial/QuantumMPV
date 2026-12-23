@@ -181,6 +181,8 @@
   <string name="pref_export_settings_summary">Export settings to an XML file</string>
   <string name="pref_import_settings_title">Import Settings</string>
   <string name="pref_import_settings_summary">Import settings from an XML file</string>
+  <string name="pref_auto_backup_settings_title">Automatic settings backup</string>
+  <string name="pref_auto_backup_settings_summary">Save a private backup copy of your settings whenever they change</string>
   <string name="pref_enable_lua_scripts_title">Enable scripts</string>
   <string name="pref_enable_lua_scripts_summary">Load scripts from your MPV configuration directory</string>
   <string name="pref_enable_p2p_streaming_title">Enable P2P torrent streaming</string>
@@ -1904,7 +1906,12 @@
   <string name="ui_please_enter_a_file_name">Please enter a file name</string>
   <string name="ui_failed_to_open_output_stream">Failed to open output stream</string>
   <string name="ui_save_the_script_first_before_sharing">Save the script first before sharing</string>
+  <string name="ui_open_in_external_editor">Open in external editor</string>
+  <string name="ui_save_before_external_edit">Save the script before opening an external editor</string>
+  <string name="ui_no_external_editor">No external editor available</string>
   <string name="ui_create_new_script">Create new script</string>
+  <string name="ui_import_script">Import script</string>
+  <string name="toast_script_imported">Imported %1$s</string>
   <string name="ui_no_storage_location_configured">No storage location configured</string>
   <string name="ui_script_file_not_found">Script file not found</string>
   <string name="ui_search_models">Search models...</string>

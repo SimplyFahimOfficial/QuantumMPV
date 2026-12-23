@@ -154,6 +154,14 @@ class App :
       runCatching { getKoin().get<SettingsPromoPreferences>().resolve(this@App) }
         .onFailure { Log.e(TAG, "Failed to resolve Settings promo state", it) }
     }
+    applicationScope.launch(Dispatchers.IO) {
+      runCatching {
+        val settingsManager: com.quantummpv.app.preferences.SettingsManager = getKoin().get()
+        settingsManager.recoverInterruptedAutoRestore()
+        val advanced: com.quantummpv.app.preferences.AdvancedPreferences = getKoin().get()
+        settingsManager.autoBackupIfChanged(advanced.autoBackupSettings.get())
+      }.onFailure { Log.e(TAG, "Automatic settings backup failed", it) }
+    }
     if (!BuildConfig.MPV_SUPPORTS_VULKAN) {
       getKoin().get<DecoderPreferences>().useVulkan.set(false)
     }
