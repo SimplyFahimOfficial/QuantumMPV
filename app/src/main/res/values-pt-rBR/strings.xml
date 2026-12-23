@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='UTF-8'?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
   <string name="generic_reset">Redefinir</string>
   <string name="generic_share">Compartilhar</string>
   <string name="generic_confirm">Confirmar</string>
@@ -2717,7 +2717,7 @@ Reinicie o aplicativo para que todas as alterações entrem em vigor.</string>
     <item quantity="one">Remover %1$d vídeo da playlist?</item>
     <item quantity="other">Remover %1$d vídeos da playlist?</item>
   </plurals>
-    <plurals name="playlist_remove_dialog_message">
+    <plurals name="playlist_remove_dialog_message" tools:ignore="ImpliedQuantity">
     <item quantity="one">O vídeo selecionado será removido desta playlist. O arquivo original não será excluído.</item>
     <item quantity="other">Os vídeos selecionados serão removidos desta playlist. Os arquivos originais não serão excluídos.</item>
   </plurals>

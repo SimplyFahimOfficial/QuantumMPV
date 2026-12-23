@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='UTF-8'?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
   <string name="generic_reset">Сбросить</string>
   <string name="generic_share">Поделиться</string>
   <string name="generic_confirm">Подтвердить</string>
@@ -2743,7 +2743,7 @@
     <item quantity="many">Удалить %1$d видео из плейлиста?</item>
     <item quantity="other">Удалить %1$d видео из плейлиста?</item>
   </plurals>
-    <plurals name="playlist_remove_dialog_message">
+    <plurals name="playlist_remove_dialog_message" tools:ignore="ImpliedQuantity">
     <item quantity="one">Выбранное видео будет удалено из этого плейлиста. Исходный файл не будет удалён.</item>
     <item quantity="few">Выбранные видео будут удалены из этого плейлиста. Исходные файлы не будут удалены.</item>
     <item quantity="many">Выбранные видео будут удалены из этого плейлиста. Исходные файлы не будут удалены.</item>

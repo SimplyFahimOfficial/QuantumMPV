@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Translated to Ukrainian (Українська) by @WATCHER-00 (https://github.com/WATCHER-00) -->
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="player_switch_to_audio">Перейти до аудіоплеєра</string>
     <string name="player_switch_to_video">Перейти до відеоплеєра</string>
   <string name="pref_liquid_glass_material">Матеріал скла</string>
@@ -1511,7 +1511,7 @@
     <item quantity="many">Видалити %1$d елементів зі списку відтворення?</item>
     <item quantity="other">Видалити %1$d елементів зі списку відтворення?</item>
   </plurals>
-  <plurals name="playlist_remove_dialog_message">
+  <plurals name="playlist_remove_dialog_message" tools:ignore="ImpliedQuantity">
     <item quantity="one">Вибране відео буде вилучено з цього списку відтворення. Оригінальний файл не буде видалено.</item>
     <item quantity="few">Вибрані відео буде вилучено з цього списку відтворення. Оригінальні файли не буде видалено.</item>
     <item quantity="many">Вибрані відео буде вилучено з цього списку відтворення. Оригінальні файли не буде видалено.</item>
