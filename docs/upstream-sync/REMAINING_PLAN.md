@@ -1,147 +1,173 @@
 # Remaining implementation plan to mpvRx v3.4.0
-Generated from `data/` by `tools/upstream_sync.py report`. Read PARITY_TRACKER.md for the per-feature view and ACCEPTANCE.md for the tests.
+
+Generated from `data/` by `tools/upstream_sync.py report`. Plan only: nothing here changes a draft PR, and adding work to a draft happens only after you approve it.
+
 ## Reading the numbers
-- Git's merge base `a83c34932` is the right ancestor: no upstream release after `v2.2.2` is an ancestor of master, because every later sync was a selective port (docs/UPSTREAM_SYNC.md). A merge would still conflict in nearly every Kotlin file, so the tool compares final states: upstream paths and the `app.gyrolet.mpvrx` package are mapped onto `com.quantummpv.app`, then each file is 3-way merged (base = v2.2.2, ours = master, theirs = v3.4.0) with `git merge-file`.
-- Release attribution comes from `git rev-list base..tag` in tag order. A commit counts once, in the first release that contains it.
-- Reverted pairs (`Revert "..."`) and commits whose files no longer exist in v3.4.0 are marked obsolete and never planned. A later commit that rewrites the same lines makes the earlier commit `modified-later`; the plan then ports the final file, not the commit.
-- Nothing here compiles the result. `clean-patch` means no textual conflict plus no unresolved import or `R.*` reference; the CI jobs in each acceptance section are the real gate.
+
+- Git's merge base `a83c34932` is the right ancestor: no upstream release after `v2.2.2` is an ancestor of master, because every later sync was a selective port (docs/UPSTREAM_SYNC.md). A merge would still conflict almost everywhere, so the tool compares final states: upstream paths and the `app.gyrolet.mpvrx` package map onto `com.quantummpv.app`, then each file is 3-way merged (base v2.2.2, ours master, theirs v3.4.0) with `git merge-file`.
+- Reverted pairs and commits whose files no longer exist in v3.4.0 are obsolete and never planned. A commit rewritten later in upstream is `modified-later`; the plan ports the final file, not the commit.
+- Nothing is compiled. `clean` means no textual conflict and no unresolved import or `R.*` reference. Bundle manifests record textual applicability (`git apply --check`) separately from build compatibility, which is always `not-verified` here.
 
 ## Totals
-| Class | Files | Meaning |
+
+| Class | Files |
+|---|---|
+| clean-patch (3-way merge is clean; patch bundle available) | 97 |
+| clean-needs-other-group (clean merge, but imports or resources from another group) | 13 |
+| new-file-copy (file does not exist in QuantumMPV; package-normalized copy) | 475 |
+| new-file-needs-other-group (new file that depends on another group's files) | 123 |
+| adapt-small (conflict with at most 2 hunks and at most 60 changed lines) | 111 |
+| adapt-large (conflict with at most 8 hunks and at most 400 changed lines) | 191 |
+| architectural (unresolved symbols or a large conflict; QuantumMPV's design differs) | 192 |
+| binary-review (binary (native library, archive); needs provenance review) | 5 |
+| decision (upstream deleted it or QuantumMPV removed it; no approved ledger decision yet) | 104 |
+| decided-keep (approved ledger decision: keep QuantumMPV's version) | 1 |
+| done | 189 |
+| excluded | 251 |
+| qmpv-only | 402 |
+
+## Consolidated sequence
+
+The first plan proposed 10 new PRs. This one puts work into the 10 existing drafts that already own the same subject, adds 3 new PRs (R1, R2, R3) and holds 2 behind decisions. Plan validation: passes (no PR combines two high-risk categories; every group has a destination; every host is a parity PR).
+
+| Group | Destination | High-risk category | Pending files | Lines | Host files touched | Why |
+|---|---|---|---|---|---|---|
+| WG-01-native-mpvlib | R1 | native | 9 | 103 | - | - |
+| WG-17-build-deps | R1 | - | 9 | 2358 | - | - |
+| WG-11-ytdlp-torrent-flavors | #273 + G1 (gated) | binaries | 47 | 6390 | 1 | only the torrent staging part; flavors and bundled Python stay gated |
+| WG-08-database-snapshots-stats | #271 | migration | 57 | 18024 | 2 | PR-09 already adds the snapshot table and its migration; keep all Room changes in it |
+| WG-05-visualizer | #266 | - | 34 | 2856 | 6 | PR-04 owns visualizer input, trackball rotation and voice-band tracking |
+| WG-04-music-lyrics | #270 | - | 77 | 24615 | 1 | PR-08 owns lyrics timing, parsing and provider policy |
+| WG-13-media-tools | #275 | - | 224 | 12172 | 0 | PR-14 imports and edits Lua/JS/mpv scripts, where the editor crash fixes belong |
+| WG-02-player-core | #265 | - | 186 | 62621 | 3 | PR-03 owns playback lifecycle, queue and native-event ordering |
+| WG-03-player-controls-ui | #265 | - | 96 | 36723 | 1 | PR-03 already wires predictive back and player sheets |
+| WG-07-network-servers | #269 | - | 78 | 23362 | 2 | PR-07 owns SMB, LAN discovery and Xtream streaming |
+| WG-06-library-thumbnails | #267 | - | 143 | 36531 | 6 | PR-05 owns folder identity, metadata batching and file operations |
+| WG-14-security-updates | #264 | security | 24 | 6817 | 6 | PR-02 is the reference design for Secure Folder and the update flow; crash and debug-log files go to #275 |
+| WG-12-tv-remote | #272 + G2 (gated) | ipc-listener | 14 | 3438 | 0 | only the D-pad and settings focus part; pairing listener and documents provider stay gated |
+| WG-10-theme-ui-kit | R3 | - | 72 | 15349 | - | imported by player, settings and library code; lives in R3, with predictive-back styles hosted by #274 |
+| WG-09-settings-prefs | distributed | - | 97 | 32752 | - | preference keys travel with the feature that reads them |
+| WG-15-ai-misc | R3 | - | 52 | 9548 | - | utility hub imported by player, lyrics, library and settings files; lives in R3. #276 keeps SkipDB and endpoint validation |
+| WG-16-resources-i18n | R2 | - | 92 | 31320 | - | - |
+
+`Host files touched` is how many pending files of the group the host draft already changes; 0 means the host is chosen by subject (its commits are QuantumMPV-original policy code), not by file overlap. Feature-level overrides: `F300-ambient-modes` to #265, `F300-debug-logs-share-save` to #275, `F300-snapshots` to #271, `F300-subtitle-gestures` to #271, `F300-watch-stats` to #271, `F302-crash-monitor` to #275, `F302-settings-restore-guard` to #275, `F330-ftp-listing` to #269, `F330-predictive-back-styles` to #274, `F330-smb-sftp-stability` to #269, `F340-jellyfin-downloads-watched` to #269, `F340-screenshot-sdr-editor-crashes` to #275, `F340-song-metadata-autofill` to #270, `F34x-skipdb` to #276.
+
+### New PRs
+
+- **R1** (WG-01, WG-17, 18 pending files): mpvlib 1.1.11.1 and catalog entries. The native pin touches every build, so it stays alone and goes first. #265 and #271-#276 carry a v1.1.9 repin; they drop it on rebase.
+- **R2** (WG-16, 92 pending files): Strings for every locale from the keyed merge patch. Features reference R.string ids that only this PR adds (18+ pending files), so it lands before them. Lint: UnusedResources is a warning in this repo (no lint.xml escalation found), MissingTranslation is not, and the merge adds upstream's translated values.
+- **R3** (WG-15, WG-10, 124 pending files): Shared utilities and UI kit that most features import (WG-15 is imported by 8 groups, WG-10 by 7). Low risk; extracting them first removes most cycles between the feature drafts. Liquid Glass stays player-only and experimental (D004), and no launcher-icon work.
+
+### Gated (no PR until decided)
+
+- **G1** (WG-11): needs owner decision on Play/sideload flavors and a provenance record for libpython .so files and the Python zip. Features: `F311-flavors-sideload-play`, `F300-ytdlp-python`
+- **G2** (WG-12): needs security review of the pairing listener and the exported documents provider. Features: `F311-tv-file-picker`, `F300-remote-pairing`
+
+### Merge order
+
+1. R1
+2. R2
+3. **one integration train**: R3, #265, #270, #272 (they import each other, so no single-PR order compiles; land them on one integration branch or first move the shared symbols into the earliest PR)
+4. #264
+5. #266
+6. #267
+7. #269
+8. #271
+9. #273
+10. #274
+11. #275
+12. #276
+
+Constraints: new PRs first, in id order (every draft carries a v1.1.9 repin that conflicts with R1; strings and shared utilities are imported by most features); the owner of the shared commits before the PRs that repeat them; plus 4 hard import edges (3+ files; 1-2 file edges are soft and are fixed by moving the symbol), for example: #265 needs #270 (WG-03 imports WG-04, 5 files); #267 needs #265 (WG-06 imports WG-02, 4 files); #270 needs #265 (WG-04 imports WG-02, 3 files); R3 needs #272 (WG-10 imports WG-12, 3 files).
+
+## Existing draft PRs
+
+| PR | State | Commits | Unique | Shared | Files | Room v | Migrations | Subset of | Closer | Farther | Own-design files |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| #264 | behind | 5 | 5 | 0 | 27 | 27 | - | - | 4 | 9 | 13 |
+| #265 | behind | 7 | 2 | 5 | 25 | 27 | - | - | 6 | 3 | 14 |
+| #266 | behind | 9 | 9 | 0 | 28 | 27 | - | - | 0 | 15 | 12 |
+| #267 | behind | 8 | 8 | 0 | 21 | 27 | - | - | 1 | 9 | 11 |
+| #268 | behind | 5 | 5 | 0 | 11 | 27 | - | - | 0 | 3 | 8 |
+| #269 | behind | 11 | 11 | 0 | 19 | 27 | - | - | 0 | 3 | 14 |
+| #270 | behind | 6 | 6 | 0 | 8 | 27 | - | - | 0 | 1 | 7 |
+| #271 | dirty | 15 | 10 | 5 | 38 | 28 | 27->28 | - | 5 | 4 | 23 |
+| #272 | behind | 13 | 8 | 5 | 23 | 27 | - | - | 5 | 2 | 14 |
+| #273 | behind | 9 | 4 | 5 | 21 | 27 | - | - | 5 | 2 | 11 |
+| #274 | behind | 7 | 2 | 5 | 20 | 27 | - | - | 5 | 2 | 11 |
+| #275 | behind | 11 | 6 | 5 | 31 | 27 | - | - | 5 | 8 | 15 |
+| #276 | behind | 9 | 4 | 5 | 28 | 27 | - | - | 5 | 6 | 15 |
+
+These drafts are QuantumMPV-original designs, not ports; `closes` is 0 for every PR. `Farther` is expected when a PR adds QuantumMPV-only logic to a file upstream also changed. Files master changed after a PR forked are `stale-base` and not compared.
+
+### Redundancy and duplicates
+
+- PRs with no commit of their own: none. PRs whose files are all inside another PR's files: none.
+- 5 commits are identical (same patch-id) in #265, #271, #272, #273, #274, #275, #276: "PR-03: decouple autoplay queue and serialize native events"; "PR-03: extract player orientation policy"; "PR-03: extract player orientation policy with tests"; "PR-03: repin mpvlib v1.1.9 and enable player predictive ba"; "PR-03: wire predictive back and TV focus in player sheets". Merging the owner (#265) first lets the others drop them on rebase; never cherry-pick them twice. None of the PRs is redundant, but #271, #272, #273, #274, #275, #276 each carry 5 commits that exist only to stack on #265.
+- Open Dependabot Gradle PRs own routine bumps, so R1 must not duplicate them: #260 build(deps): bump gradle-wrapper from 9.8.2 to 9.9.4; #259 build(deps): bump the kotlin-toolchain group across 1 direct; #251 build(deps): bump io.netty:netty-codec from 4.2.19.Final to ; #249 build(deps): bump ch.qos.logback:logback-core from 1.6.6 to ; #246 build(deps): bump com.squareup.wire:wire-runtime from 6.4.5 .
+
+### Migration ordering
+
+Master is at Room schema 28 (`MIGRATION_27_28`, `28.json`, from #263). #271 declares 27->28 and schema 28, which collides with master: renumber to 29.
+ All snapshot and watch-statistics tables go into #271's migration, so one PR owns every schema change until schema 29. Upstream's number (35) is not a target. Restore and backup PRs (#275) must read schema numbers from the Room version at runtime, not hard-code one.
+
+### Cross-group dependencies
+
+| Group needs | Group providing | Files |
 |---|---|---|
-| clean-patch | 97 | 3-way merge is clean; patch bundle available |
-| clean-needs-other-group | 13 | clean merge, but imports or resources from another group |
-| new-file-copy | 475 | file does not exist in QuantumMPV; package-normalized copy |
-| new-file-needs-other-group | 123 | new file that depends on another group's files |
-| adapt-small | 111 | conflict with at most 2 hunks and at most 60 changed lines |
-| adapt-large | 191 | conflict with at most 8 hunks and at most 400 changed lines |
-| architectural | 192 | unresolved symbols or a large conflict; QuantumMPV's design differs |
-| binary-review | 5 | binary (native library, archive); needs provenance review |
-| decision | 105 | upstream deleted it or QuantumMPV removed it; owner decides |
-| done | 189 |  |
-| excluded | 251 |  |
-| qmpv-only | 402 |  |
+| WG-09 | WG-16 | 18 |
+| WG-04 | WG-15 | 14 |
+| WG-03 | WG-16 | 13 |
+| WG-02 | WG-15 | 11 |
+| WG-09 | WG-10 | 11 |
+| WG-10 | WG-16 | 9 |
+| WG-02 | WG-16 | 8 |
+| WG-03 | WG-02 | 8 |
+| WG-03 | WG-10 | 8 |
+| WG-06 | WG-15 | 7 |
+| WG-04 | WG-16 | 6 |
+| WG-03 | WG-15 | 6 |
+| WG-12 | WG-16 | 6 |
+| WG-06 | WG-16 | 5 |
 
-## Pull request sequence
-10 new PRs, in this order. Existing draft PRs stay as they are; the slots below say which of them each new PR builds on. Settings glue (`WG-09`) travels with the feature that needs it instead of getting its own PR.
+## Decisions
 
-### R1: WG-01, WG-17
-Native pin and build. Everything else is verified against the new core, so it goes first. #265 already repins mpvlib to v1.1.9: rebase it and take 1.1.11.1 from this PR, do not repin twice.
+104 files have no approved ledger decision and count as pending. `data/decision_proposals.csv` lists a proposal for each (`keep` when the file is still referenced in master or QuantumMPV edited it; `port` = accept the upstream deletion when nothing references it). Proposals are evidence, not approvals; record yours with `python3 tools/upstream_sync.py decide --match <regex> --decision keep|port|exclude|adapt --status approved --by NAME --reason ... --source ...`.
 
-| Group | Pending files | Lines | Clean | New | Adapt | Arch. | Existing PR overlap (files touched) |
-|---|---|---|---|---|---|---|---|
-| WG-01-native-mpvlib | 5 | 103 | 0 | 0 | 5 | 0 | - |
-| WG-17-build-deps | 9 | 2358 | 1 | 3 | 2 | 3 | #264 (1), #265 (1), #271 (1), #272 (1), #273 (1), #274 (1), #275 (1), #276 (1) |
+| Group | Unresolved decision files |
+|---|---|
+| WG-01-native-mpvlib | 4 |
+| WG-02-player-core | 70 |
+| WG-03-player-controls-ui | 8 |
+| WG-06-library-thumbnails | 6 |
+| WG-07-network-servers | 1 |
+| WG-09-settings-prefs | 4 |
+| WG-10-theme-ui-kit | 1 |
+| WG-11-ytdlp-torrent-flavors | 8 |
+| WG-16-resources-i18n | 2 |
 
-Features to deliver: `F340-mpvlib-1.1.11.1`.
+Ledger:
 
-Steps: (1) `git apply --check .sync-cache/patches/<group>.patch` for each group, then apply; (2) hand-port the `adapt-*` files listed by `python3 tools/upstream_sync.py list --group <group>`; (3) run the group's acceptance tests (R1); (4) update docs/UPSTREAM_SYNC_INVENTORY.md in the same PR.
+| Id | Match | Decision | Status | Source |
+|---|---|---|---|---|
+| D001 | `^app/src/main/baseline-prof\.txt$` | keep | approved | docs/UPSTREAM_SYNC_INVENTORY.md#where-upstream-removed-something-quantummpv-keeps |
+| D002 | `feature:F330-beta-update` | keep | approved | docs/UPSTREAM_SYNC_INVENTORY.md#where-upstream-removed-something-quantummpv-keeps |
+| D003 | `feature:F300-icon-builder` | exclude | approved | docs/upstream-sync-audit-2026-11.md#owner-decisions-november-2026 |
+| D004 | `feature:F300-liquid-glass` | adapt | approved | docs/upstream-sync-audit-2026-11.md#owner-decisions-november-2026 |
+| D005 | `feature:F300-animated-backgrounds` | exclude | proposed | docs/upstream-sync-audit-2026-11.md (comparison matrix) |
+| D006 | `feature:F300-securefolder-pin-length` | keep | proposed | PR #264 body; tools/upstream_sync.py features (alt probe) |
 
-### R2: WG-02, WG-03
-Player core, seeking, crash fixes, controls. Most of 3.4.0's playback value (DV7, VP9, HDR, scrub, Anime4K, shuffle/repeat, subtitle tracking).
+## Dependencies, native libraries, migrations
 
-| Group | Pending files | Lines | Clean | New | Adapt | Arch. | Existing PR overlap (files touched) |
-|---|---|---|---|---|---|---|---|
-| WG-02-player-core | 116 | 62621 | 20 | 35 | 46 | 15 | #265 (3), #266 (6), #267 (2), #268 (1), #271 (4), #272 (3), #273 (3), #274 (3), #275 (3), #276 (5) |
-| WG-03-player-controls-ui | 88 | 36723 | 5 | 20 | 37 | 26 | #265 (1), #266 (1), #268 (1), #271 (2) |
-
-Features to deliver: `F340-scrub-seek`; `F340-anime4k-applied`; `F340-dv7-vp9-hdr-crashes`; `F340-subtitle-manual-tracking`; `F340-reset-speed-longpress`; `F340-shuffle-repeat-per-type`; `F340-crossfade`; `F340-skip-silence`; `F340-keep-music-after-recents`; `F300-ambient-modes`; `F300-subtitle-gestures`.
-
-Steps: (1) `git apply --check .sync-cache/patches/<group>.patch` for each group, then apply; (2) hand-port the `adapt-*` files listed by `python3 tools/upstream_sync.py list --group <group>`; (3) run the group's acceptance tests (R2); (4) update docs/UPSTREAM_SYNC_INVENTORY.md in the same PR.
-
-### R3: WG-05, WG-04
-Music, lyrics, visualizers. Overlaps #266 (visualizers) and #270 (lyrics policies); build on them.
-
-| Group | Pending files | Lines | Clean | New | Adapt | Arch. | Existing PR overlap (files touched) |
-|---|---|---|---|---|---|---|---|
-| WG-05-visualizer | 34 | 2856 | 13 | 6 | 14 | 1 | #266 (6) |
-| WG-04-music-lyrics | 77 | 24615 | 3 | 49 | 12 | 13 | #270 (1) |
-
-Features to deliver: `F340-music-volume-slider`; `F340-song-metadata-autofill` (needs decision); `F340-lyrics-ttml-gaps`; `F340-lyrics-fullscreen-button`; `F330-visualizer-voice`; `F320-sleep-timer-end-of-song`.
-
-Steps: (1) `git apply --check .sync-cache/patches/<group>.patch` for each group, then apply; (2) hand-port the `adapt-*` files listed by `python3 tools/upstream_sync.py list --group <group>`; (3) run the group's acceptance tests (R3); (4) update docs/UPSTREAM_SYNC_INVENTORY.md in the same PR.
-
-### R4: WG-06
-Library and UI behavior: scrollbar, tab order, quick-play, thumbnails, tablet mini player. Overlaps #267.
-
-| Group | Pending files | Lines | Clean | New | Adapt | Arch. | Existing PR overlap (files touched) |
-|---|---|---|---|---|---|---|---|
-| WG-06-library-thumbnails | 137 | 36531 | 10 | 71 | 24 | 32 | #265 (3), #267 (6), #269 (2), #271 (2), #272 (2), #273 (2), #274 (2), #275 (2), #276 (2) |
-
-Features to deliver: `F340-quickplay-resume-per-section`; `F340-scrollbar`; `F340-tablet-miniplayer`; `F340-thumbnail-throttle`; `F330-folder-emblems-counts`.
-
-Steps: (1) `git apply --check .sync-cache/patches/<group>.patch` for each group, then apply; (2) hand-port the `adapt-*` files listed by `python3 tools/upstream_sync.py list --group <group>`; (3) run the group's acceptance tests (R4); (4) update docs/UPSTREAM_SYNC_INVENTORY.md in the same PR.
-
-### R5: WG-07
-Networking: FTP, SMB, SFTP, Jellyfin downloads, SkipDB. Overlaps #269 and #276 (SkipDB). Credentials stay behind the existing JellyfinClient/MediaServerPreferences protections.
-
-| Group | Pending files | Lines | Clean | New | Adapt | Arch. | Existing PR overlap (files touched) |
-|---|---|---|---|---|---|---|---|
-| WG-07-network-servers | 77 | 23362 | 10 | 13 | 34 | 20 | #264 (4), #265 (1), #269 (2), #271 (1), #272 (1), #273 (1), #274 (1), #275 (1), #276 (1) |
-
-Features to deliver: `F340-jellyfin-downloads-watched`; `F330-ftp-listing`; `F330-smb-sftp-stability`; `F34x-skipdb`.
-
-Steps: (1) `git apply --check .sync-cache/patches/<group>.patch` for each group, then apply; (2) hand-port the `adapt-*` files listed by `python3 tools/upstream_sync.py list --group <group>`; (3) run the group's acceptance tests (R5); (4) update docs/UPSTREAM_SYNC_INVENTORY.md in the same PR.
-
-### R5b: WG-13
-Media tools: screenshots, script editor crash fixes, Media Info, clip. Pending count is mostly asset files (format logos, TextMate grammars); the code is small. Can run in parallel with R5.
-
-| Group | Pending files | Lines | Clean | New | Adapt | Arch. | Existing PR overlap (files touched) |
-|---|---|---|---|---|---|---|---|
-| WG-13-media-tools | 224 | 12172 | 3 | 210 | 7 | 4 | #267 (1) |
-
-Features to deliver: `F340-screenshot-sdr-editor-crashes`.
-
-Steps: (1) `git apply --check .sync-cache/patches/<group>.patch` for each group, then apply; (2) hand-port the `adapt-*` files listed by `python3 tools/upstream_sync.py list --group <group>`; (3) run the group's acceptance tests (R5b); (4) update docs/UPSTREAM_SYNC_INVENTORY.md in the same PR.
-
-### R6: WG-08
-Room migration for snapshots and watch statistics. Collides with #271 (see Existing PRs).
-
-| Group | Pending files | Lines | Clean | New | Adapt | Arch. | Existing PR overlap (files touched) |
-|---|---|---|---|---|---|---|---|
-| WG-08-database-snapshots-stats | 57 | 18024 | 10 | 22 | 17 | 8 | #267 (1), #271 (2), #276 (1) |
-
-Features to deliver: `F300-snapshots`.
-
-Steps: (1) `git apply --check .sync-cache/patches/<group>.patch` for each group, then apply; (2) hand-port the `adapt-*` files listed by `python3 tools/upstream_sync.py list --group <group>`; (3) run the group's acceptance tests (R6); (4) update docs/UPSTREAM_SYNC_INVENTORY.md in the same PR.
-
-### R7: WG-10
-UI kit. Only the pieces other PRs need; Liquid Glass stays player-only; no launcher icon work.
-
-| Group | Pending files | Lines | Clean | New | Adapt | Arch. | Existing PR overlap (files touched) |
-|---|---|---|---|---|---|---|---|
-| WG-10-theme-ui-kit | 71 | 15349 | 6 | 28 | 22 | 15 | #265 (1), #271 (1), #272 (1), #273 (1), #274 (1), #275 (1), #276 (1) |
-
-Steps: (1) `git apply --check .sync-cache/patches/<group>.patch` for each group, then apply; (2) hand-port the `adapt-*` files listed by `python3 tools/upstream_sync.py list --group <group>`; (3) run the group's acceptance tests (R7); (4) update docs/UPSTREAM_SYNC_INVENTORY.md in the same PR.
-
-### R8: WG-14, WG-15
-Remaining misc: AI endpoint, DI, device utilities, crash screen, and the Secure Folder / update-flow delta. #264 (PR-02) is the reference design there: review each file against its checks and keep them; this audit did not judge the remaining upstream delta in that group.
-
-| Group | Pending files | Lines | Clean | New | Adapt | Arch. | Existing PR overlap (files touched) |
-|---|---|---|---|---|---|---|---|
-| WG-14-security-updates | 24 | 6817 | 3 | 6 | 10 | 5 | #264 (6) |
-| WG-15-ai-misc | 52 | 9548 | 7 | 10 | 25 | 10 | #269 (1), #271 (1), #275 (1), #276 (1) |
-
-Steps: (1) `git apply --check .sync-cache/patches/<group>.patch` for each group, then apply; (2) hand-port the `adapt-*` files listed by `python3 tools/upstream_sync.py list --group <group>`; (3) run the group's acceptance tests (R8); (4) update docs/UPSTREAM_SYNC_INVENTORY.md in the same PR.
-
-### R9: WG-16
-Strings for every locale via the keyed merge patch, applied last so no unused-resource lint noise.
-
-| Group | Pending files | Lines | Clean | New | Adapt | Arch. | Existing PR overlap (files touched) |
-|---|---|---|---|---|---|---|---|
-| WG-16-resources-i18n | 90 | 31320 | 11 | 75 | 4 | 0 | #264 (1), #275 (1) |
-
-Steps: (1) `git apply --check .sync-cache/patches/<group>.patch` for each group, then apply; (2) hand-port the `adapt-*` files listed by `python3 tools/upstream_sync.py list --group <group>`; (3) run the group's acceptance tests (R9); (4) update docs/UPSTREAM_SYNC_INVENTORY.md in the same PR.
-
-### Decision-gated groups (no PR until the owner decides)
-- **WG-11-ytdlp-torrent-flavors** (39 pending files): `F311-flavors-sideload-play` Architectural: changes build flavors, ships libpython .so binaries and a Python zip. Needs owner decision and provenance review.; `F300-ytdlp-python` Binary libraries need provenance; QuantumMPV has its own yt-dlp persistence design (docs/yt-dlp-download-persistence.md).
-- **WG-12-tv-remote** (14 pending files): `F311-tv-file-picker` Exported documents provider is a new IPC surface. Phase 2 deferred it pending security review.; `F300-remote-pairing` Opens a local network listener; requires opt-in design and security review (Phase 2 evaluation).
-
-### Distributed
-- **WG-09** settings: each feature PR adds its own preference keys. Missing upstream keys: 233 (full list in data/signals.json); only the keys of ported features are added.
+- Version-catalog entries that changed upstream since the ancestor: 81 (27 absent from master, 29 different, 25 already equal). Details: `data/signals.json`.
+- Absent from master (27): `androidsvg`, `androidsvg`, `androidx-core-splashscreen`, `androidx-media3-exoplayer-core`, `androidx-media3-exoplayer-hls`, `androidx-media3-ui`, `androidx-work-runtime`, `androidxCoreSplashScreen`, `androidxMaterial3`, `dcerpc`, `dcerpc`, `guava`, `guava`, `haze`, `haze-blur`, `ktlintCli`, `lazyColumnScrollbar`, `mediainfo-lib`, `mpvlib`, `mpvlib-fongmi`, `mpvlib-no-vulkan`, `mpvlib-standard`, `telephoto`, `telephoto-zoomable`, `timber`, `timber`, `workManager`. Take only what a ported feature imports.
+- Native: master `v1.1.8.9`, upstream `1.1.11.1`. Update `native-artifacts.json` (sha256, source, mpv/ffmpeg revisions) and run `tools/verify_native_artifacts.py --download`; QuantumMPV does not resolve mpvlib through Gradle.
+- Room tables upstream has and master lacks: frame_captures, snapshot_folders.
+- Manifest items added upstream and absent in master: activity: .ClassicLauncher, .ClassicMainActivity, .IconAmberBlack, .IconAmberWhite, .IconAzureBlack, .IconAzureClassic; activity-alias: .ClassicLauncher, .IconAmberBlack, .IconAmberWhite, .IconAzureBlack, .IconAzureClassic, .IconAzureGradient; provider: .presentation.crash.CrashReportProvider, .ui.tv.TvDocumentsProvider, androidx.startup.InitializationProvider; receiver: .ui.player.MediaPlayerPillWidget, .ui.player.MediaPlayerWidget, .ui.preferences.LauncherIconRepairReceiver; service: androidx.work.impl.foreground.SystemForegroundService; uses-feature: android.hardware.wifi; uses-permission: android.permission.CHANGE_WIFI_MULTICAST_STATE, android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION, android.permission.VIBRATE. Each is security-reviewed before it is copied.
 
 ## Cross-cutting upstream changes with no match in master
-Flags come from commit subjects and touched paths (`commits.csv`, column `flags`). They only prioritise review; a flagged commit may already be covered by a differently shaped QuantumMPV change.
+
+Flags are heuristics from subjects and paths (`commits.csv`); they only prioritise review.
 
 **Security-relevant** (7 commits)
 
@@ -171,10 +197,8 @@ Flags come from commit subjects and touched paths (`commits.csv`, column `flags`
 | `7a9d980b1` | v2.7.0 | feat(snapshots): add a mosaic layout for frames in a folder |
 | `ed3949375` | v3.0.0 | feat(browser): add Profile hub and redesign playlists |
 | `36ecf82c5` | v3.0.0 | feat(playlist): render stacked playlist artwork and add delete action in profile |
-| `6d6020b8e` | v3.0.0 | fix(player): stop subtitle-touch crash and merge overlay zoom options |
-| `24935b6ed` | v3.0.0 | feat(secure-folder): add Secure Folder Settings screen with destroy, hide/unhide and gate settin |
 
-...and 11 more in `data/commits.csv`.
+...and 13 more in `data/commits.csv`.
 
 **Native library or cpp** (2 commits)
 
@@ -183,71 +207,8 @@ Flags come from commit subjects and touched paths (`commits.csv`, column `flags`
 | `50cf4a1c0` | v3.0.0 | Exclude yt-dlp and libtorrent payloads from the Play Store build |
 | `a2e7757b0` | v3.0.0 | Wire the yt-dlp source set and Play payload exclusion into the build |
 
-## Existing draft PRs: reuse and interaction
-| PR | Head | State | Commits | Files | Shared commits | Room v | Closer to v3.4.0 | Farther | No upstream counterpart | Groups touched |
-|---|---|---|---|---|---|---|---|---|---|---|
-| #264 | 8d21633d | behind | 5 | 27 | 0 | 27 | 4 | 9 | 13 | WG-07, WG-09, WG-14, WG-16, WG-17 |
-| #265 | dd923764 | behind | 7 | 25 | 5 | 27 | 6 | 3 | 14 | WG-02, WG-03, WG-06, WG-07, WG-09, WG-10, WG-17 |
-| #266 | 179b0970 | behind | 9 | 28 | 0 | 27 | 0 | 15 | 12 | WG-02, WG-03, WG-05, WG-09 |
-| #267 | e0942ff9 | behind | 8 | 21 | 0 | 27 | 1 | 9 | 11 | WG-02, WG-06, WG-08, WG-13 |
-| #268 | b0c12e8d | behind | 5 | 11 | 0 | 27 | 0 | 3 | 8 | WG-02, WG-03, WG-09 |
-| #269 | 0456bae7 | behind | 11 | 19 | 0 | 27 | 0 | 3 | 14 | WG-06, WG-07, WG-15 |
-| #270 | 62780226 | behind | 6 | 8 | 0 | 27 | 0 | 1 | 7 | WG-04 |
-| #271 | 31ba094f | dirty | 15 | 38 | 5 | 28 | 5 | 4 | 23 | WG-02, WG-03, WG-06, WG-07, WG-08, WG-09, WG-10, WG-15, WG-17 |
-| #272 | 797a5bfa | behind | 13 | 23 | 5 | 27 | 5 | 2 | 14 | WG-02, WG-06, WG-07, WG-09, WG-10, WG-17 |
-| #273 | 8acdda8a | behind | 9 | 21 | 5 | 27 | 5 | 2 | 11 | WG-02, WG-06, WG-07, WG-09, WG-10, WG-11, WG-17 |
-| #274 | 4e341451 | behind | 7 | 20 | 5 | 27 | 5 | 2 | 11 | WG-02, WG-06, WG-07, WG-09, WG-10, WG-17 |
-| #275 | 32cb0c91 | behind | 11 | 31 | 5 | 27 | 5 | 8 | 15 | WG-02, WG-06, WG-07, WG-09, WG-10, WG-15, WG-16, WG-17 |
-| #276 | 881a463b | behind | 9 | 28 | 5 | 27 | 5 | 6 | 15 | WG-02, WG-06, WG-07, WG-08, WG-09, WG-10, WG-15, WG-17 |
-
-How to read it: these PRs are QuantumMPV-original designs (policy classes, hardening), not ports, so almost no file reaches upstream's text (`closes` is 0 for every PR). `Farther` means the PR changes a pending file in a direction that increases the line distance to upstream; that is expected when the PR adds QuantumMPV-only logic and is not a defect. Files that master changed after the PR forked are counted as `stale-base`, not compared.
-
-Interactions the tool found:
-- 5 commits are identical (same patch-id) in #265, #271, #272, #273, #274, #275, #276: "PR-03: decouple autoplay queue and serialize native events"; "PR-03: extract player orientation policy"; "PR-03: extract player orientation policy with tests"; "PR-03: repin mpvlib v1.1.9 and enable player predictive back"; "PR-03: wire predictive back and TV focus in player sheets". Land the PR that owns them first (#265, PR-03); the others shrink after a rebase. Never cherry-pick the shared commits twice, and take mpvlib from R1, not from the repin inside them.
-- Room: master is at schema 28 (`MIGRATION_27_28` and `28.json`, added by #263). #271 also claims schema 28 with its own `27 -> 28` migration and `28.json`. Only one can own 28. Renumber the PR's migration to 29 after rebasing, and let R6 add upstream's snapshot and watch-statistics tables on top of that. Upstream's own number (35) is not a target.
-- Every PR branch forked at `08fbbe36`, before master gained #263. Rebase onto current master before review; `mergeable_state` above is GitHub's view.
-
-## Dependencies, native libraries, migrations
-- Version-catalog entries that changed upstream since the ancestor: 81 (27 absent from master, 29 different, 25 already equal). Details: `data/signals.json`.
-- Native: master `v1.1.8.9`, upstream `1.1.11.1`. Update `native-artifacts.json` with the new release's sha256, source and mpv/ffmpeg revisions and run `tools/verify_native_artifacts.py`; QuantumMPV does not resolve mpvlib through Gradle.
-- Room: upstream tables not in master: frame_captures, snapshot_folders.
-- Catalog entries upstream added or changed that master lacks (27): `androidsvg`, `androidsvg`, `androidx-core-splashscreen`, `androidx-media3-exoplayer-core`, `androidx-media3-exoplayer-hls`, `androidx-media3-ui`, `androidx-work-runtime`, `androidxCoreSplashScreen`, `androidxMaterial3`, `dcerpc`, `dcerpc`, `guava`, `guava`, `haze`, `haze-blur`, `ktlintCli`, `lazyColumnScrollbar`, `mediainfo-lib`, `mpvlib`, `mpvlib-fongmi`, `mpvlib-no-vulkan`, `mpvlib-standard`, `telephoto`, `telephoto-zoomable`, `timber`, `timber`, `workManager`. Take only those a ported feature imports; the Dependabot PRs own routine bumps.
-- Manifest items added upstream and absent in master: activity: .ClassicLauncher, .ClassicMainActivity, .IconAmberBlack, .IconAmberWhite, .IconAzureBlack, .IconAzureClassic; activity-alias: .ClassicLauncher, .IconAmberBlack, .IconAmberWhite, .IconAzureBlack, .IconAzureClassic, .IconAzureGradient; provider: .presentation.crash.CrashReportProvider, .ui.tv.TvDocumentsProvider, androidx.startup.InitializationProvider; receiver: .ui.player.MediaPlayerPillWidget, .ui.player.MediaPlayerWidget, .ui.preferences.LauncherIconRepairReceiver; service: androidx.work.impl.foreground.SystemForegroundService; uses-feature: android.hardware.wifi; uses-permission: android.permission.CHANGE_WIFI_MULTICAST_STATE, android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION, android.permission.VIBRATE. Each is security-reviewed before it is copied (permissions, exported components, foreground service types).
-
-## Largest architectural conflicts (top 6 per group)
-Full list: `data/files.csv`, filter `class = architectural`.
-
-**WG-17-build-deps**: `AndroidManifest.xml` (14 hunks, 1570 lines); `build.gradle.kts` (16 hunks, 392 lines); `libs.versions.toml` (10 hunks, 111 lines)
-
-**WG-11-ytdlp-torrent-flavors**: `AppDownloadManager.kt` (0 hunks, 1178 lines)
-
-**WG-08-database-snapshots-stats**: `ProfileScreen.kt` (0 hunks, 1966 lines); `SecureFolderRepository.kt` (5 hunks, 784 lines); `PlaylistRepository.kt` (20 hunks, 688 lines); `SnapshotScreen.kt` (0 hunks, 653 lines); `28.json` (0 hunks, 537 lines); `SnapshotFolderScreen.kt` (0 hunks, 438 lines)
-
-**WG-05-visualizer**: `ParticleFeedbackRenderer.kt` (10 hunks, 333 lines)
-
-**WG-04-music-lyrics**: `MusicLibraryContent.kt` (69 hunks, 3227 lines); `AudiobookLibraryScreen.kt` (0 hunks, 1975 lines); `PlaylistDetailScreen.kt` (14 hunks, 1413 lines); `FloatingLyricsPill.kt` (0 hunks, 1348 lines); `LyricsRepository.kt` (15 hunks, 988 lines); `LyricsTranslationService.kt` (0 hunks, 769 lines)
-
-**WG-13-media-tools**: `ClipOverlayView.kt` (0 hunks, 1809 lines); `MediaInfoActivity.kt` (40 hunks, 1189 lines); `MpvHelpData.kt` (1 hunks, 1149 lines); `PlaybackMediaInfoSheet.kt` (0 hunks, 276 lines)
-
-**WG-02-player-core**: `PlayerViewModel.kt` (121 hunks, 6695 lines); `PlayerActivity.kt` (0 hunks, 6467 lines); `PlaybackSession.kt` (89 hunks, 3832 lines); `MediaPlaybackService.kt` (55 hunks, 3057 lines); `MPVView.kt` (20 hunks, 1327 lines); `TrackSelector.kt` (9 hunks, 859 lines)
-
-**WG-03-player-controls-ui**: `AudioPlayerControls.kt` (50 hunks, 5371 lines); `PlayerControls.kt` (50 hunks, 4863 lines); `GestureHandler.kt` (39 hunks, 2171 lines); `PlayerControlsShared.kt` (30 hunks, 1888 lines); `LyricsView.kt` (27 hunks, 1431 lines); `Seekbar.kt` (34 hunks, 1243 lines)
-
-**WG-07-network-servers**: `JellyfinViewModel.kt` (56 hunks, 2449 lines); `JellyfinCards.kt` (37 hunks, 2133 lines); `JellyfinContent.kt` (40 hunks, 2019 lines); `JellyfinDetailSheet.kt` (21 hunks, 1288 lines); `NetworkStreamingProxy.kt` (13 hunks, 1058 lines); `SmbClient.kt` (8 hunks, 725 lines)
-
-**WG-06-library-thumbnails**: `MainScreen.kt` (25 hunks, 2420 lines); `FolderListScreen.kt` (30 hunks, 1892 lines); `FileSystemBrowserScreen.kt` (28 hunks, 1527 lines); `VideoListScreen.kt` (20 hunks, 1457 lines); `VideoCard.kt` (35 hunks, 1338 lines); `DownloadsScreen.kt` (0 hunks, 1259 lines)
-
-**WG-14-security-updates**: `SecureFolderGateScreen.kt` (8 hunks, 702 lines); `CrashActivity.kt` (1 hunks, 654 lines); `UpdateManager.kt` (18 hunks, 509 lines); `UpdateViewModel.kt` (11 hunks, 408 lines); `SecureFolderSettingsScreen.kt` (0 hunks, 331 lines)
-
-**WG-12-tv-remote**: `RemoteControlScreen.kt` (0 hunks, 496 lines); `TvFocusNavigation.kt` (0 hunks, 320 lines)
-
-**WG-10-theme-ui-kit**: `PlayerSheet.kt` (14 hunks, 733 lines); `Theme.kt` (11 hunks, 489 lines); `AppTheme.kt` (10 hunks, 464 lines); `ScreenNavigation.kt` (0 hunks, 444 lines); `LiquidGlassUtils.kt` (0 hunks, 437 lines); `NavigationTransitions.kt` (0 hunks, 395 lines)
-
-**WG-09-settings-prefs**: `FoldersPreferencesScreen.kt` (11 hunks, 2118 lines); `SearchablePreference.kt` (15 hunks, 1825 lines); `AppearancePreferencesScreen.kt` (24 hunks, 1422 lines); `PlayerPreferencesScreen.kt` (18 hunks, 1375 lines); `SubtitlesPreferencesScreen.kt` (12 hunks, 1375 lines); `AudioPreferencesScreen.kt` (14 hunks, 1323 lines)
-
-**WG-15-ai-misc**: `MediaFileRepository.kt` (11 hunks, 981 lines); `MainActivity.kt` (21 hunks, 867 lines); `IntroDbRepository.kt` (3 hunks, 814 lines); `SeerrRepository.kt` (0 hunks, 751 lines); `DatabaseModule.kt` (13 hunks, 738 lines); `JellyfinRepository.kt` (8 hunks, 722 lines)
-
 ## Preserved on purpose
-- Branding, application id, launcher icon and `QuantumMPV-` APK naming: exclusions `launcher-identity` and `upstream-ci-release` in the config. `protected` paths (manifest, `app/build.gradle.kts`, updater, Jellyfin client, network security config, workflows, README, CHANGELOG, `native-artifacts.*`) are never put in a patch bundle.
-- Security work: #263 (merged), #264 and the S01-S16 findings. A port that touches `UpdateManager`, `JellyfinClient`, `MediaServerPreferences` or the network security config needs a human diff review.
-- QuantumMPV-only features (Support screen, custom commands, Quiet Geometry, Classic/Clear Glass) are `qmpv-only` and never overwritten: the merge keeps master's side wherever both changed the same lines.
+
+- Branding, application id, launcher icon and `QuantumMPV-` APK naming (exclusions `launcher-identity`, `upstream-ci-release`). `protected` paths (manifest, `app/build.gradle.kts`, updater, Jellyfin client, network security config, workflows, README, CHANGELOG, `native-artifacts.*`) are never put in a patch bundle.
+- Security work: #263 (merged), #264 and the S01-S16 findings. A port touching `UpdateManager`, `JellyfinClient`, `MediaServerPreferences` or the network security config needs a human diff review.
+- QuantumMPV-only features are `qmpv-only` and never overwritten; the merge keeps master's side wherever both changed the same lines.

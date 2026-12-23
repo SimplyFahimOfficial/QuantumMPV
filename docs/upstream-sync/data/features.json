@@ -9,31 +9,46 @@
     "awaitScrubSeekSettled|SCRUB_SEEK_STEP_SECONDS"
    ]
   ],
-  "decision": null,
-  "reason": "",
   "evidence": [
    "29d8302"
   ],
+  "subjects": "scrub",
   "probes_total": 1,
-  "score": {
-   "upstream": 1,
-   "master": 0,
-   "#264": 0,
-   "#265": 0,
-   "#266": 0,
-   "#267": 0,
-   "#268": 0,
-   "#269": 0,
-   "#270": 0,
-   "#271": 0,
-   "#272": 0,
-   "#273": 0,
-   "#274": 0,
-   "#275": 0,
-   "#276": 0
-  },
+  "valid": true,
   "state": "missing",
-  "probe_valid": true,
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "b6ee458",
+   "13db9a0",
+   "02f0e61",
+   "9506a5f",
+   "66d1a4d",
+   "00ef73c",
+   "29d8302"
+  ],
+  "disposition": "",
   "pr_cover": [],
   "pr_own": []
  },
@@ -50,31 +65,39 @@
     "player_anime4k_unavailable"
    ]
   ],
-  "decision": null,
-  "reason": "",
   "evidence": [
    "eafc631"
   ],
   "probes_total": 2,
-  "score": {
-   "upstream": 2,
-   "master": 1,
-   "#264": 1,
-   "#265": 1,
-   "#266": 1,
-   "#267": 1,
-   "#268": 1,
-   "#269": 1,
-   "#270": 1,
-   "#271": 1,
-   "#272": 1,
-   "#273": 1,
-   "#274": 1,
-   "#275": 1,
-   "#276": 1
-  },
+  "valid": true,
   "state": "partial",
-  "probe_valid": true,
+  "states": {
+   "upstream": "implemented",
+   "master": "partial",
+   "#264": "partial",
+   "#265": "partial",
+   "#266": "partial",
+   "#267": "partial",
+   "#268": "partial",
+   "#269": "partial",
+   "#270": "partial",
+   "#271": "partial",
+   "#272": "partial",
+   "#273": "partial",
+   "#274": "partial",
+   "#275": "partial",
+   "#276": "partial"
+  },
+  "evidence_detail": {
+   "hits": 1,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "eafc631"
+  ],
+  "disposition": "",
   "pr_cover": [],
   "pr_own": []
  },
@@ -94,33 +117,43 @@
     "isSecondarySubtitleActiveCached|getCachedPropertyString"
    ]
   ],
-  "decision": null,
-  "reason": "",
   "evidence": [
    "74805bb",
    "b50b08c",
    "20afb81"
   ],
   "probes_total": 3,
-  "score": {
-   "upstream": 3,
-   "master": 0,
-   "#264": 0,
-   "#265": 0,
-   "#266": 0,
-   "#267": 0,
-   "#268": 0,
-   "#269": 0,
-   "#270": 0,
-   "#271": 0,
-   "#272": 0,
-   "#273": 0,
-   "#274": 0,
-   "#275": 0,
-   "#276": 0
-  },
+  "valid": true,
   "state": "missing",
-  "probe_valid": true,
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "74805bb",
+   "20afb81",
+   "b50b08c"
+  ],
+  "disposition": "",
   "pr_cover": [],
   "pr_own": []
  },
@@ -134,32 +167,41 @@
     "ManualSubtitleSelectionTracker"
    ]
   ],
-  "decision": null,
-  "reason": "",
   "evidence": [
    "d233adb",
    "6a9d34e"
   ],
   "probes_total": 1,
-  "score": {
-   "upstream": 1,
-   "master": 0,
-   "#264": 0,
-   "#265": 0,
-   "#266": 0,
-   "#267": 0,
-   "#268": 0,
-   "#269": 0,
-   "#270": 0,
-   "#271": 0,
-   "#272": 0,
-   "#273": 0,
-   "#274": 0,
-   "#275": 0,
-   "#276": 0
-  },
+  "valid": true,
   "state": "missing",
-  "probe_valid": true,
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "6a9d34e",
+   "d233adb"
+  ],
+  "disposition": "",
   "pr_cover": [],
   "pr_own": []
  },
@@ -173,31 +215,39 @@
     "resetPlaybackSpeed"
    ]
   ],
-  "decision": null,
-  "reason": "",
   "evidence": [
    "29d6eca"
   ],
   "probes_total": 1,
-  "score": {
-   "upstream": 1,
-   "master": 0,
-   "#264": 0,
-   "#265": 0,
-   "#266": 0,
-   "#267": 0,
-   "#268": 0,
-   "#269": 0,
-   "#270": 0,
-   "#271": 0,
-   "#272": 0,
-   "#273": 0,
-   "#274": 0,
-   "#275": 0,
-   "#276": 0
-  },
+  "valid": true,
   "state": "missing",
-  "probe_valid": true,
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "29d6eca"
+  ],
+  "disposition": "",
   "pr_cover": [],
   "pr_own": []
  },
@@ -214,32 +264,41 @@
     "repeat_mode_audio"
    ]
   ],
-  "decision": null,
-  "reason": "",
   "evidence": [
    "4762896",
    "decd0cd"
   ],
   "probes_total": 2,
-  "score": {
-   "upstream": 2,
-   "master": 0,
-   "#264": 0,
-   "#265": 0,
-   "#266": 0,
-   "#267": 0,
-   "#268": 0,
-   "#269": 0,
-   "#270": 0,
-   "#271": 0,
-   "#272": 0,
-   "#273": 0,
-   "#274": 0,
-   "#275": 0,
-   "#276": 0
-  },
+  "valid": true,
   "state": "missing",
-  "probe_valid": true,
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "4762896",
+   "decd0cd"
+  ],
+  "disposition": "",
   "pr_cover": [],
   "pr_own": []
  },
@@ -253,31 +312,39 @@
     "removePlaylistItem"
    ]
   ],
-  "decision": null,
-  "reason": "",
   "evidence": [
    "f327643"
   ],
   "probes_total": 1,
-  "score": {
-   "upstream": 1,
-   "master": 1,
-   "#264": 1,
-   "#265": 1,
-   "#266": 1,
-   "#267": 1,
-   "#268": 1,
-   "#269": 1,
-   "#270": 1,
-   "#271": 1,
-   "#272": 1,
-   "#273": 1,
-   "#274": 1,
-   "#275": 1,
-   "#276": 1
+  "valid": true,
+  "state": "implemented",
+  "states": {
+   "upstream": "implemented",
+   "master": "implemented",
+   "#264": "implemented",
+   "#265": "implemented",
+   "#266": "implemented",
+   "#267": "implemented",
+   "#268": "implemented",
+   "#269": "implemented",
+   "#270": "implemented",
+   "#271": "implemented",
+   "#272": "implemented",
+   "#273": "implemented",
+   "#274": "implemented",
+   "#275": "implemented",
+   "#276": "implemented"
   },
-  "state": "done",
-  "probe_valid": true,
+  "evidence_detail": {
+   "hits": 1,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "f327643"
+  ],
+  "disposition": "",
   "pr_cover": [],
   "pr_own": []
  },
@@ -291,32 +358,42 @@
     "crossfadeSeconds|audio_crossfade_seconds"
    ]
   ],
-  "decision": null,
-  "reason": "",
   "evidence": [
    "ae1d014",
    "218bb8f"
   ],
+  "subjects": "crossfade",
   "probes_total": 1,
-  "score": {
-   "upstream": 1,
-   "master": 0,
-   "#264": 0,
-   "#265": 0,
-   "#266": 0,
-   "#267": 0,
-   "#268": 0,
-   "#269": 0,
-   "#270": 0,
-   "#271": 0,
-   "#272": 0,
-   "#273": 0,
-   "#274": 0,
-   "#275": 0,
-   "#276": 0
-  },
+  "valid": true,
   "state": "missing",
-  "probe_valid": true,
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "ae1d014",
+   "218bb8f"
+  ],
+  "disposition": "",
   "pr_cover": [],
   "pr_own": []
  },
@@ -330,32 +407,42 @@
     "audio_skip_silence"
    ]
   ],
-  "decision": null,
-  "reason": "",
   "evidence": [
    "289e564",
    "218bb8f"
   ],
+  "subjects": "skip silence",
   "probes_total": 1,
-  "score": {
-   "upstream": 1,
-   "master": 0,
-   "#264": 0,
-   "#265": 0,
-   "#266": 0,
-   "#267": 0,
-   "#268": 0,
-   "#269": 0,
-   "#270": 0,
-   "#271": 0,
-   "#272": 0,
-   "#273": 0,
-   "#274": 0,
-   "#275": 0,
-   "#276": 0
-  },
+  "valid": true,
   "state": "missing",
-  "probe_valid": true,
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "289e564",
+   "218bb8f"
+  ],
+  "disposition": "",
   "pr_cover": [],
   "pr_own": []
  },
@@ -369,31 +456,40 @@
     "audio_show_volume_slider"
    ]
   ],
-  "decision": null,
-  "reason": "",
   "evidence": [
    "1cef229"
   ],
+  "subjects": "volume slider",
   "probes_total": 1,
-  "score": {
-   "upstream": 1,
-   "master": 0,
-   "#264": 0,
-   "#265": 0,
-   "#266": 0,
-   "#267": 0,
-   "#268": 0,
-   "#269": 0,
-   "#270": 0,
-   "#271": 0,
-   "#272": 0,
-   "#273": 0,
-   "#274": 0,
-   "#275": 0,
-   "#276": 0
-  },
+  "valid": true,
   "state": "missing",
-  "probe_valid": true,
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "1cef229"
+  ],
+  "disposition": "",
   "pr_cover": [],
   "pr_own": []
  },
@@ -407,31 +503,39 @@
     "PlaybackNotificationPreferencesScreen|playback_notification_mode"
    ]
   ],
-  "decision": null,
-  "reason": "",
   "evidence": [
    "9726413"
   ],
   "probes_total": 1,
-  "score": {
-   "upstream": 1,
-   "master": 0,
-   "#264": 0,
-   "#265": 0,
-   "#266": 0,
-   "#267": 0,
-   "#268": 0,
-   "#269": 0,
-   "#270": 0,
-   "#271": 0,
-   "#272": 0,
-   "#273": 0,
-   "#274": 0,
-   "#275": 0,
-   "#276": 0
-  },
+  "valid": true,
   "state": "missing",
-  "probe_valid": true,
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "9726413"
+  ],
+  "disposition": "",
   "pr_cover": [],
   "pr_own": []
  },
@@ -445,32 +549,44 @@
     "audio_keep_on_task_removed"
    ]
   ],
-  "decision": null,
-  "reason": "",
   "evidence": [
    "de94bf9",
    "07bfc6c"
   ],
+  "paths": [
+   "MediaPlaybackService"
+  ],
   "probes_total": 1,
-  "score": {
-   "upstream": 1,
-   "master": 0,
-   "#264": 0,
-   "#265": 0,
-   "#266": 0,
-   "#267": 0,
-   "#268": 0,
-   "#269": 0,
-   "#270": 0,
-   "#271": 0,
-   "#272": 0,
-   "#273": 0,
-   "#274": 0,
-   "#275": 0,
-   "#276": 0
-  },
+  "valid": true,
   "state": "missing",
-  "probe_valid": true,
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "07bfc6c",
+   "de94bf9"
+  ],
+  "disposition": "",
   "pr_cover": [],
   "pr_own": []
  },
@@ -487,8 +603,6 @@
     "matchesSearchTokens"
    ]
   ],
-  "decision": null,
-  "reason": "",
   "evidence": [
    "0ebd6d0",
    "1070334",
@@ -496,25 +610,38 @@
    "923f6f4"
   ],
   "probes_total": 2,
-  "score": {
-   "upstream": 2,
-   "master": 0,
-   "#264": 0,
-   "#265": 0,
-   "#266": 0,
-   "#267": 0,
-   "#268": 0,
-   "#269": 0,
-   "#270": 0,
-   "#271": 0,
-   "#272": 0,
-   "#273": 0,
-   "#274": 0,
-   "#275": 0,
-   "#276": 0
-  },
+  "valid": true,
   "state": "missing",
-  "probe_valid": true,
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "0ebd6d0",
+   "923f6f4",
+   "c2c1fc4",
+   "1070334"
+  ],
+  "disposition": "",
   "pr_cover": [],
   "pr_own": []
  },
@@ -528,33 +655,44 @@
     "SongMetadataAutofill"
    ]
   ],
-  "decision": "review",
-  "reason": "Calls a third-party page (YouTube replay peak). Needs the privacy review that governs lyrics providers before any port.",
   "evidence": [
    "cf512af",
    "56b06da",
    "382b96e"
   ],
+  "gate": "Calls a third-party page (YouTube replay peak). Needs the privacy review that governs lyrics providers before any port.",
   "probes_total": 1,
-  "score": {
-   "upstream": 1,
-   "master": 0,
-   "#264": 0,
-   "#265": 0,
-   "#266": 0,
-   "#267": 0,
-   "#268": 0,
-   "#269": 0,
-   "#270": 0,
-   "#271": 0,
-   "#272": 0,
-   "#273": 0,
-   "#274": 0,
-   "#275": 0,
-   "#276": 0
-  },
+  "valid": true,
   "state": "missing",
-  "probe_valid": true,
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "cf512af",
+   "382b96e",
+   "56b06da"
+  ],
+  "disposition": "",
   "pr_cover": [],
   "pr_own": []
  },
@@ -571,8 +709,6 @@
     "stripDoctype|timedParagraphs"
    ]
   ],
-  "decision": null,
-  "reason": "",
   "evidence": [
    "5a4fc0b",
    "53857a6",
@@ -583,30 +719,45 @@
     "LyricsTimingPolicy"
    ]
   ],
+  "tests": [
+   [
+    "Lyrics.*Timing|Ttml"
+   ]
+  ],
   "probes_total": 2,
-  "score": {
-   "upstream": 2,
-   "master": 1,
-   "#264": 1,
-   "#265": 1,
-   "#266": 1,
-   "#267": 1,
-   "#268": 1,
-   "#269": 1,
-   "#270": 1,
-   "#271": 1,
-   "#272": 1,
-   "#273": 1,
-   "#274": 1,
-   "#275": 1,
-   "#276": 1
-  },
+  "valid": true,
   "state": "partial",
-  "probe_valid": true,
+  "states": {
+   "upstream": "implemented",
+   "master": "partial",
+   "#264": "partial",
+   "#265": "partial",
+   "#266": "partial",
+   "#267": "partial",
+   "#268": "partial",
+   "#269": "partial",
+   "#270": "partial",
+   "#271": "partial",
+   "#272": "partial",
+   "#273": "partial",
+   "#274": "partial",
+   "#275": "partial",
+   "#276": "partial"
+  },
+  "evidence_detail": {
+   "hits": 1,
+   "alt": false,
+   "tests": true
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "0cd100f",
+   "53857a6",
+   "5a4fc0b"
+  ],
+  "disposition": "",
   "pr_cover": [],
-  "pr_own": [
-   "#270"
-  ]
+  "pr_own": []
  },
  {
   "id": "F340-lyrics-fullscreen-button",
@@ -618,32 +769,41 @@
     "onToggleLyricsFullscreen"
    ]
   ],
-  "decision": null,
-  "reason": "",
   "evidence": [
    "e766858",
    "a8770cc"
   ],
   "probes_total": 1,
-  "score": {
-   "upstream": 1,
-   "master": 0,
-   "#264": 0,
-   "#265": 0,
-   "#266": 0,
-   "#267": 0,
-   "#268": 0,
-   "#269": 0,
-   "#270": 0,
-   "#271": 0,
-   "#272": 0,
-   "#273": 0,
-   "#274": 0,
-   "#275": 0,
-   "#276": 0
-  },
+  "valid": true,
   "state": "missing",
-  "probe_valid": true,
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "a8770cc",
+   "e766858"
+  ],
+  "disposition": "",
   "pr_cover": [],
   "pr_own": []
  },
@@ -661,33 +821,43 @@
     "(libs\\.versions\\.toml|\\.gradle\\.kts)$"
    ]
   ],
-  "decision": null,
-  "reason": "",
   "evidence": [
    "ef7230a",
    "ef7c052",
    "8d733e9"
   ],
   "probes_total": 2,
-  "score": {
-   "upstream": 2,
-   "master": 1,
-   "#264": 1,
-   "#265": 1,
-   "#266": 1,
-   "#267": 1,
-   "#268": 1,
-   "#269": 1,
-   "#270": 1,
-   "#271": 1,
-   "#272": 1,
-   "#273": 1,
-   "#274": 1,
-   "#275": 1,
-   "#276": 1
-  },
+  "valid": true,
   "state": "partial",
-  "probe_valid": true,
+  "states": {
+   "upstream": "implemented",
+   "master": "partial",
+   "#264": "partial",
+   "#265": "partial",
+   "#266": "partial",
+   "#267": "partial",
+   "#268": "partial",
+   "#269": "partial",
+   "#270": "partial",
+   "#271": "partial",
+   "#272": "partial",
+   "#273": "partial",
+   "#274": "partial",
+   "#275": "partial",
+   "#276": "partial"
+  },
+  "evidence_detail": {
+   "hits": 1,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "ef7230a",
+   "8d733e9",
+   "ef7c052"
+  ],
+  "disposition": "",
   "pr_cover": [],
   "pr_own": []
  },
@@ -698,34 +868,42 @@
   "title": "Swap bottom tab order freely; first tab is the default",
   "probes": [
    [
-    "savedOrder"
+    "bottom_navigation_tab_order"
    ]
   ],
-  "decision": null,
-  "reason": "",
   "evidence": [
    "4251eac"
   ],
   "probes_total": 1,
-  "score": {
-   "upstream": 1,
-   "master": 1,
-   "#264": 1,
-   "#265": 1,
-   "#266": 1,
-   "#267": 1,
-   "#268": 1,
-   "#269": 1,
-   "#270": 1,
-   "#271": 1,
-   "#272": 1,
-   "#273": 1,
-   "#274": 1,
-   "#275": 1,
-   "#276": 1
+  "valid": true,
+  "state": "missing",
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
   },
-  "state": "done",
-  "probe_valid": true,
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "4251eac"
+  ],
+  "disposition": "",
   "pr_cover": [],
   "pr_own": []
  },
@@ -739,32 +917,41 @@
     "canPlaceMiniPlayerBeside"
    ]
   ],
-  "decision": null,
-  "reason": "",
   "evidence": [
    "ccac4cf",
    "7402981"
   ],
   "probes_total": 1,
-  "score": {
-   "upstream": 1,
-   "master": 0,
-   "#264": 0,
-   "#265": 0,
-   "#266": 0,
-   "#267": 0,
-   "#268": 0,
-   "#269": 0,
-   "#270": 0,
-   "#271": 0,
-   "#272": 0,
-   "#273": 0,
-   "#274": 0,
-   "#275": 0,
-   "#276": 0
-  },
+  "valid": true,
   "state": "missing",
-  "probe_valid": true,
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "ccac4cf",
+   "7402981"
+  ],
+  "disposition": "",
   "pr_cover": [],
   "pr_own": []
  },
@@ -779,31 +966,39 @@
     "ThumbnailRepository"
    ]
   ],
-  "decision": null,
-  "reason": "",
   "evidence": [
    "f812d1c"
   ],
   "probes_total": 1,
-  "score": {
-   "upstream": 1,
-   "master": 0,
-   "#264": 0,
-   "#265": 0,
-   "#266": 0,
-   "#267": 0,
-   "#268": 0,
-   "#269": 0,
-   "#270": 0,
-   "#271": 0,
-   "#272": 0,
-   "#273": 0,
-   "#274": 0,
-   "#275": 0,
-   "#276": 0
-  },
+  "valid": true,
   "state": "missing",
-  "probe_valid": true,
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "f812d1c"
+  ],
+  "disposition": "",
   "pr_cover": [],
   "pr_own": []
  },
@@ -820,32 +1015,41 @@
     "EpisodeDownloadState"
    ]
   ],
-  "decision": null,
-  "reason": "",
   "evidence": [
    "05f4d8e",
    "1dc3f62"
   ],
   "probes_total": 2,
-  "score": {
-   "upstream": 2,
-   "master": 1,
-   "#264": 1,
-   "#265": 1,
-   "#266": 1,
-   "#267": 1,
-   "#268": 1,
-   "#269": 1,
-   "#270": 1,
-   "#271": 1,
-   "#272": 1,
-   "#273": 1,
-   "#274": 1,
-   "#275": 1,
-   "#276": 1
-  },
+  "valid": true,
   "state": "partial",
-  "probe_valid": true,
+  "states": {
+   "upstream": "implemented",
+   "master": "partial",
+   "#264": "partial",
+   "#265": "partial",
+   "#266": "partial",
+   "#267": "partial",
+   "#268": "partial",
+   "#269": "partial",
+   "#270": "partial",
+   "#271": "partial",
+   "#272": "partial",
+   "#273": "partial",
+   "#274": "partial",
+   "#275": "partial",
+   "#276": "partial"
+  },
+  "evidence_detail": {
+   "hits": 1,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "05f4d8e",
+   "1dc3f62"
+  ],
+  "disposition": "",
   "pr_cover": [],
   "pr_own": []
  },
@@ -862,8 +1066,6 @@
     "LayoutStateChangeEvent|interceptTargets"
    ]
   ],
-  "decision": null,
-  "reason": "",
   "evidence": [
    "306471d",
    "fe518cf",
@@ -872,25 +1074,39 @@
    "9dffb57"
   ],
   "probes_total": 2,
-  "score": {
-   "upstream": 2,
-   "master": 0,
-   "#264": 0,
-   "#265": 0,
-   "#266": 0,
-   "#267": 0,
-   "#268": 0,
-   "#269": 0,
-   "#270": 0,
-   "#271": 0,
-   "#272": 0,
-   "#273": 0,
-   "#274": 0,
-   "#275": 0,
-   "#276": 0
-  },
+  "valid": true,
   "state": "missing",
-  "probe_valid": true,
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "306471d",
+   "fe518cf",
+   "9dffb57",
+   "cce4285",
+   "5485200"
+  ],
+  "disposition": "",
   "pr_cover": [],
   "pr_own": []
  },
@@ -905,32 +1121,41 @@
     "(native-artifacts\\.json|libs\\.versions\\.toml)$"
    ]
   ],
-  "decision": null,
-  "reason": "",
   "evidence": [
    "4251eac",
    "fc81bc0"
   ],
   "probes_total": 1,
-  "score": {
-   "upstream": 1,
-   "master": 0,
-   "#264": 0,
-   "#265": 0,
-   "#266": 0,
-   "#267": 0,
-   "#268": 0,
-   "#269": 0,
-   "#270": 0,
-   "#271": 0,
-   "#272": 0,
-   "#273": 0,
-   "#274": 0,
-   "#275": 0,
-   "#276": 0
-  },
+  "valid": true,
   "state": "missing",
-  "probe_valid": true,
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "fc81bc0",
+   "4251eac"
+  ],
+  "disposition": "",
   "pr_cover": [],
   "pr_own": []
  },
@@ -944,33 +1169,59 @@
     "VoiceBand|trackball"
    ]
   ],
-  "decision": null,
-  "reason": "",
   "evidence": [
    "2bb53b9",
    "3d81986",
    "f0f823d"
   ],
+  "subjects": "visualizer",
+  "alt": [
+   [
+    "VoiceBandTracker|TrackballRotation"
+   ]
+  ],
+  "tests": [
+   [
+    "Trackball|VoiceBand"
+   ]
+  ],
   "probes_total": 1,
-  "score": {
-   "upstream": 1,
-   "master": 0,
-   "#264": 0,
-   "#265": 0,
-   "#266": 1,
-   "#267": 0,
-   "#268": 0,
-   "#269": 0,
-   "#270": 0,
-   "#271": 0,
-   "#272": 0,
-   "#273": 0,
-   "#274": 0,
-   "#275": 0,
-   "#276": 0
-  },
+  "valid": true,
   "state": "missing",
-  "probe_valid": true,
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "implemented",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "db63f6b",
+   "c660ced",
+   "70f9db1",
+   "25567cb",
+   "2520f96",
+   "ce2688f",
+   "eb237b3",
+   "68fe8f1"
+  ],
+  "disposition": "",
   "pr_cover": [
    "#266"
   ],
@@ -986,29 +1237,39 @@
     "BackAnimationStyle|back_animation"
    ]
   ],
-  "decision": null,
-  "reason": "",
   "evidence": [],
+  "subjects": "predictive back|back animation",
   "probes_total": 1,
-  "score": {
-   "upstream": 1,
-   "master": 0,
-   "#264": 0,
-   "#265": 0,
-   "#266": 0,
-   "#267": 0,
-   "#268": 0,
-   "#269": 0,
-   "#270": 0,
-   "#271": 0,
-   "#272": 0,
-   "#273": 0,
-   "#274": 0,
-   "#275": 0,
-   "#276": 0
+  "valid": true,
+  "state": "needs-review",
+  "states": {
+   "upstream": "implemented",
+   "master": "needs-review",
+   "#264": "needs-review",
+   "#265": "needs-review",
+   "#266": "needs-review",
+   "#267": "needs-review",
+   "#268": "needs-review",
+   "#269": "needs-review",
+   "#270": "needs-review",
+   "#271": "needs-review",
+   "#272": "needs-review",
+   "#273": "needs-review",
+   "#274": "needs-review",
+   "#275": "needs-review",
+   "#276": "needs-review"
   },
-  "state": "missing",
-  "probe_valid": true,
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": false,
+  "evidence_commits": [
+   "ac54d0e",
+   "1885ea5"
+  ],
+  "disposition": "",
   "pr_cover": [],
   "pr_own": []
  },
@@ -1022,29 +1283,41 @@
     "FolderEmblem"
    ]
   ],
-  "decision": null,
-  "reason": "",
   "evidence": [],
+  "subjects": "emblem|folder count|faster folder",
+  "paths": [
+   "FolderEmblem"
+  ],
   "probes_total": 1,
-  "score": {
-   "upstream": 1,
-   "master": 0,
-   "#264": 0,
-   "#265": 0,
-   "#266": 0,
-   "#267": 0,
-   "#268": 0,
-   "#269": 0,
-   "#270": 0,
-   "#271": 0,
-   "#272": 0,
-   "#273": 0,
-   "#274": 0,
-   "#275": 0,
-   "#276": 0
+  "valid": true,
+  "state": "needs-review",
+  "states": {
+   "upstream": "implemented",
+   "master": "needs-review",
+   "#264": "needs-review",
+   "#265": "needs-review",
+   "#266": "needs-review",
+   "#267": "needs-review",
+   "#268": "needs-review",
+   "#269": "needs-review",
+   "#270": "needs-review",
+   "#271": "needs-review",
+   "#272": "needs-review",
+   "#273": "needs-review",
+   "#274": "needs-review",
+   "#275": "needs-review",
+   "#276": "needs-review"
   },
-  "state": "missing",
-  "probe_valid": true,
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": false,
+  "evidence_commits": [
+   "df5d3ca"
+  ],
+  "disposition": "",
   "pr_cover": [],
   "pr_own": []
  },
@@ -1058,32 +1331,51 @@
     "ListingFtpClient"
    ]
   ],
-  "decision": null,
-  "reason": "",
   "evidence": [
    "6b4a01f",
    "2722632"
   ],
+  "alt": [
+   [
+    "FtpListing"
+   ]
+  ],
+  "tests": [
+   [
+    "FtpListing|MLSD"
+   ]
+  ],
   "probes_total": 1,
-  "score": {
-   "upstream": 1,
-   "master": 0,
-   "#264": 0,
-   "#265": 0,
-   "#266": 0,
-   "#267": 0,
-   "#268": 0,
-   "#269": 0,
-   "#270": 0,
-   "#271": 0,
-   "#272": 0,
-   "#273": 0,
-   "#274": 0,
-   "#275": 0,
-   "#276": 0
+  "valid": true,
+  "state": "equivalent",
+  "states": {
+   "upstream": "implemented",
+   "master": "equivalent",
+   "#264": "equivalent",
+   "#265": "equivalent",
+   "#266": "equivalent",
+   "#267": "equivalent",
+   "#268": "equivalent",
+   "#269": "equivalent",
+   "#270": "equivalent",
+   "#271": "equivalent",
+   "#272": "equivalent",
+   "#273": "equivalent",
+   "#274": "equivalent",
+   "#275": "equivalent",
+   "#276": "equivalent"
   },
-  "state": "missing",
-  "probe_valid": true,
+  "evidence_detail": {
+   "hits": 0,
+   "alt": true,
+   "tests": true
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "2722632",
+   "6b4a01f"
+  ],
+  "disposition": "",
   "pr_cover": [],
   "pr_own": []
  },
@@ -1097,32 +1389,41 @@
     "NetrShareEnum"
    ]
   ],
-  "decision": null,
-  "reason": "",
   "evidence": [
    "c3708c2",
    "aafb6e6"
   ],
   "probes_total": 1,
-  "score": {
-   "upstream": 1,
-   "master": 0,
-   "#264": 0,
-   "#265": 0,
-   "#266": 0,
-   "#267": 0,
-   "#268": 0,
-   "#269": 0,
-   "#270": 0,
-   "#271": 0,
-   "#272": 0,
-   "#273": 0,
-   "#274": 0,
-   "#275": 0,
-   "#276": 0
-  },
+  "valid": true,
   "state": "missing",
-  "probe_valid": true,
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "c3708c2",
+   "aafb6e6"
+  ],
+  "disposition": "",
   "pr_cover": [],
   "pr_own": []
  },
@@ -1136,29 +1437,35 @@
     "shoutcast"
    ]
   ],
-  "decision": null,
-  "reason": "",
   "evidence": [],
   "probes_total": 1,
-  "score": {
-   "upstream": 1,
-   "master": 1,
-   "#264": 1,
-   "#265": 1,
-   "#266": 1,
-   "#267": 1,
-   "#268": 1,
-   "#269": 1,
-   "#270": 1,
-   "#271": 1,
-   "#272": 1,
-   "#273": 1,
-   "#274": 1,
-   "#275": 1,
-   "#276": 1
+  "valid": true,
+  "state": "implemented",
+  "states": {
+   "upstream": "implemented",
+   "master": "implemented",
+   "#264": "implemented",
+   "#265": "implemented",
+   "#266": "implemented",
+   "#267": "implemented",
+   "#268": "implemented",
+   "#269": "implemented",
+   "#270": "implemented",
+   "#271": "implemented",
+   "#272": "implemented",
+   "#273": "implemented",
+   "#274": "implemented",
+   "#275": "implemented",
+   "#276": "implemented"
   },
-  "state": "done",
-  "probe_valid": true,
+  "evidence_detail": {
+   "hits": 1,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": false,
+  "evidence_commits": [],
+  "disposition": "",
   "pr_cover": [],
   "pr_own": []
  },
@@ -1172,29 +1479,35 @@
     "BetaUpdate"
    ]
   ],
-  "decision": "different",
-  "reason": "QuantumMPV keeps its own updater, channels and APK verification (docs/UPSTREAM_SYNC.md).",
   "evidence": [],
   "probes_total": 1,
-  "score": {
-   "upstream": 1,
-   "master": 0,
-   "#264": 0,
-   "#265": 0,
-   "#266": 0,
-   "#267": 0,
-   "#268": 0,
-   "#269": 0,
-   "#270": 0,
-   "#271": 0,
-   "#272": 0,
-   "#273": 0,
-   "#274": 0,
-   "#275": 0,
-   "#276": 0
+  "valid": true,
+  "state": "superseded",
+  "states": {
+   "upstream": "implemented",
+   "master": "needs-review",
+   "#264": "needs-review",
+   "#265": "needs-review",
+   "#266": "needs-review",
+   "#267": "needs-review",
+   "#268": "needs-review",
+   "#269": "needs-review",
+   "#270": "needs-review",
+   "#271": "needs-review",
+   "#272": "needs-review",
+   "#273": "needs-review",
+   "#274": "needs-review",
+   "#275": "needs-review",
+   "#276": "needs-review"
   },
-  "state": "missing",
-  "probe_valid": true,
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": false,
+  "evidence_commits": [],
+  "disposition": "D002 keep (approved)",
   "pr_cover": [],
   "pr_own": []
  },
@@ -1205,32 +1518,38 @@
   "title": "Switch player layout without changing the file",
   "probes": [
    [
-    "switchPlayerLayout|SwitchToAudio|LayoutSwitch"
+    "SWITCH_PLAYER_LAYOUT"
    ]
   ],
-  "decision": null,
-  "reason": "",
   "evidence": [],
   "probes_total": 1,
-  "score": {
-   "upstream": 1,
-   "master": 1,
-   "#264": 1,
-   "#265": 1,
-   "#266": 1,
-   "#267": 1,
-   "#268": 1,
-   "#269": 1,
-   "#270": 1,
-   "#271": 1,
-   "#272": 1,
-   "#273": 1,
-   "#274": 1,
-   "#275": 1,
-   "#276": 1
+  "valid": true,
+  "state": "implemented",
+  "states": {
+   "upstream": "implemented",
+   "master": "implemented",
+   "#264": "implemented",
+   "#265": "implemented",
+   "#266": "implemented",
+   "#267": "implemented",
+   "#268": "implemented",
+   "#269": "implemented",
+   "#270": "implemented",
+   "#271": "implemented",
+   "#272": "implemented",
+   "#273": "implemented",
+   "#274": "implemented",
+   "#275": "implemented",
+   "#276": "implemented"
   },
-  "state": "done",
-  "probe_valid": true,
+  "evidence_detail": {
+   "hits": 1,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": false,
+  "evidence_commits": [],
+  "disposition": "",
   "pr_cover": [],
   "pr_own": []
  },
@@ -1247,29 +1566,41 @@
     "sleep_timer_end_of_song|SleepTimerEndOfSong|endOfSong"
    ]
   ],
-  "decision": null,
-  "reason": "",
   "evidence": [],
+  "subjects": "sleep timer",
   "probes_total": 2,
-  "score": {
-   "upstream": 2,
-   "master": 1,
-   "#264": 1,
-   "#265": 1,
-   "#266": 1,
-   "#267": 1,
-   "#268": 1,
-   "#269": 1,
-   "#270": 1,
-   "#271": 1,
-   "#272": 1,
-   "#273": 1,
-   "#274": 1,
-   "#275": 1,
-   "#276": 1
-  },
+  "valid": true,
   "state": "partial",
-  "probe_valid": true,
+  "states": {
+   "upstream": "implemented",
+   "master": "partial",
+   "#264": "partial",
+   "#265": "partial",
+   "#266": "partial",
+   "#267": "partial",
+   "#268": "partial",
+   "#269": "partial",
+   "#270": "partial",
+   "#271": "partial",
+   "#272": "partial",
+   "#273": "partial",
+   "#274": "partial",
+   "#275": "partial",
+   "#276": "partial"
+  },
+  "evidence_detail": {
+   "hits": 1,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "10be7b1",
+   "7770c64",
+   "dd901d4",
+   "7be92b0"
+  ],
+  "disposition": "",
   "pr_cover": [],
   "pr_own": []
  },
@@ -1283,29 +1614,35 @@
     "watched_threshold"
    ]
   ],
-  "decision": null,
-  "reason": "",
   "evidence": [],
   "probes_total": 1,
-  "score": {
-   "upstream": 1,
-   "master": 1,
-   "#264": 1,
-   "#265": 1,
-   "#266": 1,
-   "#267": 1,
-   "#268": 1,
-   "#269": 1,
-   "#270": 1,
-   "#271": 1,
-   "#272": 1,
-   "#273": 1,
-   "#274": 1,
-   "#275": 1,
-   "#276": 1
+  "valid": true,
+  "state": "implemented",
+  "states": {
+   "upstream": "implemented",
+   "master": "implemented",
+   "#264": "implemented",
+   "#265": "implemented",
+   "#266": "implemented",
+   "#267": "implemented",
+   "#268": "implemented",
+   "#269": "implemented",
+   "#270": "implemented",
+   "#271": "implemented",
+   "#272": "implemented",
+   "#273": "implemented",
+   "#274": "implemented",
+   "#275": "implemented",
+   "#276": "implemented"
   },
-  "state": "done",
-  "probe_valid": true,
+  "evidence_detail": {
+   "hits": 1,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": false,
+  "evidence_commits": [],
+  "disposition": "",
   "pr_cover": [],
   "pr_own": []
  },
@@ -1319,29 +1656,35 @@
     "linear.?passthrough"
    ]
   ],
-  "decision": null,
-  "reason": "",
   "evidence": [],
   "probes_total": 1,
-  "score": {
-   "upstream": 1,
-   "master": 1,
-   "#264": 1,
-   "#265": 1,
-   "#266": 1,
-   "#267": 1,
-   "#268": 1,
-   "#269": 1,
-   "#270": 1,
-   "#271": 1,
-   "#272": 1,
-   "#273": 1,
-   "#274": 1,
-   "#275": 1,
-   "#276": 1
+  "valid": true,
+  "state": "implemented",
+  "states": {
+   "upstream": "implemented",
+   "master": "implemented",
+   "#264": "implemented",
+   "#265": "implemented",
+   "#266": "implemented",
+   "#267": "implemented",
+   "#268": "implemented",
+   "#269": "implemented",
+   "#270": "implemented",
+   "#271": "implemented",
+   "#272": "implemented",
+   "#273": "implemented",
+   "#274": "implemented",
+   "#275": "implemented",
+   "#276": "implemented"
   },
-  "state": "done",
-  "probe_valid": true,
+  "evidence_detail": {
+   "hits": 1,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": false,
+  "evidence_commits": [],
+  "disposition": "",
   "pr_cover": [],
   "pr_own": []
  },
@@ -1355,8 +1698,6 @@
     "Ssdp"
    ]
   ],
-  "decision": null,
-  "reason": "",
   "evidence": [
    "589ad5d"
   ],
@@ -1365,30 +1706,43 @@
     "LanDiscoveryPolicy"
    ]
   ],
+  "tests": [
+   [
+    "LanDiscovery|Ssdp"
+   ]
+  ],
   "probes_total": 1,
-  "score": {
-   "upstream": 1,
-   "master": 1,
-   "#264": 1,
-   "#265": 1,
-   "#266": 1,
-   "#267": 1,
-   "#268": 1,
-   "#269": 1,
-   "#270": 1,
-   "#271": 1,
-   "#272": 1,
-   "#273": 1,
-   "#274": 1,
-   "#275": 1,
-   "#276": 1
+  "valid": true,
+  "state": "implemented",
+  "states": {
+   "upstream": "implemented",
+   "master": "implemented",
+   "#264": "implemented",
+   "#265": "implemented",
+   "#266": "implemented",
+   "#267": "implemented",
+   "#268": "implemented",
+   "#269": "implemented",
+   "#270": "implemented",
+   "#271": "implemented",
+   "#272": "implemented",
+   "#273": "implemented",
+   "#274": "implemented",
+   "#275": "implemented",
+   "#276": "implemented"
   },
-  "state": "done",
-  "probe_valid": true,
+  "evidence_detail": {
+   "hits": 1,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "589ad5d"
+  ],
+  "disposition": "",
   "pr_cover": [],
-  "pr_own": [
-   "#269"
-  ]
+  "pr_own": []
  },
  {
   "id": "F311-dlna",
@@ -1400,29 +1754,35 @@
     "Dlna"
    ]
   ],
-  "decision": null,
-  "reason": "",
   "evidence": [],
   "probes_total": 1,
-  "score": {
-   "upstream": 1,
-   "master": 1,
-   "#264": 1,
-   "#265": 1,
-   "#266": 1,
-   "#267": 1,
-   "#268": 1,
-   "#269": 1,
-   "#270": 1,
-   "#271": 1,
-   "#272": 1,
-   "#273": 1,
-   "#274": 1,
-   "#275": 1,
-   "#276": 1
+  "valid": true,
+  "state": "implemented",
+  "states": {
+   "upstream": "implemented",
+   "master": "implemented",
+   "#264": "implemented",
+   "#265": "implemented",
+   "#266": "implemented",
+   "#267": "implemented",
+   "#268": "implemented",
+   "#269": "implemented",
+   "#270": "implemented",
+   "#271": "implemented",
+   "#272": "implemented",
+   "#273": "implemented",
+   "#274": "implemented",
+   "#275": "implemented",
+   "#276": "implemented"
   },
-  "state": "done",
-  "probe_valid": true,
+  "evidence_detail": {
+   "hits": 1,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": false,
+  "evidence_commits": [],
+  "disposition": "",
   "pr_cover": [],
   "pr_own": []
  },
@@ -1439,29 +1799,35 @@
     "FloatingLyrics"
    ]
   ],
-  "decision": null,
-  "reason": "",
   "evidence": [],
   "probes_total": 2,
-  "score": {
-   "upstream": 2,
-   "master": 2,
-   "#264": 2,
-   "#265": 2,
-   "#266": 2,
-   "#267": 2,
-   "#268": 2,
-   "#269": 2,
-   "#270": 2,
-   "#271": 2,
-   "#272": 2,
-   "#273": 2,
-   "#274": 2,
-   "#275": 2,
-   "#276": 2
+  "valid": true,
+  "state": "implemented",
+  "states": {
+   "upstream": "implemented",
+   "master": "implemented",
+   "#264": "implemented",
+   "#265": "implemented",
+   "#266": "implemented",
+   "#267": "implemented",
+   "#268": "implemented",
+   "#269": "implemented",
+   "#270": "implemented",
+   "#271": "implemented",
+   "#272": "implemented",
+   "#273": "implemented",
+   "#274": "implemented",
+   "#275": "implemented",
+   "#276": "implemented"
   },
-  "state": "done",
-  "probe_valid": true,
+  "evidence_detail": {
+   "hits": 2,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": false,
+  "evidence_commits": [],
+  "disposition": "",
   "pr_cover": [],
   "pr_own": []
  },
@@ -1475,29 +1841,35 @@
     "PlayerSettingsPanel"
    ]
   ],
-  "decision": null,
-  "reason": "",
   "evidence": [],
   "probes_total": 1,
-  "score": {
-   "upstream": 1,
-   "master": 1,
-   "#264": 1,
-   "#265": 1,
-   "#266": 1,
-   "#267": 1,
-   "#268": 1,
-   "#269": 1,
-   "#270": 1,
-   "#271": 1,
-   "#272": 1,
-   "#273": 1,
-   "#274": 1,
-   "#275": 1,
-   "#276": 1
+  "valid": true,
+  "state": "implemented",
+  "states": {
+   "upstream": "implemented",
+   "master": "implemented",
+   "#264": "implemented",
+   "#265": "implemented",
+   "#266": "implemented",
+   "#267": "implemented",
+   "#268": "implemented",
+   "#269": "implemented",
+   "#270": "implemented",
+   "#271": "implemented",
+   "#272": "implemented",
+   "#273": "implemented",
+   "#274": "implemented",
+   "#275": "implemented",
+   "#276": "implemented"
   },
-  "state": "done",
-  "probe_valid": true,
+  "evidence_detail": {
+   "hits": 1,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": false,
+  "evidence_commits": [],
+  "disposition": "",
   "pr_cover": [],
   "pr_own": []
  },
@@ -1511,29 +1883,35 @@
     "motion_interpolation|MotionInterpolation"
    ]
   ],
-  "decision": null,
-  "reason": "",
   "evidence": [],
   "probes_total": 1,
-  "score": {
-   "upstream": 1,
-   "master": 1,
-   "#264": 1,
-   "#265": 1,
-   "#266": 1,
-   "#267": 1,
-   "#268": 1,
-   "#269": 1,
-   "#270": 1,
-   "#271": 1,
-   "#272": 1,
-   "#273": 1,
-   "#274": 1,
-   "#275": 1,
-   "#276": 1
+  "valid": true,
+  "state": "implemented",
+  "states": {
+   "upstream": "implemented",
+   "master": "implemented",
+   "#264": "implemented",
+   "#265": "implemented",
+   "#266": "implemented",
+   "#267": "implemented",
+   "#268": "implemented",
+   "#269": "implemented",
+   "#270": "implemented",
+   "#271": "implemented",
+   "#272": "implemented",
+   "#273": "implemented",
+   "#274": "implemented",
+   "#275": "implemented",
+   "#276": "implemented"
   },
-  "state": "done",
-  "probe_valid": true,
+  "evidence_detail": {
+   "hits": 1,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": false,
+  "evidence_commits": [],
+  "disposition": "",
   "pr_cover": [],
   "pr_own": []
  },
@@ -1547,29 +1925,35 @@
     "MediaFormatBadge"
    ]
   ],
-  "decision": null,
-  "reason": "",
   "evidence": [],
   "probes_total": 1,
-  "score": {
-   "upstream": 1,
-   "master": 1,
-   "#264": 1,
-   "#265": 1,
-   "#266": 1,
-   "#267": 1,
-   "#268": 1,
-   "#269": 1,
-   "#270": 1,
-   "#271": 1,
-   "#272": 1,
-   "#273": 1,
-   "#274": 1,
-   "#275": 1,
-   "#276": 1
+  "valid": true,
+  "state": "implemented",
+  "states": {
+   "upstream": "implemented",
+   "master": "implemented",
+   "#264": "implemented",
+   "#265": "implemented",
+   "#266": "implemented",
+   "#267": "implemented",
+   "#268": "implemented",
+   "#269": "implemented",
+   "#270": "implemented",
+   "#271": "implemented",
+   "#272": "implemented",
+   "#273": "implemented",
+   "#274": "implemented",
+   "#275": "implemented",
+   "#276": "implemented"
   },
-  "state": "done",
-  "probe_valid": true,
+  "evidence_detail": {
+   "hits": 1,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": false,
+  "evidence_commits": [],
+  "disposition": "",
   "pr_cover": [],
   "pr_own": []
  },
@@ -1583,32 +1967,41 @@
     "TorrentStreamingEngine"
    ]
   ],
-  "decision": null,
-  "reason": "",
   "evidence": [
    "0258efb7",
    "ef78e6a5"
   ],
   "probes_total": 1,
-  "score": {
-   "upstream": 1,
-   "master": 1,
-   "#264": 1,
-   "#265": 1,
-   "#266": 1,
-   "#267": 1,
-   "#268": 1,
-   "#269": 1,
-   "#270": 1,
-   "#271": 1,
-   "#272": 1,
-   "#273": 1,
-   "#274": 1,
-   "#275": 1,
-   "#276": 1
+  "valid": true,
+  "state": "implemented",
+  "states": {
+   "upstream": "implemented",
+   "master": "implemented",
+   "#264": "implemented",
+   "#265": "implemented",
+   "#266": "implemented",
+   "#267": "implemented",
+   "#268": "implemented",
+   "#269": "implemented",
+   "#270": "implemented",
+   "#271": "implemented",
+   "#272": "implemented",
+   "#273": "implemented",
+   "#274": "implemented",
+   "#275": "implemented",
+   "#276": "implemented"
   },
-  "state": "done",
-  "probe_valid": true,
+  "evidence_detail": {
+   "hits": 1,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": false,
+  "evidence_commits": [
+   "0258efb",
+   "ef78e6a"
+  ],
+  "disposition": "",
   "pr_cover": [],
   "pr_own": []
  },
@@ -1622,29 +2015,36 @@
     "sideloadImplementation|flavorDimensions"
    ]
   ],
-  "decision": "review",
-  "reason": "Architectural: changes build flavors, ships libpython .so binaries and a Python zip. Needs owner decision and provenance review.",
   "evidence": [],
+  "gate": "Architectural: changes build flavors, ships libpython .so binaries and a Python zip. Needs owner decision and provenance review.",
   "probes_total": 1,
-  "score": {
-   "upstream": 1,
-   "master": 1,
-   "#264": 1,
-   "#265": 1,
-   "#266": 1,
-   "#267": 1,
-   "#268": 1,
-   "#269": 1,
-   "#270": 1,
-   "#271": 1,
-   "#272": 1,
-   "#273": 1,
-   "#274": 1,
-   "#275": 1,
-   "#276": 1
+  "valid": true,
+  "state": "implemented",
+  "states": {
+   "upstream": "implemented",
+   "master": "implemented",
+   "#264": "implemented",
+   "#265": "implemented",
+   "#266": "implemented",
+   "#267": "implemented",
+   "#268": "implemented",
+   "#269": "implemented",
+   "#270": "implemented",
+   "#271": "implemented",
+   "#272": "implemented",
+   "#273": "implemented",
+   "#274": "implemented",
+   "#275": "implemented",
+   "#276": "implemented"
   },
-  "state": "done",
-  "probe_valid": true,
+  "evidence_detail": {
+   "hits": 1,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": false,
+  "evidence_commits": [],
+  "disposition": "",
   "pr_cover": [],
   "pr_own": []
  },
@@ -1658,32 +2058,42 @@
     "DocumentsProvider"
    ]
   ],
-  "decision": "review",
-  "reason": "Exported documents provider is a new IPC surface. Phase 2 deferred it pending security review.",
   "evidence": [
    "7d32137",
    "1e005aa"
   ],
+  "gate": "Exported documents provider is a new IPC surface. Phase 2 deferred it pending security review.",
   "probes_total": 1,
-  "score": {
-   "upstream": 1,
-   "master": 0,
-   "#264": 0,
-   "#265": 0,
-   "#266": 0,
-   "#267": 0,
-   "#268": 0,
-   "#269": 0,
-   "#270": 0,
-   "#271": 0,
-   "#272": 0,
-   "#273": 0,
-   "#274": 0,
-   "#275": 0,
-   "#276": 0
-  },
+  "valid": true,
   "state": "missing",
-  "probe_valid": true,
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "7d32137",
+   "1e005aa"
+  ],
+  "disposition": "",
   "pr_cover": [],
   "pr_own": []
  },
@@ -1697,29 +2107,38 @@
     "ProfileScreen"
    ]
   ],
-  "decision": null,
-  "reason": "",
   "evidence": [],
+  "paths": [
+   "ui/browser/profile/"
+  ],
   "probes_total": 1,
-  "score": {
-   "upstream": 1,
-   "master": 1,
-   "#264": 1,
-   "#265": 1,
-   "#266": 1,
-   "#267": 1,
-   "#268": 1,
-   "#269": 1,
-   "#270": 1,
-   "#271": 1,
-   "#272": 1,
-   "#273": 1,
-   "#274": 1,
-   "#275": 1,
-   "#276": 1
+  "valid": true,
+  "state": "implemented",
+  "states": {
+   "upstream": "implemented",
+   "master": "implemented",
+   "#264": "implemented",
+   "#265": "implemented",
+   "#266": "implemented",
+   "#267": "implemented",
+   "#268": "implemented",
+   "#269": "implemented",
+   "#270": "implemented",
+   "#271": "implemented",
+   "#272": "implemented",
+   "#273": "implemented",
+   "#274": "implemented",
+   "#275": "implemented",
+   "#276": "implemented"
   },
-  "state": "done",
-  "probe_valid": true,
+  "evidence_detail": {
+   "hits": 1,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [],
+  "disposition": "",
   "pr_cover": [],
   "pr_own": []
  },
@@ -1733,35 +2152,58 @@
     "SnapshotFolder"
    ]
   ],
-  "decision": null,
-  "reason": "",
   "evidence": [],
   "alt": [
    [
     "SnapshotRepository|SnapshotLibraryPolicy"
    ]
   ],
+  "subjects": "snapshot",
+  "tests": [
+   [
+    "SnapshotLibraryPolicy|SnapshotMapper"
+   ]
+  ],
   "probes_total": 1,
-  "score": {
-   "upstream": 1,
-   "master": 0,
-   "#264": 0,
-   "#265": 0,
-   "#266": 0,
-   "#267": 0,
-   "#268": 0,
-   "#269": 0,
-   "#270": 0,
-   "#271": 0,
-   "#272": 0,
-   "#273": 0,
-   "#274": 0,
-   "#275": 0,
-   "#276": 0
-  },
+  "valid": true,
   "state": "missing",
-  "probe_valid": true,
-  "pr_cover": [],
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "equivalent",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "553b466",
+   "3500e9b",
+   "b17b9b4",
+   "7a9d980",
+   "6535276",
+   "124bbd9",
+   "9beb6a2",
+   "cb2b770"
+  ],
+  "disposition": "",
+  "pr_cover": [
+   "#271"
+  ],
   "pr_own": [
    "#271"
   ]
@@ -1776,29 +2218,35 @@
     "WatchStatsRepository"
    ]
   ],
-  "decision": null,
-  "reason": "",
   "evidence": [],
   "probes_total": 1,
-  "score": {
-   "upstream": 1,
-   "master": 1,
-   "#264": 1,
-   "#265": 1,
-   "#266": 1,
-   "#267": 1,
-   "#268": 1,
-   "#269": 1,
-   "#270": 1,
-   "#271": 1,
-   "#272": 1,
-   "#273": 1,
-   "#274": 1,
-   "#275": 1,
-   "#276": 1
+  "valid": true,
+  "state": "implemented",
+  "states": {
+   "upstream": "implemented",
+   "master": "implemented",
+   "#264": "implemented",
+   "#265": "implemented",
+   "#266": "implemented",
+   "#267": "implemented",
+   "#268": "implemented",
+   "#269": "implemented",
+   "#270": "implemented",
+   "#271": "implemented",
+   "#272": "implemented",
+   "#273": "implemented",
+   "#274": "implemented",
+   "#275": "implemented",
+   "#276": "implemented"
   },
-  "state": "done",
-  "probe_valid": true,
+  "evidence_detail": {
+   "hits": 1,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": false,
+  "evidence_commits": [],
+  "disposition": "",
   "pr_cover": [],
   "pr_own": []
  },
@@ -1815,29 +2263,45 @@
     "ambient_mirror_opacity"
    ]
   ],
-  "decision": null,
-  "reason": "",
   "evidence": [],
+  "subjects": "ambient|ambilight",
   "probes_total": 2,
-  "score": {
-   "upstream": 2,
-   "master": 0,
-   "#264": 0,
-   "#265": 0,
-   "#266": 0,
-   "#267": 0,
-   "#268": 0,
-   "#269": 0,
-   "#270": 0,
-   "#271": 0,
-   "#272": 0,
-   "#273": 0,
-   "#274": 0,
-   "#275": 0,
-   "#276": 0
-  },
+  "valid": true,
   "state": "missing",
-  "probe_valid": true,
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "27f0b87",
+   "fb3f05f",
+   "08d1253",
+   "c8a63b9",
+   "cfdbcc0",
+   "f295852",
+   "f3c0db2",
+   "0470f8e"
+  ],
+  "disposition": "",
   "pr_cover": [],
   "pr_own": []
  },
@@ -1851,29 +2315,43 @@
     "SubtitleDrag|subtitle_drag|subtitleReposition"
    ]
   ],
-  "decision": null,
-  "reason": "",
   "evidence": [],
+  "subjects": "subtitle.*(drag|pinch|reposition|resiz)",
   "probes_total": 1,
-  "score": {
-   "upstream": 1,
-   "master": 0,
-   "#264": 0,
-   "#265": 0,
-   "#266": 0,
-   "#267": 0,
-   "#268": 0,
-   "#269": 0,
-   "#270": 0,
-   "#271": 0,
-   "#272": 0,
-   "#273": 0,
-   "#274": 0,
-   "#275": 0,
-   "#276": 0
-  },
+  "valid": true,
   "state": "missing",
-  "probe_valid": true,
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "b0607fa",
+   "b53a53b",
+   "13d3cf0",
+   "22c11ab",
+   "7fc1876",
+   "762257f"
+  ],
+  "disposition": "",
   "pr_cover": [],
   "pr_own": []
  },
@@ -1887,29 +2365,35 @@
     "LiquidGlass"
    ]
   ],
-  "decision": "different",
-  "reason": "Owner decision (Nov 2026): port as a separate experimental option for player controls only; app-wide style stays Classic/Clear Glass.",
   "evidence": [],
   "probes_total": 1,
-  "score": {
-   "upstream": 1,
-   "master": 1,
-   "#264": 1,
-   "#265": 1,
-   "#266": 1,
-   "#267": 1,
-   "#268": 1,
-   "#269": 1,
-   "#270": 1,
-   "#271": 1,
-   "#272": 1,
-   "#273": 1,
-   "#274": 1,
-   "#275": 1,
-   "#276": 1
+  "valid": true,
+  "state": "implemented",
+  "states": {
+   "upstream": "implemented",
+   "master": "implemented",
+   "#264": "implemented",
+   "#265": "implemented",
+   "#266": "implemented",
+   "#267": "implemented",
+   "#268": "implemented",
+   "#269": "implemented",
+   "#270": "implemented",
+   "#271": "implemented",
+   "#272": "implemented",
+   "#273": "implemented",
+   "#274": "implemented",
+   "#275": "implemented",
+   "#276": "implemented"
   },
-  "state": "done",
-  "probe_valid": true,
+  "evidence_detail": {
+   "hits": 1,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": false,
+  "evidence_commits": [],
+  "disposition": "D004 adapt (approved)",
   "pr_cover": [],
   "pr_own": []
  },
@@ -1923,29 +2407,38 @@
     "path:/ui/background/"
    ]
   ],
-  "decision": "exclude",
-  "reason": "Decorative; conflicts with QuantumMPV wallpaper and surface styles (docs/upstream-sync-audit-2026-11.md).",
   "evidence": [],
+  "paths": [
+   "ui/background/"
+  ],
   "probes_total": 1,
-  "score": {
-   "upstream": 1,
-   "master": 0,
-   "#264": 0,
-   "#265": 0,
-   "#266": 0,
-   "#267": 0,
-   "#268": 0,
-   "#269": 0,
-   "#270": 0,
-   "#271": 0,
-   "#272": 0,
-   "#273": 0,
-   "#274": 0,
-   "#275": 0,
-   "#276": 0
-  },
+  "valid": true,
   "state": "missing",
-  "probe_valid": true,
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [],
+  "disposition": "D005 exclude (proposed)",
   "pr_cover": [],
   "pr_own": []
  },
@@ -1959,29 +2452,35 @@
     "LauncherIconManager"
    ]
   ],
-  "decision": "exclude",
-  "reason": "Owner decision: keep the QuantumMPV launcher icon and single launcher identity.",
   "evidence": [],
   "probes_total": 1,
-  "score": {
-   "upstream": 1,
-   "master": 0,
-   "#264": 0,
-   "#265": 0,
-   "#266": 0,
-   "#267": 0,
-   "#268": 0,
-   "#269": 0,
-   "#270": 0,
-   "#271": 0,
-   "#272": 0,
-   "#273": 0,
-   "#274": 0,
-   "#275": 0,
-   "#276": 0
+  "valid": true,
+  "state": "needs-review",
+  "states": {
+   "upstream": "implemented",
+   "master": "needs-review",
+   "#264": "needs-review",
+   "#265": "needs-review",
+   "#266": "needs-review",
+   "#267": "needs-review",
+   "#268": "needs-review",
+   "#269": "needs-review",
+   "#270": "needs-review",
+   "#271": "needs-review",
+   "#272": "needs-review",
+   "#273": "needs-review",
+   "#274": "needs-review",
+   "#275": "needs-review",
+   "#276": "needs-review"
   },
-  "state": "missing",
-  "probe_valid": true,
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": false,
+  "evidence_commits": [],
+  "disposition": "D003 exclude (approved)",
   "pr_cover": [],
   "pr_own": []
  },
@@ -1995,29 +2494,36 @@
     "AppToast|Sonner"
    ]
   ],
-  "decision": "review",
-  "reason": "Touches every screen and conflicts with QuantumMPV's Quiet Geometry design. Port per screen, not wholesale.",
   "evidence": [],
+  "gate": "Touches every screen and conflicts with QuantumMPV's Quiet Geometry design. Port per screen, not wholesale.",
   "probes_total": 1,
-  "score": {
-   "upstream": 1,
-   "master": 1,
-   "#264": 1,
-   "#265": 1,
-   "#266": 1,
-   "#267": 1,
-   "#268": 1,
-   "#269": 1,
-   "#270": 1,
-   "#271": 1,
-   "#272": 1,
-   "#273": 1,
-   "#274": 1,
-   "#275": 1,
-   "#276": 1
+  "valid": true,
+  "state": "implemented",
+  "states": {
+   "upstream": "implemented",
+   "master": "implemented",
+   "#264": "implemented",
+   "#265": "implemented",
+   "#266": "implemented",
+   "#267": "implemented",
+   "#268": "implemented",
+   "#269": "implemented",
+   "#270": "implemented",
+   "#271": "implemented",
+   "#272": "implemented",
+   "#273": "implemented",
+   "#274": "implemented",
+   "#275": "implemented",
+   "#276": "implemented"
   },
-  "state": "done",
-  "probe_valid": true,
+  "evidence_detail": {
+   "hits": 1,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": false,
+  "evidence_commits": [],
+  "disposition": "",
   "pr_cover": [],
   "pr_own": []
  },
@@ -2031,29 +2537,36 @@
     "libpython"
    ]
   ],
-  "decision": "review",
-  "reason": "Binary libraries need provenance; QuantumMPV has its own yt-dlp persistence design (docs/yt-dlp-download-persistence.md).",
   "evidence": [],
+  "gate": "Binary libraries need provenance; QuantumMPV has its own yt-dlp persistence design (docs/yt-dlp-download-persistence.md).",
   "probes_total": 1,
-  "score": {
-   "upstream": 1,
-   "master": 1,
-   "#264": 1,
-   "#265": 1,
-   "#266": 1,
-   "#267": 1,
-   "#268": 1,
-   "#269": 1,
-   "#270": 1,
-   "#271": 1,
-   "#272": 1,
-   "#273": 1,
-   "#274": 1,
-   "#275": 1,
-   "#276": 1
+  "valid": true,
+  "state": "implemented",
+  "states": {
+   "upstream": "implemented",
+   "master": "implemented",
+   "#264": "implemented",
+   "#265": "implemented",
+   "#266": "implemented",
+   "#267": "implemented",
+   "#268": "implemented",
+   "#269": "implemented",
+   "#270": "implemented",
+   "#271": "implemented",
+   "#272": "implemented",
+   "#273": "implemented",
+   "#274": "implemented",
+   "#275": "implemented",
+   "#276": "implemented"
   },
-  "state": "done",
-  "probe_valid": true,
+  "evidence_detail": {
+   "hits": 1,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": false,
+  "evidence_commits": [],
+  "disposition": "",
   "pr_cover": [],
   "pr_own": []
  },
@@ -2067,29 +2580,41 @@
     "PairingServer|RemotePairing"
    ]
   ],
-  "decision": "review",
-  "reason": "Opens a local network listener; requires opt-in design and security review (Phase 2 evaluation).",
   "evidence": [],
+  "gate": "Opens a local network listener; requires opt-in design and security review (Phase 2 evaluation).",
+  "subjects": "pairing|remote control|phone remote",
   "probes_total": 1,
-  "score": {
-   "upstream": 1,
-   "master": 0,
-   "#264": 0,
-   "#265": 0,
-   "#266": 0,
-   "#267": 0,
-   "#268": 0,
-   "#269": 0,
-   "#270": 0,
-   "#271": 0,
-   "#272": 0,
-   "#273": 0,
-   "#274": 0,
-   "#275": 0,
-   "#276": 0
-  },
+  "valid": true,
   "state": "missing",
-  "probe_valid": true,
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "a3b0cd5",
+   "a825ac2",
+   "ec3af89"
+  ],
+  "disposition": "",
   "pr_cover": [],
   "pr_own": []
  },
@@ -2103,32 +2628,406 @@
     "SkipDb"
    ]
   ],
-  "decision": null,
-  "reason": "",
   "evidence": [],
+  "subjects": "skipdb|skip db",
+  "paths": [
+   "SkipDb"
+  ],
   "probes_total": 1,
-  "score": {
-   "upstream": 1,
-   "master": 0,
-   "#264": 0,
-   "#265": 0,
-   "#266": 0,
-   "#267": 0,
-   "#268": 0,
-   "#269": 0,
-   "#270": 0,
-   "#271": 0,
-   "#272": 0,
-   "#273": 0,
-   "#274": 0,
-   "#275": 0,
-   "#276": 1
+  "valid": true,
+  "state": "needs-review",
+  "states": {
+   "upstream": "implemented",
+   "master": "needs-review",
+   "#264": "needs-review",
+   "#265": "needs-review",
+   "#266": "needs-review",
+   "#267": "needs-review",
+   "#268": "needs-review",
+   "#269": "needs-review",
+   "#270": "needs-review",
+   "#271": "needs-review",
+   "#272": "needs-review",
+   "#273": "needs-review",
+   "#274": "needs-review",
+   "#275": "needs-review",
+   "#276": "implemented"
   },
-  "state": "missing",
-  "probe_valid": true,
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": false,
+  "evidence_commits": [],
+  "disposition": "",
   "pr_cover": [
    "#276"
   ],
   "pr_own": []
+ },
+ {
+  "id": "F300-securefolder-pin-length",
+  "release": "v3.0.0",
+  "wg": "WG-14-security-updates",
+  "title": "Secure Folder: selectable 4 or 6 digit PIN, PIN-gated biometric enable",
+  "probes": [
+   [
+    "PinLengthSelector|SUPPORTED_PIN_LENGTHS"
+   ],
+   [
+    "VerifyPinDialog"
+   ]
+  ],
+  "evidence": [
+   "623d675"
+  ],
+  "alt": [
+   [
+    "requiredPinLength|LEGACY_PIN_LENGTH"
+   ]
+  ],
+  "tests": [
+   [
+    "SecureFolderPreferencesTest"
+   ]
+  ],
+  "paths": [
+   "ui/securefolder/"
+  ],
+  "gate": null,
+  "probes_total": 2,
+  "valid": true,
+  "state": "missing",
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "partial",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": true
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "623d675"
+  ],
+  "disposition": "D006 keep (proposed)",
+  "pr_cover": [
+   "#264"
+  ],
+  "pr_own": []
+ },
+ {
+  "id": "F300-securefolder-settings-screen",
+  "release": "v3.0.0",
+  "wg": "WG-14-security-updates",
+  "title": "Secure Folder settings screen: destroy, hide/unhide, forgot-PIN steps",
+  "probes": [
+   [
+    "SecureFolderSettingsScreen|secure_folder_destroy_title|ForgotPinStep"
+   ]
+  ],
+  "evidence": [
+   "24935b6"
+  ],
+  "alt": [
+   [
+    "SecureFolderResetProof"
+   ]
+  ],
+  "paths": [
+   "ui/securefolder/SecureFolderSettingsScreen"
+  ],
+  "gate": null,
+  "probes_total": 1,
+  "valid": true,
+  "state": "missing",
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "needs-review",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "24935b6"
+  ],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F302-update-persistent-downloads",
+  "release": "v3.0.2",
+  "wg": "WG-14-security-updates",
+  "title": "Persistent update downloads with notifications and installer hand-off",
+  "probes": [
+   [
+    "UpdateNotifications|UpdateWork"
+   ],
+   [
+    "UpdateInstaller"
+   ]
+  ],
+  "evidence": [
+   "cf65aa2",
+   "ee2f3ea",
+   "8f33862",
+   "2868e19"
+  ],
+  "alt": [
+   [
+    "UpdateWorker"
+   ],
+   [
+    "UpdatePreflight"
+   ]
+  ],
+  "tests": [
+   [
+    "UpdateIntegrity|UpdateInstallActivity"
+   ]
+  ],
+  "paths": [
+   "domain/update/"
+  ],
+  "gate": null,
+  "probes_total": 2,
+  "valid": true,
+  "state": "missing",
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "partial",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": true
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "2868e19",
+   "8f33862",
+   "cf65aa2",
+   "ee2f3ea"
+  ],
+  "disposition": "",
+  "pr_cover": [
+   "#264"
+  ],
+  "pr_own": []
+ },
+ {
+  "id": "F302-crash-monitor",
+  "release": "v3.0.2",
+  "wg": "WG-14-security-updates",
+  "title": "Crash monitor: native crashes and freezes via ApplicationExitInfo",
+  "probes": [
+   [
+    "CrashMonitor"
+   ]
+  ],
+  "evidence": [
+   "3602c58",
+   "fe735ae"
+  ],
+  "paths": [
+   "presentation/crash/CrashMonitor"
+  ],
+  "gate": null,
+  "probes_total": 1,
+  "valid": true,
+  "state": "missing",
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "3602c58",
+   "fe735ae"
+  ],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F300-debug-logs-share-save",
+  "release": "v3.0.0",
+  "wg": "WG-14-security-updates",
+  "title": "Debug logs: share full file, save to the configuration folder",
+  "probes": [
+   [
+    "shareDebugLogsFile|saveDebugLogsToConfigDir"
+   ]
+  ],
+  "evidence": [
+   "9584311",
+   "ce968e8"
+  ],
+  "paths": [
+   "presentation/crash/DebugLog"
+  ],
+  "gate": null,
+  "probes_total": 1,
+  "valid": true,
+  "state": "missing",
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "missing",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "9584311",
+   "ce968e8"
+  ],
+  "disposition": "",
+  "pr_cover": [],
+  "pr_own": []
+ },
+ {
+  "id": "F302-settings-restore-guard",
+  "release": "v3.0.2",
+  "wg": "WG-09-settings-prefs",
+  "title": "Settings restore survives damaged backups and never reverts valid keys",
+  "probes": [
+   [
+    "SettingsRestoreGuard"
+   ]
+  ],
+  "evidence": [
+   "63e2457",
+   "8169193"
+  ],
+  "alt": [
+   [
+    "SettingsRestorePlanner"
+   ]
+  ],
+  "tests": [
+   [
+    "SettingsRestorePlanner"
+   ]
+  ],
+  "paths": [
+   "preferences/"
+  ],
+  "gate": null,
+  "probes_total": 1,
+  "valid": true,
+  "state": "missing",
+  "states": {
+   "upstream": "implemented",
+   "master": "missing",
+   "#264": "missing",
+   "#265": "missing",
+   "#266": "missing",
+   "#267": "missing",
+   "#268": "missing",
+   "#269": "missing",
+   "#270": "missing",
+   "#271": "missing",
+   "#272": "missing",
+   "#273": "missing",
+   "#274": "missing",
+   "#275": "equivalent",
+   "#276": "missing"
+  },
+  "evidence_detail": {
+   "hits": 0,
+   "alt": false,
+   "tests": false
+  },
+  "corroborated": true,
+  "evidence_commits": [
+   "63e2457",
+   "8169193"
+  ],
+  "disposition": "",
+  "pr_cover": [
+   "#275"
+  ],
+  "pr_own": [
+   "#275"
+  ]
  }
 ]

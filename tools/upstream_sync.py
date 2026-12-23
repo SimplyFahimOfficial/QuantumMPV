@@ -2,13 +2,15 @@
 """Deterministic upstream (Riteshp2001/mpvRx) synchronization audit for QuantumMPV.
 
 Reads git objects only. Never touches application code, branches or pull requests.
-Output goes to docs/upstream-sync/data (small CSV/JSON, committed) and .sync-cache (patches, local).
+Output goes to docs/upstream-sync/data (small CSV/JSON, committed) and .sync-cache (patch bundles, local).
 
-  python3 tools/upstream_sync.py setup            # add `upstream` remote, fetch tags into refs/upstream-tags/*, PR heads
-  python3 tools/upstream_sync.py all              # refs + files + commits + signals + prs + report
-  python3 tools/upstream_sync.py files --target refs/pr/270   # status of any ref against upstream
-  python3 tools/upstream_sync.py accept           # run machine-checkable acceptance tests
-Config (groups, protected paths, acceptance tests): tools/upstream_sync_config.json
+  python3 tools/upstream_sync.py setup             # non-destructive: remote identity, namespaced tags, PR heads, stale-master check
+  python3 tools/upstream_sync.py all               # refs, files, commits, signals, scopes, features, prs, report
+  python3 tools/upstream_sync.py list --group 14   # worklist (pending files and unresolved decisions); ids: WG-14-security-updates, 14, wg14, security
+  python3 tools/upstream_sync.py accept --group 14 # auto acceptance checks; exit 1 = not done, 2 = bad group
+  python3 tools/upstream_sync.py decide --match REGEX|feature:ID --decision keep|port|exclude|adapt --reason R --source S --status approved --by NAME
+  python3 tools/upstream_sync.py files --target refs/pr/270   # score any ref against upstream (scratch output in .sync-cache)
+Config: tools/upstream_sync_config.json. Decisions: tools/upstream_sync_decisions.json. Tests: tools/test_upstream_sync.py (offline, in CI).
 """
 from __future__ import annotations
 
@@ -16,6 +18,7 @@ import argparse
 import collections
 import concurrent.futures as cf
 import csv
+import datetime
 import hashlib
 import json
 import os
@@ -31,6 +34,8 @@ CFG_PATH = Path(__file__).with_name("upstream_sync_config.json")
 OUT = ROOT / "docs" / "upstream-sync" / "data"
 CACHE = ROOT / ".sync-cache"
 TAGNS = "refs/upstream-tags/"
+LEDGER_PATH = Path(__file__).with_name("upstream_sync_decisions.json")
+MASTER = "master"  # QuantumMPV ref under audit; override with --master-ref
 
 
 def cfg() -> dict:
@@ -149,6 +154,67 @@ def numstat(a: bytes, b: bytes, work: Path) -> int:
     (work / "b").write_bytes(b)
     out = subprocess.run(["git", "diff", "--no-index", "--numstat", str(work / "a"), str(work / "b")], capture_output=True).stdout.split()
     return int(out[0]) + int(out[1]) if len(out) >= 2 and out[0] != b"-" else 0
+
+
+# ---------------------------------------------------------------- decision ledger
+DECISIONS = ("keep", "port", "exclude", "adapt")
+RESOLVING = ("keep", "exclude")  # an approved keep/exclude closes a file; port/adapt keep it pending
+
+
+def load_ledger() -> list[dict]:
+    """Persistent record of maintainer decisions (tools/upstream_sync_decisions.json). Invalid entries are an error, not ignored."""
+    if not LEDGER_PATH.exists():
+        return []
+    out, seen = [], set()
+    for e in json.loads(LEDGER_PATH.read_text())["decisions"]:
+        where = e.get("id", "?")
+        if e.get("decision") not in DECISIONS or e.get("status") not in ("proposed", "approved") or not e.get("reason") or not e.get("source"):
+            raise ValueError(f"ledger entry {where}: needs decision in {DECISIONS}, status proposed|approved, reason and source")
+        if e["status"] == "approved" and not (e.get("decided_by") and e.get("date")):
+            raise ValueError(f"ledger entry {where}: approved entries need decided_by and date")
+        if e.get("state") and (e["status"] != "approved" or e["state"] not in ("implemented", "equivalent", "superseded")):
+            raise ValueError(f"ledger entry {where}: `state` is only allowed on approved entries and must be implemented|equivalent|superseded")
+        if set(e.get("match", {})) not in ({"path"}, {"feature"}) or where in seen:
+            raise ValueError(f"ledger entry {where}: match must be exactly one of path|feature, and ids must be unique")
+        seen.add(where)
+        out.append({**e, "rx": re.compile(e["match"]["path"]) if "path" in e["match"] else None})
+    return out
+
+
+def ledger_hit(led: list[dict], path: str | None = None, feature: str | None = None) -> dict | None:
+    return next((e for e in led if (path and e["rx"] and e["rx"].search(path)) or (feature and e["match"].get("feature") == feature)), None)
+
+
+def cmd_decide(a, c) -> None:
+    """Append one decision. Approving needs --by; the date is today's (UTC)."""
+    if a.status == "approved" and not a.by:
+        raise SystemExit("error: approved decisions need --by NAME")
+    if not (a.match and a.decision and a.reason and a.source):
+        raise SystemExit("error: decide needs --match, --decision, --reason and --source")
+    doc = json.loads(LEDGER_PATH.read_text()) if LEDGER_PATH.exists() else {"schema": 1, "decisions": []}
+    nid = f"D{len(doc['decisions']) + 1:03d}"
+    entry = {"id": nid, "match": {"feature": a.match[8:]} if a.match.startswith("feature:") else {"path": a.match}, "decision": a.decision,
+             "status": a.status, "reason": a.reason, "source": a.source}
+    if a.status == "approved":
+        entry |= {"decided_by": a.by, "date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")}
+    doc["decisions"].append(entry)
+    LEDGER_PATH.write_text(json.dumps(doc, indent=1) + "\n")
+    load_ledger()  # validate what was written
+    print(nid, "recorded")
+
+
+def resolve_group(token: str, ids: list[str]) -> str:
+    """Exact id, `14`, `wg14`, `wg-14`, or a unique prefix of the id or of its slug. Anything else exits 2."""
+    t = token.strip().lower()
+    low = {i.lower(): i for i in ids}
+    if t in low:
+        return low[t]
+    m = re.fullmatch(r"(?:wg-?)?0*(\d{1,2})", t)
+    hit = [i for i in ids if i.lower().startswith(f"wg-{int(m.group(1)):02d}-")] if m else [i for i in ids if t and (i.lower().startswith(t) or i.lower().split("-", 2)[-1].startswith(t))]
+    if len(hit) == 1:
+        return hit[0]
+    print(f"error: {'ambiguous' if hit else 'unknown'} group {token!r}; " + (f"matches {', '.join(hit)}" if hit else f"valid ids: {', '.join(ids)}"), file=sys.stderr)
+    raise SystemExit(2)
 
 
 # ---------------------------------------------------------------- groups
@@ -325,11 +391,31 @@ def analyze(c: dict, target_ref: str, only: set[str] | None = None, patches: boo
             row["flags"] += "protected;"
         rows.append(row)
     flag_dependencies(rows, merged, tgt, up, groups)
+    led = load_ledger()
     for r in rows:
         r["class"] = portability(r)
-    if patches:
-        write_patches(rows, merged, tgt)
-    return rows, {"merged": len(merged)}
+        d = ledger_hit(led, path=r["path"])
+        r["decision"] = f"{d['id']}:{d['decision']}:{d['status']}" if d and r["class"] not in ("done", "qmpv-only") else ""
+        if d and d["status"] == "approved" and d["decision"] in RESOLVING and r["class"] in PENDING:
+            r["class"] = "decided-" + d["decision"]
+    open_decisions = [r for r in rows if r["class"] == "decision"]
+    with cf.ThreadPoolExecutor(8) as ex:
+        for r, n in zip(open_decisions, ex.map(lambda r: reference_count(tgt.ref, r["path"]), open_decisions)):
+            r["flags"] += f"refs:{n};"
+            r["proposal"] = ("keep" if n or r["status"] == "keep-review" else "port")
+    manifest = write_patches(rows, merged, tgt, up.ref) if patches else {}
+    return rows, manifest
+
+
+PENDING = ("clean-patch", "clean-needs-other-group", "new-file-copy", "new-file-needs-other-group", "adapt-small", "adapt-large", "architectural",
+           "needs-other-group", "binary-review", "decision")
+
+
+def reference_count(ref: str, path: str) -> int:
+    """Files at ref (other than the file itself) that mention its base name: evidence for keep-vs-delete proposals."""
+    stem = Path(path).stem
+    out = git("grep", "-lwF", "-e", stem, ref, "--", "app", "gradle", ok=(0, 1)).decode(errors="replace").splitlines()
+    return len([x for x in out if not x.split(":", 1)[1].endswith(path.rsplit("/", 1)[-1])])
 
 
 def portability(r: dict) -> str:
@@ -399,36 +485,52 @@ def flag_dependencies(rows: list[dict], merged: dict[str, bytes], tgt: Side, up:
             row["flags"] += "unresolved:" + ",".join(sorted(missing)[:3]) + ";"
 
 
-def write_patches(rows: list[dict], merged: dict[str, bytes], tgt: Side) -> None:
-    """One `git apply`-able patch per group, built master -> merged content (clean + new files, protected paths excluded)."""
-    out = CACHE / "patches"
+def write_patches(rows: list[dict], merged: dict[str, bytes], tgt: Side, up_ref: str) -> dict:
+    """One `git apply`-able patch per group (clean + new text files, protected paths excluded), kept under
+    .sync-cache/patches/<target>-<upstream>/ so bundles for different commits never mix. Each bundle is checked
+    with `git apply --cached --check` against the target tree and recorded in manifest.json."""
+    tsha, usha = gits("rev-parse", tgt.ref)[:9], gits("rev-parse", up_ref)[:9]
+    out = CACHE / "patches" / f"{tsha}-{usha}"
     out.mkdir(parents=True, exist_ok=True)
-    for old in out.glob("*.patch"):
+    for old in out.glob("*"):
         old.unlink()
-    by_group: dict[str, list[str]] = collections.defaultdict(list)
+    by_group: dict[str, list[dict]] = collections.defaultdict(list)
     for r in rows:
-        if r["status"] in ("clean", "new-file") and "protected" not in r["flags"] and r["path"] in merged:
-            by_group[r["group"]].append(r["path"])
+        if r["status"] in ("clean", "new-file") and "protected" not in r["flags"] and r["path"] in merged and r["class"] in PENDING:
+            by_group[r["group"]].append(r)
+    manifest = {"target": tsha, "upstream": usha, "bundles": {}}
+    idx = tempfile.mkdtemp(prefix="usync-b-") + "/index"
+    env = {**os.environ, "GIT_INDEX_FILE": idx}
+    git("read-tree", tgt.ref, env=env)
     with tempfile.TemporaryDirectory() as td:
         def g(*a: str) -> bytes:
             return subprocess.run(["git", "-C", td, "-c", "user.name=x", "-c", "user.email=x@x", *a], capture_output=True, check=True).stdout
 
         g("init", "-q")
-        for ps in by_group.values():
-            for p in ps:
-                if p in tgt.raw:
-                    f = Path(td) / p
+        for rs in by_group.values():
+            for r in rs:
+                if r["path"] in tgt.raw:
+                    f = Path(td) / r["path"]
                     f.parent.mkdir(parents=True, exist_ok=True)
-                    f.write_bytes(tgt.read(p))
-        g("add", "-A"), g("commit", "-q", "--allow-empty", "-m", "master")
-        for gid, ps in by_group.items():
-            for p in ps:
-                f = Path(td) / p
+                    f.write_bytes(tgt.read(r["path"]))
+        g("add", "-A"), g("commit", "-q", "--allow-empty", "-m", "base")
+        for gid, rs in sorted(by_group.items()):
+            for r in rs:
+                f = Path(td) / r["path"]
                 f.parent.mkdir(parents=True, exist_ok=True)
-                f.write_bytes(merged[p])
+                f.write_bytes(merged[r["path"]])
             g("add", "-A")
-            (out / f"{gid}.patch").write_bytes(g("diff", "--cached", "--binary"))
+            patch = g("diff", "--cached", "--binary")
             g("reset", "-q", "--hard"), g("clean", "-fdq")
+            (out / f"{gid}.patch").write_bytes(patch)
+            chk = subprocess.run(["git", "-C", str(ROOT), "apply", "--cached", "--check", "-"], input=patch, capture_output=True, env=env)
+            deps = sorted({d for r in rs for d in r.get("deps", "").split(";") if d})
+            manifest["bundles"][gid] = {"files": len(rs), "bytes": len(patch), "sha256": hashlib.sha256(patch).hexdigest(),
+                                        "textual_apply": "pass" if chk.returncode == 0 else "FAIL: " + chk.stderr.decode(errors="replace")[:200],
+                                        "build_compatibility": "not-verified",
+                                        "build_risk": "needs groups: " + ", ".join(deps) if deps else "no cross-group imports found (still unbuilt)"}
+    (out / "manifest.json").write_text(json.dumps(manifest, indent=1, sort_keys=True) + "\n")
+    return manifest
 
 
 def write_csv(path: Path, rows: list[dict], cols: list[str]) -> None:
@@ -439,15 +541,22 @@ def write_csv(path: Path, rows: list[dict], cols: list[str]) -> None:
         w.writerows(rows)
 
 
-FILE_COLS = ["path", "group", "category", "status", "class", "conflicts", "delta", "releases", "deps", "flags"]
+FILE_COLS = ["path", "group", "category", "status", "class", "conflicts", "delta", "releases", "deps", "decision", "proposal", "flags"]
 
 
-def cmd_files(a, c) -> None:
-    rows, _ = analyze(c, a.target, patches=True)
-    name = "files.csv" if a.target == "master" else f"files-{a.target.replace('/', '_')}.csv"
-    write_csv(OUT / name, rows, FILE_COLS)
-    summary = collections.Counter(r["status"] for r in rows)
-    print(dict(summary))
+def cmd_files(a, c) -> int:
+    rows, manifest = analyze(c, a.target, patches=True)
+    if a.target != MASTER:  # other refs are scratch results, never mixed into the committed data
+        write_csv(CACHE / f"files-{a.target.replace('/', '_')}.csv", rows, FILE_COLS)
+    else:
+        write_csv(OUT / "files.csv", rows, FILE_COLS)
+        write_csv(OUT / "decision_proposals.csv", [r for r in rows if r["class"] == "decision"], ["path", "group", "status", "proposal", "flags"])
+        (OUT / "meta.json").write_text(json.dumps({"target_ref": a.target, "target_sha": gits("rev-parse", a.target), "upstream_sha": gits("rev-parse", TAGNS + c["target"]),
+                                                "bundles": manifest.get("bundles", {})}, indent=1, sort_keys=True) + "\n")
+    print(dict(collections.Counter(r["class"] for r in rows)))
+    bad = {g: b["textual_apply"] for g, b in manifest.get("bundles", {}).items() if b["textual_apply"] != "pass"}
+    print(f"bundles: {len(manifest.get('bundles', {}))} written to .sync-cache/patches/{manifest.get('target')}-{manifest.get('upstream')}; textual apply failures: {bad or 'none'}; build compatibility: not verified")
+    return 1 if bad else 0
 
 
 # ---------------------------------------------------------------- commits stage
@@ -497,9 +606,9 @@ def cmd_commits(a, c) -> None:
     raw = gits("log", "--no-merges", "--reverse", f"--format={fmt}", f"{base}..{target}")
     meta = [l.split("\x1f") for l in raw.splitlines()]
     master_subjects = collections.defaultdict(list)
-    for h, s in (l.split("\x1f", 1) for l in gits("log", "master", "--format=%H%x1f%s").splitlines()):
+    for h, s in (l.split("\x1f", 1) for l in gits("log", MASTER, "--format=%H%x1f%s").splitlines()):
         master_subjects[re.sub(r"\s*\(#\d+\)$", "", s).lower()].append(h)
-    body = git("log", "master", "--format=%B").decode(errors="replace")
+    body = git("log", MASTER, "--format=%B").decode(errors="replace")
     cited = {x[:9] for x in re.findall(r"\b[0-9a-f]{9,40}\b", body)}
     tree_paths = set(gits("ls-tree", "-r", "--name-only", target).splitlines())
     reverted: set[str] = set()  # a Revert and its target are both obsolete; reverting a Revert makes the original live again
@@ -525,7 +634,7 @@ def cmd_commits(a, c) -> None:
     fstatus = {r["path"]: r["status"] for r in csv.DictReader((OUT / "files.csv").open())} if (OUT / "files.csv").exists() else {}
     idx_dir = Path(tempfile.mkdtemp(prefix="usync-i-"))
     envs = {}
-    for name, ref in (("master", "master"), ("target", target)):
+    for name, ref in (("master", MASTER), ("target", target)):
         envs[name] = {**os.environ, "GIT_INDEX_FILE": str(idx_dir / name)}
         git("read-tree", ref, env=envs[name])
 
@@ -624,20 +733,20 @@ def schema_info(ref: str) -> dict:
 def cmd_signals(a, c) -> None:
     base, tgt = c["base"], TAGNS + c["target"]
     sig: dict = {}
-    tv = {n: toml_versions(show(r, "gradle/libs.versions.toml")) for n, r in (("base", base), ("upstream", tgt), ("master", "master"))}
+    tv = {n: toml_versions(show(r, "gradle/libs.versions.toml")) for n, r in (("base", base), ("upstream", tgt), ("master", MASTER))}
     d = []
     for k in sorted(set(tv["base"]) | set(tv["upstream"])):
         b, u, m = tv["base"].get(k), tv["upstream"].get(k), tv["master"].get(k)
         if b != u:
             d.append({"key": k, "base": b, "upstream": u, "master": m, "state": "same-as-upstream" if m == u else "missing" if m is None else "differs"})
     sig["dependencies"] = d
-    sig["native"] = {"master": json.loads(show("master", "native-artifacts.json") or "{}").get("release_tag"),
+    sig["native"] = {"master": json.loads(show(MASTER, "native-artifacts.json") or "{}").get("release_tag"),
                      "upstream_mpvlib": tv["upstream"].get("versions:mpvlib"), "base_mpvlib": tv["base"].get("versions:mpvlib")}
-    sig["room"] = {"base": schema_info(base), "upstream": schema_info(tgt), "master": schema_info("master")}
-    mb, mu, mm = (manifest_components(show(r, "app/src/main/AndroidManifest.xml")) for r in (base, tgt, "master"))
+    sig["room"] = {"base": schema_info(base), "upstream": schema_info(tgt), "master": schema_info(MASTER)}
+    mb, mu, mm = (manifest_components(show(r, "app/src/main/AndroidManifest.xml")) for r in (base, tgt, MASTER))
     sig["manifest"] = {k: {"added_upstream": sorted(mu[k] - mb[k]), "removed_upstream": sorted(mb[k] - mu[k]), "missing_in_master": sorted((mu[k] - mb[k]) - mm[k])}
                        for k in sorted(set(mu) | set(mb)) if (mu[k] ^ mb[k])}
-    pb, pu, pm = pref_keys(base, True), pref_keys(tgt, True), pref_keys("master", False)
+    pb, pu, pm = pref_keys(base, True), pref_keys(tgt, True), pref_keys(MASTER, False)
     sig["preferences"] = {"added_upstream": len(pu - pb), "missing_in_master": sorted((pu - pb) - pm), "removed_upstream": sorted(pb - pu)}
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "signals.json").write_text(json.dumps(sig, indent=1, sort_keys=True) + "\n")
@@ -645,25 +754,88 @@ def cmd_signals(a, c) -> None:
 
 
 # ---------------------------------------------------------------- refs + prs stages
-def cmd_setup(a, c) -> None:
-    if "upstream" not in gits("remote").split():
-        git("remote", "add", "upstream", f"https://github.com/{c['upstream']}.git")
-    git("config", "--replace-all", "remote.upstream.fetch", "+refs/heads/*:refs/remotes/upstream/*")
-    git("config", "--add", "remote.upstream.fetch", f"+refs/tags/*:{TAGNS}*")  # tags never touch QuantumMPV's own v* tags
-    git("config", "remote.upstream.tagopt", "--no-tags")
-    git("fetch", "upstream")
+def origin_head(ref: str) -> str | None:
+    out = subprocess.run(["git", "-C", str(ROOT), "ls-remote", "origin", ref], capture_output=True, text=True)
+    return out.stdout.split()[0] if out.returncode == 0 and out.stdout.split() else None
+
+
+def cmd_setup(a, c) -> int:
+    """Non-destructive: never rewrites remote config, never writes refs/tags/*, never moves a local branch."""
+    remote = a.remote
+    url_rx = re.compile(rf"[/:]{re.escape(c['upstream'])}(\.git)?/?$", re.I)
+    if remote in gits("remote").split():
+        url = gits("remote", "get-url", remote)
+        if not url_rx.search(url):
+            print(f"error: remote {remote!r} points at {url}, not {c['upstream']}. Nothing changed; use --remote NAME.", file=sys.stderr)
+            return 2
+    else:
+        git("remote", "add", remote, f"https://github.com/{c['upstream']}.git")
+    tags_before = gits("for-each-ref", "refs/tags")
+    # a tag that already exists locally must still point where the remote says; a moved tag is reported before anything is fetched
+    ls = subprocess.run(["git", "-C", str(ROOT), "ls-remote", "--tags", remote], capture_output=True, text=True)
+    if ls.returncode:
+        print("error: cannot list remote tags:\n" + ls.stderr[-300:], file=sys.stderr)
+        return 2
+    remote_tags = {l.split()[1][len("refs/tags/"):]: l.split()[0] for l in ls.stdout.splitlines() if not l.split()[1].endswith("^{}")}
+    local_tags = {l.split()[2][len(TAGNS):]: l.split()[0] for l in gits("for-each-ref", TAGNS).splitlines()}
+    moved_tags = sorted(t for t, sha in local_tags.items() if t in remote_tags and remote_tags[t] != sha)
+    if moved_tags:
+        print(f"error: upstream tag moved: {', '.join(moved_tags)}. Nothing fetched. Review, then delete {TAGNS}<tag> to accept the new target.", file=sys.stderr)
+        return 2
+    # explicit refspecs: branches may move (own namespace, forced); tags are not forced, so a re-pointed upstream tag is an error
+    r = subprocess.run(["git", "-C", str(ROOT), "fetch", "--no-tags", remote, f"+refs/heads/master:refs/remotes/{remote}/master", f"refs/tags/*:{TAGNS}*"], capture_output=True, text=True)
+    if r.returncode:
+        print("error: fetch failed or an upstream tag moved:\n" + r.stderr[-600:], file=sys.stderr)
+        return 2
+    if gits("for-each-ref", "refs/tags") != tags_before:
+        print("error: refs/tags changed during setup (should be impossible); aborting", file=sys.stderr)
+        return 2
+    # identity: the pinned base must be the tagged commit, in the target's history, and shared with master
+    base_tag, tgt = c["base_tag"], TAGNS + c["target"]
+    ok = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "-q", "--verify", f"{TAGNS}{base_tag}^{{commit}}"], capture_output=True, text=True)
+    problems = []
+    if ok.returncode or ok.stdout.strip() != c["base"]:
+        problems.append(f"upstream tag {base_tag} is {ok.stdout.strip()[:9] or 'missing'}, config pins {c['base'][:9]}")
+    if subprocess.run(["git", "-C", str(ROOT), "merge-base", "--is-ancestor", c["base"], tgt]).returncode:
+        problems.append(f"{c['base'][:9]} is not an ancestor of {c['target']}")
+    if subprocess.run(["git", "-C", str(ROOT), "merge-base", "--is-ancestor", c["base"], MASTER]).returncode:
+        problems.append(f"{c['base'][:9]} is not an ancestor of {MASTER}: wrong repository or rewritten history")
+    if problems:
+        print("error: upstream identity check failed: " + "; ".join(problems), file=sys.stderr)
+        return 2
+    moved = []
     for n in c["parity_prs"]:
-        git("fetch", "-q", "origin", f"pull/{n}/head:refs/pr/{n}")
+        old = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "-q", "--verify", f"refs/pr/{n}"], capture_output=True, text=True).stdout.strip()
+        git("fetch", "-q", "origin", f"+refs/pull/{n}/head:refs/pr/{n}")
+        new = gits("rev-parse", f"refs/pr/{n}")
+        if old and old != new:
+            moved.append(f"#{n} {old[:8]}->{new[:8]}")
+    print("upstream identity ok;", f"PR heads moved: {', '.join(moved)}" if moved else "PR heads unchanged")
+    return check_stale(a, c)
+
+
+def check_stale(a, c) -> int:
+    """The audited master must be what origin has now. Reports, never fixes."""
+    local, remote = gits("rev-parse", MASTER), origin_head("refs/heads/master")
+    if remote is None:
+        print("warning: could not reach origin to check for a stale master snapshot")
+        return 0
+    if local != remote:
+        print(f"STALE: {MASTER} is {local[:9]} but origin/master is {remote[:9]}. Fetch it (`git fetch origin master`), fast-forward {MASTER} yourself, then rerun.", file=sys.stderr)
+        return 3
+    print(f"master snapshot current ({local[:9]})")
+    return 0
 
 
 def cmd_refs(a, c) -> None:
     base, tgt = c["base"], TAGNS + c["target"]
-    mb = gits("merge-base", "master", tgt)
-    info = {"upstream": c["upstream"], "target": c["target"], "target_sha": gits("rev-parse", tgt)[:9], "master": gits("rev-parse", "master")[:9],
+    mb = gits("merge-base", MASTER, tgt)
+    info = {"upstream": c["upstream"], "target": c["target"], "target_sha": gits("rev-parse", tgt)[:9], "master": gits("rev-parse", MASTER)[:9], "master_full": gits("rev-parse", MASTER), "origin_master": origin_head("refs/heads/master"),
+            "pr_heads": {str(n): gits("rev-parse", f"refs/pr/{n}") for n in c["parity_prs"]},
             "merge_base": mb[:9], "merge_base_matches_config": mb == c["base"], "merge_base_date": gits("log", "-1", "--format=%as", mb),
             "merge_base_tag": next(iter(gits("for-each-ref", "--points-at", mb, "--format=%(refname:strip=2)", TAGNS).split()), None),
             "upstream_tags_reachable_from_master": [t for t in release_tags(c) if subprocess.run(["git", "-C", str(ROOT), "merge-base", "--is-ancestor", TAGNS + t, "master"]).returncode == 0],
-            "master_commits_since_base": int(gits("rev-list", "--count", f"{mb}..master")),
+            "master_commits_since_base": int(gits("rev-list", "--count", f"{mb}..{MASTER}")),
             "upstream_commits_since_base": int(gits("rev-list", "--count", f"{mb}..{tgt}")), "releases": []}
     prev = base
     for t in release_tags(c):
@@ -688,9 +860,9 @@ def cmd_prs(a, c) -> None:
     summary = {}
     for n in c["parity_prs"]:
         ref = f"refs/pr/{n}"
-        mbase = gits("merge-base", "master", ref)
+        mbase = gits("merge-base", MASTER, ref)
         touched = set(gits("diff", "--name-only", mbase, ref).splitlines())
-        moved_on = set(gits("diff", "--name-only", mbase, "master").splitlines())  # master changed it after the PR forked
+        moved_on = set(gits("diff", "--name-only", mbase, MASTER).splitlines())  # master changed it after the PR forked
         rows, _ = analyze(c, ref, only=touched)
         out = {"touched": len(touched), "stale-base": 0, "closes": 0, "closer": 0, "farther": 0, "no-upstream-counterpart": 0, "groups": collections.Counter()}
         files = []
@@ -707,13 +879,17 @@ def cmd_prs(a, c) -> None:
             out["groups"][r["group"]] += 1
             files.append({"path": r["path"], "group": r["group"], "master": before, "pr": now, "delta_master": d_before, "delta_pr": d_now, "kind": kind})
         out["groups"] = dict(out["groups"])
+        out["touched_files"] = sorted(touched)
+        out["db_files"] = sorted(x for x in touched if re.search(r"^app/schemas/|/database/|DatabaseModule\.kt$", x))
+        mig = git("diff", "-U0", mbase, ref, "--", "*DatabaseModule.kt", "*MpvRxDatabase.kt").decode(errors="replace")
+        out["migrations"] = sorted(set(f"{a}->{b}" for a, b in re.findall(r"^\+.*\bMIGRATION_(\d+)_(\d+)\b", mig, re.M)))
         out["files"] = files
         summary[n] = out
-        print(n, {k: v for k, v in out.items() if k not in ("files", "groups")})
+        print(n, {k: v for k, v in out.items() if k not in ("files", "groups", "touched_files", "db_files")})
     pids: dict[str, set] = {}
     subj: dict[str, str] = {}
     for n in c["parity_prs"]:
-        shas = gits("rev-list", "--no-merges", f"master..refs/pr/{n}").split()
+        shas = gits("rev-list", "--no-merges", f"{MASTER}..refs/pr/{n}").split()
         ids = set()
         for h in shas:
             out = subprocess.run(["git", "-C", str(ROOT), "patch-id", "--stable"], input=git("diff-tree", "-p", h), capture_output=True).stdout.split()
@@ -731,92 +907,256 @@ def cmd_prs(a, c) -> None:
         others = set().union(*(v for k, v in pids.items() if k != str(n)))
         summary[n]["commits_shared_with_other_prs"] = len(pids[str(n)] & others)
     counts = collections.Counter(i for v in pids.values() for i in v)
+    for n in c["parity_prs"]:
+        summary[n]["unique_commits"] = sum(1 for i in pids[str(n)] if counts[i] == 1)
+        summary[n]["file_subset_of"] = [m for m in c["parity_prs"] if m != n and set(summary[n]["touched_files"]) <= set(summary[m]["touched_files"])]
+    try:
+        listing = json.loads(subprocess.run(["gh", "api", f"repos/{c['fork']}/pulls?state=open&per_page=100"], capture_output=True, check=True).stdout)
+        summary["other_open"] = [{"number": x["number"], "title": x["title"], "head": x["head"]["ref"]} for x in listing if x["number"] not in c["parity_prs"]]
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        summary["other_open"] = []
     summary["shared_commit_subjects"] = sorted({subj[i] for i, k in counts.items() if k > 1})
-    summary["master_room_version"] = room_version("master")
+    summary["master_room_version"] = room_version(MASTER)
     summary["upstream_room_version"] = room_version(TAGNS + c["target"])
     (OUT / "prs.json").write_text(json.dumps(summary, indent=1) + "\n")
 
 
-# ---------------------------------------------------------------- features stage (probe evaluation)
-PROBE_ROOTS = ("app", "gradle", "native-artifacts.json")
+# ---------------------------------------------------------------- features stage (evidence-based states)
+PROBE_ROOTS = ("app", "gradle", "native-artifacts.json", ":(exclude)app/src/test", ":(exclude)app/src/androidTest")
+TEST_ROOTS = ("app/src/test", "app/src/androidTest")
+STATES = ("implemented", "partial", "missing", "equivalent", "superseded", "needs-review")
+RANK = {"missing": 0, "needs-review": 1, "partial": 2, "equivalent": 3, "implemented": 4, "superseded": 4}
 
 
-def probe_hit(ref: str, probe: list) -> bool:
-    """probe = [content_regex, optional path_regex] or ["path:<regex>"]. Case-insensitive, app/gradle sources only."""
-    what, path_re = probe[0], re.compile(probe[1]) if len(probe) > 1 else None
+def probe_files(ref: str, probe: list, tests: bool = False) -> int:
+    """Files at ref matching probe = [content_regex, optional path_regex, optional min_files] or ["path:<regex>"].
+    min_files > 1 requires a caller besides the definition. Case-insensitive; source roots exclude tests unless tests=True."""
+    what, path_re = probe[0], re.compile(probe[1]) if len(probe) > 1 and probe[1] else None
     if what.startswith("path:"):
         rx = re.compile(what[5:], re.I)
-        return any(rx.search(p) for p in gits("ls-tree", "-r", "--name-only", ref, *PROBE_ROOTS).splitlines())
-    out = git("grep", "-lIiE", "-e", what, ref, "--", *PROBE_ROOTS, ok=(0, 1)).decode(errors="replace").splitlines()
-    return any(not path_re or path_re.search(l.split(":", 1)[1]) for l in out)
+        return sum(bool(rx.search(p)) for p in gits("ls-tree", "-r", "--name-only", ref, *PROBE_ROOTS[:3]).splitlines())
+    roots = TEST_ROOTS if tests else PROBE_ROOTS
+    out = git("grep", "-lIiE", "-e", what, ref, "--", *roots, ok=(0, 1)).decode(errors="replace").splitlines()
+    return sum(1 for l in out if not path_re or path_re.search(l.split(":", 1)[1]))
+
+
+def probe_hit(ref: str, probe: list, tests: bool = False) -> bool:
+    return probe_files(ref, probe, tests) >= (probe[2] if len(probe) > 2 else 1)
 
 
 def refs_to_probe(c: dict) -> dict[str, str]:
-    refs = {"upstream": TAGNS + c["target"], "master": "master"}
+    refs = {"upstream": TAGNS + c["target"], "master": MASTER}
     refs.update({f"#{n}": f"refs/pr/{n}" for n in c["parity_prs"]})
     return refs
 
 
-def cmd_features(a, c) -> None:
+def feature_state(f: dict, ev: dict, corroborated: bool) -> str:
+    """Identifier hits alone never prove absence: `missing` needs corroboration from upstream commits or pending files."""
+    n = len(f["probes"])
+    if ev["hits"] == n:
+        return "implemented"
+    if ev["hits"]:
+        return "partial"
+    if ev["alt"]:
+        return "equivalent" if ev["tests"] else "needs-review"
+    return "missing" if corroborated else "needs-review"
+
+
+def evidence_commits(f: dict, commits: list[dict]) -> list[dict]:
+    hashes = {h[:7] for h in f.get("evidence", [])}
+    rx = re.compile(f["subjects"], re.I) if f.get("subjects") else None
+    return [x for x in commits if x["hash"][:7] in hashes or (rx and rx.search(x["subject"]))]
+
+
+def corroborated(f: dict, commits: list[dict], files: list[dict]) -> bool:
+    ec = evidence_commits(f, commits)
+    if ec and all(x["status"] in ("in-master", "decided-excluded", "obsolete-reverted", "obsolete-superseded") for x in ec):
+        return False  # upstream's own changes for this feature are all accounted for: absence of an identifier proves nothing
+    if any(x["status"] in ("conflict", "modified-later", "clean-apply") for x in ec):
+        return True
+    rx = [re.compile(p) for p in f.get("paths", [])]
+    return bool(rx) and any(r["class"] in PENDING and r["class"] != "decision" and any(x.search(r["path"]) for x in rx) for r in files)
+
+
+def cmd_features(a, c) -> int:
     refs = refs_to_probe(c)
-    jobs = [(f["id"], i, name, ref, pr) for f in c["features"] for i, pr in enumerate(f["probes"]) for name, ref in refs.items()]
-    ajobs = [(f["id"], name, ref, pr) for f in c["features"] for pr in f.get("alt", []) for name, ref in refs.items() if name.startswith("#")]
+    commits, files = list(csv.DictReader((OUT / "commits.csv").open())), list(csv.DictReader((OUT / "files.csv").open()))
+    led = load_ledger()
+    jobs = []
+    for f in c["features"]:
+        for name, ref in refs.items():
+            jobs += [(f["id"], name, "probes", i, ref, pr, False) for i, pr in enumerate(f["probes"])]
+            jobs += [(f["id"], name, "alt", i, ref, pr, False) for i, pr in enumerate(f.get("alt", []))]
+            jobs += [(f["id"], name, "tests", i, ref, pr, True) for i, pr in enumerate(f.get("tests", []))]
     with cf.ThreadPoolExecutor(8) as ex:
-        hits = dict(zip([(j[0], j[1], j[2]) for j in jobs], ex.map(lambda j: probe_hit(j[3], j[4]), jobs)))
-        ahits = list(ex.map(lambda j: probe_hit(j[2], j[3]), ajobs))
-    alt_ok: dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
-    for j, h in zip(ajobs, ahits):
-        alt_ok[j[0]][j[1]] += h
+        res = dict(zip([(j[0], j[1], j[2], j[3]) for j in jobs], ex.map(lambda j: probe_hit(j[4], j[5], j[6]), jobs)))
     out = []
     for f in c["features"]:
-        n = len(f["probes"])
-        score = {name: sum(hits[(f["id"], i, name)] for i in range(n)) for name in refs}
-        state = "done" if score["master"] == n else "partial" if score["master"] else "missing"
-        out.append({**f, "probes_total": n, "score": score, "state": state, "probe_valid": score["upstream"] == n,
-                    "pr_cover": [k for k in refs if k.startswith("#") and score[k] > score["master"]],
-                    "pr_own": [k for k, v in alt_ok[f["id"]].items() if f.get("alt") and v == len(f["alt"])]})
+        corr = corroborated(f, commits, files)
+        states, evs = {}, {}
+        for name in refs:
+            ev = {"hits": sum(res[(f["id"], name, "probes", i)] for i in range(len(f["probes"]))),
+                  "alt": bool(f.get("alt")) and all(res[(f["id"], name, "alt", i)] for i in range(len(f["alt"]))),
+                  "tests": bool(f.get("tests")) and all(res[(f["id"], name, "tests", i)] for i in range(len(f["tests"])))}
+            evs[name], states[name] = ev, feature_state(f, ev, corr)
+        d = ledger_hit(led, feature=f["id"])
+        state = states["master"]
+        if d and d["status"] == "approved" and d.get("state"):
+            state = d["state"]
+        pr_cover = [k for k, v in states.items() if k.startswith("#") and RANK[v] > RANK[states["master"]] and v in ("implemented", "equivalent", "partial")]
+        out.append({**f, "probes_total": len(f["probes"]), "valid": evs["upstream"]["hits"] == len(f["probes"]), "state": state, "states": states, "evidence_detail": evs["master"],
+                    "corroborated": corr, "evidence_commits": [x["hash"][:7] for x in evidence_commits(f, commits)][:8],
+                    "disposition": f"{d['id']} {d['decision']} ({d['status']})" if d else "", "pr_cover": pr_cover,
+                    "pr_own": [k for k in pr_cover if evs[k]["alt"] and not evs[k]["hits"]]})
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "features.json").write_text(json.dumps(out, indent=1) + "\n")
-    bad = [f["id"] for f in out if not f["probe_valid"]]
-    print(collections.Counter(f["state"] for f in out), "invalid probes:", bad)
+    bad = [f["id"] for f in out if not f["valid"]]
+    print(dict(collections.Counter(f["state"] for f in out)), "probes invalid at upstream:", bad or "none")
+    return 1 if bad else 0
+
+
+# ---------------------------------------------------------------- scopes stage (original audit ledger reconciliation)
+SCOPE_REF = re.compile(r"\((S\d{2}(?:\.\d+)?(?:\s*[,\u2013-]\s*S?\d{2}(?:\.\d+)?)*)\)")
+
+
+def expand_scopes(text: str) -> list[str]:
+    ids: list[str] = []
+    for m in SCOPE_REF.finditer(text):
+        parts = re.split(r"\s*([,\u2013-])\s*", m.group(1))
+        toks = [t for t in parts[::2]]
+        seps = parts[1::2]
+        for i, t in enumerate(toks):
+            t = t if t.startswith("S") else "S" + t
+            ids.append(t)
+            if i < len(seps) and seps[i] in "\u2013-":  # S01\u2013S03 is a range
+                lo, hi = int(t[1:3]), int(re.sub(r"\D", "", toks[i + 1].lstrip("S")[:2]))
+                ids += [f"S{k:02d}" for k in range(lo + 1, hi)]
+    return ids
+
+
+def cmd_scopes(a, c) -> int:
+    """Reconcile the original audit pack (scopes S01.., checkpoints) with what the repository can prove.
+    The pack's own ledger is not in the repository: a CSV placed at config scopes.ledger is used if present."""
+    sc = c["scopes"]
+    groups = Groups(c)
+    refs = {"master": MASTER, **{f"#{n}": f"refs/pr/{n}" for n in c["parity_prs"]}}
+    found: dict[str, dict] = {}
+    checkpoints: dict[str, int] = {}
+    for name, ref in refs.items():
+        rng = ref if name == "master" else f"{MASTER}..{ref}"
+        for line in gits("log", "--no-merges", "--format=%H%x1f%s", rng).splitlines():
+            h, subj = line.split("\x1f", 1)
+            if name != "master" and re.match(r"PR-\d+:", subj):
+                checkpoints[name] = checkpoints.get(name, 0) + 1
+            for sid in sorted(set(expand_scopes(subj))):
+                e = found.setdefault(sid, {"commits": [], "where": set(), "groups": set()})
+                e["commits"].append(h[:9])
+                e["where"].add(name)
+                e["groups"] |= {groups.of(p) for p in gits("diff-tree", "--no-commit-id", "--name-only", "-r", h).splitlines()} - {"excluded", "UNASSIGNED"}
+    for n in [263, *c["parity_prs"]]:  # PR bodies name scopes that no commit subject does (S04, S12, S61)
+        try:
+            body = json.loads(subprocess.run(["gh", "api", f"repos/{c['fork']}/pulls/{n}"], capture_output=True, check=True).stdout)["body"] or ""
+        except (subprocess.CalledProcessError, FileNotFoundError):
+            continue
+        for m in sorted(set(re.findall(r"\bS\d{2}(?:\.\d+)?\b", body))):
+            e = found.setdefault(m.split(".")[0], {"commits": [], "where": set(), "groups": set()})
+            e["where"].add(f"#{n} body")
+    ledger = ROOT / sc["ledger"]
+    rows = list(csv.DictReader(ledger.open())) if ledger.exists() else []
+    out = {"expected_scopes": sc["expected_scopes"], "expected_checkpoints": sc["expected_checkpoints"], "ledger_path": sc["ledger"], "ledger_rows": len(rows),
+           "referenced": {k: {"commits": sorted(set(v["commits"]))[:6], "where": sorted(v["where"]), "groups": sorted(v["groups"])} for k, v in sorted(found.items())},
+           "pr_checkpoint_commits": checkpoints}
+    if rows:
+        ids = {r["scope_id"] for r in rows}
+        out |= {"ledger_scopes": len(ids), "ledger_unaccounted": [r["checkpoint_id"] for r in rows if not (r.get("tracker") or r["scope_id"] in found)]}
+    else:
+        out["unaccounted_scopes_min"] = sc["expected_scopes"] - len(found)
+    OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / "scopes.json").write_text(json.dumps(out, indent=1, sort_keys=True) + "\n")
+    print(f"scopes referenced in git history: {len(found)} of {sc['expected_scopes']} expected; ledger rows: {len(rows)} of {sc['expected_checkpoints']} checkpoints; PR checkpoint commits: {sum(checkpoints.values())}")
+    return 0
 
 
 # ---------------------------------------------------------------- report + acceptance
-def cmd_list(a, c) -> None:
-    """Pending files of one group, biggest first: the hand-porting worklist."""
-    from upstream_sync_report import PENDING
-
+def cmd_list(a, c) -> int:
+    """Pending files (including unresolved decisions) of one group, or of all groups, biggest first."""
+    if not (OUT / "files.csv").exists():
+        print("error: no data; run `all` first", file=sys.stderr)
+        return 2
     rows = [r for r in csv.DictReader((OUT / "files.csv").open()) if r["class"] in PENDING and (not a.group or r["group"] == a.group)]
-    for r in sorted(rows, key=lambda r: (r["class"], -int(r["delta"] or 0))):
-        print(f"{r['class']:26} hunks={r['conflicts']:>2} lines={r['delta']:>5} {r['releases'].split(',')[0]:7} {r['path']}")
+    for r in sorted(rows, key=lambda r: (r["group"], r["class"], -int(r["delta"] or 0))):
+        extra = f" proposal={r['proposal']}" if r.get("proposal") else ""
+        print(f"{r['group'][:5]} {r['class']:26} hunks={r['conflicts']:>2} lines={r['delta']:>5} {r['releases'].split(',')[0]:7} {r['path']}{extra}")
+    print(f"{len(rows)} pending files" + (f" in {a.group}" if a.group else ""), file=sys.stderr)
+    return 0
 
 
-def cmd_report(a, c) -> None:
+def data_fresh(c) -> str | None:
+    """None when data/ was produced from the current master and upstream target; otherwise the reason it is stale."""
+    try:
+        meta, refs = json.loads((OUT / "meta.json").read_text()), json.loads((OUT / "refs.json").read_text())
+    except FileNotFoundError:
+        return "data/ is missing; run `all`"
+    if meta["target_sha"] != gits("rev-parse", MASTER) or refs["master_full"] != gits("rev-parse", MASTER):
+        return f"data was built from master {meta['target_sha'][:9]}, current is {gits('rev-parse', MASTER)[:9]}"
+    if meta["upstream_sha"] != gits("rev-parse", TAGNS + c["target"]):
+        return "upstream target changed since data was built"
+    return None
+
+
+def cmd_report(a, c) -> int:
     from upstream_sync_report import render  # same directory
+
+    why = data_fresh(c)
+    if why:
+        print(f"error: stale data: {why}. Rerun `python3 tools/upstream_sync.py all`.", file=sys.stderr)
+        return 3
     render(c, OUT)
+    return 0
 
 
-def cmd_accept(a, c) -> None:
+def cmd_accept(a, c) -> int:
     from upstream_sync_report import run_acceptance
-    sys.exit(run_acceptance(c, a.group))
+
+    return run_acceptance(c, a.group)
 
 
-def cmd_all(a, c) -> None:
-    a.target = "master"
-    for fn in (cmd_refs, cmd_files, cmd_commits, cmd_signals, cmd_features, cmd_prs, cmd_report):
+def cmd_all(a, c) -> int:
+    a.target = a.target or MASTER
+    rc = check_stale(a, c)
+    if rc:
+        return rc
+    for fn in (cmd_refs, cmd_files, cmd_commits, cmd_signals, cmd_scopes, cmd_features, cmd_prs, cmd_report):
         print(f"== {fn.__name__[4:]}")
-        fn(a, c)
+        rc = fn(a, c)
+        if rc:
+            return rc
+    return 0
 
 
 def main() -> None:
+    global MASTER
     sys.path.insert(0, str(Path(__file__).parent))
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["setup", "refs", "files", "commits", "signals", "features", "prs", "report", "accept", "list", "all"])
-    ap.add_argument("--target", default="master", help="QuantumMPV ref to evaluate (files)")
-    ap.add_argument("--group", help="acceptance: only this group")
+    ap.add_argument("cmd", choices=sorted(COMMANDS))
+    ap.add_argument("--target", default=None, help="QuantumMPV ref to evaluate (files); default: the master ref")
+    ap.add_argument("--group", help="list/accept: group id, number (14), wg14 or a unique prefix")
+    ap.add_argument("--master-ref", default="master", help="QuantumMPV ref under audit (default: %(default)s)")
+    ap.add_argument("--remote", default="upstream", help="setup: name of the upstream remote")
+    for opt in ("match", "decision", "reason", "source", "by"):
+        ap.add_argument(f"--{opt}")
+    ap.add_argument("--status", default="proposed", choices=["proposed", "approved"])
     a = ap.parse_args()
-    {"setup": cmd_setup, "refs": cmd_refs, "files": cmd_files, "commits": cmd_commits, "signals": cmd_signals, "features": cmd_features, "prs": cmd_prs,
-     "report": cmd_report, "list": cmd_list, "accept": cmd_accept, "all": cmd_all}[a.cmd](a, cfg())
+    MASTER = a.master_ref
+    c = cfg()
+    if a.group:
+        a.group = resolve_group(a.group, [g["id"] for g in c["groups"]])
+    a.target = a.target or MASTER
+    sys.exit(COMMANDS[a.cmd](a, c) or 0)
+
+
+COMMANDS = {"setup": cmd_setup, "refs": cmd_refs, "files": cmd_files, "commits": cmd_commits, "signals": cmd_signals, "features": cmd_features, "prs": cmd_prs,
+            "scopes": cmd_scopes, "report": cmd_report, "accept": cmd_accept, "list": cmd_list, "decide": cmd_decide, "all": cmd_all}
 
 
 if __name__ == "__main__":

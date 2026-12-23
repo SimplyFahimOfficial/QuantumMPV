@@ -1,0 +1,74 @@
+{
+ "schema": 1,
+ "decisions": [
+  {
+   "id": "D001",
+   "match": {
+    "path": "^app/src/main/baseline-prof\\.txt$"
+   },
+   "decision": "keep",
+   "status": "approved",
+   "reason": "QuantumMPV keeps baseline profiles; upstream removed them in 7920c3cc and 87187c32.",
+   "source": "docs/UPSTREAM_SYNC_INVENTORY.md#where-upstream-removed-something-quantummpv-keeps",
+   "decided_by": "maintainer (merged PR #253)",
+   "date": "2026-12-05"
+  },
+  {
+   "id": "D002",
+   "match": {
+    "feature": "F330-beta-update"
+   },
+   "decision": "keep",
+   "state": "superseded",
+   "status": "approved",
+   "reason": "QuantumMPV keeps its own preview and stable channels, updater and APK integrity check; upstream's signed CI beta updates (7115e340) were rejected.",
+   "source": "docs/UPSTREAM_SYNC_INVENTORY.md#where-upstream-removed-something-quantummpv-keeps",
+   "decided_by": "maintainer (merged PR #253)",
+   "date": "2026-12-05"
+  },
+  {
+   "id": "D003",
+   "match": {
+    "feature": "F300-icon-builder"
+   },
+   "decision": "exclude",
+   "status": "approved",
+   "reason": "Keep the QuantumMPV launcher icon and single launcher identity; no mpvRx icon variants. An icon builder may only be ported with QuantumMPV artwork.",
+   "source": "docs/upstream-sync-audit-2026-11.md#owner-decisions-november-2026",
+   "decided_by": "owner",
+   "date": "2026-11-06"
+  },
+  {
+   "id": "D004",
+   "match": {
+    "feature": "F300-liquid-glass"
+   },
+   "decision": "adapt",
+   "status": "approved",
+   "reason": "Port Liquid Glass only as a separate, experimental option for player controls. The app-wide surface style stays Classic and Clear Glass.",
+   "source": "docs/upstream-sync-audit-2026-11.md#owner-decisions-november-2026",
+   "decided_by": "owner",
+   "date": "2026-11-06"
+  },
+  {
+   "id": "D005",
+   "match": {
+    "feature": "F300-animated-backgrounds"
+   },
+   "decision": "exclude",
+   "status": "proposed",
+   "reason": "Decorative; conflicts with QuantumMPV wallpaper and surface-style choices.",
+   "source": "docs/upstream-sync-audit-2026-11.md (comparison matrix)"
+  },
+  {
+   "id": "D006",
+   "match": {
+    "feature": "F300-securefolder-pin-length"
+   },
+   "decision": "keep",
+   "status": "proposed",
+   "reason": "#264 requires 6 digits for new PINs and still unlocks legacy 4-digit PINs, which is stricter than upstream's user-selectable 4 or 6. Keep #264's policy.",
+   "source": "PR #264 body; tools/upstream_sync.py features (alt probe)"
+  }
+ ]
+}

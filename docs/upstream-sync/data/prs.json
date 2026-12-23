@@ -13,6 +13,37 @@
    "WG-09-settings-prefs": 2,
    "WG-16-resources-i18n": 1
   },
+  "touched_files": [
+   "app/src/main/AndroidManifest.xml",
+   "app/src/main/java/com/quantummpv/app/domain/syncplay/SyncplayClient.kt",
+   "app/src/main/java/com/quantummpv/app/domain/syncplay/SyncplayEndpoint.kt",
+   "app/src/main/java/com/quantummpv/app/domain/syncplay/SyncplayManager.kt",
+   "app/src/main/java/com/quantummpv/app/domain/update/UpdateDownloadStore.kt",
+   "app/src/main/java/com/quantummpv/app/domain/update/UpdateInstallPolicy.kt",
+   "app/src/main/java/com/quantummpv/app/domain/update/UpdateManager.kt",
+   "app/src/main/java/com/quantummpv/app/domain/update/UpdatePreflight.kt",
+   "app/src/main/java/com/quantummpv/app/domain/update/UpdateWorker.kt",
+   "app/src/main/java/com/quantummpv/app/preferences/SecureFolderPreferences.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/networkstreaming/SyncplayPanel.kt",
+   "app/src/main/java/com/quantummpv/app/ui/preferences/AboutScreen.kt",
+   "app/src/main/java/com/quantummpv/app/ui/securefolder/SecureFolderAccountDialogs.kt",
+   "app/src/main/java/com/quantummpv/app/ui/securefolder/SecureFolderGateScreen.kt",
+   "app/src/main/java/com/quantummpv/app/ui/securefolder/SecureFolderResetProof.kt",
+   "app/src/main/java/com/quantummpv/app/ui/securefolder/SecureFolderScreen.kt",
+   "app/src/main/java/com/quantummpv/app/ui/securefolder/SecureFolderViewModel.kt",
+   "app/src/main/java/com/quantummpv/app/ui/update/UpdateViewModel.kt",
+   "app/src/main/res/values/strings.xml",
+   "app/src/test/java/com/quantummpv/app/domain/syncplay/SyncplayClientTest.kt",
+   "app/src/test/java/com/quantummpv/app/domain/syncplay/SyncplayEndpointTest.kt",
+   "app/src/test/java/com/quantummpv/app/domain/syncplay/SyncplayManagerTest.kt",
+   "app/src/test/java/com/quantummpv/app/domain/update/UpdateInstallActivityTest.kt",
+   "app/src/test/java/com/quantummpv/app/domain/update/UpdateIntegrityTest.kt",
+   "app/src/test/java/com/quantummpv/app/domain/update/UpdateManagerCachedApkTest.kt",
+   "app/src/test/java/com/quantummpv/app/preferences/SecureFolderPreferencesTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/securefolder/SingleUseTokenTest.kt"
+  ],
+  "db_files": [],
+  "migrations": [],
   "files": [
    {
     "path": "app/src/main/AndroidManifest.xml",
@@ -147,7 +178,9 @@
   "draft": true,
   "mergeable_state": "behind",
   "head": "8d21633d",
-  "commits_shared_with_other_prs": 0
+  "commits_shared_with_other_prs": 0,
+  "unique_commits": 5,
+  "file_subset_of": []
  },
  "265": {
   "touched": 25,
@@ -165,6 +198,35 @@
    "WG-02-player-core": 3,
    "WG-03-player-controls-ui": 1
   },
+  "touched_files": [
+   "NATIVE_ARTIFACT_AUDIT.md",
+   "app/src/main/AndroidManifest.xml",
+   "app/src/main/assets/native-build-metadata.properties",
+   "app/src/main/java/com/quantummpv/app/preferences/PlayerPreferences.kt",
+   "app/src/main/java/com/quantummpv/app/presentation/components/PlayerSheet.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/filesystem/FileSystemBrowserScreen.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/medialibrary/MediaLibraryContent.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/networkstreaming/NetworkBrowserViewModel.kt",
+   "app/src/main/java/com/quantummpv/app/ui/downloads/DownloadsScreen.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlaybackEventQueue.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlaybackResumePolicy.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlaybackSession.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlayerActivity.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlayerOrientationPolicy.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/controls/components/sheets/SubtitleTracksSheet.kt",
+   "app/src/test/java/com/quantummpv/app/preferences/PreferenceDefaultsGenerationTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/PlaybackResumePolicyTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/PlayerLifecyclePolicyTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/PlayerOrientationPolicyTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/ScreenUnlockPlaybackControllerTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/SurfaceSwitchTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/TvPlayerRemotePolicyTest.kt",
+   "native-artifacts.json",
+   "native-artifacts.properties",
+   "tools/test_native_artifacts.py"
+  ],
+  "db_files": [],
+  "migrations": [],
   "files": [
    {
     "path": "app/src/main/AndroidManifest.xml",
@@ -272,7 +334,9 @@
   "draft": true,
   "mergeable_state": "behind",
   "head": "dd923764",
-  "commits_shared_with_other_prs": 5
+  "commits_shared_with_other_prs": 5,
+  "unique_commits": 2,
+  "file_subset_of": []
  },
  "266": {
   "touched": 28,
@@ -287,6 +351,38 @@
    "WG-03-player-controls-ui": 1,
    "WG-05-visualizer": 6
   },
+  "touched_files": [
+   "app/src/main/java/com/quantummpv/app/preferences/MpvConfigOverride.kt",
+   "app/src/main/java/com/quantummpv/app/preferences/PlayerPreferences.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/ExternalDisplayManager.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/MPVView.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/NativeInitCallBuffer.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlaybackSession.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlayerActivity.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlayerViewModel.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PostProcessingCodec.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/StatisticsDiagnostics.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/controls/AudioPlayerControls.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/visualizer/AudioFeatures.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/visualizer/AudioSpectrumAnalyzer.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/visualizer/BlobRenderer.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/visualizer/BlobVisualizerView.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/visualizer/FongMiPcmCapture.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/visualizer/GalaxyRenderer.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/visualizer/GalaxyVisualizerView.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/visualizer/PcmSpectrum.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/visualizer/VisualizerTrackball.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/visualizer/VoiceAnalyzer.kt",
+   "app/src/main/java/com/quantummpv/app/ui/preferences/PlayerPreferencesScreen.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/FxAmbientShaderBuilderTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/NativeInitCallBufferTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/StatisticsDiagnosticsTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/visualizer/VisualizerInteractionTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/visualizer/VisualizerTrackballTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/visualizer/VoiceAnalyzerTest.kt"
+  ],
+  "db_files": [],
+  "migrations": [],
   "files": [
    {
     "path": "app/src/main/java/com/quantummpv/app/preferences/MpvConfigOverride.kt",
@@ -439,7 +535,9 @@
   "draft": true,
   "mergeable_state": "behind",
   "head": "179b0970",
-  "commits_shared_with_other_prs": 0
+  "commits_shared_with_other_prs": 0,
+  "unique_commits": 9,
+  "file_subset_of": []
  },
  "267": {
   "touched": 21,
@@ -454,6 +552,33 @@
    "WG-13-media-tools": 1,
    "WG-02-player-core": 2
   },
+  "touched_files": [
+   "app/src/main/java/com/quantummpv/app/database/repository/VideoMetadataCacheRepository.kt",
+   "app/src/main/java/com/quantummpv/app/domain/browser/OptimisticFileActionPolicy.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/filesystem/FileSystemBrowserScreen.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/filesystem/TransferConfirmationDialog.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/filesystem/TransferConfirmationPolicy.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/folderlist/FolderListViewModel.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/medialibrary/LibraryEnrichment.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/medialibrary/MediaLibraryViewModel.kt",
+   "app/src/main/java/com/quantummpv/app/ui/mediainfo/MediaInfoActivity.kt",
+   "app/src/main/java/com/quantummpv/app/utils/media/CopyPasteOps.kt",
+   "app/src/main/java/com/quantummpv/app/utils/media/MediaInfoOps.kt",
+   "app/src/main/java/com/quantummpv/app/utils/storage/FolderMergePolicy.kt",
+   "app/src/main/java/com/quantummpv/app/utils/storage/MediaScanOptions.kt",
+   "app/src/main/java/com/quantummpv/app/utils/storage/MediaScanPolicies.kt",
+   "app/src/main/java/com/quantummpv/app/utils/storage/SafeFileTransfer.kt",
+   "app/src/main/java/com/quantummpv/app/utils/storage/TreeTransferPolicy.kt",
+   "app/src/main/java/com/quantummpv/app/utils/storage/VideoScanUtils.kt",
+   "app/src/test/java/com/quantummpv/app/domain/browser/OptimisticFileActionPolicyTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/browser/medialibrary/LibraryEnrichmentTest.kt",
+   "app/src/test/java/com/quantummpv/app/utils/storage/MediaScanOptionsTest.kt",
+   "app/src/test/java/com/quantummpv/app/utils/storage/SafeFileTransferTest.kt"
+  ],
+  "db_files": [
+   "app/src/main/java/com/quantummpv/app/database/repository/VideoMetadataCacheRepository.kt"
+  ],
+  "migrations": [],
   "files": [
    {
     "path": "app/src/main/java/com/quantummpv/app/database/repository/VideoMetadataCacheRepository.kt",
@@ -552,7 +677,9 @@
   "draft": true,
   "mergeable_state": "behind",
   "head": "e0942ff9",
-  "commits_shared_with_other_prs": 0
+  "commits_shared_with_other_prs": 0,
+  "unique_commits": 8,
+  "file_subset_of": []
  },
  "268": {
   "touched": 11,
@@ -566,6 +693,21 @@
    "WG-02-player-core": 1,
    "WG-03-player-controls-ui": 1
   },
+  "touched_files": [
+   "app/src/main/java/com/quantummpv/app/preferences/AudioPreferences.kt",
+   "app/src/main/java/com/quantummpv/app/preferences/EqualizerSettingsCodec.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/BookmarkIdentity.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/ChapterSeekPolicy.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlaybackBookmarkRepository.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlayerViewModel.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/controls/PlayerControls.kt",
+   "app/src/test/java/com/quantummpv/app/preferences/EqualizerSettingsCodecTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/BookmarkIdentityTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/ChapterSeekPolicyTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/PlaybackBookmarkRepositoryTest.kt"
+  ],
+  "db_files": [],
+  "migrations": [],
   "files": [
    {
     "path": "app/src/main/java/com/quantummpv/app/preferences/AudioPreferences.kt",
@@ -601,7 +743,9 @@
   "draft": true,
   "mergeable_state": "behind",
   "head": "b0c12e8d",
-  "commits_shared_with_other_prs": 0
+  "commits_shared_with_other_prs": 0,
+  "unique_commits": 5,
+  "file_subset_of": []
  },
  "269": {
   "touched": 19,
@@ -615,6 +759,29 @@
    "WG-06-library-thumbnails": 2,
    "WG-07-network-servers": 2
   },
+  "touched_files": [
+   "app/src/main/java/com/quantummpv/app/data/network/LanDiscoveryPolicy.kt",
+   "app/src/main/java/com/quantummpv/app/data/network/client/FtpListing.kt",
+   "app/src/main/java/com/quantummpv/app/data/network/client/SmbReadAheadPolicy.kt",
+   "app/src/main/java/com/quantummpv/app/data/network/proxy/BoundedRangeCache.kt",
+   "app/src/main/java/com/quantummpv/app/domain/network/ConnectionSavePolicy.kt",
+   "app/src/main/java/com/quantummpv/app/domain/network/ConnectionTombstonePolicy.kt",
+   "app/src/main/java/com/quantummpv/app/domain/network/SmbRelinkPolicy.kt",
+   "app/src/main/java/com/quantummpv/app/domain/network/SmbSharePolicy.kt",
+   "app/src/main/java/com/quantummpv/app/domain/network/XtreamCatalog.kt",
+   "app/src/main/java/com/quantummpv/app/domain/network/XtreamCatalogStream.kt",
+   "app/src/main/java/com/quantummpv/app/repository/NetworkRepository.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/dialogs/AddConnectionDialog.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/dialogs/EditConnectionDialog.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/networkstreaming/NetworkStreamingScreen.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/networkstreaming/NetworkStreamingViewModel.kt",
+   "app/src/test/java/com/quantummpv/app/data/network/client/FtpListingTest.kt",
+   "app/src/test/java/com/quantummpv/app/data/network/proxy/BoundedRangeCacheTest.kt",
+   "app/src/test/java/com/quantummpv/app/domain/network/ConnectionSavePolicyTest.kt",
+   "app/src/test/java/com/quantummpv/app/domain/network/SmbRelinkPolicyTest.kt"
+  ],
+  "db_files": [],
+  "migrations": [],
   "files": [
    {
     "path": "app/src/main/java/com/quantummpv/app/repository/NetworkRepository.kt",
@@ -668,7 +835,9 @@
   "draft": true,
   "mergeable_state": "behind",
   "head": "0456bae7",
-  "commits_shared_with_other_prs": 0
+  "commits_shared_with_other_prs": 0,
+  "unique_commits": 11,
+  "file_subset_of": []
  },
  "270": {
   "touched": 8,
@@ -680,6 +849,18 @@
   "groups": {
    "WG-04-music-lyrics": 1
   },
+  "touched_files": [
+   "app/src/main/java/com/quantummpv/app/data/lyrics/ExtraLyricsParser.kt",
+   "app/src/main/java/com/quantummpv/app/data/lyrics/ExtraLyricsProviders.kt",
+   "app/src/main/java/com/quantummpv/app/data/lyrics/LyricsProviderContract.kt",
+   "app/src/main/java/com/quantummpv/app/data/lyrics/LyricsTimingPolicy.kt",
+   "app/src/main/java/com/quantummpv/app/repository/lyrics/LyricsRepository.kt",
+   "app/src/test/java/com/quantummpv/app/data/lyrics/ExtraLyricsTest.kt",
+   "app/src/test/java/com/quantummpv/app/data/lyrics/LyricsProviderFixturesTest.kt",
+   "app/src/test/java/com/quantummpv/app/data/lyrics/LyricsTimingPolicyTest.kt"
+  ],
+  "db_files": [],
+  "migrations": [],
   "files": [
    {
     "path": "app/src/main/java/com/quantummpv/app/repository/lyrics/LyricsRepository.kt",
@@ -697,7 +878,9 @@
   "draft": true,
   "mergeable_state": "behind",
   "head": "62780226",
-  "commits_shared_with_other_prs": 0
+  "commits_shared_with_other_prs": 0,
+  "unique_commits": 6,
+  "file_subset_of": []
  },
  "271": {
   "touched": 38,
@@ -717,6 +900,58 @@
    "WG-02-player-core": 4,
    "WG-03-player-controls-ui": 2
   },
+  "touched_files": [
+   "NATIVE_ARTIFACT_AUDIT.md",
+   "app/schemas/com.quantummpv.app.database.MpvRxDatabase/28.json",
+   "app/src/main/AndroidManifest.xml",
+   "app/src/main/assets/native-build-metadata.properties",
+   "app/src/main/java/com/quantummpv/app/database/MpvRxDatabase.kt",
+   "app/src/main/java/com/quantummpv/app/database/dao/SnapshotDao.kt",
+   "app/src/main/java/com/quantummpv/app/database/entities/SnapshotEntity.kt",
+   "app/src/main/java/com/quantummpv/app/database/repository/SnapshotRepository.kt",
+   "app/src/main/java/com/quantummpv/app/di/DatabaseModule.kt",
+   "app/src/main/java/com/quantummpv/app/domain/player/LiveSettingPolicy.kt",
+   "app/src/main/java/com/quantummpv/app/domain/player/SnapshotLibraryPolicy.kt",
+   "app/src/main/java/com/quantummpv/app/domain/player/SubtitleSelectionPolicy.kt",
+   "app/src/main/java/com/quantummpv/app/preferences/PlayerPreferences.kt",
+   "app/src/main/java/com/quantummpv/app/presentation/components/PlayerSheet.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/filesystem/FileSystemBrowserScreen.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/medialibrary/MediaLibraryContent.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/networkstreaming/NetworkBrowserViewModel.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlaybackEventQueue.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlaybackSession.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlayerActivity.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlayerOrientationPolicy.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlayerViewModel.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/clip/ClipPayloadPlanner.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/controls/GestureArbitrationPolicy.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/controls/GestureHandler.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/controls/PlayerControls.kt",
+   "app/src/test/java/com/quantummpv/app/database/repository/SnapshotMapperTest.kt",
+   "app/src/test/java/com/quantummpv/app/domain/player/LiveSettingPolicyTest.kt",
+   "app/src/test/java/com/quantummpv/app/domain/player/SnapshotLibraryPolicyTest.kt",
+   "app/src/test/java/com/quantummpv/app/domain/player/SubtitleSelectionPolicyTest.kt",
+   "app/src/test/java/com/quantummpv/app/preferences/PreferenceDefaultsGenerationTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/PlayerOrientationPolicyTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/SurfaceSwitchTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/clip/ClipPayloadPlannerTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/controls/TapClassifierTest.kt",
+   "native-artifacts.json",
+   "native-artifacts.properties",
+   "tools/test_native_artifacts.py"
+  ],
+  "db_files": [
+   "app/schemas/com.quantummpv.app.database.MpvRxDatabase/28.json",
+   "app/src/main/java/com/quantummpv/app/database/MpvRxDatabase.kt",
+   "app/src/main/java/com/quantummpv/app/database/dao/SnapshotDao.kt",
+   "app/src/main/java/com/quantummpv/app/database/entities/SnapshotEntity.kt",
+   "app/src/main/java/com/quantummpv/app/database/repository/SnapshotRepository.kt",
+   "app/src/main/java/com/quantummpv/app/di/DatabaseModule.kt",
+   "app/src/test/java/com/quantummpv/app/database/repository/SnapshotMapperTest.kt"
+  ],
+  "migrations": [
+   "27->28"
+  ],
   "files": [
    {
     "path": "app/schemas/com.quantummpv.app.database.MpvRxDatabase/28.json",
@@ -860,7 +1095,9 @@
   "draft": true,
   "mergeable_state": "dirty",
   "head": "31ba094f",
-  "commits_shared_with_other_prs": 5
+  "commits_shared_with_other_prs": 5,
+  "unique_commits": 10,
+  "file_subset_of": []
  },
  "272": {
   "touched": 23,
@@ -877,6 +1114,33 @@
    "WG-07-network-servers": 1,
    "WG-02-player-core": 3
   },
+  "touched_files": [
+   "NATIVE_ARTIFACT_AUDIT.md",
+   "app/src/main/AndroidManifest.xml",
+   "app/src/main/assets/native-build-metadata.properties",
+   "app/src/main/java/com/quantummpv/app/domain/archive/ArchivePreviewPolicy.kt",
+   "app/src/main/java/com/quantummpv/app/domain/player/TvControlPolicy.kt",
+   "app/src/main/java/com/quantummpv/app/preferences/PlayerPreferences.kt",
+   "app/src/main/java/com/quantummpv/app/presentation/components/PlayerSheet.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/filesystem/FileSystemBrowserScreen.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/medialibrary/MediaLibraryContent.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/networkstreaming/NetworkBrowserViewModel.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlaybackEventQueue.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlaybackSession.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlayerActivity.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlayerOrientationPolicy.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/controls/components/panels/PlayerSettingsPanel.kt",
+   "app/src/test/java/com/quantummpv/app/domain/archive/ArchivePreviewPolicyTest.kt",
+   "app/src/test/java/com/quantummpv/app/domain/player/TvControlPolicyTest.kt",
+   "app/src/test/java/com/quantummpv/app/preferences/PreferenceDefaultsGenerationTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/PlayerOrientationPolicyTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/SurfaceSwitchTest.kt",
+   "native-artifacts.json",
+   "native-artifacts.properties",
+   "tools/test_native_artifacts.py"
+  ],
+  "db_files": [],
+  "migrations": [],
   "files": [
    {
     "path": "app/src/main/AndroidManifest.xml",
@@ -966,7 +1230,9 @@
   "draft": true,
   "mergeable_state": "behind",
   "head": "797a5bfa",
-  "commits_shared_with_other_prs": 5
+  "commits_shared_with_other_prs": 5,
+  "unique_commits": 8,
+  "file_subset_of": []
  },
  "273": {
   "touched": 21,
@@ -984,6 +1250,31 @@
    "WG-07-network-servers": 1,
    "WG-02-player-core": 3
   },
+  "touched_files": [
+   "NATIVE_ARTIFACT_AUDIT.md",
+   "app/src/main/AndroidManifest.xml",
+   "app/src/main/assets/native-build-metadata.properties",
+   "app/src/main/java/com/quantummpv/app/domain/torrent/TorrentStagingPolicy.kt",
+   "app/src/main/java/com/quantummpv/app/domain/torrent/TorrentStreamingEngine.kt",
+   "app/src/main/java/com/quantummpv/app/preferences/PlayerPreferences.kt",
+   "app/src/main/java/com/quantummpv/app/presentation/components/PlayerSheet.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/filesystem/FileSystemBrowserScreen.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/medialibrary/MediaLibraryContent.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/networkstreaming/NetworkBrowserViewModel.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlaybackEventQueue.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlaybackSession.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlayerActivity.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlayerOrientationPolicy.kt",
+   "app/src/test/java/com/quantummpv/app/domain/torrent/TorrentStagingPolicyTest.kt",
+   "app/src/test/java/com/quantummpv/app/preferences/PreferenceDefaultsGenerationTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/PlayerOrientationPolicyTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/SurfaceSwitchTest.kt",
+   "native-artifacts.json",
+   "native-artifacts.properties",
+   "tools/test_native_artifacts.py"
+  ],
+  "db_files": [],
+  "migrations": [],
   "files": [
    {
     "path": "app/src/main/AndroidManifest.xml",
@@ -1082,7 +1373,9 @@
   "draft": true,
   "mergeable_state": "behind",
   "head": "8acdda8a",
-  "commits_shared_with_other_prs": 5
+  "commits_shared_with_other_prs": 5,
+  "unique_commits": 4,
+  "file_subset_of": []
  },
  "274": {
   "touched": 20,
@@ -1099,6 +1392,30 @@
    "WG-07-network-servers": 1,
    "WG-02-player-core": 3
   },
+  "touched_files": [
+   "NATIVE_ARTIFACT_AUDIT.md",
+   "app/src/main/AndroidManifest.xml",
+   "app/src/main/assets/native-build-metadata.properties",
+   "app/src/main/java/com/quantummpv/app/domain/player/MotionTransitionPolicy.kt",
+   "app/src/main/java/com/quantummpv/app/preferences/PlayerPreferences.kt",
+   "app/src/main/java/com/quantummpv/app/presentation/components/PlayerSheet.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/filesystem/FileSystemBrowserScreen.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/medialibrary/MediaLibraryContent.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/networkstreaming/NetworkBrowserViewModel.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlaybackEventQueue.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlaybackSession.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlayerActivity.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlayerOrientationPolicy.kt",
+   "app/src/test/java/com/quantummpv/app/domain/player/MotionTransitionPolicyTest.kt",
+   "app/src/test/java/com/quantummpv/app/preferences/PreferenceDefaultsGenerationTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/PlayerOrientationPolicyTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/SurfaceSwitchTest.kt",
+   "native-artifacts.json",
+   "native-artifacts.properties",
+   "tools/test_native_artifacts.py"
+  ],
+  "db_files": [],
+  "migrations": [],
   "files": [
    {
     "path": "app/src/main/AndroidManifest.xml",
@@ -1188,7 +1505,9 @@
   "draft": true,
   "mergeable_state": "behind",
   "head": "4e341451",
-  "commits_shared_with_other_prs": 5
+  "commits_shared_with_other_prs": 5,
+  "unique_commits": 2,
+  "file_subset_of": []
  },
  "275": {
   "touched": 31,
@@ -1207,6 +1526,41 @@
    "WG-02-player-core": 3,
    "WG-16-resources-i18n": 1
   },
+  "touched_files": [
+   "NATIVE_ARTIFACT_AUDIT.md",
+   "app/src/main/AndroidManifest.xml",
+   "app/src/main/assets/native-build-metadata.properties",
+   "app/src/main/java/com/quantummpv/app/App.kt",
+   "app/src/main/java/com/quantummpv/app/preferences/AdvancedPreferences.kt",
+   "app/src/main/java/com/quantummpv/app/preferences/AutoSettingsBackup.kt",
+   "app/src/main/java/com/quantummpv/app/preferences/PlayerPreferences.kt",
+   "app/src/main/java/com/quantummpv/app/preferences/SettingsManager.kt",
+   "app/src/main/java/com/quantummpv/app/preferences/SettingsRestorePlanner.kt",
+   "app/src/main/java/com/quantummpv/app/presentation/components/PlayerSheet.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/filesystem/FileSystemBrowserScreen.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/medialibrary/MediaLibraryContent.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/networkstreaming/NetworkBrowserViewModel.kt",
+   "app/src/main/java/com/quantummpv/app/ui/editor/ScriptImportPolicy.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlaybackEventQueue.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlaybackSession.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlayerActivity.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlayerOrientationPolicy.kt",
+   "app/src/main/java/com/quantummpv/app/ui/preferences/AdvancedPreferencesScreen.kt",
+   "app/src/main/java/com/quantummpv/app/ui/preferences/LuaScriptEditorScreen.kt",
+   "app/src/main/java/com/quantummpv/app/ui/preferences/LuaScriptsScreen.kt",
+   "app/src/main/res/values/strings.xml",
+   "app/src/test/java/com/quantummpv/app/preferences/AutoSettingsBackupTest.kt",
+   "app/src/test/java/com/quantummpv/app/preferences/PreferenceDefaultsGenerationTest.kt",
+   "app/src/test/java/com/quantummpv/app/preferences/SettingsRestorePlannerTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/editor/ScriptImportPolicyTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/PlayerOrientationPolicyTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/SurfaceSwitchTest.kt",
+   "native-artifacts.json",
+   "native-artifacts.properties",
+   "tools/test_native_artifacts.py"
+  ],
+  "db_files": [],
+  "migrations": [],
   "files": [
    {
     "path": "app/src/main/AndroidManifest.xml",
@@ -1359,7 +1713,9 @@
   "draft": true,
   "mergeable_state": "behind",
   "head": "32cb0c91",
-  "commits_shared_with_other_prs": 5
+  "commits_shared_with_other_prs": 5,
+  "unique_commits": 6,
+  "file_subset_of": []
  },
  "276": {
   "touched": 28,
@@ -1378,6 +1734,40 @@
    "WG-07-network-servers": 1,
    "WG-02-player-core": 5
   },
+  "touched_files": [
+   "NATIVE_ARTIFACT_AUDIT.md",
+   "app/src/main/AndroidManifest.xml",
+   "app/src/main/assets/native-build-metadata.properties",
+   "app/src/main/java/com/quantummpv/app/database/repository/SecureFolderRepository.kt",
+   "app/src/main/java/com/quantummpv/app/domain/fileops/ProgressEmissionThrottle.kt",
+   "app/src/main/java/com/quantummpv/app/domain/player/DistributionPolicy.kt",
+   "app/src/main/java/com/quantummpv/app/preferences/PlayerPreferences.kt",
+   "app/src/main/java/com/quantummpv/app/presentation/components/PlayerSheet.kt",
+   "app/src/main/java/com/quantummpv/app/repository/IntroDbRepository.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/filesystem/FileSystemBrowserScreen.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/medialibrary/MediaLibraryContent.kt",
+   "app/src/main/java/com/quantummpv/app/ui/browser/networkstreaming/NetworkBrowserViewModel.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlaybackEventQueue.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlaybackSession.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlayerActivity.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlayerOrientationPolicy.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/PlayerViewModel.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/SkipMarkerResolver.kt",
+   "app/src/test/java/com/quantummpv/app/domain/fileops/ProgressEmissionThrottleTest.kt",
+   "app/src/test/java/com/quantummpv/app/domain/player/DistributionPolicyTest.kt",
+   "app/src/test/java/com/quantummpv/app/preferences/PreferenceDefaultsGenerationTest.kt",
+   "app/src/test/java/com/quantummpv/app/repository/SkipDbSegmentsTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/PlayerOrientationPolicyTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/SkipMarkerResolverTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/SurfaceSwitchTest.kt",
+   "native-artifacts.json",
+   "native-artifacts.properties",
+   "tools/test_native_artifacts.py"
+  ],
+  "db_files": [
+   "app/src/main/java/com/quantummpv/app/database/repository/SecureFolderRepository.kt"
+  ],
+  "migrations": [],
   "files": [
    {
     "path": "app/src/main/AndroidManifest.xml",
@@ -1503,8 +1893,57 @@
   "draft": true,
   "mergeable_state": "behind",
   "head": "881a463b",
-  "commits_shared_with_other_prs": 5
+  "commits_shared_with_other_prs": 5,
+  "unique_commits": 4,
+  "file_subset_of": []
  },
+ "other_open": [
+  {
+   "number": 279,
+   "title": "docs(sync): mpvRx v3.4.0 parity audit, tracker, plan and sync tooling",
+   "head": "docs/upstream-sync-v3.4.0-audit"
+  },
+  {
+   "number": 278,
+   "title": "build(deps): bump the github-actions group across 1 directory with 6 updates",
+   "head": "dependabot/github_actions/github-actions-1f0b0acc0c"
+  },
+  {
+   "number": 277,
+   "title": "build(deps): bump hono from 4.13.18 to 4.13.28 in /website",
+   "head": "dependabot/npm_and_yarn/website/hono-4.13.28"
+  },
+  {
+   "number": 260,
+   "title": "build(deps): bump gradle-wrapper from 9.8.2 to 9.9.4",
+   "head": "dependabot/gradle/gradle-wrapper-9.9.3"
+  },
+  {
+   "number": 259,
+   "title": "build(deps): bump the kotlin-toolchain group across 1 directory with 4 updates",
+   "head": "dependabot/gradle/kotlin-toolchain-de20b8ae37"
+  },
+  {
+   "number": 251,
+   "title": "build(deps): bump io.netty:netty-codec from 4.2.19.Final to 4.2.21.Final",
+   "head": "dependabot/gradle/io.netty-netty-codec-4.2.21.Final"
+  },
+  {
+   "number": 249,
+   "title": "build(deps): bump ch.qos.logback:logback-core from 1.6.6 to 1.6.8",
+   "head": "dependabot/gradle/ch.qos.logback-logback-core-1.6.8"
+  },
+  {
+   "number": 246,
+   "title": "build(deps): bump com.squareup.wire:wire-runtime from 6.4.5 to 7.2.2",
+   "head": "dependabot/gradle/com.squareup.wire-wire-runtime-7.2.2"
+  },
+  {
+   "number": 245,
+   "title": "build(deps): bump fast-xml-parser from 5.12.0 to 5.12.1 in /website",
+   "head": "dependabot/npm_and_yarn/website/fast-xml-parser-5.12.1"
+  }
+ ],
  "shared_commit_subjects": [
   "PR-03: decouple autoplay queue and serialize native events",
   "PR-03: extract player orientation policy",

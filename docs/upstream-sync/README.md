@@ -4,52 +4,71 @@ Deterministic audit of QuantumMPV against [Riteshp2001/mpvRx](https://github.com
 
 | File | What it is |
 |---|---|
-| [PARITY_TRACKER.md](PARITY_TRACKER.md) | Release coverage, per-group file counts, feature-level tracker |
-| [REMAINING_PLAN.md](REMAINING_PLAN.md) | Consolidated PR sequence, reuse of existing drafts, signals (deps, native, Room, manifest) |
+| [PARITY_TRACKER.md](PARITY_TRACKER.md) | Release coverage, per-group file counts, feature tracker with six evidence-based states |
+| [REMAINING_PLAN.md](REMAINING_PLAN.md) | Consolidated sequence (host drafts, new PRs, gated groups), merge trains, redundancy, migration order, signals |
 | [ACCEPTANCE.md](ACCEPTANCE.md) | Auto, CI and device checks for every work group |
-| `data/` | `files.csv`, `commits.csv`, `features.json`, `prs.json`, `signals.json`, `refs.json` (inputs to the three documents) |
+| [WG14_ASSESSMENT.md](WG14_ASSESSMENT.md) | Secure Folder, update flow and crash reporting against #264 and v3.4.0 |
+| [SCOPES.md](SCOPES.md) | Reconciliation of the original 62 audit scopes / 163 checkpoints with what git can prove |
+| `data/` | `files.csv`, `commits.csv`, `features.json`, `prs.json`, `signals.json`, `scopes.json`, `refs.json`, `meta.json`, `decision_proposals.csv` |
 
-The three documents are generated. Edit `tools/upstream_sync_config.json` (groups, exclusions, protected paths, features, acceptance) and rerun.
+The documents are generated. Edit `tools/upstream_sync_config.json` or the ledger and rerun.
 
 ## Run it
 
 ```sh
-python3 tools/upstream_sync.py setup      # once: `upstream` remote, tags into refs/upstream-tags/*, PR heads into refs/pr/*
+python3 tools/upstream_sync.py setup      # once, then whenever PR heads or upstream change
 python3 tools/upstream_sync.py all        # about 2 minutes; same inputs give byte-identical output
-python3 tools/upstream_sync.py list --group WG-06-library-thumbnails   # hand-porting worklist for one group
-python3 tools/upstream_sync.py files --target refs/pr/270              # score any ref against upstream
-python3 tools/upstream_sync.py accept --group WG-01-native-mpvlib      # auto checks; exits 1 until the group is done
-python3 tools/test_upstream_sync.py       # offline checks of the tool itself
+python3 tools/upstream_sync.py list --group 14
+python3 tools/upstream_sync.py accept --group WG-01-native-mpvlib
+python3 tools/test_upstream_sync.py       # offline tests; run in CI
 ```
 
-Upstream tags are fetched into `refs/upstream-tags/` on purpose. Both repositories have `v1.0.0` and `v2.0.0`, and a plain `git fetch --tags` would mix the two histories in QuantumMPV's tag namespace.
+Group ids accept the full id, a number (`14`), `wg14`, or a unique prefix of the id or slug. Unknown or ambiguous ids exit 2 and run nothing.
 
-Patch bundles (`.sync-cache/patches/<group>.patch`, ignored by git) hold only `clean` and `new-file` results outside protected paths. Each applies to master with `git apply --check`.
+### `setup` never destroys anything
 
-## What each stage does
+It keeps the existing `upstream` remote and its fetch configuration, refuses a remote whose URL is not `Riteshp2001/mpvRx`, writes upstream tags only to `refs/upstream-tags/*` (both repositories have `v1.0.0` and `v2.0.0`), and refuses to fetch when an upstream tag moved. It then checks that the pinned base is the tagged commit and an ancestor of both v3.4.0 and master, and refreshes the draft PR heads in `refs/pr/*`. It never moves a local branch. If origin's master differs from the audited master it exits 3 (`STALE`); `report` and `all` refuse to run on data built from another master.
 
-| Stage | Method | Output |
-|---|---|---|
-| `refs` | `git merge-base`, tag ancestry, per-release commit counts | `refs.json` |
-| `files` | Maps `app.gyrolet.mpvrx` to `com.quantummpv.app` in paths and content, classifies each file with the 3-way vocabulary of `upstream_sync_compare.py`, runs `git merge-file` (base v2.2.2, ours master, theirs v3.4.0). Strings files use a key-level merge. Clean results are checked for imports and `R.*` references that exist neither in master nor in the ported set | `files.csv` |
-| `commits` | `git apply --check` of each upstream commit forward and in reverse against master and against v3.4.0 (index only, no checkout). Revert pairs, hash and subject citations, and the earlier hand-written inventories feed the status | `commits.csv` |
-| `signals` | Version catalog, `native-artifacts.json`, Room schema JSON, manifest components, preference keys | `signals.json` |
-| `features` | Regex probes at master, v3.4.0 and every parity PR head. A probe that fails at v3.4.0 is a tool error | `features.json` |
-| `prs` | Per PR: files touched, distance to upstream before and after, patch-ids shared with other PRs, Room version | `prs.json` |
+### Patch bundles
 
-## Token budget
+`.sync-cache/patches/<master>-<upstream>/<group>.patch` with a `manifest.json`. Only `clean` and new text files outside protected paths are bundled. Each bundle is checked with `git apply --cached --check`; the manifest records `textual_apply` (pass or the error) and `build_compatibility: not-verified`. Applying cleanly says nothing about compiling; `build_risk` lists the groups whose files a bundle imports.
 
-The model never reads a repository or a raw diff. Reports are a few hundred lines; the model opens `list --group <id>` output or one file's merge only for `adapt-*` and `architectural` files it must port. The expensive steps (about 1,350 commits and 3,000 files) run as scripts.
+### Decision ledger
+
+`tools/upstream_sync_decisions.json` records keep, port, exclude or adapt decisions with reason, source, and (when approved) who and when. Only an approved `keep` or `exclude` closes a file. `port` and `adapt` leave it pending, and proposed entries never close anything. Files upstream deleted, or that QuantumMPV changed after upstream deleted them, are class `decision` and count as pending until a ledger entry exists. `data/decision_proposals.csv` has a proposal per file with the evidence (references in master); it is advice, not approval.
+
+### Feature states
+
+Probes are regexes over `app/` and `gradle/` (tests excluded), evaluated on upstream v3.4.0 (a probe that fails there is a tool error), master and every draft PR head. A probe may require callers (`min_files`). `alt` probes find a different implementation of the same behavior and `tests` probes find its tests. States:
+
+- `implemented`: every probe found.
+- `partial`: some found.
+- `equivalent`: none found, but the alternative and its tests are.
+- `superseded`: an approved ledger entry says so.
+- `needs-review`: an alternative exists without tests, or nothing corroborates absence.
+- `missing`: absent, and unmatched upstream commits or pending files corroborate it. An identifier miss alone never gives `missing`.
+
+## Stages
+
+| Stage | Method |
+|---|---|
+| `refs` | merge base, tag ancestry, per-release counts, master and PR head shas |
+| `files` | package-normalized 3-way `git merge-file` (base v2.2.2); keyed strings merge; import and resource checks; ledger; bundles |
+| `commits` | forward and reverse `git apply --check` against master and v3.4.0 using index-only trees; reverts, citations, prior reviews |
+| `signals` | version catalog, native pin, Room schema, manifest, preference keys |
+| `scopes` | audit scope ids named in commit subjects, PR checkpoint commits, optional `CHECKPOINTS.csv` |
+| `features` | probe states per ref |
+| `prs` | distance to upstream, shared patch-ids, unique commits, Room version and migrations, other open PRs |
 
 ## Limits
 
-- `clean` means no textual conflict and no unresolved symbol. Nothing is compiled; CI is the gate.
-- Probes find upstream identifiers. A QuantumMPV-original implementation of the same feature scores `missing` unless the feature lists an `alt` probe (`own design` in the tracker).
-- PR heads forked at `08fbbe36`, before #263. Files master changed after that are counted `stale-base`.
-- Commit status `modified-later` means the commit's lines were rewritten upstream before v3.4.0. It does not mean the work was done; the file classes are the work measure.
-- Classification thresholds (`adapt-small` at most 2 hunks and 60 lines, `adapt-large` at most 8 hunks and 400 lines) are heuristics in `portability()`.
-- CI does not run `tools/test_upstream_sync.py` yet. Add it to `ci.yml` next to the other tool tests; workflow files were not touched here.
+- Nothing is compiled. CI is the gate for every bundle.
+- Import edges between groups come from a regex over Kotlin declarations; 1-2 file edges are treated as soft.
+- PR heads forked at `08fbbe36`, before #263. Files master changed after that are `stale-base`.
+- Commit status `modified-later` does not mean the work was done; the file classes are the work measure.
+- The audit pack (62 scopes, 163 checkpoints) is not in the repository. Add it as `docs/upstream-sync/scopes/CHECKPOINTS.csv` (`scope_id,checkpoint_id,title,pr,tracker`) and rerun; the scope gate in `accept` fails until every checkpoint is accounted for.
+- Thresholds in `portability()` and `HARD_EDGE` are heuristics.
 
 ## Next upstream release
 
-Change `target` and append the tag to `releases` in the config, add its features and probes, run `setup` and `all`.
+Change `target` and append the tag in the config, add features and probes, run `setup` and `all`.

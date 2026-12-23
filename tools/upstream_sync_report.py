@@ -1,19 +1,20 @@
-"""Renders PARITY_TRACKER.md, REMAINING_PLAN.md and ACCEPTANCE.md from docs/upstream-sync/data, and runs acceptance checks.
+"""Renders the generated documents under docs/upstream-sync and runs acceptance checks.
 
-Used by tools/upstream_sync.py (`report`, `accept`). No network and no LLM: the documents are a pure function of
-the data files, the config and the git objects.
+Used by tools/upstream_sync.py (`report`, `accept`). No network and no LLM: every document is a pure function of
+data/, the config, the decision ledger and git objects, so equal inputs give byte-identical output.
 """
 from __future__ import annotations
 
 import collections
 import csv
 import json
+import re
 import subprocess
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs" / "upstream-sync"
-PENDING = ("clean-patch", "clean-needs-other-group", "new-file-copy", "new-file-needs-other-group", "adapt-small", "adapt-large", "architectural", "needs-other-group", "binary-review")
 CLASS_HELP = {
     "clean-patch": "3-way merge is clean; patch bundle available",
     "clean-needs-other-group": "clean merge, but imports or resources from another group",
@@ -24,15 +25,15 @@ CLASS_HELP = {
     "architectural": "unresolved symbols or a large conflict; QuantumMPV's design differs",
     "needs-other-group": "needs files from another group first",
     "binary-review": "binary (native library, archive); needs provenance review",
-    "decision": "upstream deleted it or QuantumMPV removed it; owner decides",
+    "decision": "upstream deleted it or QuantumMPV removed it; no approved ledger decision yet",
+    "decided-keep": "approved ledger decision: keep QuantumMPV's version",
+    "decided-exclude": "approved ledger decision: do not port",
 }
 
 
 def load(name: str):
     p = DOCS / "data" / name
-    if name.endswith(".csv"):
-        return list(csv.DictReader(p.open()))
-    return json.loads(p.read_text())
+    return list(csv.DictReader(p.open())) if name.endswith(".csv") else json.loads(p.read_text())
 
 
 def table(head: list[str], rows: list[list]) -> str:
@@ -42,218 +43,387 @@ def table(head: list[str], rows: list[list]) -> str:
 
 
 def short(wg: str) -> str:
-    return wg.split("-", 2)[0] + "-" + wg.split("-", 2)[1] if wg.startswith("WG-") else wg
+    return "-".join(wg.split("-", 2)[:2]) if wg.startswith("WG-") else wg
+
+
+def pend():
+    import upstream_sync as u
+
+    return u.PENDING
+
+
+def destination(c: dict, wg: str) -> str:
+    """Where a work group's remaining work goes: a host draft, a new PR, a gated slot, or distributed."""
+    pl = c["plan"]
+    new = next((n["id"] for n in pl["new"] if wg in n["groups"]), None)
+    gated = next((n["id"] for n in pl["gated"] if wg in n["groups"]), None)
+    host = pl["hosts"].get(wg, {}).get("pr")
+    parts = ([f"#{host}"] if host else []) + ([new] if new else []) + ([f"{gated} (gated)"] if gated else [])
+    return " + ".join(parts) or "distributed"
+
+
+def pr_nodes(c: dict, wg: str) -> list[str]:
+    pl = c["plan"]
+    host = pl["hosts"].get(wg, {}).get("pr")
+    return ([f"#{host}"] if host else []) + [n["id"] for n in pl["new"] if wg in n["groups"]]
+
+
+def validate_plan(c: dict) -> list[str]:
+    """Rules the consolidated plan must satisfy; returns violations (the unit tests assert none)."""
+    pl, bad = c["plan"], []
+    hosted = collections.defaultdict(set)
+    for wg, h in pl["hosts"].items():
+        if h["pr"]:
+            hosted[f"#{h['pr']}"].add(pl["risk"].get(wg))
+    for n in pl["new"]:
+        hosted[n["id"]] |= {pl["risk"].get(g) for g in n["groups"]}
+    for pr, risks in hosted.items():
+        risks.discard(None)
+        if len(risks) > 1:
+            bad.append(f"{pr} combines high-risk categories {sorted(risks)}")
+    ids = {g["id"] for g in c["groups"]}
+    placed = set(pl["hosts"]) | {g for n in pl["new"] + pl["gated"] for g in n["groups"]}
+    bad += [f"group {g} has no destination" for g in sorted(ids - placed)]
+    bad += [f"host {h['pr']} of {wg} is not a parity PR" for wg, h in pl["hosts"].items() if h["pr"] and h["pr"] not in c["parity_prs"]]
+    return bad
+
+
+HARD_EDGE = 3
+
+
+def merge_order(c: dict, prs: dict, edges: dict[tuple[str, str], int]) -> tuple[list[list[str]], list[str]]:
+    """Merge trains over destination PRs. Hard constraints: R1 first, then the other new PRs in id order, the owner of shared
+    commits before the PRs that repeat them, and every cross-group import edge. PRs that import each other form one
+    strongly connected train: they cannot land in any single-PR order and must share an integration branch."""
+    pl = c["plan"]
+    nodes = sorted({f"#{h['pr']}" for h in pl["hosts"].values() if h["pr"]} | {f"#{n}" for n in pl["feature_hosts"].values()} | {n["id"] for n in pl["new"]}, key=lambda x: (x[0] == "#", int(re.sub(r"\D", "", x))))
+    new_ids = [n["id"] for n in pl["new"]]
+    before: dict[str, set] = {n: set() for n in nodes}
+    for i, n in enumerate(new_ids):
+        before[n] |= set(new_ids[:i])
+    for n in nodes:
+        if n not in new_ids:
+            before[n] |= set(new_ids)
+    shared = [str(n) for n in c["parity_prs"] if prs[str(n)]["commits_shared_with_other_prs"]]
+    if shared:
+        owner = f"#{min(shared, key=int)}"
+        for n in shared:
+            if f"#{n}" != owner and f"#{n}" in before:
+                before[f"#{n}"].add(owner)
+    why = []
+    for (a, b), cnt in sorted(edges.items(), key=lambda kv: -kv[1]):
+        x, y = (pr_nodes_of(c, a) or [None])[0], (pr_nodes_of(c, b) or [None])[0]
+        if cnt >= HARD_EDGE and x and y and x != y and x in before and y in before and y not in before[x]:  # 1-2 file edges are soft: move the symbol instead
+            before[x].add(y)
+            why.append(f"{x} needs {y} ({short(a)} imports {short(b)}, {cnt} files)")
+    # strongly connected components (Kosaraju) so mutual imports become one train instead of an unsolvable order
+    fwd = {n: sorted(before[n]) for n in nodes}
+    seen, stack = set(), []
+
+    def dfs1(n):
+        seen.add(n)
+        for m in fwd[n]:
+            if m not in seen:
+                dfs1(m)
+        stack.append(n)
+
+    for n in nodes:
+        if n not in seen:
+            dfs1(n)
+    rev: dict[str, list] = {n: [] for n in nodes}
+    for n in nodes:
+        for m in fwd[n]:
+            rev[m].append(n)
+    comp: dict[str, int] = {}
+    for n in reversed(stack):
+        if n not in comp:
+            todo = [n]
+            comp[n] = n_c = len(set(comp.values()))
+            while todo:
+                for m in rev[todo.pop()]:
+                    if m not in comp:
+                        comp[m] = n_c
+                        todo.append(m)
+    trains = collections.defaultdict(list)
+    for n in nodes:
+        trains[comp[n]].append(n)
+    deps = {k: {comp[m] for n in v for m in before[n]} - {k} for k, v in trains.items()}
+    order, done = [], set()
+    while len(done) < len(trains):
+        ready = sorted((k for k in trains if k not in done and deps[k] <= done), key=lambda k: nodes.index(trains[k][0]))
+        order.append(sorted(trains[ready[0]], key=nodes.index))
+        done.add(ready[0])
+    return order, why
+
+
+def pr_nodes_of(c: dict, wg: str) -> list[str]:
+    n = pr_nodes(c, wg)
+    return n[:1]
 
 
 def render(c: dict, out_dir: Path) -> None:
+    import upstream_sync as u
+
+    PENDING = u.PENDING
     files, commits = load("files.csv"), load("commits.csv")
-    feats, prs, refs, sig = load("features.json"), load("prs.json"), load("refs.json"), load("signals.json")
+    feats, prs, refs, sig, scopes = load("features.json"), load("prs.json"), load("refs.json"), load("signals.json"), load("scopes.json")
+    led = u.load_ledger()
     wgs = [g["id"] for g in c["groups"]]
-    meta = c["wg_meta"]
+    meta, pl = c["wg_meta"], c["plan"]
+    pr_nums = [str(n) for n in c["parity_prs"]]
     by_wg = collections.defaultdict(collections.Counter)
     delta = collections.Counter()
     for r in files:
         by_wg[r["group"]][r["class"]] += 1
-        if r["class"] in PENDING:
-            delta[r["group"]] += int(r["delta"] or 0) if "binary" not in r["flags"] else 0
-    pr_nums = [str(n) for n in c["parity_prs"]]
+        if r["class"] in PENDING and "binary" not in r["flags"]:
+            delta[r["group"]] += int(r["delta"] or 0)
+    pend_n = lambda g: sum(by_wg[g][x] for x in PENDING)
+    problems = validate_plan(c)
+    docs = DOCS
+
     # ---------------------------------------------------------------- tracker
-    t = [f"# Parity tracker: QuantumMPV vs mpvRx {c['target']}\n",
-         "Generated by `python3 tools/upstream_sync.py report`. Do not edit by hand; change `tools/upstream_sync_config.json` and rerun.\n",
+    t = [f"# Parity tracker: QuantumMPV vs mpvRx {c['target']}\n\n",
+         "Generated by `python3 tools/upstream_sync.py report`. Do not edit by hand; change `tools/upstream_sync_config.json` or the decision ledger and rerun.\n\n",
          table(["Ref", "Value"], [["Upstream", f"{c['upstream']} `{c['target']}` ({refs['target_sha']})"], ["QuantumMPV master", f"`{refs['master']}`"],
                                   ["Real common ancestor", f"`{refs['merge_base']}` ({refs['merge_base_date']}, upstream tag `{refs['merge_base_tag']}`)"],
                                   ["Commits since ancestor", f"QuantumMPV {refs['master_commits_since_base']}, upstream {refs['upstream_commits_since_base']}"],
                                   ["Upstream tags that are ancestors of master", ", ".join(refs["upstream_tags_reachable_from_master"]) or "none"],
                                   ["Room schema version", f"master {prs['master_room_version']}, upstream {prs['upstream_room_version']}"],
-                                  ["mpvlib", f"master `{sig['native']['master']}`, upstream `{sig['native']['upstream_mpvlib']}`"]])]
+                                  ["mpvlib", f"master `{sig['native']['master']}`, upstream `{sig['native']['upstream_mpvlib']}`"],
+                                  ["Decision ledger", f"{sum(e['status'] == 'approved' for e in led)} approved, {sum(e['status'] == 'proposed' for e in led)} proposed"]])]
     st = collections.defaultdict(collections.Counter)
     for x in commits:
         st[x["release"]][x["status"]] += 1
-    rel_feats = collections.defaultdict(lambda: collections.Counter())
+    rel_feats = collections.defaultdict(collections.Counter)
     for f in feats:
-        rel_feats[f["release"]][f["state"] if not f["decision"] or f["state"] == "done" else f["decision"]] += 1
-    first = collections.Counter(r["releases"].split(",")[0] for r in files if r["class"] in PENDING and "excluded" not in r["flags"])
+        rel_feats[f["release"]][f["state"]] += 1
+    first = collections.Counter(r["releases"].split(",")[0] for r in files if r["class"] in PENDING)
     rows = []
     for rel in c["releases"]:
-        s, ff = st[rel], rel_feats[rel]
-        n = sum(s.values())
-        rem = s["conflict"] + s["modified-later"] + s["clean-apply"]
-        rows.append([rel, n, s["in-master"], s["decided-excluded"], s["obsolete-reverted"] + s["obsolete-superseded"], rem, first[rel],
-                     ", ".join(f"{k} {v}" for k, v in sorted(ff.items())) or "-"])
-    t += ["\n## Release coverage (non-merge upstream commits)\n",
+        s_, ff = st[rel], rel_feats[rel]
+        rows.append([rel, sum(s_.values()), s_["in-master"], s_["decided-excluded"], s_["obsolete-reverted"] + s_["obsolete-superseded"],
+                     s_["conflict"] + s_["modified-later"] + s_["clean-apply"], first[rel], ", ".join(f"{k} {v}" for k, v in sorted(ff.items())) or "-"])
+    t += ["\n## Release coverage (non-merge upstream commits)\n\n",
           "`in-master` = reverse patch applies, hash or subject cited, prior review says ported, or every touched file already matches v3.4.0. "
-          "`Unmatched commits` are not provably in master; many are rewritten later inside upstream, and QuantumMPV's earlier hand ports (2.7.x, 3.0.x fixes) edit the same lines differently, so this column overstates the work. "
-          "`Pending files first touched here` is the work measure: files still pending whose oldest upstream change since the ancestor landed in that release.\n",
-          table(["Release", "Commits", "In master", "Decided excluded", "Obsolete", "Unmatched commits", "Pending files first touched here", "Features (curated)"], rows)]
+          "`Unmatched commits` are not provably in master; many are rewritten later inside upstream, and QuantumMPV's earlier hand ports edit the same lines differently, so that column overstates the work. "
+          "`Pending files first touched here` is the work measure: files still pending (decisions included) whose oldest upstream change since the ancestor landed in that release.\n\n",
+          table(["Release", "Commits", "In master", "Decided excluded", "Obsolete", "Unmatched commits", "Pending files first touched here", "Features (state)"], rows)]
     rows = []
     for wg in wgs:
         k = by_wg[wg]
-        pend = sum(k[x] for x in PENDING)
         fs = [f for f in feats if f["wg"] == wg]
-        rows.append([wg, meta[wg]["pr"], pend, k["clean-patch"] + k["clean-needs-other-group"], k["new-file-copy"] + k["new-file-needs-other-group"], k["adapt-small"], k["adapt-large"],
-                     k["architectural"] + k["needs-other-group"], k["decision"], k["done"] + k["excluded"], delta[wg],
-                     f"{sum(f['state']=='done' for f in fs)}/{len(fs)}"])
-    t += ["\n## Work groups (files, final-state comparison against upstream)\n",
-          "Classes: " + "; ".join(f"`{k}` {v}" for k, v in CLASS_HELP.items()) + ". `Lines` is added plus removed lines between QuantumMPV and package-normalized upstream (new files count their length).\n",
-          table(["Group", "PR slot", "Pending", "Clean", "New", "Adapt-S", "Adapt-L", "Arch.", "Decide", "Done/excl.", "Lines", "Features done"], rows)]
+        rows.append([wg, destination(c, wg), pend_n(wg), k["clean-patch"] + k["clean-needs-other-group"], k["new-file-copy"] + k["new-file-needs-other-group"], k["adapt-small"], k["adapt-large"],
+                     k["architectural"] + k["needs-other-group"], k["decision"], k["decided-keep"] + k["decided-exclude"] + k["done"] + k["excluded"], delta[wg],
+                     f"{sum(f['state'] in ('implemented', 'equivalent', 'superseded') for f in fs)}/{len(fs)}"])
+    t += ["\n## Work groups (files, final-state comparison against upstream)\n\n",
+          "Classes: " + "; ".join(f"`{k}` {v}" for k, v in CLASS_HELP.items()) + ". `Pending` includes unresolved `decision` files. `Lines` is added plus removed lines against package-normalized upstream (new files count their length).\n\n",
+          table(["Group", "Destination", "Pending", "Clean", "New", "Adapt-S", "Adapt-L", "Arch.", "Decide", "Closed", "Lines", "Features closed"], rows)]
     rows = []
     for f in sorted(feats, key=lambda f: (f["release"], f["id"]), reverse=True):
-        state = f["state"] if f["state"] == "done" or not f["decision"] else f"{f['state']} ({f['decision']})"
-        cover = ", ".join(f["pr_cover"] + [x + " (own design)" for x in f.get("pr_own", [])]) or "-"
-        rows.append([f"`{f['id']}`", f["release"], short(f["wg"]), f["title"], f"{state} {f['score']['master']}/{f['probes_total']}", cover, " ".join(f"`{e}`" for e in f["evidence"][:4]) or "-"])
-    t += ["\n## Feature tracker\n",
-          "State comes from probes (regex over `app/` and `gradle/` at master). Each probe is also checked against upstream v3.4.0, so a probe that cannot find the feature upstream fails the tool. "
-          "`decision` is a curated policy: `exclude` (not wanted), `different` (QuantumMPV keeps its own), `review` (needs an owner or security decision). "
-          "`PRs` lists existing draft PRs whose head satisfies more probes than master. A probe passing is necessary, not sufficient: the device checks in ACCEPTANCE.md still apply.\n",
-          table(["Feature", "Release", "Group", "Title", "Master", "PRs", "Upstream commits"], rows)]
-    (out_dir.parent / "PARITY_TRACKER.md").write_text("".join(t))
+        prst = ", ".join(f"{k} {v}" + (" (own design)" if k in f["pr_own"] else "") for k, v in f["states"].items() if k.startswith("#") and k in f["pr_cover"]) or "-"
+        gate = f.get("gate") and not f["disposition"]
+        rows.append([f"`{f['id']}`", f["release"], short(f["wg"]), f["title"], f["state"] + (" (not corroborated)" if f["state"] == "needs-review" and not f["corroborated"] else ""), prst,
+                     (f["disposition"] or "-") + (" **gate: decision needed**" if gate else ""), " ".join(f"`{e}`" for e in f["evidence_commits"][:3]) or "-"])
+    t += ["\n## Feature tracker\n\n",
+          "States: `implemented` (every probe found), `partial` (some found), `equivalent` (probes absent, alternative implementation and its tests found), `superseded` (approved ledger state), "
+          "`needs-review` (identifiers absent but nothing corroborates absence, or an alternative exists without tests), `missing` (absent and corroborated by unmatched upstream commits or pending files). "
+          "An identifier miss alone never produces `missing`. Alternate probes run on master and on every draft PR head; a PR is listed when its state is better than master's.\n\n",
+          table(["Feature", "Release", "Group", "Title", "Master", "Draft PRs", "Decision", "Upstream commits"], rows)]
+    (docs / "PARITY_TRACKER.md").write_text("".join(t))
+
     # ---------------------------------------------------------------- plan
-    slots = collections.defaultdict(list)
-    for wg in wgs:
-        slots[meta[wg]["pr"]].append(wg)
-    p = [f"# Remaining implementation plan to mpvRx {c['target']}\n",
-         "Generated from `data/` by `tools/upstream_sync.py report`. Read PARITY_TRACKER.md for the per-feature view and ACCEPTANCE.md for the tests.\n",
-         "## Reading the numbers\n",
-         f"- Git's merge base `{refs['merge_base']}` is the right ancestor: no upstream release after `v2.2.2` is an ancestor of master, because every later sync was a selective port (docs/UPSTREAM_SYNC.md). "
-         "A merge would still conflict in nearly every Kotlin file, so the tool compares final states: upstream paths and the `app.gyrolet.mpvrx` package are mapped onto `com.quantummpv.app`, then each file is 3-way merged (base = v2.2.2, ours = master, theirs = v3.4.0) with `git merge-file`.\n",
-         "- Release attribution comes from `git rev-list base..tag` in tag order. A commit counts once, in the first release that contains it.\n",
-         "- Reverted pairs (`Revert \"...\"`) and commits whose files no longer exist in v3.4.0 are marked obsolete and never planned. A later commit that rewrites the same lines makes the earlier commit `modified-later`; the plan then ports the final file, not the commit.\n",
-         "- Nothing here compiles the result. `clean-patch` means no textual conflict plus no unresolved import or `R.*` reference; the CI jobs in each acceptance section are the real gate.\n"]
-    totals = collections.Counter()
+    pend_decisions = [r for r in files if r["class"] == "decision"]
+    edges: dict[tuple[str, str], int] = collections.Counter()
     for r in files:
-        totals[r["class"]] += 1
-    p += ["\n## Totals\n", table(["Class", "Files", "Meaning"], [[k, totals[k], CLASS_HELP.get(k, "")] for k in list(CLASS_HELP) + ["done", "excluded", "qmpv-only", "qmpv-removed"] if totals[k]])]
-    p += ["\n## Pull request sequence\n",
-          f"{len([s for s in slots if s.startswith('R')])} new PRs, in this order. Existing draft PRs stay as they are; the slots below say which of them each new PR builds on. "
-          "Settings glue (`WG-09`) travels with the feature that needs it instead of getting its own PR.\n"]
-    reuse = collections.defaultdict(list)
-    for n in pr_nums:
-        for g, cnt in prs[n]["groups"].items():
-            reuse[g].append((n, cnt))
-    order = sorted([s for s in slots if s.startswith("R")])
-    why = {
-        "R1": "Native pin and build. Everything else is verified against the new core, so it goes first. #265 already repins mpvlib to v1.1.9: rebase it and take 1.1.11.1 from this PR, do not repin twice.",
-        "R2": "Player core, seeking, crash fixes, controls. Most of 3.4.0's playback value (DV7, VP9, HDR, scrub, Anime4K, shuffle/repeat, subtitle tracking).",
-        "R3": "Music, lyrics, visualizers. Overlaps #266 (visualizers) and #270 (lyrics policies); build on them.",
-        "R4": "Library and UI behavior: scrollbar, tab order, quick-play, thumbnails, tablet mini player. Overlaps #267.",
-        "R5": "Networking: FTP, SMB, SFTP, Jellyfin downloads, SkipDB. Overlaps #269 and #276 (SkipDB). Credentials stay behind the existing JellyfinClient/MediaServerPreferences protections.",
-        "R5b": "Media tools: screenshots, script editor crash fixes, Media Info, clip. Pending count is mostly asset files (format logos, TextMate grammars); the code is small. Can run in parallel with R5.",
-        "R6": "Room migration for snapshots and watch statistics. Collides with #271 (see Existing PRs).",
-        "R7": "UI kit. Only the pieces other PRs need; Liquid Glass stays player-only; no launcher icon work.",
-        "R8": "Remaining misc: AI endpoint, DI, device utilities, crash screen, and the Secure Folder / update-flow delta. #264 (PR-02) is the reference design there: review each file against its checks and keep them; this audit did not judge the remaining upstream delta in that group.",
-        "R9": "Strings for every locale via the keyed merge patch, applied last so no unused-resource lint noise.",
-    }
-    for slot in order:
-        gl = slots[slot]
-        pend = sum(by_wg[g][x] for g in gl for x in PENDING)
-        p.append(f"\n### {slot}: {', '.join(short(g) for g in gl)}\n")
-        p.append(why.get(slot, "") + "\n\n")
-        p.append(table(["Group", "Pending files", "Lines", "Clean", "New", "Adapt", "Arch.", "Existing PR overlap (files touched)"],
-                       [[g, sum(by_wg[g][x] for x in PENDING), delta[g], by_wg[g]["clean-patch"] + by_wg[g]["clean-needs-other-group"], by_wg[g]["new-file-copy"] + by_wg[g]["new-file-needs-other-group"],
-                         by_wg[g]["adapt-small"] + by_wg[g]["adapt-large"], by_wg[g]["architectural"] + by_wg[g]["needs-other-group"],
-                         ", ".join(f"#{n} ({k})" for n, k in reuse[g]) or "-"] for g in gl]))
-        fl = [f for f in feats if f["wg"] in gl and f["state"] != "done" and (not f["decision"] or f["decision"] == "review")]
-        if fl:
-            p.append("\nFeatures to deliver: " + "; ".join(f"`{f['id']}`" + (" (needs decision)" if f["decision"] else "") for f in fl) + ".\n")
-        p.append(f"\nSteps: (1) `git apply --check .sync-cache/patches/<group>.patch` for each group, then apply; (2) hand-port the `adapt-*` files listed by `python3 tools/upstream_sync.py list --group <group>`; "
-                 f"(3) run the group's acceptance tests ({slot}); (4) update docs/UPSTREAM_SYNC_INVENTORY.md in the same PR.\n")
-        del pend
-    p.append("\n### Decision-gated groups (no PR until the owner decides)\n")
-    for slot in sorted(s for s in slots if not s.startswith("R") and s != "existing #264" and s != "distributed"):
-        for g in slots[slot]:
-            fl = [f for f in feats if f["wg"] == g and f["decision"]]
-            p.append(f"- **{g}** ({sum(by_wg[g][x] for x in PENDING)} pending files): " + "; ".join(f"`{f['id']}` {f['reason']}" for f in fl) + "\n")
-    p.append("\n### Distributed\n")
-    p.append("- **WG-09** settings: each feature PR adds its own preference keys. Missing upstream keys: "
-             f"{len(sig['preferences']['missing_in_master'])} (full list in data/signals.json); only the keys of ported features are added.\n")
-    # cross-cutting upstream signals among unmatched commits
-    open_ = [x for x in commits if x["status"] in ("conflict", "modified-later", "clean-apply")]
-    p += ["\n## Cross-cutting upstream changes with no match in master\n",
-          "Flags come from commit subjects and touched paths (`commits.csv`, column `flags`). They only prioritise review; a flagged commit may already be covered by a differently shaped QuantumMPV change.\n"]
-    for flag, label in (("security", "Security-relevant"), ("migration", "Database or schema"), ("native", "Native library or cpp")):
-        sel = [x for x in open_ if flag in x["flags"].split(";")]
-        p.append(f"\n**{label}** ({len(sel)} commits)\n\n")
-        p.append(table(["Commit", "Release", "Subject"], [[f"`{x['hash']}`", x["release"], x["subject"][:96]] for x in sel[:14]]))
-        if len(sel) > 14:
-            p.append(f"\n...and {len(sel) - 14} more in `data/commits.csv`.\n")
+        if r["class"] in PENDING and r["deps"]:
+            for d in r["deps"].split(";"):
+                if d and d != r["group"] and d in wgs:
+                    edges[(r["group"], d)] += 1
+    order, order_why = merge_order(c, prs, edges)
+    totals = collections.Counter(r["class"] for r in files)
+    p = [f"# Remaining implementation plan to mpvRx {c['target']}\n\n",
+         "Generated from `data/` by `tools/upstream_sync.py report`. Plan only: nothing here changes a draft PR, and adding work to a draft happens only after you approve it.\n\n",
+         "## Reading the numbers\n\n",
+         f"- Git's merge base `{refs['merge_base']}` is the right ancestor: no upstream release after `{refs['merge_base_tag']}` is an ancestor of master, because every later sync was a selective port (docs/UPSTREAM_SYNC.md). "
+         "A merge would still conflict almost everywhere, so the tool compares final states: upstream paths and the `app.gyrolet.mpvrx` package map onto `com.quantummpv.app`, then each file is 3-way merged (base v2.2.2, ours master, theirs v3.4.0) with `git merge-file`.\n",
+         "- Reverted pairs and commits whose files no longer exist in v3.4.0 are obsolete and never planned. A commit rewritten later in upstream is `modified-later`; the plan ports the final file, not the commit.\n",
+         "- Nothing is compiled. `clean` means no textual conflict and no unresolved import or `R.*` reference. Bundle manifests record textual applicability (`git apply --check`) separately from build compatibility, which is always `not-verified` here.\n\n",
+         "## Totals\n\n", table(["Class", "Files"], [[f"{k} ({CLASS_HELP.get(k, '')})" if k in CLASS_HELP else k, totals[k]] for k in list(CLASS_HELP) + ["done", "excluded", "qmpv-only", "qmpv-removed"] if totals[k]])]
+    new_ids = [n["id"] for n in pl["new"]]
+    p += ["\n## Consolidated sequence\n\n",
+          f"The first plan proposed 10 new PRs. This one puts work into the {len({h['pr'] for h in pl['hosts'].values() if h['pr']})} existing drafts that already own the same subject, "
+          f"adds {len(new_ids)} new PRs ({', '.join(new_ids)}) and holds {len(pl['gated'])} behind decisions. "
+          f"Plan validation: {'passes (no PR combines two high-risk categories; every group has a destination; every host is a parity PR)' if not problems else 'FAILS: ' + '; '.join(problems)}.\n\n"]
+    rows = []
+    for wg in wgs:
+        h = pl["hosts"].get(wg, {})
+        ov = prs[str(h["pr"])]["groups"].get(wg, 0) if h.get("pr") else 0
+        rows.append([wg, destination(c, wg), pl["risk"].get(wg, "-"), pend_n(wg), delta[wg], ov if h.get("pr") else "-", h.get("why", "-")])
+    p.append(table(["Group", "Destination", "High-risk category", "Pending files", "Lines", "Host files touched", "Why"], rows))
+    p.append("\n`Host files touched` is how many pending files of the group the host draft already changes; 0 means the host is chosen by subject (its commits are QuantumMPV-original policy code), not by file overlap. Feature-level overrides: "
+             + ", ".join(f"`{k}` to #{v}" for k, v in sorted(pl["feature_hosts"].items())) + ".\n")
+    p.append("\n### New PRs\n\n" + "".join(f"- **{n['id']}** ({', '.join(short(g) for g in n['groups'])}, {sum(pend_n(g) for g in n['groups'])} pending files): {n['why']}\n" for n in pl["new"]))
+    p.append("\n### Gated (no PR until decided)\n\n" + "".join(f"- **{n['id']}** ({', '.join(short(g) for g in n['groups'])}): needs {n['needs']}. Features: " + ", ".join(f"`{f['id']}`" for f in feats if f["wg"] in n["groups"] and f.get("gate")) + "\n" for n in pl["gated"]))
+    p.append("\n### Merge order\n\n" + "".join(f"{i}. " + (", ".join(t) if len(t) == 1 else "**one integration train**: " + ", ".join(t) + " (they import each other, so no single-PR order compiles; land them on one integration branch or first move the shared symbols into the earliest PR)") + "\n" for i, t in enumerate(order, 1))
+             + "\nConstraints: new PRs first, in id order (every draft carries a v1.1.9 repin that conflicts with R1; strings and shared utilities are imported by most features); the owner of the shared commits before the PRs that repeat them; plus "
+             f"{len(order_why)} hard import edges (3+ files; 1-2 file edges are soft and are fixed by moving the symbol), for example: " + "; ".join(order_why[:6]) + ".\n")
     # existing PRs
-    p += ["\n## Existing draft PRs: reuse and interaction\n",
-          table(["PR", "Head", "State", "Commits", "Files", "Shared commits", "Room v", "Closer to v3.4.0", "Farther", "No upstream counterpart", "Groups touched"],
-                [[f"#{n}", prs[n].get("head", "-"), prs[n].get("mergeable_state", "-"), prs[n]["commits"], prs[n]["touched"], prs[n]["commits_shared_with_other_prs"], prs[n]["room_version"],
-                  prs[n]["closer"], prs[n]["farther"], prs[n]["no-upstream-counterpart"], ", ".join(short(g) for g in sorted(prs[n]["groups"]))] for n in pr_nums]),
-          "\nHow to read it: these PRs are QuantumMPV-original designs (policy classes, hardening), not ports, so almost no file reaches upstream's text (`closes` is 0 for every PR). "
-          "`Farther` means the PR changes a pending file in a direction that increases the line distance to upstream; that is expected when the PR adds QuantumMPV-only logic and is not a defect. "
-          "Files that master changed after the PR forked are counted as `stale-base`, not compared.\n",
-          "\nInteractions the tool found:\n"]
+    p += ["\n## Existing draft PRs\n\n",
+          table(["PR", "State", "Commits", "Unique", "Shared", "Files", "Room v", "Migrations", "Subset of", "Closer", "Farther", "Own-design files"],
+                [[f"#{n}", prs[n].get("mergeable_state", "-"), prs[n]["commits"], prs[n]["unique_commits"], prs[n]["commits_shared_with_other_prs"], prs[n]["touched"], prs[n]["room_version"],
+                  ", ".join(prs[n]["migrations"]) or "-", ", ".join("#" + str(x) for x in prs[n]["file_subset_of"]) or "-", prs[n]["closer"], prs[n]["farther"], prs[n]["no-upstream-counterpart"]] for n in pr_nums]),
+          "\nThese drafts are QuantumMPV-original designs, not ports; `closes` is 0 for every PR. `Farther` is expected when a PR adds QuantumMPV-only logic to a file upstream also changed. "
+          "Files master changed after a PR forked are `stale-base` and not compared.\n\n### Redundancy and duplicates\n\n"]
+    red = [n for n in pr_nums if prs[n]["unique_commits"] == 0]
+    sub = [(n, prs[n]["file_subset_of"]) for n in pr_nums if prs[n]["file_subset_of"]]
     shared = [n for n in pr_nums if prs[n]["commits_shared_with_other_prs"]]
+    p.append(f"- PRs with no commit of their own: {', '.join('#' + n for n in red) or 'none'}. PRs whose files are all inside another PR's files: " + ("; ".join(f"#{n} in " + ", ".join("#" + str(x) for x in v) for n, v in sub) or "none") + ".\n")
     if shared:
-        p.append(f"- {len(prs['shared_commit_subjects'])} commits are identical (same patch-id) in {', '.join('#' + n for n in shared)}: " + "; ".join(f"\"{x[:60]}\"" for x in prs["shared_commit_subjects"])
-                 + ". Land the PR that owns them first (#265, PR-03); the others shrink after a rebase. Never cherry-pick the shared commits twice, and take mpvlib from R1, not from the repin inside them.\n")
-    clash = [n for n in pr_nums if prs[n]["room_version"] and prs[n]["room_version"] >= prs["master_room_version"]]
-    if clash:
-        p.append(f"- Room: master is at schema {prs['master_room_version']} (`MIGRATION_27_28` and `28.json`, added by #263). {', '.join('#' + n for n in clash)} also {'claims' if len(clash) == 1 else 'claim'} schema {prs[clash[0]]['room_version']} with {'its' if len(clash) == 1 else 'their'} own `27 -> 28` migration and `28.json`. "
-                 f"Only one can own 28. Renumber the PR's migration to {prs['master_room_version'] + 1} after rebasing, and let R6 add upstream's snapshot and watch-statistics tables on top of that. Upstream's own number ({prs['upstream_room_version']}) is not a target.\n")
-    p.append("- Every PR branch forked at `08fbbe36`, before master gained #263. Rebase onto current master before review; `mergeable_state` above is GitHub's view.\n")
-    # dependencies and signals
+        p.append(f"- {len(prs['shared_commit_subjects'])} commits are identical (same patch-id) in {', '.join('#' + n for n in shared)}: " + "; ".join(f"\"{x[:58]}\"" for x in prs["shared_commit_subjects"])
+                 + f". Merging the owner (#{min(shared, key=int)}) first lets the others drop them on rebase; never cherry-pick them twice. None of the PRs is redundant, but #{', #'.join(n for n in shared if n != min(shared, key=int))} each carry {len(prs['shared_commit_subjects'])} commits that exist only to stack on #{min(shared, key=int)}.\n")
+    other = [x for x in prs.get("other_open", []) if x["head"].startswith("dependabot/gradle")]
+    if other:
+        p.append("- Open Dependabot Gradle PRs own routine bumps, so R1 must not duplicate them: " + "; ".join(f"#{x['number']} {x['title'][:60]}" for x in other) + ".\n")
+    p.append("\n### Migration ordering\n\n")
+    clash = [n for n in pr_nums if prs[n]["migrations"]]
+    base = prs["master_room_version"]
+    p.append(f"Master is at Room schema {base} (`MIGRATION_27_28`, `28.json`, from #263). " + (
+        "".join(f"#{n} declares {', '.join(prs[n]['migrations'])} and schema {prs[n]['room_version']}"
+                + (f", which collides with master: renumber to {base + 1 + i}.\n" if prs[n]["room_version"] <= base else f"; no collision.\n") for i, n in enumerate(clash)) or "No draft declares a migration.\n")
+              + f" All snapshot and watch-statistics tables go into #271's migration, so one PR owns every schema change until schema {base + len(clash)}. Upstream's number ({prs['upstream_room_version']}) is not a target. "
+              "Restore and backup PRs (#275) must read schema numbers from the Room version at runtime, not hard-code one.\n")
+    p.append("\n### Cross-group dependencies\n\n")
+    p.append(table(["Group needs", "Group providing", "Files"], [[short(a), short(b), n] for (a, b), n in sorted(edges.items(), key=lambda kv: -kv[1])[:14]]))
+    # decisions
+    byg = collections.Counter(r["group"] for r in pend_decisions)
+    p += ["\n## Decisions\n\n",
+          f"{len(pend_decisions)} files have no approved ledger decision and count as pending. `data/decision_proposals.csv` lists a proposal for each (`keep` when the file is still referenced in master or QuantumMPV edited it; `port` = accept the upstream deletion when nothing references it). "
+          "Proposals are evidence, not approvals; record yours with `python3 tools/upstream_sync.py decide --match <regex> --decision keep|port|exclude|adapt --status approved --by NAME --reason ... --source ...`.\n\n",
+          table(["Group", "Unresolved decision files"], [[g, n] for g, n in sorted(byg.items())]),
+          "\nLedger:\n\n", table(["Id", "Match", "Decision", "Status", "Source"], [[e["id"], "`" + (e["match"].get("path") or "feature:" + e["match"]["feature"]) + "`", e["decision"], e["status"], e["source"]] for e in led])]
     deps = sig["dependencies"]
     cnt = collections.Counter(d["state"] for d in deps)
-    p += ["\n## Dependencies, native libraries, migrations\n",
-          f"- Version-catalog entries that changed upstream since the ancestor: {len(deps)} ({cnt['missing']} absent from master, {cnt['differs']} different, {cnt['same-as-upstream']} already equal). Details: `data/signals.json`.\n",
-          f"- Native: master `{sig['native']['master']}`, upstream `{sig['native']['upstream_mpvlib']}`. Update `native-artifacts.json` with the new release's sha256, source and mpv/ffmpeg revisions and run `tools/verify_native_artifacts.py`; QuantumMPV does not resolve mpvlib through Gradle.\n",
-          f"- Room: upstream tables not in master: {', '.join(sorted(set(sig['room']['upstream'].get('tables', [])) - set(sig['room']['master'].get('tables', [])))) or 'none'}.\n"]
-    mf = sig["manifest"]
-    miss = {k: v["missing_in_master"] for k, v in mf.items() if v["missing_in_master"]}
     absent = sorted(d["key"].split(":", 1)[1] for d in deps if d["state"] == "missing" and d["upstream"])
-    p.append(f"- Catalog entries upstream added or changed that master lacks ({len(absent)}): " + ", ".join(f"`{x}`" for x in absent[:40]) + (" ..." if len(absent) > 40 else "") + ". Take only those a ported feature imports; the Dependabot PRs own routine bumps.\n")
-    p.append("- Manifest items added upstream and absent in master: " + ("; ".join(f"{k}: {', '.join(v[:6])}" for k, v in miss.items()) or "none") + ". Each is security-reviewed before it is copied (permissions, exported components, foreground service types).\n")
-    # architectural
-    p += ["\n## Largest architectural conflicts (top 6 per group)\n",
-          "Full list: `data/files.csv`, filter `class = architectural`.\n"]
-    for wg in wgs:
-        a = sorted((r for r in files if r["group"] == wg and r["class"] == "architectural"), key=lambda r: -int(r["delta"] or 0))[:6]
-        if a:
-            p.append(f"\n**{wg}**: " + "; ".join(f"`{r['path'].rsplit('/', 1)[-1]}` ({r['conflicts']} hunks, {r['delta']} lines)" for r in a) + "\n")
-    p += ["\n## Preserved on purpose\n",
-          "- Branding, application id, launcher icon and `QuantumMPV-` APK naming: exclusions `launcher-identity` and `upstream-ci-release` in the config. `protected` paths (manifest, `app/build.gradle.kts`, updater, Jellyfin client, network security config, workflows, README, CHANGELOG, `native-artifacts.*`) are never put in a patch bundle.\n",
-          "- Security work: #263 (merged), #264 and the S01-S16 findings. A port that touches `UpdateManager`, `JellyfinClient`, `MediaServerPreferences` or the network security config needs a human diff review.\n",
-          "- QuantumMPV-only features (Support screen, custom commands, Quiet Geometry, Classic/Clear Glass) are `qmpv-only` and never overwritten: the merge keeps master's side wherever both changed the same lines.\n"]
-    (out_dir.parent / "REMAINING_PLAN.md").write_text("".join(p))
+    p += ["\n## Dependencies, native libraries, migrations\n\n",
+          f"- Version-catalog entries that changed upstream since the ancestor: {len(deps)} ({cnt['missing']} absent from master, {cnt['differs']} different, {cnt['same-as-upstream']} already equal). Details: `data/signals.json`.\n",
+          f"- Absent from master ({len(absent)}): " + ", ".join(f"`{x}`" for x in absent[:40]) + (" ..." if len(absent) > 40 else "") + ". Take only what a ported feature imports.\n",
+          f"- Native: master `{sig['native']['master']}`, upstream `{sig['native']['upstream_mpvlib']}`. Update `native-artifacts.json` (sha256, source, mpv/ffmpeg revisions) and run `tools/verify_native_artifacts.py --download`; QuantumMPV does not resolve mpvlib through Gradle.\n",
+          f"- Room tables upstream has and master lacks: {', '.join(sorted(set(sig['room']['upstream'].get('tables', [])) - set(sig['room']['master'].get('tables', [])))) or 'none'}.\n"]
+    mf = {k: v["missing_in_master"] for k, v in sig["manifest"].items() if v["missing_in_master"]}
+    p.append("- Manifest items added upstream and absent in master: " + ("; ".join(f"{k}: {', '.join(v[:6])}" for k, v in mf.items()) or "none") + ". Each is security-reviewed before it is copied.\n")
+    open_ = [x for x in commits if x["status"] in ("conflict", "modified-later", "clean-apply")]
+    p += ["\n## Cross-cutting upstream changes with no match in master\n\n", "Flags are heuristics from subjects and paths (`commits.csv`); they only prioritise review.\n"]
+    for flag, label in (("security", "Security-relevant"), ("migration", "Database or schema"), ("native", "Native library or cpp")):
+        sel = [x for x in open_ if flag in x["flags"].split(";")]
+        p.append(f"\n**{label}** ({len(sel)} commits)\n\n" + table(["Commit", "Release", "Subject"], [[f"`{x['hash']}`", x["release"], x["subject"][:96]] for x in sel[:12]]))
+        if len(sel) > 12:
+            p.append(f"\n...and {len(sel) - 12} more in `data/commits.csv`.\n")
+    p += ["\n## Preserved on purpose\n\n",
+          "- Branding, application id, launcher icon and `QuantumMPV-` APK naming (exclusions `launcher-identity`, `upstream-ci-release`). `protected` paths (manifest, `app/build.gradle.kts`, updater, Jellyfin client, network security config, workflows, README, CHANGELOG, `native-artifacts.*`) are never put in a patch bundle.\n",
+          "- Security work: #263 (merged), #264 and the S01-S16 findings. A port touching `UpdateManager`, `JellyfinClient`, `MediaServerPreferences` or the network security config needs a human diff review.\n",
+          "- QuantumMPV-only features are `qmpv-only` and never overwritten; the merge keeps master's side wherever both changed the same lines.\n"]
+    (docs / "REMAINING_PLAN.md").write_text("".join(p))
+
+    # ---------------------------------------------------------------- WG-14 assessment
+    wg14 = "WG-14-security-updates"
+    fs14 = {r["path"]: r for r in files if r["group"] == wg14}
+    kinds264 = {x["path"]: x["kind"] for x in prs["264"]["files"]}
+    a = [f"# WG-14 assessment: Secure Folder, update flow and crash reporting\n\n",
+         f"Compares master, draft #264 (PR-02, head `{prs['264'].get('head', '?')}`) and mpvRx {c['target']}. Generated; verdict text comes from `wg14` in the config and states its basis. "
+         "`read` means a source read or function-level comparison; `identifier probe` means a regex over both trees; `file list` means only file names were compared.\n\n",
+         "## Features\n\n"]
+    f14 = [f for f in feats if f["wg"] == wg14]
+    a.append(table(["Feature", "Upstream", "Master", "#264", "Own design in #264", "Disposition"],
+                   [[f"`{f['id']}`", f"`{f['release']}`", f["state"] + (" (ledger)" if f["state"] != f["states"]["master"] else ""), f["states"].get("#264", "-"), "yes" if "#264" in f["pr_own"] else "-", f["disposition"] or "none"] for f in f14]))
+    a.append("\n## Files\n\n")
+    rows = []
+    for path in sorted(fs14):
+        r = fs14[path]
+        if r["class"] in ("done", "qmpv-only", "excluded"):
+            continue
+        v = next((x for x in c["wg14"] if re.search(x["paths"], path)), None)
+        rows.append([f"`{path.split('/com/quantummpv/app/')[-1]}`", r["class"], r["conflicts"], r["delta"], r["releases"].split(",")[0], kinds264.get(path, "-"), v["verdict"] if v else "UNASSESSED", v["basis"] if v else "-"])
+    a.append(table(["File", "Class", "Hunks", "Lines", "First release", "#264 change", "Verdict", "Basis"], rows))
+    a.append("\n## Verdict notes\n\n" + "".join(f"- `{x['paths']}`: {x['note']}\n" for x in c["wg14"]))
+    unass = [x for x in rows if x[6] == "UNASSESSED"]
+    a.append(f"\nUnassessed files: {len(unass)}.\n")
+    cm = [x for x in commits if "WG-14" in x["groups"]]
+    a.append("\n## Upstream commits touching this group\n\n" + table(["Status", "Commits"], [[k, v] for k, v in sorted(collections.Counter(x["status"] for x in cm).items())])
+             + "\nOf the unmatched ones, the ones that matter are named in the verdict notes; the rest are UI churn (FAB placement, thumbnails, Liquid Glass) already decided or rewritten.\n")
+    (docs / "WG14_ASSESSMENT.md").write_text("".join(a))
+
+    # ---------------------------------------------------------------- scopes
+    sc = [f"# Original audit scopes and checkpoints\n\n",
+          f"The audit pack behind #263-#276 has {scopes['expected_scopes']} scopes and {scopes['expected_checkpoints']} checkpoints (`CHECKPOINTS.csv`, named in each PR body). "
+          f"**The pack is not in the repository, in any PR body or in any comment.** Ledger rows found at `{scopes['ledger_path']}`: {scopes['ledger_rows']}. "
+          f"Without it, only the scopes that commit subjects and PR bodies name can be accounted for: {len(scopes['referenced'])} of {scopes['expected_scopes']}. "
+          + (f"At least {scopes.get('unaccounted_scopes_min')} scopes are unaccounted for and cannot be named.\n\n" if not scopes["ledger_rows"] else
+             f"Ledger scopes: {scopes.get('ledger_scopes')}; unaccounted checkpoints: {len(scopes.get('ledger_unaccounted', []))}.\n\n"),
+          "To close this gap, add the pack's CSV with the columns `scope_id,checkpoint_id,title,pr,tracker` (`tracker` = a feature id, work group or ledger id) and rerun `all`. Every row without a `tracker` value and without a referenced scope id is reported as unaccounted, and the scope gate in `accept` fails until none remain.\n\n",
+          "## Scopes named in commit subjects and PR bodies\n\n",
+          table(["Scope", "Where", "Work groups touched", "Commits"], [[k, ", ".join(v["where"]), ", ".join(short(g) for g in v["groups"]) or "-", " ".join(f"`{h}`" for h in v["commits"][:3])] for k, v in scopes["referenced"].items()]),
+          "\n## Checkpoint commits per draft PR\n\n", table(["PR", "Commits titled `PR-NN:`"], [[k, v] for k, v in sorted(scopes["pr_checkpoint_commits"].items())]),
+          "\nPR bodies state checkpoint counts per PR (for example `PR-02` has two). Those are PR-level counts and do not enumerate the 163.\n"]
+    (docs / "SCOPES.md").write_text("".join(sc))
+
     # ---------------------------------------------------------------- acceptance
-    a = [f"# Acceptance tests per work group\n\nGenerated. `python3 tools/upstream_sync.py accept [--group WG-xx]` runs the checks marked auto and prints the rest. "
-         "A group is done when every auto check passes and the manual checks are signed off in the PR description. The auto parity gate fails while any file is still `pending`, so it is expected to fail today.\n"]
+    ac = ["# Acceptance tests per work group\n\n",
+          "Generated. `python3 tools/upstream_sync.py accept [--group WG-xx|14]` runs the auto checks and prints the rest; unknown groups exit 2. "
+          "A group is done when every auto check passes and the manual checks are signed off in the PR description. The gates fail while any file is pending, so they are expected to fail today.\n"]
     for wg in wgs:
         m = meta[wg]
-        fs = [f for f in feats if f["wg"] == wg and f["decision"] not in ("exclude", "different")]
-        a.append(f"\n## {wg} ({m['pr']})\n")
-        a.append("Auto:\n")
-        a.append(f"1. Parity gate: no file of this group is in a pending class ({', '.join(PENDING)}) when `files --target HEAD` runs.\n")
-        for i, f in enumerate(fs, 2):
-            a.append(f"{i}. Feature probe `{f['id']}`: " + " AND ".join(f"`{pr[0]}`" + (f" in `{pr[1]}`" if len(pr) > 1 else "") for pr in f["probes"]) + " found in the tree.\n")
-        a.append("\nCommands (CI):\n" + "".join(f"- `{u}`\n" for u in m["accept"]["unit"]))
-        a.append("\nManual (device):\n" + "".join(f"- [ ] {x}\n" for x in m["accept"]["manual"]))
-    (out_dir.parent / "ACCEPTANCE.md").write_text("".join(a))
-    print("wrote PARITY_TRACKER.md, REMAINING_PLAN.md, ACCEPTANCE.md")
+        fs = [f for f in feats if f["wg"] == wg]
+        ac.append(f"\n## {wg} ({destination(c, wg)})\n\nAuto:\n\n")
+        ac.append(f"1. Parity gate: no file of this group is in a pending class ({', '.join(PENDING)}) when `files --target HEAD` runs.\n")
+        ac.append("2. Decision gate: every `decision` file has an approved keep/exclude ledger entry; every gated feature has an approved ledger entry.\n")
+        for i, f in enumerate(fs, 3):
+            probe = " AND ".join(f"`{pr[0]}`" + (f" in `{pr[1]}`" if len(pr) > 1 and pr[1] else "") for pr in f["probes"])
+            alt = (" OR alternative " + " AND ".join(f"`{pr[0]}`" for pr in f["alt"]) + (" with test " + " AND ".join(f"`{pr[0]}`" for pr in f["tests"]) if f.get("tests") else "")) if f.get("alt") else ""
+            ac.append(f"{i}. Feature `{f['id']}`: {probe}{alt}; or an approved ledger decision.\n")
+        if wg == wg14:
+            ac.append(f"{len(fs) + 3}. Scope gate: the audit pack ledger is present and every checkpoint is accounted for.\n")
+        ac.append("\nCommands (CI):\n\n" + "".join(f"- `{u_}`\n" for u_ in m["accept"]["unit"]))
+        ac.append("\nManual (device):\n\n" + "".join(f"- [ ] {x}\n" for x in m["accept"]["manual"]))
+    (docs / "ACCEPTANCE.md").write_text("".join(ac))
+    print("wrote PARITY_TRACKER.md, REMAINING_PLAN.md, WG14_ASSESSMENT.md, SCOPES.md, ACCEPTANCE.md")
 
 
 def run_acceptance(c: dict, only: str | None) -> int:
     import upstream_sync as u
 
+    ids = [g["id"] for g in c["groups"]]
+    if only and only not in ids:
+        print(f"error: unknown group {only!r}", file=sys.stderr)
+        return 2
+    PENDING = u.PENDING
     rows, _ = u.analyze(c, "HEAD")
-    feats = {f["id"]: f for f in c["features"]}
-    failed = 0
-    for wg, m in c["wg_meta"].items():
+    commits, files = load("commits.csv"), load("files.csv")
+    led = u.load_ledger()
+    failed = checked = 0
+    for wg in ids:
         if only and wg != only:
             continue
+        m = c["wg_meta"][wg]
         pend = [r for r in rows if r["group"] == wg and r["class"] in PENDING]
-        ok = not pend
-        print(f"[{'PASS' if ok else 'FAIL'}] {wg} parity gate: {len(pend)} pending files")
-        failed += not ok
-        for f in feats.values():
-            if f["wg"] != wg or f["decision"] in ("exclude", "different"):
-                continue
-            hit = all(u.probe_hit("HEAD", pr) for pr in f["probes"])
-            print(f"[{'PASS' if hit else 'FAIL'}] {wg} probe {f['id']}")
-            failed += not hit
+        decs = [r for r in pend if r["class"] == "decision"]
+        print(f"[{'PASS' if not pend else 'FAIL'}] {wg} parity gate: {len(pend) - len(decs)} pending files, {len(decs)} unresolved decisions")
+        checked += 1
+        failed += bool(pend)
+        for f in (f for f in c["features"] if f["wg"] == wg):
+            d = u.ledger_hit(led, feature=f["id"])
+            approved = bool(d and d["status"] == "approved")
+            ev = {"hits": sum(u.probe_hit("HEAD", p) for p in f["probes"]), "alt": bool(f.get("alt")) and all(u.probe_hit("HEAD", p) for p in f["alt"]),
+                  "tests": bool(f.get("tests")) and all(u.probe_hit("HEAD", p, True) for p in f["tests"])}
+            state = u.feature_state(f, ev, u.corroborated(f, commits, files))
+            ok = state in ("implemented", "equivalent") or (approved and (d["decision"] in u.RESOLVING or d.get("state")))
+            gate_fail = bool(f.get("gate")) and not approved
+            print(f"[{'PASS' if ok and not gate_fail else 'FAIL'}] {wg} feature {f['id']}: {state}" + (" (decision required)" if gate_fail else ""))
+            failed += not (ok and not gate_fail)
+        if wg == "WG-14-security-updates":
+            sc = load("scopes.json")
+            ok = bool(sc["ledger_rows"]) and not sc.get("ledger_unaccounted")
+            print(f"[{'PASS' if ok else 'FAIL'}] {wg} scope gate: {sc['ledger_rows']} of {sc['expected_checkpoints']} checkpoints in ledger")
+            failed += not ok
         for cmd in m["accept"]["unit"]:
             if cmd.startswith("python3 tools/") and "upstream_sync" not in cmd and "--download" not in cmd:  # network checks run in CI
                 r = subprocess.run(cmd.split(), cwd=ROOT, capture_output=True)
@@ -263,4 +433,7 @@ def run_acceptance(c: dict, only: str | None) -> int:
                 print(f"[CI  ] {wg} {cmd}")
         for x in m["accept"]["manual"]:
             print(f"[DEVICE] {wg} {x}")
+    if not checked:
+        print("error: no group was checked", file=sys.stderr)
+        return 2
     return 1 if failed else 0
