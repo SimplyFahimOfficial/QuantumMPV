@@ -225,6 +225,7 @@
    ]
   }
  ],
+ "string_key_skip": "^(app_icon_|filter_preset_menu_description$|ui_(upi_id|send_love|no_upi_app_found|copy_upi_id|buy_me_a_coffee|if_you_enjoy_mpvrx_consider_supporting_its_development_every_bit)$)",
  "exclusions": [
   {
    "id": "not-app-code",
@@ -252,6 +253,12 @@
     "^app/src/main/res/mipmap",
     "colors_app_icon\\.xml$",
     "splash_app_icon\\.xml$",
+    "/res/animator/mpvrx_splash_",
+    "/res/drawable/ic_(launcher|splash)_(black|white|classic|purple|solid_purple)_",
+    "/res/drawable/ic_splash_logo\\.xml$",
+    "/res/drawable/ic_launcher_monochrome\\.xml$",
+    "/res/drawable/tv_banner(_purple|_solid_purple)?\\.xml$",
+    "/res/values(-night|-v31)?/(colors|colors_app_icon_dynamic|splash)\\.xml$",
     "/(ClassicMainActivity|PurpleMainActivity|LauncherIconManager)\\.kt$",
     "/ui/icons/"
    ]
