@@ -684,7 +684,7 @@ be22f4c73,v3.0.0,2026-10-12,feat,preferences,modified-later,,,0,2,WG-06-library-
 e7c2cdc1a,v3.0.0,2026-10-12,other,,modified-later,,,0,3,WG-03-player-controls-ui,Add expanding seek ripple with soft glass halo
 24935b6ed,v3.0.0,2026-10-12,feat,secure-folder,modified-later,security;migration,,0,12,WG-08-database-snapshots-stats;WG-09-settings-prefs;WG-10-theme-ui-kit;WG-14-security-updates,"feat(secure-folder): add Secure Folder Settings screen with destroy, hide/unhide and gate settings icon"
 623d675f7,v3.0.0,2026-10-13,feat,secure-folder,modified-later,security,,0,7,WG-09-settings-prefs;WG-14-security-updates;WG-16-resources-i18n,"feat(secure-folder): settings screen, PIN-gated biometric enable, 4/6 digit PIN option"
-f892227aa,v3.0.0,2026-10-13,i18n,,in-master,security,,0,9,WG-16-resources-i18n,i18n: translate Secure Folder settings strings
+f892227aa,v3.0.0,2026-10-13,i18n,,modified-later,security,,0,9,WG-16-resources-i18n,i18n: translate Secure Folder settings strings
 798ef71f7,v3.0.0,2026-10-13,fix,player,modified-later,,,0,4,WG-02-player-core;WG-03-player-controls-ui,fix(player): recover background playback and unify seek ripple
 101882d23,v3.0.0,2026-10-13,other,,modified-later,,,0,17,WG-03-player-controls-ui;WG-10-theme-ui-kit;WG-13-media-tools,Refactor player control panels to use DraggablePanelHeader and connected shapes
 aff332d75,v3.0.0,2026-10-13,style,settings,modified-later,,,0,11,WG-09-settings-prefs,style(settings): position connected section markers across preference screens
@@ -692,7 +692,7 @@ dd51ba732,v3.0.0,2026-10-13,style,menus,modified-later,,,0,2,WG-04-music-lyrics;
 0f238aa7e,v3.0.0,2026-10-13,style,mediainfo,modified-later,,,0,1,WG-13-media-tools,"style(mediainfo): expressive overview hero and connected specs, tracks, metadata and tabs"
 3e35527c7,v3.0.0,2026-10-13,style,,modified-later,,,0,5,WG-03-player-controls-ui;WG-09-settings-prefs;WG-13-media-tools,"style: connected settings controls, expressive MediaInfo views and seekbar preview toggles"
 be7deeaf0,v3.0.0,2026-10-13,feat,lyrics,modified-later,,,0,16,WG-02-player-core;WG-03-player-controls-ui;WG-04-music-lyrics;WG-16-resources-i18n,"feat(lyrics): rework lyrics selection, picker, backing vocals and loading states"
-d2e55e596,v3.0.0,2026-10-13,other,,in-master,,,0,10,WG-16-resources-i18n,Add localized strings for lyrics provider and loading states
+d2e55e596,v3.0.0,2026-10-13,other,,modified-later,,,0,10,WG-16-resources-i18n,Add localized strings for lyrics provider and loading states
 641b23132,v3.0.0,2026-10-13,other,,modified-later,,,0,15,WG-03-player-controls-ui;WG-16-resources-i18n,Refactor lyrics placeholder lines to use individual string resources
 f0191e66d,v3.0.0,2026-10-13,style,,modified-later,,,0,3,WG-06-library-thumbnails;WG-10-theme-ui-kit,style: anchor selection menus and unify expressive dropdown surfaces
 a21b1b3c4,v3.0.0,2026-10-13,Feat,,modified-later,,,0,1,WG-06-library-thumbnails,Feat: reintroduce navigation with progressive backdrop
@@ -820,7 +820,7 @@ fac799e42,v3.0.0,2026-10-18,other,,modified-later,,,0,4,WG-03-player-controls-ui
 18d62c578,v3.0.0,2026-10-18,other,,modified-later,,,0,35,WG-09-settings-prefs;WG-16-resources-i18n;WG-17-build-deps;excluded,Apply custom launcher backgrounds through native icons and support wallpaper color
 e43fcd924,v3.0.0,2026-10-18,other,,modified-later,,,0,11,WG-09-settings-prefs;WG-10-theme-ui-kit;WG-16-resources-i18n;excluded,"Add icon background image mode, restore Kyant toggle, and reduce settings scroll work"
 056d2057d,v3.0.0,2026-10-18,other,,modified-later,behavior,,0,4,WG-09-settings-prefs;WG-16-resources-i18n;excluded,Remove custom image backgrounds from app icon picker
-b8bf649c4,v3.0.0,2026-10-18,fix,l10n,in-master,behavior,,0,10,WG-16-resources-i18n,fix(l10n): complete translations and remove non-translatable locale copies
+b8bf649c4,v3.0.0,2026-10-18,fix,l10n,modified-later,behavior,,0,10,WG-16-resources-i18n,fix(l10n): complete translations and remove non-translatable locale copies
 f02686f7a,v3.0.0,2026-10-18,feat,color-picker,modified-later,,,0,14,WG-03-player-controls-ui;WG-09-settings-prefs;WG-10-theme-ui-kit;WG-16-resources-i18n,feat(color-picker): integrate HSV wheel from PR #880 only
 9602cd1d2,v3.0.0,2026-10-18,fix,network,in-master,,done,0,2,WG-07-network-servers,fix(network): preserve NFD filenames in WebDAV playback URLs
 c25ab5526,v3.0.0,2026-10-18,chore,release,modified-later,deps,,0,2,WG-17-build-deps;excluded,chore(release): prepare mpvRx 3.0.0
