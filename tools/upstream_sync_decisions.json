@@ -143,6 +143,16 @@
    "status": "proposed",
    "reason": "stats.xml is upstream's file except diagnostics_playback_cache_value, which keeps master's wording ('File' instead of 'Disk cache') so no visible label changes.",
    "source": "app/src/main/res/values/stats.xml"
+  },
+  {
+   "id": "D014",
+   "match": {
+    "path": "^app/src/main/java/com/quantummpv/app/preferences/AudioPreferences\\.kt$"
+   },
+   "decision": "adapt",
+   "status": "proposed",
+   "reason": "Equalizer persistence: #268's 5-band keys move to audio_eq5_* so upstream's 7-band audio_equalizer_* block can land unchanged; a one-time conversion applies only if a release shipped #268 first.",
+   "source": "docs/upstream-sync/REMAINING_PLAN.md#drafts-outside-the-group-plan"
   }
  ]
 }
