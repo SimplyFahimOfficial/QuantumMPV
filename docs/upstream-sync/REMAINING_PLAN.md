@@ -12,19 +12,19 @@ Generated from `data/` by `tools/upstream_sync.py report`. Plan only: nothing he
 
 | Class | Files |
 |---|---|
-| clean-patch (3-way merge is clean; patch bundle available) | 90 |
+| clean-patch (3-way merge is clean; patch bundle available) | 88 |
 | clean-needs-other-group (clean merge, but imports or resources from another group) | 10 |
-| new-file-copy (file does not exist in QuantumMPV; package-normalized copy) | 428 |
-| new-file-needs-other-group (new file that depends on another group's files) | 93 |
-| adapt-small (conflict with at most 2 hunks and at most 60 changed lines) | 129 |
-| adapt-large (conflict with at most 8 hunks and at most 400 changed lines) | 190 |
-| architectural (unresolved symbols or a large conflict; QuantumMPV's design differs) | 194 |
+| new-file-copy (file does not exist in QuantumMPV; package-normalized copy) | 427 |
+| new-file-needs-other-group (new file that depends on another group's files) | 84 |
+| adapt-small (conflict with at most 2 hunks and at most 60 changed lines) | 132 |
+| adapt-large (conflict with at most 8 hunks and at most 400 changed lines) | 191 |
+| architectural (unresolved symbols or a large conflict; QuantumMPV's design differs) | 196 |
 | binary-review (binary (native library, archive); needs provenance review) | 5 |
 | decision (upstream deleted it or QuantumMPV removed it; no approved ledger decision yet) | 104 |
 | decided-keep (approved ledger decision: keep QuantumMPV's version) | 6 |
-| done | 227 |
+| done | 233 |
 | excluded | 276 |
-| qmpv-only | 424 |
+| qmpv-only | 427 |
 
 ## Consolidated sequence
 
@@ -44,10 +44,10 @@ The first plan proposed 10 new PRs. This one puts work into the 10 existing draf
 | WG-07-network-servers | #269 | - | 78 | 23362 | 2 | PR-07 owns SMB, LAN discovery and Xtream streaming |
 | WG-06-library-thumbnails | #267 | - | 143 | 36531 | 6 | PR-05 owns folder identity, metadata batching and file operations |
 | WG-14-security-updates | #264 | security | 24 | 6817 | 6 | PR-02 is the reference design for Secure Folder and the update flow; crash and debug-log files go to #275 |
-| WG-12-tv-remote | #272 + G2 (gated) | ipc-listener | 14 | 3438 | 0 | only the D-pad and settings focus part; pairing listener and documents provider stay gated |
+| WG-12-tv-remote | #272 + G2 (gated) | ipc-listener | 14 | 3406 | 0 | only the D-pad and settings focus part; pairing listener and documents provider stay gated |
 | WG-10-theme-ui-kit | #274 | - | 72 | 15349 | 1 | the audit assigns 10 of its 13 checkpoints (navigation, themes, shared components) to PR-13; it is imported by other groups, so #274 merges before them |
 | WG-09-settings-prefs | distributed | - | 97 | 32753 | - | preference keys travel with the feature that reads them |
-| WG-15-ai-misc | R3 | - | 52 | 9548 | - | utility hub imported by eight groups; lives in R3. #276 keeps S57-S62 (distribution, profile, AI check, SkipDB, Compose performance) |
+| WG-15-ai-misc | R3 | - | 46 | 8928 | - | utility hub imported by eight groups; lives in R3. #276 keeps S57-S62 (distribution, profile, AI check, SkipDB, Compose performance) |
 | WG-16-resources-i18n | R2 | - | 29 | 411 | - | - |
 
 | Group | Audit checkpoint owners | Host |
@@ -77,8 +77,12 @@ Host cross-check against the audit ledger: every host owns at least one checkpoi
 ### New PRs
 
 - **R1** (WG-01, WG-17, 13 pending files): mpvlib 1.1.11.1 and catalog entries. The native pin touches every build, so it stays alone and goes first. #265 and #271-#276 carry a v1.1.9 repin; they drop it on rebase.
-- **R2** (WG-16, 29 pending files): Strings for every locale from the keyed merge patch. Features reference R.string ids that only this PR adds (18+ pending files), so it lands before them. Lint: UnusedResources is a warning in this repo (no lint.xml escalation found), MissingTranslation is not, and the merge adds upstream's translated values. It also carries S58.2's Ukrainian resources, which the audit assigns to #276; #276 keeps the profile work.
-- **R3** (WG-15, 52 pending files): Shared utilities, DI and domain helpers imported by eight groups (14 files from lyrics, 11 from player core). Low risk; extracting them first removes most import cycles between the feature drafts.
+- **R2** (WG-16, 29 pending files): Strings for every locale from the keyed merge, plus upstream's stats, background and media-widget resources. Features reference R.string ids that only this PR adds (18+ pending files), so it lands before them. Launcher and splash art, icon-builder strings and donation strings stay out (D003). Lint needed two exceptions (ImpliedQuantity on one plural, UseAppTint for RemoteViews layouts); MissingTranslation is disabled in this repo. Left with their owners: player_layout.xml (#265, with its view ids), the roboto_flex font files (decision), ic_seerr_logo.xml and themes.xml (D011 and D010, proposed keep). It also carries S58.2's Ukrainian resources, which the audit assigns to #276; #276 keeps the profile work.
+- **R3** (WG-15, 46 pending files): Shared helpers other groups import: Anime4KManager and SortUtils fixes, FileSystemItem.isHidden, DeviceFormFactor (PiP support), SystemBarsCompat, AppUiScale, BackgroundPriority, DevicePerformance (initialised in App.onCreate, lazy detection), BitmapMemoryCache (trimmed from App.onTrimMemory), PermissionRecovery, GoogleFontsRepository and its DI entry. ui/tv/TvLayout.kt holds only isTelevision() and TvSafeArea, which ends the WG-10/WG-12 import cycle; #272 adds the rest of upstream's file. Left with their owners: VulkanCapabilities (it relaxes the Vulkan requirement for FongMi builds, a behavior change that goes with #265), Log.kt and PermissionUtils (#275: Timber and AppLogging), ZipArchiveMedia and the MotionInterpolation move (#265), RecentlyPlayedOps and its repository (#267, #271: artworkUrl column, hidden-folder scanner), the Jellyfin, Seerr, Navidrome, Network and Audiobookshelf repositories and models (#269), MediaFileRepository (#267), the AI clients (#276), MainActivity and App.kt, and the DI modules (each registers its own feature's classes). SafeClipboard stays as on master, which is ahead of upstream.
+
+### Drafts outside the group plan
+
+- **#268**: PR-06 (S10.1 chapter seeks keyed to the playback generation, S10.2 bookmark identity and CRUD, S27.1 equalizer persistence). It hosts no work group, so the group plan never placed it. Order: the audit makes PR-06 require PR-03, so #268 lands after #265 and before #270, #274, #275 and #276 (and so before #271). #265 therefore cannot call #268's classes. #268 rebases onto #265's port of PlayerViewModel and PlayerControls and replaces upstream's inline pending-chapter state with ChapterSeekPolicy; #271 ports upstream's bookmark UI against PlaybackBookmarkRepository, not the DAO. It merges cleanly into R3 and pairwise with #266, #271 and #276. Equalizer decision (D014, proposed): #268 keeps its 5-band model but renames its keys from audio_equalizer_* to audio_eq5_* before it merges, because upstream stores 7 float bands under audio_equalizer_bands (plus mode, AutoEQ and tone keys) and the same key with a different shape would silently reset on read. Nothing is migrated at that point: master has never stored these keys. When upstream's equalizer block is ported after #268, it keeps upstream's keys and retires the 5-band codec, with a one-time read of audio_eq5_bands, interpolation to 7 bands, a write to audio_equalizer_bands and deletion of the old key. Its other five checkpoints (S11.x, S26.x, S27.2) have no code in the draft and stay with #270 and #265.
 
 ### Gated (no PR until decided)
 
@@ -93,15 +97,18 @@ Host cross-check against the audit ledger: every host owns at least one checkpoi
 4. #264
 5. #265
 6. #266
-7. #269
-8. **one integration train**: #267, #270, #271, #272, #274 (they import each other, so no single-PR order compiles; land them on one integration branch or first move the shared symbols into the earliest PR)
-9. #273
-10. #275
-11. #276
+7. #268
+8. #269
+9. #274
+10. #267
+11. #270
+12. #271
+13. #272
+14. #273
+15. #275
+16. #276
 
-Constraints: new PRs first, in id order (every draft carries a v1.1.9 repin that conflicts with R1; strings and shared utilities are imported by most features); the owner of the shared commits before the PRs that repeat them; plus the audit's own prerequisite table and 8 hard import edges (3+ files; 1-2 file edges are soft and are fixed by moving the symbol), for example: #271 needs #274 (WG-03 imports WG-10, 8 files); #271 needs #270 (WG-03 imports WG-04, 5 files); #267 needs #265 (WG-06 imports WG-02, 4 files); #267 needs #274 (WG-06 imports WG-10, 4 files); #270 needs #265 (WG-04 imports WG-02, 3 files); #274 needs #272 (WG-10 imports WG-12, 3 files).
-
-Cycle breakers (move the imported symbols, then the train shrinks): WG-03 importing WG-04 (5 files) leaves a longest train of 4; WG-04 importing WG-10 (3 files) leaves a longest train of 4; WG-06 importing WG-10 (4 files) leaves a longest train of 4; WG-10 importing WG-12 (3 files) leaves a longest train of 1.
+Constraints: new PRs first, in id order (every draft carries a v1.1.9 repin that conflicts with R1; strings and shared utilities are imported by most features); the owner of the shared commits before the PRs that repeat them; plus the audit's own prerequisite table and 6 hard import edges (3+ files; 1-2 file edges are soft and are fixed by moving the symbol), for example: #271 needs #274 (WG-03 imports WG-10, 8 files); #271 needs #270 (WG-03 imports WG-04, 5 files); #267 needs #265 (WG-06 imports WG-02, 4 files); #267 needs #274 (WG-06 imports WG-10, 4 files); #270 needs #265 (WG-04 imports WG-02, 3 files); #270 needs #274 (WG-04 imports WG-10, 3 files).
 
 ## Existing draft PRs
 
@@ -118,7 +125,7 @@ Cycle breakers (move the imported symbols, then the train shrinks): WG-03 import
 | #272 | dirty | 13 | 8 | 5 | 23 | 27 | - | - | 5 | 2 | 14 |
 | #273 | dirty | 9 | 4 | 5 | 21 | 27 | - | - | 5 | 2 | 11 |
 | #274 | dirty | 7 | 2 | 5 | 20 | 27 | - | - | 5 | 2 | 11 |
-| #275 | dirty | 11 | 6 | 5 | 31 | 27 | - | - | 5 | 7 | 15 |
+| #275 | dirty | 11 | 6 | 5 | 31 | 27 | - | - | 5 | 6 | 15 |
 | #276 | dirty | 9 | 4 | 5 | 28 | 27 | - | - | 5 | 6 | 15 |
 
 These drafts are QuantumMPV-original designs, not ports; `closes` is 0 for every PR. `Farther` is expected when a PR adds QuantumMPV-only logic to a file upstream also changed. Files master changed after a PR forked are `stale-base` and not compared.
@@ -144,14 +151,14 @@ Master is at Room schema 28 (`MIGRATION_27_28`, `28.json`, from #263). #271 decl
 | WG-03 | WG-02 | 8 |
 | WG-03 | WG-10 | 8 |
 | WG-06 | WG-15 | 7 |
-| WG-03 | WG-15 | 6 |
 | WG-13 | WG-15 | 5 |
 | WG-03 | WG-04 | 5 |
+| WG-03 | WG-15 | 5 |
 | WG-11 | WG-15 | 5 |
 | WG-06 | WG-02 | 4 |
 | WG-06 | WG-10 | 4 |
-| WG-09 | WG-15 | 4 |
 | WG-04 | WG-02 | 3 |
+| WG-14 | WG-15 | 3 |
 
 ## Decisions
 
@@ -186,6 +193,7 @@ Ledger:
 | D011 | `^app/src/main/res/drawable/ic_seerr_logo\.xml$` | keep | proposed | app/src/main/java/com/quantummpv/app/ui/preferences/MediaServersPreferencesScreen.kt:478 |
 | D012 | `^app/src/main/res/(layout/media_player_pill_widget|drawable/media_widget_[a-z_]+|values/media_widget)\.xml$` | keep | proposed | app/src/main/res/values/media_widget.xml |
 | D013 | `^app/src/main/res/values[^/]*/stats\.xml$` | keep | proposed | app/src/main/res/values/stats.xml |
+| D014 | `^app/src/main/java/com/quantummpv/app/preferences/AudioPreferences\.kt$` | adapt | proposed | docs/upstream-sync/REMAINING_PLAN.md#drafts-outside-the-group-plan |
 
 ## Dependencies, native libraries, migrations
 

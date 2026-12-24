@@ -760,7 +760,7 @@ app/src/main/java/com/quantummpv/app/preferences/AdvancedPreferences.kt,WG-09-se
 app/src/main/java/com/quantummpv/app/preferences/AiPreferences.kt,WG-09-settings-prefs,changed-in-both,conflict,adapt-large,2,70,"v2.6.0,v3.0.0,v3.1.1",,,,
 app/src/main/java/com/quantummpv/app/preferences/AppearancePreferences.kt,WG-09-settings-prefs,changed-in-both,conflict,adapt-large,8,375,"v2.3.0,v2.4.0,v2.5.0,v2.6.0,v2.7.0,v2.7.1,v3.0.0,v3.0.1,v3.0.2,v3.1.1,v3.2.0,v3.4.0",,,,
 app/src/main/java/com/quantummpv/app/preferences/AudioPlaybackOptions.kt,WG-09-settings-prefs,quantummpv-only,qmpv-only,qmpv-only,0,0,,,,,
-app/src/main/java/com/quantummpv/app/preferences/AudioPreferences.kt,WG-09-settings-prefs,changed-in-both,conflict,adapt-large,3,165,"v2.3.0,v2.6.0,v2.7.0,v3.0.0,v3.0.2,v3.1.1,v3.2.0,v3.4.0",,D013:adapt:proposed,,
+app/src/main/java/com/quantummpv/app/preferences/AudioPreferences.kt,WG-09-settings-prefs,changed-in-both,conflict,adapt-large,3,165,"v2.3.0,v2.6.0,v2.7.0,v3.0.0,v3.0.2,v3.1.1,v3.2.0,v3.4.0",,D014:adapt:proposed,,
 app/src/main/java/com/quantummpv/app/preferences/BrowserPreferences.kt,WG-09-settings-prefs,changed-in-both,conflict,adapt-large,8,330,"v2.5.0,v2.6.0,v2.7.0,v3.0.0,v3.0.1,v3.0.2,v3.1.1,v3.2.0",,,,
 app/src/main/java/com/quantummpv/app/preferences/CustomFilterPreset.kt,WG-09-settings-prefs,added-in-both-differently,conflict,adapt-small,0,26,"v3.0.0,v3.2.0",,,,
 app/src/main/java/com/quantummpv/app/preferences/DecoderPreferences.kt,WG-09-settings-prefs,changed-in-both,conflict,adapt-small,1,32,"v3.0.0,v3.1.1,v3.2.0,v3.3.0",,,,
