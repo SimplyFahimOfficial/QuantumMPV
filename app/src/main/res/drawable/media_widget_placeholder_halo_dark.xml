@@ -3,12 +3,12 @@
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="oval">
     <gradient
-        android:centerColor="#4DFFFFFF"
-        android:endColor="#00FFFFFF"
+        android:centerColor="@color/media_widget_halo_dark_center"
+        android:endColor="@color/media_widget_halo_dark_end"
         android:gradientRadius="38dp"
-        android:startColor="#B3FFFFFF"
+        android:startColor="@color/media_widget_halo_dark_start"
         android:type="radial" />
     <stroke
         android:width="1dp"
-        android:color="#40FFFFFF" />
+        android:color="@color/media_widget_halo_dark_stroke" />
 </shape>

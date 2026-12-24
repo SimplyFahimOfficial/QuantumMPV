@@ -1,9 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Translated to Ukrainian (Українська) by @WATCHER-00 (https://github.com/WATCHER-00) -->
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <string name="player_switch_to_audio">Перейти до аудіоплеєра</string>
     <string name="player_switch_to_video">Перейти до відеоплеєра</string>
-  <string name="pref_liquid_glass_material">Матеріал скла</string>
   <string name="pref_liquid_glass_frost">Ефект матового скла</string>
   <string name="generic_increase">Збільшити</string>
   <string name="generic_decrease">Зменшити</string>
@@ -43,7 +41,6 @@
   <string name="pref_liquid_glass_in_hdr_warning_message">Liquid Glass перетворює HDR на SDR через TextureView і може витрачати більше батареї. Вимкніть для справжнього HDR.</string>
   <string name="pref_liquid_glass_in_hdr_warning_confirm">Усе одно ввімкнути</string>
   <string name="pref_appearance_system_font_title">Використовувати системний шрифт</string>
-  <string name="pref_appearance_system_font_summary">Використовувати системний шрифт Android у QuantumMPV замість Google Sans</string>
   <string name="pref_appearance_app_font_title">Шрифт додатка</string>
   <string name="pref_appearance_app_font_summary">Поточний: %1$s</string>
   <string name="pref_appearance_app_font_summary_search">Виберіть вбудований шрифт, системний шрифт Android або шрифт із Google Fonts</string>
@@ -65,11 +62,9 @@
   <string name="pref_appearance_ui_scale_restart_title">Потрібно перезапустити</string>
   <string name="pref_appearance_ui_scale_restart_message">Перезапустіть QuantumMPV, щоб застосувати новий масштаб інтерфейсу %1$d%%.</string>
   <string name="pref_appearance_ui_scale_restart_now">Перезапустити зараз</string>
-  <string name="pref_appearance_force_dark_player_buttons_background_title">Завжди темний фон кнопок плеєра</string>
   <string name="pref_appearance_force_dark_player_buttons_background_summary">Зберігати темний фон кнопок керування плеєром у світлій, темній та автоматичній темах</string>
   <string name="pref_appearance_category_file_browser">Файловий менеджер</string>
   <string name="pref_appearance_category_thumbnails">Мініатюри</string>
-  <string name="pref_appearance_category_navigation">Навігація</string>
   <string name="pref_appearance_show_unplayed_old_video_label_title">Позначка для нових непереглянутих відео</string>
   <string name="pref_appearance_show_unplayed_old_video_label_summary">Показувати позначку «Нове» на відео, доданих за вказану кількість днів, які ще не відтворювалися</string>
   <string name="pref_appearance_unplayed_old_video_days_title">Поріг днів для позначки нових відео</string>
@@ -77,9 +72,7 @@
   <string name="pref_appearance_show_video_thumbnails_title">Показувати мініатюри відео</string>
   <string name="pref_appearance_show_video_thumbnails_summary">Відображати створені мініатюри у списках відео та папках</string>
   <string name="pref_appearance_thumbnail_generation_title">Стратегія створення мініатюр</string>
-  <string name="pref_appearance_thumbnail_generation_summary">Виберіть вбудовану обкладинку або кадр відео.</string>
   <string name="pref_appearance_thumbnail_generation_change_title">Змінити стратегію створення мініатюр?</string>
-  <string name="pref_appearance_thumbnail_generation_change_summary">Очистити кеш мініатюр і створювати їх знову під час перегляду?</string>
   <string name="pref_appearance_thumbnail_position_title">Позиція кадру мініатюри</string>
   <string name="pref_appearance_thumbnail_position_summary">Захоплювати кадр на позначці %1$d%% тривалості відео</string>
   <string name="pref_appearance_show_network_thumbnails_title">Мініатюри для мережевих потоків (експериментально)</string>
@@ -102,7 +95,6 @@
   <string name="player_video_quality">Якість відео</string>
   <string name="player_video_quality_button">Якість відео</string>
   <string name="toast_playback_load_failed">Не вдалося завантажити це посилання</string>
-    <string name="toast_press_back_again_to_exit">Натисніть «Назад» ще раз, щоб вийти</string>
   <string name="video_label_new">НОВЕ</string>
   <string name="video_label_watched">Переглянуто</string>
   <string name="video_action_mark_watched">Позначити як переглянуте</string>
@@ -169,7 +161,6 @@
   <string name="pref_pip_on_back_summary">Кнопка «Назад» згортає відео в плаваюче вікно, а не закриває його. Вимк.: «картинку в картинці» вмикає лише перехід на головний екран, а «Назад» закриває плеєр.</string>
   <string name="pref_player_keep_screen_on_when_paused_title">Не вимикати екран на паузі</string>
   <string name="pref_player_external_display_projection_title">Проєкція на зовнішній екран</string>
-  <string name="pref_player_external_display_projection_summary">Відтворювати на HDMI, USB-C чи бездротовому екрані з вимкненим екраном телефона.</string>
   <string name="pref_player_keep_screen_on_when_paused_summary">Екран залишається увімкненим, коли відео на паузі</string>
   <string name="pref_player_keep_screen_on_when_paused_summary_disabled">Екран може вимикатися, коли відео на паузі</string>
   <string name="pref_player_autoplay_after_screen_unlock_title">Автовідтворення після розблокування екрана</string>
@@ -179,7 +170,6 @@
   <string name="pref_player_show_buffered_range_summary">Відображати завантажений буфер перед поточною позицією на смузі перемотування.</string>
   <string name="pref_player_show_chapter_indicators_title">Показувати позначки розділів на смузі перемотування</string>
   <string name="pref_player_show_chapter_indicators_summary">Візуально розділяти розділи вздовж смуги перемотування.</string>
-  <string name="pref_double_tap_seek_area_width_title">Ширина області жестів дотиком</string>
   <string name="pref_export_settings_title">Експорт налаштувань</string>
   <string name="pref_export_settings_summary">Експортувати налаштування у файл XML</string>
   <string name="pref_import_settings_title">Імпорт налаштувань</string>
@@ -237,8 +227,6 @@
     <string name="player_passthrough_failed">Наскрізний вивід тут не підтримується, використовується декодування</string>
     <string name="player_renderer_switch_failed">Зміна рендерера застосується після повторного відкриття плеєра</string>
   <string name="pref_resume_indicator_overlay_title">Індикатор відновлення відтворення</string>
-  <string name="pref_resume_indicator_overlay_summary">Показувати підказки продовження. У режимі запиту підтвердження відображається завжди.</string>
-  <string name="pref_player_double_tap_seek_duration">Тривалість перемотування дотиком</string>
   <string name="pref_player_custom_skip_duration_title">Власна тривалість пропуску</string>
   <string name="pref_player_custom_skip_duration_summary">Тривалість пропуску вперед для окремої кнопки</string>
   <string name="pref_player_seeking_title">Перемотування</string>
@@ -260,8 +248,6 @@
   <string name="pref_player_controls_show_loading_circle">Показувати анімацію завантаження</string>
   <string name="pref_player_display_show_status_bar">Показувати системний рядок стану разом з елементами керування</string>
   <string name="pref_gesture">Жести</string>
-  <string name="pref_gesture_summary">Одинарний/подвійний дотик, керування мультимедіа</string>
-  <string name="pref_gesture_double_tap_title">Жести дотиком</string>
   <string name="pref_gesture_double_tap_none">Немає</string>
   <string name="pref_gesture_double_tap_seek">Перемотування</string>
   <string name="pref_gesture_double_tap_play">Відтворення/Пауза</string>
@@ -272,28 +258,15 @@
   <string name="pref_gesture_single_tap_center_title">Одинарний дотик (по центру)</string>
   <string name="pref_gesture_double_tap_right_title">Подвійний дотик (праворуч)</string>
   <string name="pref_gesture_single_tap_right_title">Одинарний дотик (праворуч)</string>
-  <string name="pref_gesture_use_single_tap_for_left_title">Один дотик ліворуч</string>
-  <string name="pref_gesture_use_single_tap_for_center_title">Один дотик по центру</string>
-  <string name="pref_gesture_use_single_tap_for_right_title">Один дотик праворуч</string>
-  <string name="pref_gesture_use_single_tap_for_left_summary">Торкніться один раз замість двох, щоб виконати дію ліворуч.</string>
-  <string name="pref_gesture_use_single_tap_for_center_summary" formatted="false">Один дотик у центральній зоні (30% ширини й висоти). Решта приховує або показує керування.</string>
-  <string name="pref_gesture_use_single_tap_for_right_summary">Торкніться один раз замість двох, щоб виконати дію праворуч.</string>
-  <string name="pref_gesture_center_vertical_subtitle_position_title">Переміщення субтитрів перетягуванням</string>
-  <string name="pref_gesture_center_vertical_subtitle_position_summary">Утримуйте субтитри для переміщення або центр для основної доріжки. Змінюйте розмір щипком, якщо ввімкнено.</string>
-  <string name="pref_gesture_double_tap_custom_info">Клавіші input.conf:\nЛіворуч: MBTN_LEFT_DBL\nЦентр: MBTN_MID_DBL\nПраворуч: MBTN_RIGHT_DBL</string>
   <string name="pref_gesture_media_title">Керування мультимедіа</string>
   <string name="pref_gesture_media_previous">Попередній</string>
   <string name="pref_gesture_media_play">Відтворення/Пауза</string>
   <string name="pref_gesture_media_next">Наступний</string>
-  <string name="pref_gesture_media_custom_info">Клавіші input.conf:\nПопереднє: PREV\nВідтворення/пауза: PLAYPAUSE\nНаступне: NEXT</string>
   <string name="pref_gesture_tap_thumbnail_to_select_title">Дотик до мініатюри для вибору</string>
-  <string name="pref_gesture_tap_thumbnail_to_select_summary">Дотик до мініатюри вибирає, а не відтворює.</string>
   <string name="pref_decoder">Декодер</string>
   <string name="pref_decoder_summary">Апаратне декодування, формат пікселів, дебандинг</string>
   <string name="pref_decoder_profile_title">Профіль MPV</string>
   <string name="pref_decoder_try_hw_dec_title">Спробувати апаратне декодування</string>
-    <string name="pref_decoder_mediacodec_embed_title">Використовувати MediaCodec embed</string>
-    <string name="pref_decoder_mediacodec_embed_summary">Декодер виводить зображення безпосередньо на екран.</string>
     <string name="pref_decoder_mediacodec_embed_no_subtitles">У цій збірці немає субтитрів і OSD</string>
     <string name="pref_decoder_mediacodec_embed_forced_on">Завжди ввімкнено з MediaCodec embed</string>
     <string name="pref_decoder_mediacodec_embed_blocks">Вимкнено, поки ввімкнено MediaCodec embed</string>
@@ -305,16 +278,12 @@
   <string name="pref_decoder_gpu_next_enable_anyway">Все одно увімкнути</string>
   <string name="pref_decoder_debanding_title">Дебандинг</string>
   <string name="pref_decoder_vulkan_summary">Увімкнути рендеринг через Vulkan на підтримуваних пристроях (може покращити продуктивність)</string>
-  <string name="pref_decoder_vulkan_not_supported">Не підтримується (потрібен Android %1$d+ з підтримкою Vulkan %2$s)</string>
   <string name="pref_decoder_vulkan_excluded_supported_device">Лише OpenGL; встановіть стандартну збірку для підтримки Vulkan.</string>
   <string name="pref_decoder_vulkan_excluded_unsupported_device">Лише OpenGL; цей пристрій не підтримує Vulkan 1.3.</string>
   <string name="renderer_build_notice_title">Збірка без підтримки Vulkan</string>
   <string name="renderer_build_notice_supported_device">Використовується OpenGL; встановіть стандартну збірку для підтримки Vulkan.</string>
   <string name="renderer_build_notice_unsupported_device">Використовується OpenGL; цей пристрій не підтримує Vulkan 1.3.</string>
   <string name="pref_decoder_yuv420p_title">Використовувати формат пікселів YUV420P</string>
-  <string name="pref_decoder_yuv420p_summary">Може усунути чорний екран або прискорити обробку ціною якості.</string>
-    <string name="pref_decoder_dolby_vision_direct_title">Наскрізний вивід Dolby Vision</string>
-    <string name="pref_decoder_dolby_vision_direct_summary">Телефон сам декодує Dolby Vision</string>
     <string name="pref_decoder_dolby_vision_direct_needs_surface">Недоступно, поки Liquid Glass малює відео</string>
     <string name="pref_decoder_dovi_p7_title">Dolby Vision Profile 7</string>
     <string name="pref_decoder_dovi_p7_auto">Автоматично</string>
@@ -343,7 +312,6 @@
   <string name="pref_subtitles_font_no_custom">Власні шрифти не завантажено</string>
   <string name="pref_subtitles_font_copy_failed">Не вдалося завантажити шрифти: %1$s</string>
   <string name="pref_subtitles_autoload_title">Автоматично завантажувати субтитри</string>
-  <string name="pref_subtitles_autoload_summary">Автоматично завантажувати зовнішні субтитри з такою ж назвою.</string>
   <string name="pref_subtitles_search_online">Онлайн-пошук субтитрів…</string>
   <string name="pref_subtitles_search_languages">Мови субтитрів</string>
   <string name="all_languages">Усі (вибіркове фільтрування)</string>
@@ -357,7 +325,6 @@
     <string name="pref_audio_dual_pane_for_tablet_title">Двопанельний музичний плеєр на планшетах</string>
     <string name="pref_audio_dual_pane_for_tablet_summary">Показувати чергу та тексти пісень на бічній панелі поруч із музичним плеєром.</string>
   <string name="pref_audio_pitch_correction_title">Увімкнути коригування тону аудіо</string>
-  <string name="pref_audio_pitch_correction_summary">Зберігати висоту тону при зміні швидкості.</string>
   <string name="pref_audio_volume_normalization_title">Нормалізація гучності</string>
   <string name="pref_audio_volume_normalization_summary">Автоматично вирівнювати рівень гучності для підтримання стабільного звучання</string>
   <string name="pref_audio_drc_title">Стиснення динамічного діапазону (DRC)</string>
@@ -371,7 +338,6 @@
   <string name="pref_audio_visualizer_style_particle">Частинки</string>
   <string name="pref_audio_visualizer_galaxy_credit">Натхненно проєктом Зайна Рази на CodePen</string>
   <string name="pref_audio_ambient_mode_title">Атмосферний режим</string>
-  <string name="pref_audio_ambient_mode_summary">Фон у кольорах обкладинки. Прихований під час роботи візуалізатора.</string>
   <string name="pref_audio_wavy_seekbar_title">Хвиляста смуга перемотування</string>
   <string name="pref_audio_wavy_seekbar_summary">Відображати багатошарову плавну хвилясту анімацію над смугою перемотування</string>
   <string name="pref_audio_volume_slider_title">Повзунок гучності</string>
@@ -382,7 +348,6 @@
   <string name="pref_audio_channels_mono">Моно</string>
   <string name="pref_audio_channels_stereo">Стерео</string>
   <string name="pref_audio_channels_stereo_reversed">Інвертоване стерео</string>
-  <string name="pref_audio_preferred_language">Коди мов через кому, наприклад en,eng,ja. Пріоритет зліва направо.</string>
   <string name="pref_audio_volume_boost_cap">Максимальне підсилення гучності</string>
     <string name="pref_audio_output_title">Аудіовихід</string>
     <string name="audio_output_current_device">Поточний медіавихід</string>
@@ -432,7 +397,6 @@
   <string name="pref_mpv_conf_override_video_geometry">Геометрія відео</string>
   <string name="pref_mpv_conf_override_video_geometry_summary">Перевизначає масштаб відео, панорамування та співвідношення сторін.</string>
   <string name="pref_mpv_conf_override_audio_output">Аудіовиведення</string>
-  <string name="pref_mpv_conf_override_audio_output_summary">Перевизначає затримку аудіо та налаштування підсилення гучності.</string>
   <string name="pref_mpv_conf_override_audio_filters">Аудіофільтри</string>
   <string name="pref_mpv_conf_override_audio_filters_summary">Перевизначає еквалайзер, DRC та фільтри каналів.</string>
   <string name="pref_mpv_conf_override_subtitle_loading">Завантаження субтитрів</string>
@@ -446,9 +410,7 @@
   <string name="pref_mpv_conf_override_ytdlp">Інтеграція yt-dlp</string>
   <string name="pref_mpv_conf_override_ytdlp_summary">Перевизначає параметри відтворення через yt-dlp, якими керує додаток.</string>
   <string name="pref_mpv_conf_override_osd">Безпечна зона OSD</string>
-  <string name="pref_mpv_conf_override_osd_summary">Перевизначає шрифт OSD, відступи та безпечні зони.</string>
   <string name="mpv_config_owned_title">Керується через mpv.conf</string>
-  <string name="mpv_config_owned_message">Керується mpv.conf. Змініть призначення параметра в додаткових налаштуваннях.</string>
   <string name="pref_advanced_dump_logs_title">Зберегти журнал подій</string>
   <string name="pref_advanced_dump_logs_summary">Зберігає та копіює логи для надання розробникам</string>
   <string name="pref_advanced_verbose_logging_title">Детальне ведення журналу</string>
@@ -466,7 +428,6 @@
   <string name="pref_anime4k_title">Масштабування Anime4K</string>
   <string name="pref_anime4k_summary">Увімкнути фільтр масштабування Anime4K</string>
   <string name="pref_anime4k_incompatibility">Несумісність Anime4K</string>
-  <string name="pref_anime4k_gpu_next_error">Anime4K потрібен legacy GPU або GPU Next із Vulkan. OpenGL використовує legacy GPU.</string>
   <string name="anime4k_mode_title">Пресети Anime4K</string>
   <string name="pref_anime4k_quality_title">Якість Anime4K</string>
   <string name="anime4k_mode_off">Вимкнено</string>
@@ -481,7 +442,6 @@
   <string name="anime4k_quality_balanced">Збалансована</string>
   <string name="anime4k_quality_high">Висока</string>
   <string name="pref_anime4k_in_4k_title">Увімкнути для 4K відео</string>
-  <string name="pref_anime4k_in_4k_summary">Увімкнути для 4K/8K. Може збільшити навантаження на GPU й нагрів.</string>
   <string name="pref_anime4k_darken_title">Затемнення ліній Anime4K</string>
   <string name="pref_anime4k_darken_summary">Додає затемнення контурів після основного масштабування.</string>
   <string name="pref_anime4k_thin_title">Витончення ліній Anime4K</string>
@@ -524,7 +484,6 @@
   <string name="player_sheets_sub_override_ass_subtitle">Примусово перевизначати форматування субтитрів ASS/SSA</string>
   <string name="cover_art_size">Розмір обкладинки</string>
   <string name="player_sheets_sub_force_rtl">Примусовий напрямок RTL</string>
-  <string name="player_sheets_sub_force_rtl_summary">Використовувати розмітку справа наліво для арабської мови, івриту та інших RTL-субтитрів</string>
   <string name="player_sheets_sub_scale_by_window">Масштабувати за вікном</string>
   <string name="player_sheets_sub_scale_by_window_summary">Масштабувати розмір субтитрів разом із вікном; утримувати субтитри в безпечних межах відео</string>
   <string name="player_sheets_sub_blend_with_video">Поєднувати субтитри з відео</string>
@@ -570,13 +529,9 @@
   <string name="player_sheets_filters_hue">Відтінок</string>
   <string name="player_sheets_filters_sharpness">Чіткість</string>
   <string name="player_sheets_filters_warning">Деякі фільтри можуть не працювати на поточному відеодрайвері</string>
-    <string name="player_speed_decrease">Зменшити швидкість відтворення</string>
-    <string name="player_speed_increase">Збільшити швидкість відтворення</string>
-    <string name="music_play_all">Відтворити все</string>
   <string name="player_sheets_decoder_formatted" formatted="false">%s (%s)</string>
   <string name="numeric_chooser_value_too_big">Значення занадто велике</string>
   <string name="numeric_chooser_value_too_small">Значення занадто мале</string>
-  <string name="numeric_chooser_invalid_value">Введіть коректне число</string>
   <string name="player_sheets_more_title">Більше</string>
   <string name="player_sheets_stats_page_title">Сторінка статистики за замовчуванням</string>
   <string name="player_sheets_stats_page_chip">Сторінка %d</string>
@@ -585,7 +540,6 @@
   <string name="player_aspect_stretch">Розтягнути</string>
     <string name="player_aspect_display_mode">Режим відображення</string>
   <string name="crash_screen_title">Неочікувана помилка</string>
-  <string name="crash_screen_subtitle">Несподівана помилка в %s. Додайте журнали до звернення на GitHub.</string>
   <string name="crash_screen_logs_title">Журнал збою:</string>
   <string name="crash_screen_share">Поділитися журналом збою</string>
   <string name="crash_screen_restart">Перезапустити додаток</string>
@@ -611,7 +565,6 @@
   <string name="swap_the_volume_and_brightness_slider">Поміняти місцями повзунки гучності та яскравості</string>
   <string name="pref_player_display_reduce_player_animation">Зменшити анімацію плеєра</string>
   <string name="pref_player_display_hide_player_control_time">Час приховування елементів керування</string>
-  <string name="show_splash_ovals_on_double_tap_to_seek">Показувати хвилі під час перемотування дотиком</string>
   <string name="show_time_on_double_tap_to_seek">Показувати час перемотування</string>
   <string name="player_sheets_frame_navigation_title">Покадрова навігація</string>
   <string name="player_sheets_frame_navigation_include_subtitles">Включати субтитри у знімок кадру</string>
@@ -623,7 +576,6 @@
     <item quantity="other">%1$d секунд</item>
   </plurals>
   <string name="pref_video_background_playback_title">Фонове відтворення відеоплеєра</string>
-  <string name="pref_video_background_playback_summary">Відео продовжує відтворюватися, коли ви переходите на головний екран, перемикаєтеся на інший застосунок або вимикаєте екран. Щоб зробити це один раз, утримуйте кнопку фонового відтворення в плеєрі.</string>
   <string name="pref_video_background_on_back_title">«Назад» не зупиняє відео</string>
   <string name="pref_video_background_on_back_summary">Кнопка «Назад» повертає до списку, а відео продовжує відтворюватися у фоні з керуванням у сповіщенні. Вимк.: «Назад» закриває відео.</string>
   <string name="toast_background_playback_on">Фонове відтворення увімкнено</string>
@@ -642,7 +594,6 @@
   <string name="got_it">Зрозуміло</string>
   <string name="general">Загальні</string>
   <string name="not_set_video_default">Не встановлено (використовуватиметься типове для відео)</string>
-  <string name="enter_subtitle_title_preferences">Ключові слова або коди мов через кому, пріоритет зліва направо.</string>
   <string name="subtitle_title_preferences_placeholder">Full,Dialogue,ukr,uk,eng,en</string>
   <string name="fonts_loaded">Завантажено шрифтів: %1$d</string>
   <string name="reload_fonts">Перезавантажити шрифти</string>
@@ -725,8 +676,6 @@
   <string name="playlist_local_access_failed">Не вдалося отримати доступ до цього розташування: %1$s</string>
   <string name="playlist_refresh_success">Список відтворення успішно оновлено</string>
   <string name="playlist_m3u_badge">M3U</string>
-  <string name="playlist_favorite_songs">Улюблені пісні</string>
-  <string name="playlist_favorite_videos">Улюблені відео</string>
   <string name="playlist_online_badge">Онлайн</string>
   <string name="playlist_xtream_badge">Xtream</string>
   <string name="playlist_xtream_add_action">Додати Xtream Codes</string>
@@ -739,7 +688,6 @@
   <string name="playlist_xtream_password">Пароль</string>
   <string name="playlist_xtream_show_password">Показати пароль</string>
   <string name="playlist_xtream_hide_password">Сховати пароль</string>
-  <string name="playlist_xtream_url_error">Введіть повну URL-адресу сервера з http:// або https:// без облікових даних, параметрів запиту чи фрагмента.</string>
   <string name="playlist_xtream_connect">Під\'єднатися та імпортувати</string>
   <string name="playlist_xtream_import_success">Список відтворення Xtream збережено у Списках відтворення</string>
   <string name="playlist_xtream_import_error">Не вдалося додати список відтворення Xtream: %1$s</string>
@@ -774,11 +722,9 @@
   <string name="pref_section_general">Загальні</string>
   <string name="pref_playlist_mode_title">Увімкнути навігацію наступний/попередній</string>
   <string name="pref_playlist_mode_summary">Показувати кнопки «Наступний»/«Попередній» для всіх відео в папці</string>
-  <string name="pref_playlist_mode_summary_disabled">Приховувати кнопки наступного/попереднього файлу; автовідтворення налаштовується окремо</string>
   <string name="pref_online_skip_markers_title">Використовувати онлайн-маркери пропуску</string>
   <string name="pref_online_skip_markers_summary">Отримувати маркери вступу, переказу, завершення, титрів і анонсу від вибраного провайдера</string>
   <string name="pref_marker_provider_title">Онлайн-провайдер маркерів</string>
-  <string name="pref_marker_provider_summary">Виберіть IntroDB, TIDB, AniSkip, Anime Skip або SkipDB. «Гібридний» використовує перший дійсний результат.</string>
   <string name="pref_chapter_detect_title">Визначати вступ/кінцівку за назвами розділів</string>
   <string name="pref_chapter_detect_summary">Аналізувати варіанти назв розділів на кшталт opening/ending/credits і створювати маркери пропуску</string>
   <string name="pref_auto_skip_intro_title">Автопропуск вступу</string>
@@ -835,7 +781,6 @@
   <string name="pref_section_subtitle_fonts">Шрифти</string>
   <string name="pref_section_subtitle_search">Пошук субтитрів</string>
   <string name="pref_wyzie_api_key_title">Ключ API Wyzie</string>
-  <string name="pref_wyzie_api_key_dialog_text">Вставте ваш ключ з sub.wyzie.io/redeem</string>
   <string name="pref_wyzie_api_key_placeholder">wyzie-…</string>
   <string name="pref_subtitles_all_keyless_sources">Усі джерела без ключа API</string>
   <string name="pref_subtitles_source_api_key_required">Потрібен ключ API</string>
@@ -869,7 +814,6 @@
   <string name="ui_recent_streams">Нещодавні посилання потоків</string>
   <string name="ui_play_now">Відтворити</string>
   <string name="ui_no_saved_media_title">Немає збережених посилань</string>
-  <string name="ui_no_saved_media_description">Додайте URL потоку, magnet-посилання або нещодавнє посилання.</string>
   <string name="pref_export_complete_title">Експорт завершено</string>
   <string name="pref_export_complete_text">Успішно експортовано %1$d елементів!</string>
   <string name="pref_import_complete_title">Імпорт завершено</string>
@@ -891,7 +835,6 @@
   <string name="player_opening_stream">Відкриття потоку…</string>
   <string name="player_buffering_percent">Буферизація %1$d %%</string>
   <string name="player_buffering_seconds">Буферизація · готово %1$s с</string>
-  <string name="torrent_picker_choose_title">Виберіть, що відтворити</string>
     <string name="torrent_picker_download_unavailable">Цей торент-файл неможливо завантажити.</string>
     <string name="torrent_picker_download_progress">Завантаження: %1$d%%</string>
   <plurals name="torrent_picker_playable_count">
@@ -916,7 +859,6 @@
   <string name="pref_config_cache_cleared_toast">Кеш налаштувань очищено</string>
   <string name="pref_thumbnail_cache_confirm_title">Очистити кеш ескізів?</string>
   <string name="pref_thumbnail_cache_confirm_subtitle">Це видалить збережені мініатюри зі сховища та оперативної пам\'яті.</string>
-  <string name="pref_section_logging">Журнали, діагностика та конфіденційність</string>
   <string name="pref_export_failed_toast">Помилка експорту: %1$s</string>
   <string name="pref_ai_features_section">Функції ШІ</string>
   <string name="pref_ai_enabled_title">Увімкнути функції ШІ</string>
@@ -961,7 +903,6 @@
   <string name="pref_custom_prompt_section">Власна інструкція (Prompt)</string>
   <string name="pref_override_instructions_title">Перевизначити типові інструкції</string>
   <string name="pref_custom_prompts_header">Власні інструкції (Prompts)</string>
-  <string name="pref_custom_prompts_description">Порожні поля використовують вбудовані інструкції або збережений спільний промпт.</string>
   <string name="pref_custom_rename_prompt_label">Власний промпт перейменування</string>
   <string name="pref_custom_translation_prompt_label">Власний промпт перекладу субтитрів</string>
   <string name="pref_custom_format_prompt_label">Власний промпт форматування субтитрів</string>
@@ -1056,14 +997,11 @@
   <string name="hdr_mode_off">Вимкнено</string>
   <string name="hdr_mode_off_description">Звичайний вивід SDR</string>
   <string name="hdr_mode_linear_passthrough">Лінійний прямий вивід (hdr-toys)</string>
-  <string name="hdr_mode_linear_passthrough_short">Лінійний прямий вивід</string>
-  <string name="hdr_mode_linear_passthrough_description">Виводить HDR на цей екран. Спершу Astra з hdr-toys підлаштовує кожне відео під пікову яскравість екрана. Потрібен gpu-next з Vulkan.</string>
   <string name="hdr_mode_bt2100_pq_description">PQ у стилі HDR10 з тональним відображенням Astra та колірним охопленням Bottosson</string>
   <string name="hdr_mode_bt2100_hlg_description">HLG HDR через ланцюжок шейдерів hdr-toys Astra та Bottosson</string>
   <string name="hdr_mode_bt2020_description">Перетворення BT.2020 / BT.1886 з використанням охоплення hdr-toys</string>
   <string name="hdr_mode_linear">Лінійний HDR</string>
   <string name="hdr_mode_linear_short">Лінійний</string>
-  <string name="hdr_mode_linear_description">Нативний лінійний HDR. Зворотне тональне відображення лишається увімкненим, а тональне відображення зафіксовано на Clip.</string>
   <string name="pref_section_support">Підтримка</string>
   <string name="pref_section_updates">Оновлення</string>
   <string name="pref_section_system">Система</string>
@@ -1139,7 +1077,6 @@
   <string name="pref_screenshots_section">Знімки екрана</string>
   <string name="lua_no_mpv_folder">Папку MPV не вибрано</string>
   <string name="lua_no_scripts_found">Скриптів не знайдено</string>
-  <string name="ambient_youtube_auto_hint">Автоматично підсвічує поля розмитою проєкцією відео.</string>
   <string name="lua_delete_script_title">Видалити скрипт?</string>
   <string name="lua_delete_script_message">Ви дійсно бажаєте видалити «%1$s»? Цю дію неможливо буде скасувати.</string>
   <string name="search_category_advanced">Розширені</string>
@@ -1179,10 +1116,8 @@
   <string name="player_horizontal_flip_off">Горизонтальне віддзеркалення: ВИМК</string>
   <string name="player_vertical_flip_on">Вертикальне віддзеркалення: УВІМК</string>
   <string name="player_vertical_flip_off">Вертикальне віддзеркалення: ВИМК</string>
-  <string name="player_hwplus_unsupported">%1$s не підтримується в режимі HW+. Перейдіть на декодування HW або SW, щоб скористатися цією функцією.</string>
   <string name="player_hwplus_use_hw">Увімкнути HW</string>
   <string name="player_hwplus_cpu_deband">Дебандинг на CPU</string>
-    <string name="player_mediacodec_embed_unsupported">%1$s недоступно з MediaCodec embed</string>
   <string name="btn_label_back">Стрілка «Назад»</string>
   <string name="btn_label_title">Назва відео</string>
   <string name="btn_label_bookmarks">Розділи / Закладки</string>
@@ -1298,7 +1233,6 @@
   <string name="storage_permission_needed_desc">Надайте доступ до сховища, щоб переглядати та відтворювати ваші медіафайли.</string>
   <string name="storage_permission_grant">Надати доступ</string>
   <string name="pref_player_web_stream_links_title">Відкривати посилання стрімінгових сайтів</string>
-  <string name="pref_player_web_stream_links_summary">Відкривати посилання підтримуваних сайтів у QuantumMPV. Прямі медіапосилання працюють і без цієї опції.</string>
   <string name="player_unknown_video">Невідоме відео</string>
   <string name="media_widget_name">Відтворення QuantumMPV</string>
   <string name="media_widget_description">Керування відтворенням аудіо та відео</string>
@@ -1337,7 +1271,6 @@
   <string name="ui_unpin_videos">Відкріпити відео</string>
   <string name="ui_pinned_video">Закріплене відео</string>
   <string name="ui_folder">Папка</string>
-  <string name="ui_hidden_folder">Прихована папка (.nomedia)</string>
   <string name="ui_connect_automatically_on_app_launch">Під\'єднуватися автоматично під час запуску додатка</string>
   <string name="ui_connecting">Під\'єднання…</string>
   <string name="ui_browse">Огляд</string>
@@ -1410,7 +1343,6 @@
     <string name="ui_space_needed">Потрібно %1$s</string>
     <string name="ui_space_free">Вільно %1$s</string>
     <string name="ui_not_enough_space_here">Тут недостатньо вільного місця</string>
-    <string name="file_op_not_enough_space">Недостатньо місця: потрібно %1$s, вільно лише %2$s</string>
   <string name="ui_no_subfolders">Немає підпапок</string>
   <string name="ui_select">Вибрати</string>
   <string name="ui_create_new_folder">Створити нову папку</string>
@@ -1580,11 +1512,6 @@
   <string name="ui_mpvrx_needs_access_to_your_video_files_to_provide_its_core_funct">QuantumMPV потребує доступу до ваших відеофайлів для виконання своїх основних функцій медіаплеєра.</string>
   <string name="ui_the_permission_is_used_exclusively_for">Цей дозвіл використовується виключно для:</string>
   <string name="ui_discovering_and_displaying_your_video_files_n_playing_media_cont">• Пошуку та відображення ваших відеофайлів\n• Відтворення медіавмісту\n• Завантаження файлів субтитрів</string>
-  <string name="ui_mpvrx_has_always_required_storage_access_permission_as_it_s_esse">Доступ до сховища дає змогу знаходити медіа й субтитри, зокрема неіндексовані формати.</string>
-  <string name="ui_however_due_to_a_change_in_security_policy_apps_built_for_androi">Android 11 і новіші потребують додаткового дозволу для повного доступу до сховища.</string>
-  <string name="ui_please_know_that_this_permission_is_only_used_for_the_auto_disco">Лише для пошуку медіа й субтитрів, не приватних даних програм.</string>
-  <string name="ui_mpvrx_is_an_open_source_project_you_can_review_the_source_code_a">Перевірте використання дозволів у відкритому коді:</string>
-  <string name="ui_be_rest_assured_your_privacy_is_our_utmost_priority_and_we_neith">Файли лишаються на пристрої. Ми не завантажуємо їх на наші сервери.</string>
   <string name="ui_app_permissions">Дозволи додатка</string>
   <string name="ui_permissions_setup_subtitle">Налаштуйте дозволи для забезпечення основних функцій та відтворення медіа.</string>
   <string name="ui_file_permission_title">Доступ до файлів і сховища</string>
@@ -1592,9 +1519,7 @@
   <string name="ui_file_permission_desc_playstore">Необхідно для доступу та відтворення медіафайлів, збережених на пристрої.</string>
   <string name="ui_file_permission_desc_all_files">Необхідно для пошуку медіафайлів і субтитрів на вашому пристрої.</string>
   <string name="ui_notification_permission_title">Сповіщення</string>
-  <string name="ui_notification_permission_desc">Необов’язково. Використовується для прогресу завантажень і сповіщень про оновлення. Керування відтворенням працює і без нього.</string>
   <string name="ui_audio_record_permission_title">Запис аудіо</string>
-  <string name="ui_audio_record_permission_desc">Необов’язково. Надає візуалізатору доступ до поточних рівнів звуку.</string>
   <string name="ui_permission_granted">Надано</string>
   <string name="ui_next">Далі</string>
   <string name="ui_grant_permission_hint">Натисніть для надання дозволу</string>
@@ -1605,7 +1530,6 @@
   <string name="ui_no_results_found">Результатів не знайдено</string>
   <string name="ui_no_android">Немає Android</string>
   <string name="ui_script_runtime">Середовище виконання скриптів</string>
-  <string name="ui_newly_enabled_scripts_can_load_during_playback_scripts_you_turn">Увімкнені скрипти завантажуються одразу. Для повної зупинки вимкнених відкрийте відео знову.</string>
   <string name="ui_media">Медіа</string>
   <string name="ui_saved_media">Збережені посилання</string>
   <string name="ui_media_info">Відомості про медіа</string>
@@ -1633,16 +1557,11 @@
   <string name="ui_enable_ass_override">Увімкнути перевизначення ASS</string>
   <string name="ui_filter_presets">Пресети фільтрів</string>
   <string name="ui_yt_dlp_manager">Менеджер yt-dlp</string>
-  <string name="ytdlp_auth_required_title">Потрібна перевірка YouTube</string>
-  <string name="ytdlp_auth_required_message">YouTube вимагає перевірку. Імпортуйте свіжий Netscape cookies.txt із робочого браузера для однієї повторної спроби.</string>
   <string name="ytdlp_cookies_title">Файли cookie YouTube</string>
-  <string name="ytdlp_cookies_summary">YouTube-cookie зберігаються приватно, без резервного копіювання. Видаліть, коли більше не потрібні.</string>
   <string name="ytdlp_cookies_configured">Файли cookie налаштовано</string>
   <string name="ytdlp_cookies_help">Як експортувати файли cookie YouTube</string>
   <string name="ytdlp_cookies_help_failed">Немає браузера для відкриття інструкції.</string>
-  <string name="ytdlp_cookies_import">Імпортувати cookies.txt</string>
   <string name="ytdlp_cookies_import_retry">Імпортувати cookie й повторити</string>
-  <string name="ytdlp_cookies_invalid">Виберіть cookies.txt у форматі Netscape з чинними файлами cookie YouTube розміром до 1 MiB.</string>
   <string name="ytdlp_cookies_import_failed">Не вдалося оновити cookie. Перевірте доступ до файлу й повторіть спробу.</string>
   <string name="ui_aspect_ratio">Співвідношення сторін</string>
   <string name="ui_presets">Пресети</string>
@@ -1694,7 +1613,6 @@
   <string name="ui_subtitle_translation_can_be_a_bit_messy">Переклад субтитрів може містити неточності.</string>
   <string name="ui_real_time_model">Модель реального часу</string>
   <string name="ui_auto_translate_target_languages">Цільові мови автоматичного перекладу</string>
-  <string name="ui_when_translating_subtitles_if_1_language_is_configured_it_transl">Одна мова — одразу переклад; кілька — вибір мови.</string>
   <string name="ui_no_target_languages_configured">Цільові мови не налаштовано</string>
   <string name="ui_search_languages">Пошук мов…</string>
   <string name="ui_refresh">Оновити</string>
@@ -1858,7 +1776,6 @@
   <string name="filter_preset_vibrant_neon_like_colors_with_edge">Насичені неонові відтінки</string>
   <string name="filter_preset_enhanced_blacks_for_oled_displays">Посилений чорний колір для OLED-дисплеїв</string>
   <string name="syncplay_title">Syncplay</string>
-  <string name="syncplay_description">Дивіться разом через сервер Syncplay.</string>
   <string name="syncplay_connected_as">Під\'єднано як %1$s у кімнаті %2$s</string>
   <string name="syncplay_users_in_room">Користувачів у кімнаті:</string>
   <string name="syncplay_disconnect">Від\'єднатися</string>
@@ -1917,14 +1834,11 @@
   <string name="secure_folder_restore_confirm_subtitle">Вони повернуться на своє початкове місце або в Movies/Restored, якщо вихідну папку було видалено.</string>
   <string name="secure_folder_delete_confirm_title">Видалити назавжди %1$d елемент(ів)?</string>
   <string name="secure_folder_delete_confirm_subtitle">Цю дію неможливо скасувати — файли буде назавжди стерто із захищеної папки.</string>
-  <string name="secure_folder_hide_entry_title">Приховати Захищену папку з налаштувань?</string>
-  <string name="secure_folder_hide_entry_subtitle">Приховує цю сторінку. Щоб повернутися: двічі торкніться заголовка головної, введіть PIN і відкрийте налаштування.</string>
   <string name="secure_folder_working_on_it">Обробка…</string>
   <string name="secure_folder_restore">Відновити</string>
   <string name="secure_folder_move_to">Перемістити до захищеної папки</string>
   <string name="secure_folder_moving_progress">Переміщення до захищеної папки…</string>
   <string name="secure_folder_move_folders_title">Перемістити %1$d папок до захищеної папки?</string>
-  <string name="secure_folder_move_folders_subtitle">Приховати всі відео в цих папках до відновлення.</string>
   <string name="secure_folder_move_items_title">Перемістити %1$d елемент(ів) до захищеної папки?</string>
   <string name="secure_folder_move_items_subtitle">Вони зникнуть із цього списку та решти додатка до моменту їхнього відновлення.</string>
   <string name="secure_folder_moved_success">Переміщено %1$d файл(ів) до захищеної папки</string>
@@ -1968,7 +1882,6 @@
     <string name="secure_folder_destroy_no_screen_lock">Установіть блокування екрана (PIN-код, ключ або пароль), щоб скористатися цим.</string>
   <string name="pref_codecs_decoders_summary">Апаратних: %1$d • Програмних декодерів: %2$d</string>
   <string name="pref_codecs_banner_title">Апаратне та програмне декодування</string>
-  <string name="pref_codecs_banner_desc">Апаратне декодування заощаджує енергію. Програмне може збільшити нагрів і витрату батареї.</string>
   <string name="pref_codecs_core_title">Стан основних відеокодеків</string>
   <string name="pref_codecs_search_placeholder">Пошук назви кодека, формату або MIME…</string>
   <string name="pref_codecs_filter_all">Усі (%d)</string>
@@ -2002,7 +1915,6 @@
   <string name="instrumental">Інструментальна</string>
   <string name="lyrics_source_embedded">Вбудований</string>
   <string name="lyrics_source_online">Онлайн</string>
-  <string name="lyrics_source_local">Локальний (.lrc)</string>
   <string name="lyrics_provider_auto">Авто</string>
   <string name="lyrics_provider_auto_with">Авто (%1$s)</string>
   <string name="lyrics_by">Слова: %1$s</string>
@@ -2080,7 +1992,6 @@
   <string name="downloads_notification_channel_description">Відображає прогрес завантаження файлів</string>
   <string name="downloads_preparing">Підготовка завантаження…</string>
   <string name="downloads_empty">Завантажень ще немає</string>
-  <string name="downloads_empty_hint">Завантаження за посиланнями та з Jellyfin з\'являтимуться тут</string>
   <string name="downloads_active_section">Активні</string>
   <string name="downloads_completed_section">Завершені</string>
   <string name="downloads_retry">Повторити</string>
@@ -2107,7 +2018,6 @@
   <string name="downloads_play">Відтворити</string>
   <string name="downloads_open_downloads">Відкрити завантаження</string>
   <string name="pref_media_servers_title">Медіасервери</string>
-  <string name="pref_media_servers_summary">Jellyfin, Seerr та стрімінгові медіатеки</string>
   <string name="pref_jellyfin_title">Jellyfin</string>
   <string name="pref_jellyfin_server_management">Керування серверами</string>
   <string name="pref_music_player_switch_title">Змінити музичний плеєр</string>
@@ -2139,7 +2049,6 @@
   <string name="pref_audiobookshelf_add_another_server">Додати ще один сервер</string>
   <string name="pref_audiobookshelf_add_another_server_desc">Під\'єднати додатковий сервер Audiobookshelf</string>
   <string name="audiobook_source_audiobookshelf">Audiobookshelf</string>
-  <string name="audiobook_source_local">Локально</string>
   <string name="pref_audiobookshelf_no_server">Сервер Audiobookshelf не під\'єднано</string>
   <string name="pref_appearance_custom_theme_title">Власна тема</string>
   <string name="pref_appearance_custom_theme_name">Назва теми</string>
@@ -2160,7 +2069,6 @@
   <string name="pref_appearance_custom_theme_name_required">Введіть назву теми</string>
   <string name="pref_appearance_custom_theme_name_duplicate">Тема з такою назвою вже існує</string>
   <string name="pref_appearance_custom_theme_hex_invalid">Використовуйте hex-колір, наприклад #6750A4</string>
-  <string name="pref_appearance_custom_wallpaper_title">Шпалери</string>
   <string name="pref_appearance_custom_wallpaper_summary">Показувати повноекранне зображення за вмістом провідника та верхньою панеллю</string>
   <string name="pref_appearance_custom_wallpaper_crop_title">Налаштування шпалер</string>
   <string name="pref_appearance_custom_wallpaper_zoom">Масштаб</string>
@@ -2194,11 +2102,8 @@
   <string name="pref_appearance_custom_wallpaper_preview_unlocked">Перегляд розблоковано</string>
   <string name="wallpaper_save_failed">Не вдалося зберегти шпалери. Будь ласка, виберіть зображення знову.</string>
   <string name="pref_haptic_feedback_title">Тактильний відгук</string>
-  <string name="pref_haptic_feedback_summary">Вібровідгук при виборі, перетягуванні й налаштуванні. Враховує системні налаштування.</string>
     <string name="pref_main_page_swipes_title">Гортання між сторінками</string>
-    <string name="pref_main_page_swipes_summary">Гортайте між головними сторінками, як-от «Головна», «Музика» та «Профіль». Вимкніть, щоб перемикати сторінки лише кнопками навігації.</string>
   <string name="pref_nested_tab_swipes_title">Гортання між внутрішніми вкладками</string>
-  <string name="pref_nested_tab_swipes_summary">Свайпи між вкладеними вкладками музики, мережі й нещодавніх.</string>
   <string name="btn_label_post_processing">Постобробка</string>
   <string name="ui_post_processing">Ефекти постобробки</string>
   <string name="pp_preset_none">Немає</string>
@@ -2328,7 +2233,6 @@
   <string name="playlist_connect_source_title">Немає під\'єднаних джерел</string>
   <string name="playlist_connect_source_message">Спочатку під\'єднайте джерело на вкладці «Мережа» — тут відображаються лише активні джерела.</string>
   <string name="pref_confirm_back_to_exit_title">Підтверджувати вихід із відтворення</string>
-  <string name="pref_confirm_back_to_exit_summary">Натисніть «Назад» двічі, щоб вийти з плеєра.</string>
   <string name="player_press_back_again_to_exit">Натисніть «Назад» ще раз, щоб вийти з плеєра</string>
   <string name="pref_player_resume_mode_min_duration">Лише для довгих відео</string>
   <string name="pref_player_resume_mode_min_duration_summary">Продовжувати зі збереженої позиції лише тоді, коли відео відповідає мінімальній тривалості.</string>
@@ -2356,13 +2260,11 @@
   <string name="ui_snapshots">Знімки</string>
   <string name="ui_profile">Профіль</string>
   <string name="pref_nav_profile_title">Показувати вкладку «Профіль»</string>
-  <string name="pref_nav_profile_summary">Об\'єднати «Нещодавні», «Плейлисти» та «Знімки» в одну вкладку</string>
   <string name="profile_view_all">Показати все</string>
   <string name="profile_edit">Редагувати профіль</string>
   <string name="profile_layout_title">Макет профілю</string>
   <string name="profile_layout_sections">Розділи профілю</string>
   <string name="profile_recently_added">Нещодавно додані</string>
-  <string name="profile_recently_added_empty">Тут з’являються відео, додані до медіатеки.</string>
   <string name="profile_display_name">Відображуване ім\'я</string>
   <string name="profile_choose_photo">Вибрати фото</string>
   <string name="profile_remove_photo">Видалити фото</string>
@@ -2437,7 +2339,6 @@
   <string name="watch_stats_video">Відео</string>
   <string name="watch_stats_audio">Аудіо</string>
   <string name="watch_stats_last_seven_days">Останні 7 днів</string>
-  <string name="watch_stats_top_media">Найчастіше відтворювалися</string>
   <string name="watch_stats_empty">Відтворіть щось, щоб розпочати збір статистики.</string>
   <string name="watch_stats_reset_confirm">Скинути всю статистику відтворення? Історію, статус перегляду та плейлисти буде збережено.</string>
   <string name="pref_debug_log_size_title">Обмеження розміру журналу</string>
@@ -2470,17 +2371,12 @@
   <string name="progressive_navigation_blur_summary">Розмиття за плавучою панеллю. Недоступне з класичною навігацією.</string>
   <string name="pref_seekbar_preview_skip_markers">Позначки пропуску</string>
   <string name="pref_liquid_glass_optics">Оптика</string>
-  <string name="pref_liquid_glass_opacity">Непрозорість тла</string>
-  <string name="pref_liquid_glass_refraction_height">Ширина краю заломлення</string>
   <string name="pref_liquid_glass_refraction_amount">Сила заломлення</string>
   <string name="pref_liquid_glass_depth">Ефект глибини</string>
   <string name="pref_liquid_glass_chromatic">Хроматична аберація</string>
-  <string name="pref_liquid_glass_lens_unavailable">Для заломлення потрібен Android 13 або новіший</string>
-  <string name="pref_liquid_glass_colors">Колір</string>
   <string name="pref_liquid_glass_vibrancy">Соковитість кольорів</string>
   <string name="pref_liquid_glass_highlights">Відблиски</string>
   <string name="pref_liquid_glass_highlight_style">Стиль відблисків</string>
-  <string name="pref_liquid_glass_component_default">Типове значення компонента</string>
   <string name="pref_liquid_glass_highlight_ambient">Розсіяний</string>
   <string name="pref_liquid_glass_highlight_plain">Простий</string>
   <string name="pref_liquid_glass_highlight_strength">Сила відблисків</string>
@@ -2551,7 +2447,6 @@
   <string name="media_widget_pill_description">Компактне керування відтворенням музики</string>
   <string name="playlist_open_action">Відкрити список відтворення</string>
   <string name="filter_preset_custom_section">Власні пресети</string>
-  <string name="filter_preset_custom_empty">Налаштуйте зображення та збережіть параметри як пресет.</string>
   <string name="filter_preset_save_current">Зберегти поточний</string>
   <string name="filter_preset_save_title">Зберегти власний пресет</string>
   <string name="filter_preset_rename_title">Перейменувати пресет</string>
@@ -2618,7 +2513,6 @@
     <string name="home_popular_studios">Популярні студії</string>
     <string name="home_popular_studios_subtitle">Фільми за кіностудіями</string>
   <string name="pref_experimental_badge">Експериментально</string>
-  <string name="pref_liquid_glass_experimental_note">Ефекти рідкого скла є експериментальними й можуть відрізнятися залежно від пристрою.</string>
   <string name="pref_hidden_scan_library">Медіатека</string>
   <string name="pref_hidden_scan_tree">Дерево</string>
   <string name="pref_hidden_scan_folders">Папки</string>
@@ -2635,8 +2529,6 @@
   <string name="libraries_count">Бібліотеки · %1$d</string>
   <string name="libraries_search_hint">Пошук бібліотек або ліцензій</string>
   <string name="libraries_open_project">Відкрити сайт проєкту</string>
-  <string name="pref_nav_home_title">Головна / Файли</string>
-  <string name="pref_nav_home_summary">Перегляд локальних папок і файлів (завжди доступний)</string>
   <string name="pref_nav_actions_section">Дії навігації</string>
     <string name="pref_tv_double_back_exit_title">Двічі натисніть «Назад» для виходу</string>
     <string name="pref_tv_double_back_exit_summary">Перепитувати перед виходом із плеєра або закриттям додатка</string>
@@ -2773,7 +2665,6 @@
   <string name="jellyfin_details">Відомості</string>
   <string name="jellyfin_trailer">Трейлер</string>
   <string name="jellyfin_open_trailer_error">Немає застосунку для відкриття трейлерів.</string>
-  <string name="no_app_for_action">На цьому пристрої немає застосунку, який може це відкрити.</string>
   <string name="tv_picker_file_exists">Файл із такою назвою вже існує.</string>
   <string name="tv_picker_no_access">QuantumMPV не має доступу до цього розташування.</string>
     <string name="tv_picker_select_file">Виберіть файл</string>
@@ -2838,11 +2729,9 @@
   <string name="pref_persistent_status_left">Ліва область</string>
   <string name="pref_persistent_status_center">Центральна область</string>
   <string name="pref_persistent_status_right">Права область</string>
-  <string name="pref_persistent_status_none">Немає (приховано)</string>
   <string name="pref_persistent_status_progress">Перебіг відтворення</string>
   <string name="pref_persistent_status_clock">Поточний час</string>
   <string name="pref_persistent_status_battery">Заряд батареї</string>
-  <string name="pref_persistent_status_extras">Додаткові параметри</string>
   <string name="pref_persistent_status_finish_time">Показувати очікуваний час завершення</string>
   <string name="pref_persistent_status_finish_summary">Обчислювати час за швидкістю відтворення</string>
   <string name="pref_persistent_status_speed">Показувати швидкість, якщо не 1,0x</string>
@@ -2877,10 +2766,7 @@
   <string name="pref_layout_seekbar_above">Смуга перемотування зверху</string>
   <string name="pref_layout_seekbar_below">Смуга перемотування знизу</string>
   <string name="player_layout_preset_title">Розташування керування</string>
-  <string name="pref_ignore_audio_focus_title">Ігнорувати аудіофокус</string>
-  <string name="pref_ignore_audio_focus_summary">Продовжувати відтворення аудіо й відео разом з іншими програмами без паузи та зниження гучності</string>
   <string name="pref_audio_spatial_title">Просторовий звук</string>
-  <string name="pref_audio_spatial_summary">Розширює стереозвучання для глибшого занурення</string>
     <string name="pref_audio_skip_silence_title">Пропускати тишу</string>
     <string name="pref_audio_skip_silence_summary">Скорочує тихі фрагменти, як-от паузи в подкастах і аудіокнигах</string>
     <string name="pref_audio_crossfade_title">Плавний перехід</string>
@@ -2912,11 +2798,9 @@
 
   <string name="player_settings_title">Налаштування програвача</string>
   <string name="player_settings_close">Закрити налаштування програвача</string>
-  <string name="player_settings_search">Пошук у налаштуваннях програвача</string>
   <string name="player_settings_clear_search">Очистити пошук</string>
   <string name="player_settings_favorites">Обране</string>
   <string name="player_settings_categories">Усі налаштування програвача</string>
-  <string name="player_settings_pin_hint">Натисніть сердечко поруч із результатом пошуку, щоб додати його до обраного.</string>
   <string name="player_settings_pin">Додати до обраного</string>
   <string name="player_settings_unpin">Вилучити з обраного</string>
   <string name="player_settings_dependency">Недоступно за поточних налаштувань або для поточного медіавмісту.</string>
@@ -2933,13 +2817,10 @@
 
   <string name="motion_title">Інтерполяція руху</string>
   <string name="motion_configure">Налаштування руху</string>
-  <string name="motion_summary">Плавніший рух завдяки інтерполяції кадрів на GPU. Потрібні GPU Next + Vulkan.</string>
   <string name="motion_toast_on">Інтерполяція руху: %1$s</string>
   <string name="motion_toast_off">Інтерполяцію руху вимкнено</string>
   <string name="motion_renderer_enabled">GPU Next + Vulkan увімкнено. Відкрийте відео знову.</string>
   <string name="motion_use_gpu_next_vulkan">Використовувати GPU Next + Vulkan</string>
-  <string name="motion_target_title">Цільова частота кадрів</string>
-  <string name="motion_target_auto">Авто</string>
   <string name="motion_target_auto_summary">До максимальної частоти оновлення екрана</string>
   <string name="motion_target_auto_value">Авто (%1$d кадр/с)</string>
   <string name="motion_target_fixed_summary">До вибраної вами частоти</string>
@@ -2948,14 +2829,9 @@
   <string name="motion_status_waiting">Очікування виконання вимог</string>
   <string name="motion_rate_unknown">–</string>
   <string name="motion_rates">%1$s → %2$s кадр/с · %3$s Гц</string>
-  <string name="motion_status_unsupported_build">Лише для збірки FongMi</string>
-  <string name="motion_status_unsupported_device">Потрібен Vulkan 1.2 (Android 10+)</string>
-  <string name="motion_status_needs_renderer">Потрібні GPU Next + Vulkan</string>
   <string name="motion_status_unsupported_libmpv">Не підтримується цією збіркою mpv. Оновіть QuantumMPV.</string>
   <string name="motion_status_config_owned">Задано у вашому mpv.conf</string>
   <string name="motion_status_renderer_restart">Відкрийте відео знову, щоб застосувати зміни</string>
-  <string name="motion_status_needs_display_sync">Параметр video-sync у mpv.conf має мати значення display-*</string>
-  <string name="motion_status_unsupported_gpu">Не підтримується цим GPU</string>
   <string name="motion_state_disabled">Вимкнено</string>
   <string name="motion_state_ready">Готово</string>
   <string name="motion_state_active">Інтерполяція</string>
@@ -3204,7 +3080,6 @@
   <string name="autoeq_choose_headphones">Вибрати навушники</string>
   <string name="autoeq_search">Навушники або джерело вимірювань</string>
   <string name="autoeq_preset_details">Попереднє підсилення %1$.1f дБ, фільтрів: %2$d</string>
-  <string name="autoeq_unavailable">Не вдалося активувати AutoEq для цієї композиції.</string>
   <string name="autoeq_download_failed">Не вдалося завантажити профіль або він не підтримується. Виберіть інший профіль чи спробуйте ще раз.</string>
   <string name="autoeq_no_matches">Відповідних навушників не знайдено</string>
   <string name="autoeq_reference_target">Еталонна крива Harman</string>
@@ -3280,13 +3155,11 @@
   <string name="theme_color_tertiary">Акцент виділення</string>
   <string name="permission_video_access_summary">Доступ до відео в Downloads, Movies і DCIM.</string>
   <string name="permission_media_access_summary">Доступ до збережених відео- й аудіофайлів.</string>
-  <string name="pref_audio_passthrough_summary">Передавати об’ємний звук на ресивер без декодування й ефектів.</string>
     <string name="pref_audio_passthrough_off">Вимкнено</string>
     <string name="pref_audio_passthrough_dolby">Dolby Digital (AC3, E-AC3)</string>
     <string name="pref_audio_passthrough_dolby_dts">Dolby Digital і DTS</string>
     <string name="pref_audio_passthrough_all">Усі, зокрема TrueHD і DTS-HD</string>
   <string name="pref_floating_lyrics_title">Плаваючі тексти</string>
-  <string name="pref_floating_lyrics_summary">Показувати рухому панель тексту поверх інших застосунків</string>
   <string name="floating_lyrics_permission">Дозвольте показ поверх інших застосунків для плаваючих текстів</string>
   <string name="floating_lyrics_unavailable">Не вдалося запустити плаваючі тексти</string>
   <string name="floating_lyrics_open_player">Відкрити програвач</string>
@@ -3295,5 +3168,4 @@
   <string name="floating_lyrics_dismiss">Приховати до повторного відкриття QuantumMPV</string>
   <string name="floating_lyrics_turn_off">Вимкнути плаваючі тексти</string>
   <string name="floating_lyrics_never">Ніколи</string>
-  <string name="toast_media_file_missing">Цей файл більше не існує; список буде оновлено.</string>
 </resources>
