@@ -277,6 +277,6 @@
   <string name="diagnostics_process_memory">进程</string>
   <string name="diagnostics_process_memory_value">PSS %1$s | Java %2$s/%3$s | 原生 %4$s</string>
   <string name="diagnostics_playback_cache">播放</string>
-  <string name="diagnostics_playback_cache_value">已缓冲 %1$.1f 秒 | 数据包 %2$s | 磁盘缓存 %3$s</string>
+  <string name="diagnostics_playback_cache_value">已缓冲 %1$.1f 秒 | 数据包 %2$s | 文件 %3$s</string>
   <string name="hdr_mode_output_diagnostic">HDR - %1$s 模式输出</string>
 </resources>

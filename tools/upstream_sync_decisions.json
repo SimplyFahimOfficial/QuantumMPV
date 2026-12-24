@@ -133,6 +133,16 @@
    "status": "proposed",
    "reason": "R2 replaces the hardcoded colors in the imported media-widget layouts and drawables with media_widget_* color tokens, so they differ from upstream by design.",
    "source": "app/src/main/res/values/media_widget.xml"
+  },
+  {
+   "id": "D013",
+   "match": {
+    "path": "^app/src/main/res/values[^/]*/stats\\.xml$"
+   },
+   "decision": "keep",
+   "status": "proposed",
+   "reason": "stats.xml is upstream's file except diagnostics_playback_cache_value, which keeps master's wording ('File' instead of 'Disk cache') so no visible label changes.",
+   "source": "app/src/main/res/values/stats.xml"
   }
  ]
 }

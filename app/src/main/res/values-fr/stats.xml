@@ -277,6 +277,6 @@
   <string name="diagnostics_process_memory">Processus</string>
   <string name="diagnostics_process_memory_value">PSS %1$s | Java %2$s/%3$s | Mémoire native %4$s</string>
   <string name="diagnostics_playback_cache">Lecture</string>
-  <string name="diagnostics_playback_cache_value">En mémoire tampon %1$.1f s | Paquets %2$s | Cache disque %3$s</string>
+  <string name="diagnostics_playback_cache_value">En mémoire tampon %1$.1f s | Paquets %2$s | Fichier %3$s</string>
   <string name="hdr_mode_output_diagnostic">HDR - Sortie du mode %1$s</string>
 </resources>

@@ -277,6 +277,6 @@
   <string name="diagnostics_process_memory">العملية</string>
   <string name="diagnostics_process_memory_value">PSS %1$s | Java %2$s/%3$s | أصلي %4$s</string>
   <string name="diagnostics_playback_cache">التشغيل</string>
-  <string name="diagnostics_playback_cache_value">مخزن مؤقتًا %1$.1f ث | الحزم %2$s | ذاكرة القرص المؤقتة %3$s</string>
+  <string name="diagnostics_playback_cache_value">مخزن مؤقتًا %1$.1f ث | الحزم %2$s | الملف %3$s</string>
   <string name="hdr_mode_output_diagnostic">HDR - إخراج وضع %1$s</string>
 </resources>

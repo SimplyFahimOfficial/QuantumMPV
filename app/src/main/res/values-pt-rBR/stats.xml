@@ -277,6 +277,6 @@
   <string name="diagnostics_process_memory">Processo</string>
   <string name="diagnostics_process_memory_value">PSS %1$s | Java %2$s/%3$s | Nativa %4$s</string>
   <string name="diagnostics_playback_cache">Reprodução</string>
-  <string name="diagnostics_playback_cache_value">Em buffer %1$.1f s | Pacotes %2$s | Cache em disco %3$s</string>
+  <string name="diagnostics_playback_cache_value">Em buffer %1$.1f s | Pacotes %2$s | Arquivo %3$s</string>
   <string name="hdr_mode_output_diagnostic">HDR - Saída do modo %1$s</string>
 </resources>

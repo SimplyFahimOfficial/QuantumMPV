@@ -277,6 +277,6 @@
   <string name="diagnostics_process_memory">Процесс</string>
   <string name="diagnostics_process_memory_value">PSS %1$s | Java %2$s/%3$s | Нативная %4$s</string>
   <string name="diagnostics_playback_cache">Воспроизведение</string>
-  <string name="diagnostics_playback_cache_value">В буфере %1$.1f с | Пакеты %2$s | Дисковый кэш %3$s</string>
+  <string name="diagnostics_playback_cache_value">В буфере %1$.1f с | Пакеты %2$s | Файл %3$s</string>
   <string name="hdr_mode_output_diagnostic">HDR — вывод в режиме %1$s</string>
 </resources>
