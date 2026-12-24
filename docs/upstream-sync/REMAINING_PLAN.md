@@ -16,13 +16,13 @@ Generated from `data/` by `tools/upstream_sync.py report`. Plan only: nothing he
 | clean-needs-other-group (clean merge, but imports or resources from another group) | 10 |
 | new-file-copy (file does not exist in QuantumMPV; package-normalized copy) | 428 |
 | new-file-needs-other-group (new file that depends on another group's files) | 93 |
-| adapt-small (conflict with at most 2 hunks and at most 60 changed lines) | 106 |
+| adapt-small (conflict with at most 2 hunks and at most 60 changed lines) | 119 |
 | adapt-large (conflict with at most 8 hunks and at most 400 changed lines) | 190 |
 | architectural (unresolved symbols or a large conflict; QuantumMPV's design differs) | 194 |
 | binary-review (binary (native library, archive); needs provenance review) | 5 |
 | decision (upstream deleted it or QuantumMPV removed it; no approved ledger decision yet) | 104 |
 | decided-keep (approved ledger decision: keep QuantumMPV's version) | 6 |
-| done | 251 |
+| done | 238 |
 | excluded | 276 |
 | qmpv-only | 424 |
 
@@ -46,9 +46,9 @@ The first plan proposed 10 new PRs. This one puts work into the 10 existing draf
 | WG-14-security-updates | #264 | security | 24 | 6817 | 6 | PR-02 is the reference design for Secure Folder and the update flow; crash and debug-log files go to #275 |
 | WG-12-tv-remote | #272 + G2 (gated) | ipc-listener | 14 | 3438 | 0 | only the D-pad and settings focus part; pairing listener and documents provider stay gated |
 | WG-10-theme-ui-kit | #274 | - | 72 | 15349 | 1 | the audit assigns 10 of its 13 checkpoints (navigation, themes, shared components) to PR-13; it is imported by other groups, so #274 merges before them |
-| WG-09-settings-prefs | distributed | - | 97 | 32752 | - | preference keys travel with the feature that reads them |
+| WG-09-settings-prefs | distributed | - | 97 | 32753 | - | preference keys travel with the feature that reads them |
 | WG-15-ai-misc | R3 | - | 52 | 9548 | - | utility hub imported by eight groups; lives in R3. #276 keeps S57-S62 (distribution, profile, AI check, SkipDB, Compose performance) |
-| WG-16-resources-i18n | R2 | - | 5 | 78 | - | - |
+| WG-16-resources-i18n | R2 | - | 18 | 149 | - | - |
 
 | Group | Audit checkpoint owners | Host |
 |---|---|---|
@@ -77,7 +77,7 @@ Host cross-check against the audit ledger: every host owns at least one checkpoi
 ### New PRs
 
 - **R1** (WG-01, WG-17, 13 pending files): mpvlib 1.1.11.1 and catalog entries. The native pin touches every build, so it stays alone and goes first. #265 and #271-#276 carry a v1.1.9 repin; they drop it on rebase.
-- **R2** (WG-16, 5 pending files): Strings for every locale from the keyed merge patch. Features reference R.string ids that only this PR adds (18+ pending files), so it lands before them. Lint: UnusedResources is a warning in this repo (no lint.xml escalation found), MissingTranslation is not, and the merge adds upstream's translated values. It also carries S58.2's Ukrainian resources, which the audit assigns to #276; #276 keeps the profile work.
+- **R2** (WG-16, 18 pending files): Strings for every locale from the keyed merge patch. Features reference R.string ids that only this PR adds (18+ pending files), so it lands before them. Lint: UnusedResources is a warning in this repo (no lint.xml escalation found), MissingTranslation is not, and the merge adds upstream's translated values. It also carries S58.2's Ukrainian resources, which the audit assigns to #276; #276 keeps the profile work.
 - **R3** (WG-15, 52 pending files): Shared utilities, DI and domain helpers imported by eight groups (14 files from lyrics, 11 from player core). Low risk; extracting them first removes most import cycles between the feature drafts.
 
 ### Gated (no PR until decided)
@@ -118,7 +118,7 @@ Cycle breakers (move the imported symbols, then the train shrinks): WG-03 import
 | #272 | dirty | 13 | 8 | 5 | 23 | 27 | - | - | 5 | 2 | 14 |
 | #273 | dirty | 9 | 4 | 5 | 21 | 27 | - | - | 5 | 2 | 11 |
 | #274 | dirty | 7 | 2 | 5 | 20 | 27 | - | - | 5 | 2 | 11 |
-| #275 | dirty | 11 | 6 | 5 | 31 | 27 | - | - | 5 | 8 | 15 |
+| #275 | dirty | 11 | 6 | 5 | 31 | 27 | - | - | 5 | 7 | 15 |
 | #276 | dirty | 9 | 4 | 5 | 28 | 27 | - | - | 5 | 6 | 15 |
 
 These drafts are QuantumMPV-original designs, not ports; `closes` is 0 for every PR. `Farther` is expected when a PR adds QuantumMPV-only logic to a file upstream also changed. Files master changed after a PR forked are `stale-base` and not compared.
@@ -184,6 +184,7 @@ Ledger:
 | D009 | `^gradle\.properties$` | keep | approved | gradle.properties; refs/upstream-tags/v3.4.0:gradle.properties |
 | D010 | `^app/src/main/res/values/themes\.xml$` | keep | proposed | app/build.gradle.kts:331; refs/upstream-tags/v3.4.0:app/src/main/res/values/themes.xml |
 | D011 | `^app/src/main/res/drawable/ic_seerr_logo\.xml$` | keep | proposed | app/src/main/java/com/quantummpv/app/ui/preferences/MediaServersPreferencesScreen.kt:478 |
+| D012 | `^app/src/main/res/(layout/media_player_pill_widget|drawable/media_widget_[a-z_]+|values/media_widget)\.xml$` | keep | proposed | app/src/main/res/values/media_widget.xml |
 
 ## Dependencies, native libraries, migrations
 
