@@ -277,6 +277,6 @@
   <string name="diagnostics_process_memory">プロセス</string>
   <string name="diagnostics_process_memory_value">PSS %1$s | Java %2$s/%3$s | ネイティブ %4$s</string>
   <string name="diagnostics_playback_cache">再生</string>
-  <string name="diagnostics_playback_cache_value">バッファ %1$.1f 秒 | パケット %2$s | ディスクキャッシュ %3$s</string>
+  <string name="diagnostics_playback_cache_value">バッファ %1$.1f 秒 | パケット %2$s | ファイル %3$s</string>
   <string name="hdr_mode_output_diagnostic">HDR - %1$sモード出力</string>
 </resources>
