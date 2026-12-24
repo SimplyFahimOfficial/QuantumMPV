@@ -12,17 +12,17 @@ Generated from `data/` by `tools/upstream_sync.py report`. Plan only: nothing he
 
 | Class | Files |
 |---|---|
-| clean-patch (3-way merge is clean; patch bundle available) | 89 |
+| clean-patch (3-way merge is clean; patch bundle available) | 90 |
 | clean-needs-other-group (clean merge, but imports or resources from another group) | 10 |
 | new-file-copy (file does not exist in QuantumMPV; package-normalized copy) | 428 |
 | new-file-needs-other-group (new file that depends on another group's files) | 93 |
-| adapt-small (conflict with at most 2 hunks and at most 60 changed lines) | 119 |
+| adapt-small (conflict with at most 2 hunks and at most 60 changed lines) | 129 |
 | adapt-large (conflict with at most 8 hunks and at most 400 changed lines) | 190 |
 | architectural (unresolved symbols or a large conflict; QuantumMPV's design differs) | 194 |
 | binary-review (binary (native library, archive); needs provenance review) | 5 |
 | decision (upstream deleted it or QuantumMPV removed it; no approved ledger decision yet) | 104 |
 | decided-keep (approved ledger decision: keep QuantumMPV's version) | 6 |
-| done | 238 |
+| done | 227 |
 | excluded | 276 |
 | qmpv-only | 424 |
 
@@ -48,7 +48,7 @@ The first plan proposed 10 new PRs. This one puts work into the 10 existing draf
 | WG-10-theme-ui-kit | #274 | - | 72 | 15349 | 1 | the audit assigns 10 of its 13 checkpoints (navigation, themes, shared components) to PR-13; it is imported by other groups, so #274 merges before them |
 | WG-09-settings-prefs | distributed | - | 97 | 32753 | - | preference keys travel with the feature that reads them |
 | WG-15-ai-misc | R3 | - | 52 | 9548 | - | utility hub imported by eight groups; lives in R3. #276 keeps S57-S62 (distribution, profile, AI check, SkipDB, Compose performance) |
-| WG-16-resources-i18n | R2 | - | 18 | 149 | - | - |
+| WG-16-resources-i18n | R2 | - | 29 | 411 | - | - |
 
 | Group | Audit checkpoint owners | Host |
 |---|---|---|
@@ -77,7 +77,7 @@ Host cross-check against the audit ledger: every host owns at least one checkpoi
 ### New PRs
 
 - **R1** (WG-01, WG-17, 13 pending files): mpvlib 1.1.11.1 and catalog entries. The native pin touches every build, so it stays alone and goes first. #265 and #271-#276 carry a v1.1.9 repin; they drop it on rebase.
-- **R2** (WG-16, 18 pending files): Strings for every locale from the keyed merge patch. Features reference R.string ids that only this PR adds (18+ pending files), so it lands before them. Lint: UnusedResources is a warning in this repo (no lint.xml escalation found), MissingTranslation is not, and the merge adds upstream's translated values. It also carries S58.2's Ukrainian resources, which the audit assigns to #276; #276 keeps the profile work.
+- **R2** (WG-16, 29 pending files): Strings for every locale from the keyed merge patch. Features reference R.string ids that only this PR adds (18+ pending files), so it lands before them. Lint: UnusedResources is a warning in this repo (no lint.xml escalation found), MissingTranslation is not, and the merge adds upstream's translated values. It also carries S58.2's Ukrainian resources, which the audit assigns to #276; #276 keeps the profile work.
 - **R3** (WG-15, 52 pending files): Shared utilities, DI and domain helpers imported by eight groups (14 files from lyrics, 11 from player core). Low risk; extracting them first removes most import cycles between the feature drafts.
 
 ### Gated (no PR until decided)
@@ -185,6 +185,7 @@ Ledger:
 | D010 | `^app/src/main/res/values/themes\.xml$` | keep | proposed | app/build.gradle.kts:331; refs/upstream-tags/v3.4.0:app/src/main/res/values/themes.xml |
 | D011 | `^app/src/main/res/drawable/ic_seerr_logo\.xml$` | keep | proposed | app/src/main/java/com/quantummpv/app/ui/preferences/MediaServersPreferencesScreen.kt:478 |
 | D012 | `^app/src/main/res/(layout/media_player_pill_widget|drawable/media_widget_[a-z_]+|values/media_widget)\.xml$` | keep | proposed | app/src/main/res/values/media_widget.xml |
+| D013 | `^app/src/main/res/values[^/]*/stats\.xml$` | keep | proposed | app/src/main/res/values/stats.xml |
 
 ## Dependencies, native libraries, migrations
 
@@ -198,7 +199,7 @@ Ledger:
 
 Flags are heuristics from subjects and paths (`commits.csv`); they only prioritise review.
 
-**Security-relevant** (6 commits)
+**Security-relevant** (7 commits)
 
 | Commit | Release | Subject |
 |---|---|---|
@@ -206,6 +207,7 @@ Flags are heuristics from subjects and paths (`commits.csv`); they only prioriti
 | `43ecfc909` | v3.0.0 | feat(permission): enhance storage permission handling for Play Store builds |
 | `24935b6ed` | v3.0.0 | feat(secure-folder): add Secure Folder Settings screen with destroy, hide/unhide and gate settin |
 | `623d675f7` | v3.0.0 | feat(secure-folder): settings screen, PIN-gated biometric enable, 4/6 digit PIN option |
+| `f892227aa` | v3.0.0 | i18n: translate Secure Folder settings strings |
 | `74f7d6371` | v3.0.0 | feat(permission): implement PermissionRecovery for handling revoked runtime permissions feat: Ap |
 | `0bb996675` | v3.0.0 | Show all native dependencies exported by mpvlib in Device Info |
 

@@ -151,7 +151,7 @@ S57.1,S57,PR-15,276,WG-17-build-deps,work-group,pending=8,,8 pending files,draft
 S57.2,S57,PR-15,276,F311-flavors-sideload-play,feature,implemented,implemented,v3.1.1 probe-valid,gated,,"feature F311-flavors-sideload-play: master=implemented, 276=implemented"
 S57.3,S57,PR-15,276,WG-17-build-deps,work-group,pending=8,,8 pending files,draft-touches,,group WG-17-build-deps: 8 pending files at v3.4.0; #276 touches 1
 S58.1,S58,PR-15,276,F300-profile-hub,feature,implemented,implemented,v3.0.0 probe-valid,feature-on-master,,"feature F300-profile-hub: master=implemented, 276=implemented"
-S58.2,S58,PR-15,276,WG-16-resources-i18n,work-group,pending=18,,18 pending files,open,,group WG-16-resources-i18n: 18 pending files at v3.4.0; #276 touches 0
+S58.2,S58,PR-15,276,WG-16-resources-i18n,work-group,pending=29,,29 pending files,open,,group WG-16-resources-i18n: 29 pending files at v3.4.0; #276 touches 0
 S59.1,S59,PR-15,276,F34x-skipdb,feature,needs-review,implemented,v3.4.0 probe-valid,feature-in-draft,,"feature F34x-skipdb: master=needs-review, 276=implemented"
 S59.2,S59,PR-15,276,F34x-skipdb,feature,needs-review,implemented,v3.4.0 probe-valid,feature-in-draft,,"feature F34x-skipdb: master=needs-review, 276=implemented"
 S60.1,S60,PR-15,276,WG-10-theme-ui-kit,work-group,pending=72,,72 pending files,draft-touches,,group WG-10-theme-ui-kit: 72 pending files at v3.4.0; #276 touches 1
