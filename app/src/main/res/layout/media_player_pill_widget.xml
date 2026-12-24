@@ -54,7 +54,7 @@
                     android:paddingStart="8dp"
                     android:paddingEnd="8dp"
                     android:text="@string/media_widget_empty"
-                    android:textColor="#FFFFFFFF"
+                    android:textColor="@color/media_widget_foreground_dark"
                     android:textSize="15sp"
                     android:textStyle="bold" />
 

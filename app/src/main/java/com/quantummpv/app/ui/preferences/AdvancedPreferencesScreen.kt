@@ -105,6 +105,7 @@ private enum class AppLanguage(
   Japanese("ja"),
   PortugueseBrazil("pt-BR"),
   Russian("ru"),
+  Ukrainian("uk"),
   SimplifiedChinese("zh-CN"),
   ;
 

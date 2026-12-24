@@ -40,9 +40,9 @@
   <string name="pref_appearance_show_video_thumbnails_title">Show video thumbnails</string>
   <string name="pref_appearance_show_video_thumbnails_summary">Display generated thumbnails in video lists and folders</string>
   <string name="pref_appearance_thumbnail_generation_title">Thumbnail generation strategy</string>
-  <string name="pref_appearance_thumbnail_generation_summary">Choose embedded artwork or a video frame.</string>
+  <string name="pref_appearance_thumbnail_generation_summary">Choose how thumbnails are generated, including embedded artwork or a specific frame position</string>
   <string name="pref_appearance_thumbnail_generation_change_title">Change thumbnail strategy?</string>
-  <string name="pref_appearance_thumbnail_generation_change_summary">Clear cached thumbnails and regenerate them as you browse?</string>
+  <string name="pref_appearance_thumbnail_generation_change_summary">This will clear cached thumbnails. New thumbnails will be generated with the selected strategy as you browse.</string>
   <string name="pref_appearance_thumbnail_source_title">Thumbnail source</string>
   <string name="pref_appearance_thumbnail_source_summary">Where thumbnails come from. Native uses the extraction built into this app. Auto asks the Android MediaStore first and falls back to native. MediaStore only shows what Android has indexed. Changing it clears the thumbnail cache.</string>
   <string name="pref_appearance_thumbnail_quality_title">Thumbnail quality</string>
@@ -51,9 +51,9 @@
   <string name="pref_appearance_thumbnail_position_summary">Capture the frame at %1$d%% of the video</string>
   <string name="pref_appearance_show_network_thumbnails_title">Show network thumbnails (Experimental)</string>
   <string name="pref_appearance_show_network_thumbnails_summary">Generate thumbnails for network streams (May increase data usage on mobile networks)</string>
-  <string name="pref_appearance_category_navigation">Bottom Navigation Tabs</string>
-  <string name="pref_nav_home_title">Home / Files</string>
-  <string name="pref_nav_home_summary">Browse local folders and files (always available)</string>
+  <string name="pref_appearance_category_navigation">Navigation</string>
+  <string name="pref_nav_home_title">Show Home tab</string>
+  <string name="pref_nav_home_summary">Show or hide Home in the bottom navigation bar</string>
   <string name="pref_nav_music_title">Show Music tab</string>
   <string name="pref_nav_music_summary">Show or hide Music in the bottom navigation bar</string>
   <string name="pref_nav_network_title">Show Network tab</string>
@@ -175,7 +175,7 @@
   <string name="pref_player_show_chapter_indicators_summary">Separate chapters visually along the seek bar.</string>
   <string name="pref_show_navigation_bar_title">Show navigation bar with controls</string>
   <!-- Gesture Preferences Hardcoded -->
-  <string name="pref_double_tap_seek_area_width_title">Tap gesture area width</string>
+  <string name="pref_double_tap_seek_area_width_title">Double Tap Seek Area Width</string>
   <!-- Advanced Preferences Hardcoded -->
   <string name="pref_export_settings_title">Export Settings</string>
   <string name="pref_export_settings_summary">Export settings to an XML file</string>
@@ -246,7 +246,7 @@
   <string name="player_restart_action">Restart</string>
   <string name="pref_resume_indicator_overlay_title">Resume playback indicator</string>
   <string name="pref_resume_indicator_overlay_summary">Show resume/start-position feedback pills. Ask mode always shows its actionable resume pill</string>
-  <string name="pref_player_double_tap_seek_duration">Tap seek duration</string>
+  <string name="pref_player_double_tap_seek_duration">Double tap seek duration</string>
   <string name="pref_player_custom_skip_duration_title">Custom skip duration</string>
   <string name="pref_player_custom_skip_duration_summary">Duration to skip forward on custom skip button</string>
   <string name="pref_player_seeking_title">Seeking</string>
@@ -278,8 +278,8 @@
   <string name="pref_player_display_panel_opacity">Panel opacity</string>
   <string name="pref_player_display">Display</string>
   <string name="pref_gesture">Gestures</string>
-  <string name="pref_gesture_summary">Single/double tap, media controls</string>
-  <string name="pref_gesture_double_tap_title">Tap gestures</string>
+  <string name="pref_gesture_summary">Double tap, media controls</string>
+  <string name="pref_gesture_double_tap_title">Double tap</string>
   <string name="pref_gesture_double_tap_none">None</string>
   <string name="pref_gesture_double_tap_seek">Seek</string>
   <string name="pref_gesture_double_tap_play">Play/Pause</string>
@@ -292,21 +292,21 @@
   <string name="pref_gesture_use_single_tap_for_left_summary">A single tap on the left side runs its gesture, such as seeking back. Tapping the center still shows the controls.</string>
   <string name="pref_gesture_use_single_tap_for_right_title">Use single tap for right gesture</string>
   <string name="pref_gesture_use_single_tap_for_right_summary">A single tap on the right side runs its gesture, such as seeking forward. Tapping the center still shows the controls.</string>
-  <string name="pref_gesture_use_single_tap_for_center_title">Single tap in center</string>
+  <string name="pref_gesture_use_single_tap_for_center_title">Use single tap for center gesture</string>
   <string name="pref_gesture_use_single_tap_for_center_summary">Use a single tap in the middle of the center area (30% of its height) for its gesture, such as play/pause. Other center taps show or hide the controls.</string>
   <string name="pref_gesture_wait_for_double_tap_title">Classic tap timing</string>
   <string name="pref_gesture_wait_for_double_tap_summary">Every tap waits briefly for a possible double tap, even where double tap does nothing</string>
-  <string name="pref_gesture_center_vertical_subtitle_position_title">Hold and drag subtitles</string>
-  <string name="pref_gesture_center_vertical_subtitle_position_summary">Hold a subtitle to move it, or hold the center for the primary track. Pinch to resize if enabled.</string>
+  <string name="pref_gesture_center_vertical_subtitle_position_title">Hold and drag moves subtitles</string>
+  <string name="pref_gesture_center_vertical_subtitle_position_summary">Hold in the center, then drag up or down to move subtitle position</string>
   <string name="pref_gesture_view_title">View</string>
-  <string name="pref_gesture_double_tap_custom_info">input.conf keys:\nLeft: MBTN_LEFT_DBL\nCenter: MBTN_MID_DBL\nRight: MBTN_RIGHT_DBL</string>
+  <string name="pref_gesture_double_tap_custom_info">You can bind custom actions to these gestures in input.conf using the following key codes:\n\nLeft: MBTN_LEFT_DBL\nCenter: MBTN_MID_DBL\nRight: MBTN_RIGHT_DBL</string>
   <string name="pref_gesture_media_title">Media controls</string>
   <string name="pref_gesture_media_previous">Previous</string>
   <string name="pref_gesture_media_play">Play/Pause</string>
   <string name="pref_gesture_media_next">Next</string>
-  <string name="pref_gesture_media_custom_info">input.conf keys:\nPrevious: PREV\nPlay/Pause: PLAYPAUSE\nNext: NEXT</string>
+  <string name="pref_gesture_media_custom_info">You can bind custom actions to media controls in input.conf using the following key codes:\n\nPrevious: PREV\nPlay/Pause: PLAYPAUSE\nNext: NEXT</string>
   <string name="pref_gesture_tap_thumbnail_to_select_title">Tap thumbnail to select</string>
-  <string name="pref_gesture_tap_thumbnail_to_select_summary">Tap thumbnails to select instead of play.</string>
+  <string name="pref_gesture_tap_thumbnail_to_select_summary">When enabled, tapping on thumbnails enters selection mode. When disabled, tapping thumbnails plays the video.</string>
   <string name="pref_decoder">Decoder</string>
   <string name="pref_decoder_summary">Hardware decoding, pixel format, debanding</string>
   <string name="pref_decoder_profile_title">MPV Profile</string>
@@ -320,7 +320,7 @@
   <string name="pref_decoder_debanding_title">Debanding</string>
   <string name="pref_decoder_vulkan_title">Use Vulkan</string>
   <string name="pref_decoder_vulkan_summary">Enable Vulkan rendering on supported devices (may improve performance)</string>
-  <string name="pref_decoder_vulkan_not_supported">Not supported (requires Android %1$d+ with Vulkan %2$s)</string>
+  <string name="pref_decoder_vulkan_not_supported">Not supported (requires Android 13+ with Vulkan 1.3)</string>
   <string name="pref_decoder_vulkan_excluded_supported_device">OpenGL only; install the standard build for Vulkan.</string>
   <string name="pref_decoder_vulkan_excluded_unsupported_device">OpenGL only; this device lacks Vulkan 1.3.</string>
   <string name="renderer_build_notice_title">Non-Vulkan build</string>
@@ -336,7 +336,7 @@
   <string name="pref_decoder_dolby_vision_direct_summary">Send Dolby Vision video straight to the hardware decoder so the display can use its Dolby Vision mode. Subtitles and on-screen text move to a separate layer. Profile 7 files are converted to profile 8.1. Only in the FongMi build; other video is unaffected.</string>
   <string name="pref_decoder_dolby_vision_direct_glass_note">Glass player controls are paused while this is on.</string>
   <string name="pref_decoder_yuv420p_title">Use YUV420P pixel format</string>
-  <string name="pref_decoder_yuv420p_summary">May fix black screens or improve speed, with reduced quality.</string>
+  <string name="pref_decoder_yuv420p_summary">May fix black screens on some video codecs, can also improve performance at the cost of quality</string>
   <string name="pref_subtitles">Subtitles</string>
   <string name="pref_subtitles_summary">Preferred languages, fonts and search</string>
   <string name="pref_subtitle_search_title">Online Subtitle Search</string>
@@ -353,7 +353,7 @@
   <string name="pref_subtitles_font_no_custom">No custom fonts loaded</string>
   <string name="pref_subtitles_font_copy_failed">Could not load fonts: %1$s</string>
   <string name="pref_subtitles_autoload_title">Automatically load subtitles</string>
-  <string name="pref_subtitles_autoload_summary">Automatically find matching subtitles beside the video and up to two subfolders deep.</string>
+  <string name="pref_subtitles_autoload_summary">Automatically load external subtitles with the same name.</string>
   <string name="pref_subtitles_save_location">Subtitle Save Location</string>
   <string name="pref_subtitles_search_online">Online Subtitle Search…</string>
   <string name="pref_subtitles_search_languages">Subtitle Languages</string>
@@ -368,7 +368,7 @@
   <string name="pref_audio_dual_pane_for_tablet_summary">Show the queue and lyrics in a side panel beside the music player.</string>
   <string name="pref_audio_orientation_title">Audio player orientation</string>
   <string name="pref_audio_pitch_correction_title">Enable audio pitch correction</string>
-  <string name="pref_audio_pitch_correction_summary">Keep the original pitch when playback speed changes.</string>
+  <string name="pref_audio_pitch_correction_summary">Prevents the audio from becoming high-pitched at faster speeds and low-pitched at slower speeds</string>
   <string name="pref_audio_volume_normalization_title">Volume normalization</string>
   <string name="pref_audio_volume_normalization_summary">Automatically adjust audio volume to maintain consistent loudness levels</string>
   <string name="pref_audio_spatial_title">Spatial audio</string>
@@ -388,7 +388,7 @@
 
   <string name="pref_audio_visualizer_galaxy_credit">Inspired by Zain Raza on CodePen</string>
   <string name="pref_audio_ambient_mode_title">Ambient Mode</string>
-  <string name="pref_audio_ambient_mode_summary">Cover-based background colors. Hidden while the visualizer is active.</string>
+  <string name="pref_audio_ambient_mode_summary">Display dynamic color gradients derived from album cover art in music player (disabled when visualizer is active)</string>
   <string name="pref_audio_wavy_seekbar_title">Wavy seekbar</string>
   <string name="pref_audio_wavy_seekbar_summary">Display multi-layer fluid wavy visualizer animation above the seekbar</string>
   <string name="pref_audio_channels">Audio channels</string>
@@ -397,7 +397,7 @@
   <string name="pref_audio_channels_mono">Mono</string>
   <string name="pref_audio_channels_stereo">Stereo</string>
   <string name="pref_audio_channels_stereo_reversed">Reversed Stereo</string>
-  <string name="pref_audio_preferred_language">Comma-separated language codes, e.g. en,eng,ja. Matched left to right.</string>
+  <string name="pref_audio_preferred_language">Audio language(s) to be selected by default on a video with multiple audio streams, Two- or three-letter languages codes work. Multiple values can be delimited by comma.</string>
   <string name="pref_audio_volume_boost_cap">Volume boost cap</string>
   <string name="pref_advanced">Advanced</string>
   <string name="pref_advanced_summary">Configuration location, mpv.conf</string>
@@ -435,7 +435,7 @@
   <string name="pref_mpv_conf_override_video_geometry">Video geometry</string>
   <string name="pref_mpv_conf_override_video_geometry_summary">Overrides video zoom, pan, and aspect ratio.</string>
   <string name="pref_mpv_conf_override_audio_output">Audio output</string>
-  <string name="pref_mpv_conf_override_audio_output_summary">Overrides audio delay, volume boost, and crossfade settings.</string>
+  <string name="pref_mpv_conf_override_audio_output_summary">Overrides audio delay and volume boost settings.</string>
   <string name="pref_mpv_conf_override_audio_filters">Audio filters</string>
   <string name="pref_mpv_conf_override_audio_filters_summary">Overrides equalizer, DRC, and channel filters.</string>
   <string name="pref_mpv_conf_override_subtitle_loading">Subtitle loading</string>
@@ -449,9 +449,9 @@
   <string name="pref_mpv_conf_override_ytdlp">yt-dlp integration</string>
   <string name="pref_mpv_conf_override_ytdlp_summary">Overrides app-managed yt-dlp playback options.</string>
   <string name="pref_mpv_conf_override_osd">OSD safe area</string>
-  <string name="pref_mpv_conf_override_osd_summary">Overrides the OSD font, margins, and safe areas.</string>
+  <string name="pref_mpv_conf_override_osd_summary">Overrides OSD margins and safe areas.</string>
   <string name="mpv_config_owned_title">Controlled by mpv.conf</string>
-  <string name="mpv_config_owned_message">Controlled by mpv.conf. Change option ownership in Advanced settings to use this control.</string>
+  <string name="mpv_config_owned_message">This app control is disabled because one or more options it requires are assigned to mpv.conf in Advanced settings.</string>
   <string name="pref_advanced_dump_logs_title">Dump logs</string>
   <string name="pref_advanced_dump_logs_summary">Dumps and copies the logs to be shared with the developers</string>
   <string name="pref_advanced_verbose_logging_title">Verbose logging</string>
@@ -470,7 +470,7 @@
   <string name="pref_anime4k_title">Anime4K Upscaling</string>
   <string name="pref_anime4k_summary">Enable Anime4K upscaling filter</string>
   <string name="pref_anime4k_incompatibility">Anime4K Incompatibility</string>
-  <string name="pref_anime4k_gpu_next_error">Anime4K needs legacy GPU or GPU Next with Vulkan. OpenGL uses legacy GPU.</string>
+  <string name="pref_anime4k_gpu_next_error">Anime4K requires either legacy gpu, or gpu-next with Vulkan enabled. gpu-next on OpenGL will fall back to legacy gpu for shader compatibility.</string>
   <string name="pref_anime4k_cannot_use_with_gpu_next">Cannot use Anime4K with gpu-next unless Vulkan is enabled</string>
   <string name="anime4k_mode_title">Anime4K Presets</string>
   <string name="anime4k_mode_toast">Anime4K: Preset %1$s</string>
@@ -488,7 +488,7 @@
   <string name="anime4k_quality_balanced">Balanced</string>
   <string name="anime4k_quality_high">High</string>
   <string name="pref_anime4k_in_4k_title">Enable in 4K Videos</string>
-  <string name="pref_anime4k_in_4k_summary">Enable for 4K/8K video. May increase GPU load and heat.</string>
+  <string name="pref_anime4k_in_4k_summary">Allow Anime4K upscaling for 4K and 8K videos (may increase GPU load and thermal throttling)</string>
   <string name="pref_anime4k_darken_title">Anime4K darken lines</string>
   <string name="pref_anime4k_darken_summary">Adds line darkening after the main upscaler.</string>
   <string name="pref_anime4k_thin_title">Anime4K thin lines</string>
@@ -596,7 +596,7 @@
   <string name="player_aspect_crop">Crop</string>
   <string name="player_aspect_stretch">Stretch</string>
   <string name="crash_screen_title">Unexpected error</string>
-  <string name="crash_screen_subtitle">An unexpected error occurred in %s. Share the logs in a GitHub issue.</string>
+  <string name="crash_screen_subtitle">Looks like %s experienced an unexpected error. Consider sharing the crash logs in a GitHub issue.</string>
   <string name="crash_screen_logs_title">Crash logs:</string>
   <string name="crash_screen_share">Share crash logs</string>
   <string name="crash_screen_restart">Restart the app</string>
@@ -628,7 +628,7 @@
   <string name="pref_anim_nav_style">Tab navigation style</string>
   <string name="pref_anim_speed">Animation speed</string>
   <string name="pref_player_display_hide_player_control_time">Hide player control time</string>
-  <string name="show_splash_ovals_on_double_tap_to_seek">Show ripple on tap seeks</string>
+  <string name="show_splash_ovals_on_double_tap_to_seek">Show ripple when double tap seeking</string>
   <string name="show_time_on_double_tap_to_seek">Show seek time</string>
   <string name="player_sheets_frame_navigation_title">Frame Navigation</string>
   <string name="player_sheets_frame_navigation_snapshot_saved" translatable="false">Saved to Pictures/mpvSnaps</string>
@@ -675,7 +675,7 @@
   <string name="pref_audio_background_playback_title">Audio Player Background Playback</string>
   <string name="pref_audio_background_playback_summary">Keep audio playing when leaving the audio player or turning off screen</string>
   <string name="pref_video_background_playback_title">Video Player Background Playback</string>
-  <string name="pref_video_background_playback_summary">Keep videos playing when you go Home, switch apps or turn off the screen. Long-press the background button in the player to do this once.</string>
+  <string name="pref_video_background_playback_summary">Keep video audio playing when leaving the video player or turning off screen</string>
   <string name="deselect_all">Deselect All</string>
   <string name="select_all">Select All</string>
   <string name="invert_selection">Invert Selection</string>
@@ -691,7 +691,7 @@
   <string name="not_set_video_default">Not set (will use video default)</string>
   <string name="enter_language_codes">Enter language codes separated by commas (e.g., eng,jpn,spa)</string>
   <string name="language_codes_placeholder">eng,jpn,spa</string>
-  <string name="enter_subtitle_title_preferences">Comma-separated subtitle keywords or language codes, matched left to right.</string>
+  <string name="enter_subtitle_title_preferences">Enter subtitle-title keywords or language codes in priority order, separated by commas. Earlier matches take precedence.</string>
   <string name="subtitle_title_preferences_placeholder">Full,Dialogue,eng,en</string>
   <string name="pref_audio_channels_auto_safe_desc">Default, safe auto selection</string>
   <string name="pref_audio_channels_auto_desc">Auto selection</string>
@@ -837,13 +837,13 @@
   <string name="pref_section_general">General</string>
   <string name="pref_playlist_mode_title">Enable next/previous navigation</string>
   <string name="pref_playlist_mode_summary">Show next/previous buttons for all videos in folder</string>
-  <string name="pref_playlist_mode_summary_disabled">Hide next/previous buttons; autoplay is controlled separately</string>
+  <string name="pref_playlist_mode_summary_disabled">Play videos individually (select multiple for playlist)</string>
 
   <!-- Player - Seeking Section (additional)                      -->
   <string name="pref_online_skip_markers_title">Use online skip markers</string>
   <string name="pref_online_skip_markers_summary">Fetch intro, recap, outro, credits, and preview markers from the selected provider</string>
   <string name="pref_marker_provider_title">Online marker provider</string>
-  <string name="pref_marker_provider_summary">Choose IntroDB, TIDB, AniSkip, Anime Skip, or SkipDB. Hybrid uses the first valid result.</string>
+  <string name="pref_marker_provider_summary">Choose IntroDB, TIDB, AniSkip, or Anime Skip for online intro/outro markers</string>
   <string name="pref_chapter_detect_title">Detect intro/outro from chapter titles</string>
   <string name="pref_chapter_detect_summary">Analyze chapter name variants like opening/ending/credits and create skip markers</string>
   <string name="pref_auto_skip_intro_title">Auto-skip intro</string>
@@ -915,7 +915,7 @@
   <string name="pref_wyzie_api_key_title">Wyzie API Key</string>
   <string name="pref_wyzie_api_key_summary_error">Required for subtitle search</string>
   <string name="pref_wyzie_api_key_summary_saved">Saved on this device</string>
-  <string name="pref_wyzie_api_key_dialog_text">Wyzie search requires an API key, including the free tier. Paste your key from store.wyzie.io/redeem.</string>
+  <string name="pref_wyzie_api_key_dialog_text">Paste your key from sub.wyzie.io/redeem</string>
   <string name="pref_wyzie_api_key_placeholder">wyzie-…</string>
   <string name="pref_subtitles_all_keyless_sources">All sources without an API key</string>
   <string name="pref_subtitles_source_api_key_required">API key required</string>
@@ -962,7 +962,7 @@
   <string name="ui_no_torrents_title">No Torrents Saved</string>
   <string name="ui_no_torrents_description">Paste a magnet link or torrent URL above to stream anime and movies.</string>
   <string name="ui_no_saved_media_title">No Saved Links</string>
-  <string name="ui_no_saved_media_description">Add a stream URL, magnet link or recent link.</string>
+  <string name="ui_no_saved_media_description">Paste a stream URL, magnet link, or save from recent links to build your media collection.</string>
   <string name="ui_save_to_media">Save to Media</string>
   <string name="pref_export_complete_title">Export Complete</string>
   <string name="pref_export_complete_text">Successfully exported %1$d items!</string>
@@ -995,7 +995,7 @@
   <string name="ui_collapse_torrent_group">Hide torrent files</string>
   <string name="ui_delete_torrent_group">Remove torrent</string>
   <string name="torrent_picker_back">Close torrent</string>
-  <string name="torrent_picker_choose_title">Choose a torrent file</string>
+  <string name="torrent_picker_choose_title">Choose what to play</string>
   <plurals name="torrent_picker_playable_count">
     <item quantity="one">%1$d playable file</item>
     <item quantity="other">%1$d playable files</item>
@@ -1022,7 +1022,7 @@
   <string name="pref_thumbnail_cache_confirm_title">Clear thumbnail cache?</string>
   <string name="pref_thumbnail_cache_confirm_subtitle">This will delete cached thumbnails from storage and memory.</string>
   <string name="pref_section_notification">Notification</string>
-  <string name="pref_section_logging">Logging, diagnostics &amp; privacy</string>
+  <string name="pref_section_logging">Logging</string>
   <string name="pref_export_failed_toast">Export failed: %1$s</string>
   <string name="pref_import_failed_toast">Import failed: %1$s</string>
 
@@ -1085,7 +1085,7 @@
   <string name="pref_override_instructions_enabled_summary">Custom prompt will be used instead of built-in instructions</string>
   <string name="pref_override_instructions_disabled_summary">Built-in AI instructions will be used</string>
   <string name="pref_custom_prompts_header">Custom Prompts</string>
-  <string name="pref_custom_prompts_description">Blank fields use built-in instructions or your saved global prompt.</string>
+  <string name="pref_custom_prompts_description">Leave a field blank to use the built-in instruction for that task. If you have an older global prompt saved, it will be used as a fallback.</string>
   <string name="pref_custom_rename_prompt_label">Custom rename prompt</string>
   <string name="pref_custom_rename_prompt_placeholder">Instructions for AI file renaming…</string>
   <string name="pref_custom_translation_prompt_label">Custom subtitle translation prompt</string>
@@ -1276,7 +1276,7 @@
   <string name="hdr_mode_linear_passthrough">Linear Passthrough (hdr-toys)</string>
   <string name="hdr_mode_linear_passthrough_short">Passthrough</string>
   <string name="hdr_mode_linear_passthrough_description">Sends PQ HDR to an HDR display, tone mapped to the display\'s peak by hdr-toys Astra. Needs GPU Next with Vulkan and an HDR screen.</string>
-  <string name="hdr_mode_linear_description">Native linear HDR. Inverse tone mapping stays on and tone mapping is locked to Clip.</string>
+  <string name="hdr_mode_linear_description">Linear light HDR pipeline with hdr-toys Astra and Bottosson shaders</string>
   <string name="pref_section_support">Support</string>
   <string name="pref_section_updates">Updates</string>
   <string name="pref_section_system">System</string>
@@ -1658,10 +1658,10 @@
   <string name="ui_the_permission_is_used_exclusively_for">The permission is used exclusively for:</string>
   <string name="ui_discovering_and_displaying_your_video_files_n_playing_media_cont">• Discovering and displaying your video files\n• Playing media content\n• Loading subtitle files</string>
   <string name="ui_mpvrx_has_always_required_storage_access_permission_as_it_s_esse">QuantumMPV has always required storage access permission as it\'s essential for the app to find all media and subtitle files on your device, including the ones that are not supported by the system.</string>
-  <string name="ui_however_due_to_a_change_in_security_policy_apps_built_for_androi">Android 11 and later require extra permission for full storage access.</string>
-  <string name="ui_please_know_that_this_permission_is_only_used_for_the_auto_disco">Used only to find media and subtitles, not private app data.</string>
+  <string name="ui_however_due_to_a_change_in_security_policy_apps_built_for_androi">However, due to a change in security policy, apps built for Android 11 and above now require additional permission to continue accessing the same.</string>
+  <string name="ui_please_know_that_this_permission_is_only_used_for_the_auto_disco">Please know that this permission is only used for the auto-discovery of media/subtitle files on your device and will not allow us to access the private data files stored by other apps in any way.</string>
   <string name="ui_mpvrx_is_an_open_source_project_you_can_review_the_source_code_a">QuantumMPV is an open source project. You can review the source code and verify how permissions are used by visiting our GitHub repository at:</string>
-  <string name="ui_be_rest_assured_your_privacy_is_our_utmost_priority_and_we_neith">Files stay on your device. We do not upload them to our servers.</string>
+  <string name="ui_be_rest_assured_your_privacy_is_our_utmost_priority_and_we_neith">Be rest assured, your privacy is our utmost priority, and we neither access your files for other purposes nor transfer or store them to our servers. They remain safe on your device.</string>
   <string name="ui_app_permissions">App Permissions</string>
   <string name="ui_permissions_setup_subtitle">Configure permissions to enable core features and media playback.</string>
   <string name="ui_file_permission_title">File &amp; Storage Access</string>
@@ -1669,9 +1669,9 @@
   <string name="ui_file_permission_desc_playstore">Required to access and play media files stored on your device.</string>
   <string name="ui_file_permission_desc_all_files">Required to discover media and subtitle files on your device.</string>
   <string name="ui_notification_permission_title">Notifications</string>
-  <string name="ui_notification_permission_desc">Optional. Used for download progress and update alerts. Playback controls work without it.</string>
+  <string name="ui_notification_permission_desc">Optional. Required for media playback controls, background status, and update alerts.</string>
   <string name="ui_audio_record_permission_title">Record Audio</string>
-  <string name="ui_audio_record_permission_desc">Optional. Lets audio visualizers read live sound levels.</string>
+  <string name="ui_audio_record_permission_desc">Optional. Required for audio visualizers to process real-time spectrum and frequency energy.</string>
   <string name="ui_permission_mandatory">Mandatory</string>
   <string name="ui_permission_optional">Optional</string>
   <string name="ui_permission_granted">Granted</string>
@@ -1698,7 +1698,7 @@
   <string name="ui_search_remove_recent">Remove from search history</string>
   <string name="ui_no_android">No Android</string>
   <string name="ui_script_runtime">Script runtime</string>
-  <string name="ui_newly_enabled_scripts_can_load_during_playback_scripts_you_turn">Enabled scripts load now. Reopen the video to fully stop disabled scripts.</string>
+  <string name="ui_newly_enabled_scripts_can_load_during_playback_scripts_you_turn">Newly enabled scripts can load during playback. Scripts you turn off may need the video to be reopened before they fully stop running.</string>
   <string name="ui_media">Media</string>
   <string name="ui_saved_media">Saved Links</string>
   <string name="ui_media_info">Media Info</string>
@@ -1844,7 +1844,7 @@
   <string name="ui_active">Active</string>
   <string name="ui_real_time_model">Real-time Model</string>
   <string name="ui_auto_translate_target_languages">Auto-Translate Target Languages</string>
-  <string name="ui_when_translating_subtitles_if_1_language_is_configured_it_transl">One language translates directly; multiple languages open a picker.</string>
+  <string name="ui_when_translating_subtitles_if_1_language_is_configured_it_transl">When translating subtitles, if 1 language is configured it translates directly. If 2+ are configured, a picker appears.</string>
   <string name="ui_no_target_languages_configured">No target languages configured</string>
   <string name="ui_search_languages">Search languages...</string>
   <string name="ui_refresh">Refresh</string>
@@ -2069,7 +2069,7 @@
   <string name="filter_preset_limit_reached">You can save up to %1$d presets. Delete one to save another.</string>
   <string name="filter_preset_menu_description">Options for %1$s</string>
   <string name="syncplay_title">Syncplay</string>
-  <string name="syncplay_description">Watch together through a Syncplay server.</string>
+  <string name="syncplay_description">Watch videos in sync with friends. Connect to a Syncplay server to start watching together.</string>
   <string name="syncplay_open">Open Syncplay</string>
   <string name="syncplay_connected_as">Connected as %1$s in room %2$s</string>
   <string name="syncplay_users_in_room">Users in room:</string>
@@ -2145,8 +2145,8 @@
   <string name="secure_folder_restore_confirm_subtitle">They\'ll go back to where they were originally, or Movies/Restored if that folder is gone.</string>
   <string name="secure_folder_delete_confirm_title">Delete %1$d item(s) forever?</string>
   <string name="secure_folder_delete_confirm_subtitle">This can\'t be undone — the files will be permanently removed from your Secure Folder.</string>
-  <string name="secure_folder_hide_entry_title">Hide Secure Folder Settings?</string>
-  <string name="secure_folder_hide_entry_subtitle">Hides this page from Settings. To return: double-tap the Home title, enter your PIN, then tap Settings.</string>
+  <string name="secure_folder_hide_entry_title">Hide Secure Folder from Preferences?</string>
+  <string name="secure_folder_hide_entry_subtitle">The \"Secure Folder\" row will be removed from Preferences. To open it again later, double-tap the app name at the top of the Home screen and enter your PIN.</string>
   <string name="secure_folder_working_on_it">Working on it…</string>
   <string name="secure_folder_selected_count">%1$d selected</string>
   <string name="secure_folder_cancel_selection">Cancel selection</string>
@@ -2161,7 +2161,7 @@
   <string name="secure_folder_move_to">Move to Secure Folder</string>
   <string name="secure_folder_moving_progress">Moving to Secure Folder…</string>
   <string name="secure_folder_move_folders_title">Move %1$d folder(s) to Secure Folder?</string>
-  <string name="secure_folder_move_folders_subtitle">Hide all videos in these folders until restored.</string>
+  <string name="secure_folder_move_folders_subtitle">Every video inside will disappear from this list and everywhere else in the app until restored.</string>
   <string name="secure_folder_move_items_title">Move %1$d item(s) to Secure Folder?</string>
   <string name="secure_folder_move_items_subtitle">They\'ll disappear from this list and everywhere else in the app until restored.</string>
   <string name="secure_folder_moved_success">Moved %1$d file(s) to Secure Folder</string>
@@ -2203,7 +2203,7 @@
   <string name="secure_folder_progress_format">%1$d of %2$d · %3$d%%</string>
   <string name="pref_codecs_decoders_summary">%1$d Hardware • %2$d Software Decoders</string>
   <string name="pref_codecs_banner_title">Hardware vs. Software Decoding</string>
-  <string name="pref_codecs_banner_desc">Hardware decoding uses less power. Software decoding can increase heat and battery use.</string>
+  <string name="pref_codecs_banner_desc">Hardware decoders decode video directly on dedicated VPU/GPU chips, using minimal power. Software decoders run on CPU cores, causing higher battery drain and heating during high-bitrate or 4K playback (e.g. AV1 without HW support).</string>
   <string name="pref_codecs_core_title">Core Video Codecs Status</string>
   <string name="pref_codecs_search_placeholder">Search codec name, format, or MIME...</string>
   <string name="pref_codecs_filter_all">All (%d)</string>
@@ -2237,7 +2237,7 @@
   <string name="player_lyrics_title">Lyrics</string>
   <string name="lyrics_source_embedded">Embedded</string>
   <string name="lyrics_source_online">Online</string>
-  <string name="lyrics_source_local">Local (.lrc/.ttml)</string>
+  <string name="lyrics_source_local">Local (.lrc)</string>
   <string name="pref_lyrics_translation_category">Lyrics Translation &amp; Romanization</string>
   <string name="pref_lyrics_auto_translate">Auto-translate foreign lyrics</string>
   <string name="pref_lyrics_auto_translate_summary">Automatically translate foreign language lyrics</string>

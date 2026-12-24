@@ -302,25 +302,41 @@ def entries(b: bytes) -> dict[str, str]:
     return {m.group(2): m.group(0) for m in ENTRY.finditer(b.decode(errors="replace"))}
 
 
-def merge_strings(cur: bytes, base: bytes, other: bytes, skip: str = "") -> tuple[int, bytes, dict]:
-    """Key-level 3-way merge of an Android strings file. Never overwrites a value QuantumMPV changed; keys matching `skip` stay out.
-    Returns (conflicting keys, merged, stats)."""
+def canon(entry: str) -> str:
+    """An entry's text with whitespace and the mpvRx brand normalised, to tell reworded strings from identical ones."""
+    body = re.search(r">(.*)</", entry, re.S)
+    return re.sub(r"(?i)mpv-?rx", "QuantumMPV", re.sub(r"\s+", " ", body.group(1) if body else entry).strip())
+
+
+def diverged_defaults(tgt: "Side", up: "Side", path: str) -> frozenset:
+    """Keys whose default English text differs between QuantumMPV and upstream. A translation written for upstream's text
+    would describe something else, so a locale file does not take translations of these keys."""
+    m = re.match(r"(app/src/main/res/)values-[^/]+/(strings[a-z_]*\.xml)$", path)
+    a, b = (tgt.read(m.group(1) + "values/" + m.group(2)), up.read(m.group(1) + "values/" + m.group(2))) if m else (None, None)
+    if not a or not b:
+        return frozenset()
+    ea, eb = entries(a), entries(b)
+    return frozenset(k for k in ea if k in eb and canon(ea[k]) != canon(eb[k]))
+
+
+def merge_strings(cur: bytes, base: bytes, other: bytes, skip: str = "", hold: frozenset = frozenset()) -> tuple[int, bytes, dict]:
+    """Key-level 3-way merge of an Android strings file that only adds keys QuantumMPV lacks. Reworded upstream text for a key
+    QuantumMPV already has is held back (`held`): it describes upstream behavior that may not be on master yet. Keys matching
+    `skip`, and keys in `hold`, stay out. Returns (keys both sides changed, merged, stats)."""
     mc, bc, uc = entries(cur), entries(base), entries(other)
-    uc = {k: v for k, v in uc.items() if not (skip and re.search(skip, k))}
-    text, add, upd, conf = cur.decode(errors="replace"), [], 0, 0
+    uc = {k: v for k, v in uc.items() if k not in hold and not (skip and re.search(skip, k))}
+    text, add, held, conf = cur.decode(errors="replace"), [], 0, 0
     for k, u in uc.items():
         m, b = mc.get(k), bc.get(k)
         if m is None:
             if b is None:
                 add.append(u)
         elif u != m and u != b:
-            if m == b:
-                text, upd = text.replace(m, u, 1), upd + 1
-            else:
-                conf += 1
+            held += 1
+            conf += m != b
     if add:
         text = text.replace("</resources>", "".join(f"    {a}\n" for a in add) + "</resources>", 1)
-    return conf, text.encode(), {"added": len(add), "updated": upd, "brand": sum("mpvRx" in a for a in add)}
+    return conf, text.encode(), {"added": len(add), "held": held, "brand": sum("mpvRx" in a for a in add)}
 
 
 # ---------------------------------------------------------------- files stage
@@ -364,7 +380,13 @@ def analyze(c: dict, target_ref: str, only: set[str] | None = None, patches: boo
             bb = base.read(p)
             n, m = merge3(tb, bb, ub, work) if text else (-1, b"")
             row["conflicts"], row["delta"] = max(n, 0), numstat(tb, ub, work) if text else 0
-            if n == 0:
+            if text and STRINGS_FILE.match(p):
+                kept, m, st = merge_strings(tb, bb, ub, c.get("string_key_skip", ""), diverged_defaults(tgt, up, p))
+                row["flags"] += f"keyed:+{st['added']}/held{st['held']};"
+                n = 0
+            if n == 0 and m == tb:
+                row["status"] = "done"
+            elif n == 0:
                 row["status"], merged[p] = "clean", m
             else:
                 row["status"] = "binary" if not text else "conflict"
@@ -372,9 +394,9 @@ def analyze(c: dict, target_ref: str, only: set[str] | None = None, patches: boo
             bb = base.read(p)
             n, m = merge3(tb, bb, ub, work) if text else (-1, b"")
             row["conflicts"], row["delta"] = max(n, 0), numstat(tb, ub, work) if text else 0
-            if n != 0 and STRINGS_FILE.match(p) and text:
-                kept, m, st = merge_strings(tb, bb, ub, c.get("string_key_skip", ""))  # QuantumMPV's value wins where both sides changed a key
-                row["flags"] += f"keyed:+{st['added']}/~{st['updated']}/master-wins{kept};" + ("brand;" if st["brand"] else "")
+            if STRINGS_FILE.match(p) and text:
+                kept, m, st = merge_strings(tb, bb, ub, c.get("string_key_skip", ""), diverged_defaults(tgt, up, p))  # QuantumMPV's value wins
+                row["flags"] += f"keyed:+{st['added']}/held{st['held']}/master-wins{kept};" + ("brand;" if st["brand"] else "")
                 n = 0
             if n == 0 and m == tb:
                 row["status"] = "done"  # upstream's change is already present in QuantumMPV
@@ -385,8 +407,8 @@ def analyze(c: dict, target_ref: str, only: set[str] | None = None, patches: boo
         elif cat == "added-in-both-differently":
             row["status"], row["delta"] = "conflict", numstat(tb, ub, work) if text else 0
             if STRINGS_FILE.match(p) and text:  # a locale file QuantumMPV added itself (and rebranded): compare by key
-                kept, m, st = merge_strings(tb, b"", ub, c.get("string_key_skip", ""))
-                row["flags"] += f"keyed:+{st['added']}/master-wins{kept};"
+                kept, m, st = merge_strings(tb, b"", ub, c.get("string_key_skip", ""), diverged_defaults(tgt, up, p))
+                row["flags"] += f"keyed:+{st['added']}/held{st['held']};"
                 row["status"], row["conflicts"] = ("done", 0) if m == tb else ("clean", 0)
                 if m != tb:
                     merged[p] = m
@@ -837,7 +859,7 @@ def check_stale(a, c) -> int:
 def cmd_refs(a, c) -> None:
     base, tgt = c["base"], TAGNS + c["target"]
     mb = gits("merge-base", MASTER, tgt)
-    info = {"upstream": c["upstream"], "target": c["target"], "target_sha": gits("rev-parse", tgt)[:9], "master": gits("rev-parse", MASTER)[:9], "master_full": gits("rev-parse", MASTER), "origin_master": origin_head("refs/heads/master"),
+    info = {"upstream": c["upstream"], "target": c["target"], "target_sha": gits("rev-parse", tgt)[:9], "master": gits("rev-parse", MASTER)[:9], "master_ref": gits("rev-parse", "--abbrev-ref", MASTER), "master_full": gits("rev-parse", MASTER), "origin_master": origin_head("refs/heads/master"),
             "pr_heads": {str(n): gits("rev-parse", f"refs/pr/{n}") for n in c["parity_prs"]},
             "merge_base": mb[:9], "merge_base_matches_config": mb == c["base"], "merge_base_date": gits("log", "-1", "--format=%as", mb),
             "merge_base_tag": next(iter(gits("for-each-ref", "--points-at", mb, "--format=%(refname:strip=2)", TAGNS).split()), None),
@@ -937,14 +959,16 @@ RANK = {"missing": 0, "needs-review": 1, "partial": 2, "equivalent": 3, "impleme
 
 def probe_files(ref: str, probe: list, tests: bool = False) -> int:
     """Files at ref matching probe = [content_regex, optional path_regex, optional min_files] or ["path:<regex>"].
-    min_files > 1 requires a caller besides the definition. Case-insensitive; source roots exclude tests unless tests=True."""
+    min_files > 1 requires a caller besides the definition. Case-insensitive; source roots exclude tests unless tests=True.
+    Android resources never match: a string added by a resource sync does not mean the feature it describes works."""
     what, path_re = probe[0], re.compile(probe[1]) if len(probe) > 1 and probe[1] else None
     if what.startswith("path:"):
         rx = re.compile(what[5:], re.I)
         return sum(bool(rx.search(p)) for p in gits("ls-tree", "-r", "--name-only", ref, *PROBE_ROOTS[:3]).splitlines())
     roots = TEST_ROOTS if tests else PROBE_ROOTS
     out = git("grep", "-lIiE", "-e", what, ref, "--", *roots, ok=(0, 1)).decode(errors="replace").splitlines()
-    return sum(1 for l in out if not path_re or path_re.search(l.split(":", 1)[1]))
+    paths = [l.split(":", 1)[1] for l in out]
+    return sum(1 for f in paths if "/src/main/res/" not in f and (not path_re or path_re.search(f)))
 
 
 def probe_hit(ref: str, probe: list, tests: bool = False) -> bool:

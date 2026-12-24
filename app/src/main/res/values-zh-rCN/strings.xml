@@ -36,9 +36,9 @@
   <string name="pref_appearance_show_video_thumbnails_title">显示视频缩略图</string>
   <string name="pref_appearance_show_video_thumbnails_summary">在视频列表和文件夹中显示生成的缩略图</string>
   <string name="pref_appearance_thumbnail_generation_title">缩略图生成策略</string>
-  <string name="pref_appearance_thumbnail_generation_summary">选择内嵌封面或视频帧。</string>
+  <string name="pref_appearance_thumbnail_generation_summary">选择缩略图的生成方式，包括嵌入封面或指定帧位置</string>
   <string name="pref_appearance_thumbnail_generation_change_title">更改缩略图策略？</string>
-  <string name="pref_appearance_thumbnail_generation_change_summary">清空缩略图缓存，并在浏览时重新生成？</string>
+  <string name="pref_appearance_thumbnail_generation_change_summary">这将清除缓存的缩略图。浏览时将使用所选策略生成新的缩略图。</string>
   <string name="pref_appearance_thumbnail_quality_title">缩略图质量</string>
   <string name="pref_appearance_thumbnail_quality_summary">缩略图最高分辨率：%1$d px。更高的质量会占用更多存储空间，生成速度也可能更慢。</string>
   <string name="pref_appearance_thumbnail_position_title">缩略图帧位置</string>
@@ -46,8 +46,8 @@
   <string name="pref_appearance_show_network_thumbnails_title">显示网络缩略图（实验性）</string>
   <string name="pref_appearance_show_network_thumbnails_summary">为网络流生成缩略图（可能会增加移动网络的数据用量）</string>
   <string name="pref_appearance_category_navigation">导航</string>
-  <string name="pref_nav_home_title">主页 / 文件</string>
-  <string name="pref_nav_home_summary">浏览本地文件夹和文件（始终可用）</string>
+  <string name="pref_nav_home_title">显示“首页”标签页</string>
+  <string name="pref_nav_home_summary">在底部导航栏中显示或隐藏“首页”</string>
   <string name="pref_nav_network_title">显示“网络”标签页</string>
   <string name="pref_nav_network_summary">在底部导航栏中显示或隐藏“网络”</string>
   <string name="pref_quick_play_fab_title">快速播放悬浮按钮</string>
@@ -133,7 +133,7 @@
   <string name="pref_player_show_chapter_indicators_summary">沿进度条直观区分各个章节。</string>
   <string name="pref_show_navigation_bar_title">显示带控制项的导航栏</string>
   <!-- Gesture Preferences Hardcoded -->
-  <string name="pref_double_tap_seek_area_width_title">点击手势区域宽度</string>
+  <string name="pref_double_tap_seek_area_width_title">双击快进区域宽度</string>
   <!-- Advanced Preferences Hardcoded -->
   <string name="pref_export_settings_title">导出设置</string>
   <string name="pref_export_settings_summary">将设置导出到 XML 文件</string>
@@ -169,7 +169,7 @@
   <string name="pref_player_orientation_reverse_landscape">反向横屏</string>
   <string name="pref_player_orientation_sensor_landscape">传感器横屏</string>
   <string name="pref_player_save_position_on_quit">退出时保存位置</string>
-  <string name="pref_player_double_tap_seek_duration">点击快进时长</string>
+  <string name="pref_player_double_tap_seek_duration">双击快进时长</string>
   <string name="pref_player_custom_skip_duration_title">自定义跳过时长</string>
   <string name="pref_player_custom_skip_duration_summary">自定义跳过按钮向前跳过的时长</string>
   <string name="pref_player_seeking_title">定位播放</string>
@@ -197,8 +197,8 @@
   <string name="pref_player_display_panel_opacity">面板不透明度</string>
   <string name="pref_player_display">显示</string>
   <string name="pref_gesture">手势</string>
-  <string name="pref_gesture_summary">单击/双击、媒体控制</string>
-  <string name="pref_gesture_double_tap_title">点击手势</string>
+  <string name="pref_gesture_summary">双击、媒体控制</string>
+  <string name="pref_gesture_double_tap_title">双击</string>
   <string name="pref_gesture_double_tap_none">无</string>
   <string name="pref_gesture_double_tap_seek">定位播放</string>
   <string name="pref_gesture_double_tap_play">播放/暂停</string>
@@ -207,19 +207,27 @@
   <string name="pref_gesture_double_tap_center_title">双击（中间）</string>
   <string name="pref_gesture_single_tap_center_title">单击（中间）</string>
   <string name="pref_gesture_double_tap_right_title">双击（右侧）</string>
-  <string name="pref_gesture_use_single_tap_for_center_title">中央单击</string>
-  <string name="pref_gesture_use_single_tap_for_center_summary" formatted="false">单击中央区域（宽高各 30%）。其他位置的点击用于切换控件显示。</string>
-  <string name="pref_gesture_center_vertical_subtitle_position_title">拖动以移动字幕</string>
-  <string name="pref_gesture_center_vertical_subtitle_position_summary">长按字幕可移动，长按中央可移动主字幕。启用缩放后可双指调整大小。</string>
+  <string name="pref_gesture_use_single_tap_for_center_title">中间手势使用单击</string>
+  <string name="pref_gesture_use_single_tap_for_center_summary">中间区域的手势（如播放/暂停）使用单击，而不是双击。</string>
+  <string name="pref_gesture_center_vertical_subtitle_position_title">长按并拖动可移动字幕</string>
+  <string name="pref_gesture_center_vertical_subtitle_position_summary">长按中间区域，然后向上或向下拖动以移动字幕位置</string>
   <string name="pref_gesture_view_title">视图</string>
-  <string name="pref_gesture_double_tap_custom_info">input.conf 按键：\n左侧：MBTN_LEFT_DBL\n中央：MBTN_MID_DBL\n右侧：MBTN_RIGHT_DBL</string>
+  <string name="pref_gesture_double_tap_custom_info">可在 input.conf 中使用以下按键代码为这些手势绑定自定义操作：
+
+左侧：MBTN_LEFT_DBL
+中间：MBTN_MID_DBL
+右侧：MBTN_RIGHT_DBL</string>
   <string name="pref_gesture_media_title">媒体控制</string>
   <string name="pref_gesture_media_previous">上一个</string>
   <string name="pref_gesture_media_play">播放/暂停</string>
   <string name="pref_gesture_media_next">下一个</string>
-  <string name="pref_gesture_media_custom_info">input.conf 按键：\n上一个：PREV\n播放/暂停：PLAYPAUSE\n下一个：NEXT</string>
+  <string name="pref_gesture_media_custom_info">可在 input.conf 中使用以下按键代码为媒体控制绑定自定义操作：
+
+上一个：PREV
+播放/暂停：PLAYPAUSE
+下一个：NEXT</string>
   <string name="pref_gesture_tap_thumbnail_to_select_title">点击缩略图进行选择</string>
-  <string name="pref_gesture_tap_thumbnail_to_select_summary">点击缩略图以选择，而非播放。</string>
+  <string name="pref_gesture_tap_thumbnail_to_select_summary">启用后，点击缩略图将进入选择模式；禁用后，点击缩略图将播放视频。</string>
   <string name="pref_decoder">解码器</string>
   <string name="pref_decoder_summary">硬件解码、像素格式、去色带</string>
   <string name="pref_decoder_profile_title">MPV 配置文件</string>
@@ -233,14 +241,14 @@
   <string name="pref_decoder_debanding_title">去色带</string>
   <string name="pref_decoder_vulkan_title">使用 Vulkan</string>
   <string name="pref_decoder_vulkan_summary">在受支持的设备上启用 Vulkan 渲染（可能提高性能）</string>
-  <string name="pref_decoder_vulkan_not_supported">不支持（需要 Android %1$d+ 和 Vulkan %2$s）</string>
+  <string name="pref_decoder_vulkan_not_supported">不支持（需要 Android 13+ 和 Vulkan 1.3）</string>
   <string name="pref_decoder_vulkan_excluded_supported_device">仅支持 OpenGL；如需 Vulkan，请安装标准版。</string>
   <string name="pref_decoder_vulkan_excluded_unsupported_device">仅支持 OpenGL；此设备不支持 Vulkan 1.3。</string>
   <string name="renderer_build_notice_title">无 Vulkan 版本</string>
   <string name="renderer_build_notice_supported_device">正在使用 OpenGL；如需 Vulkan，请安装标准版。</string>
   <string name="renderer_build_notice_unsupported_device">正在使用 OpenGL；此设备不支持 Vulkan 1.3。</string>
   <string name="pref_decoder_yuv420p_title">使用 YUV420P 像素格式</string>
-  <string name="pref_decoder_yuv420p_summary">可能修复黑屏或提高速度，但会降低画质。</string>
+  <string name="pref_decoder_yuv420p_summary">可能修复部分视频编解码器的黑屏问题，也可牺牲画质来提升性能</string>
   <string name="pref_subtitles">字幕</string>
   <string name="pref_subtitles_summary">首选语言、字体和搜索</string>
   <string name="pref_subtitle_search_title">在线字幕搜索</string>
@@ -270,7 +278,7 @@
   <string name="pref_audio_summary">首选语言、音频声道、音调校正</string>
   <string name="pref_audio_orientation_title">音频播放器方向</string>
   <string name="pref_audio_pitch_correction_title">启用音频音调校正</string>
-  <string name="pref_audio_pitch_correction_summary">变速时保持原音调。</string>
+  <string name="pref_audio_pitch_correction_summary">防止快速播放时音调变高、慢速播放时音调变低</string>
   <string name="pref_audio_volume_normalization_title">音量标准化</string>
   <string name="pref_audio_volume_normalization_summary">自动调整音量以保持一致的响度</string>
   <string name="pref_music_tabs_title">音乐库标签页</string>
@@ -282,7 +290,7 @@
   <string name="pref_audio_visualizer_style_cuboid">长方体</string>
   <string name="pref_audio_visualizer_galaxy_credit">灵感来自 CodePen 上的 Zain Raza</string>
   <string name="pref_audio_ambient_mode_title">氛围模式</string>
-  <string name="pref_audio_ambient_mode_summary">使用封面配色作为背景；可视化效果启用时隐藏。</string>
+  <string name="pref_audio_ambient_mode_summary">在音乐播放器中显示基于专辑封面生成的动态色彩渐变（可视化效果开启时禁用）</string>
   <string name="pref_audio_wavy_seekbar_title">波浪进度条</string>
   <string name="pref_audio_wavy_seekbar_summary">在进度条上方显示多层流动波浪可视化动画</string>
   <string name="pref_audio_channels">音频声道</string>
@@ -291,7 +299,7 @@
   <string name="pref_audio_channels_mono">单声道</string>
   <string name="pref_audio_channels_stereo">立体声</string>
   <string name="pref_audio_channels_stereo_reversed">反向立体声</string>
-  <string name="pref_audio_preferred_language">用逗号分隔语言代码，如 en,eng,ja。按从左到右的顺序匹配。</string>
+  <string name="pref_audio_preferred_language">在包含多个音频流的视频中默认选择的音频语言。支持两位或三位语言代码，多个值可用逗号分隔。</string>
   <string name="pref_audio_volume_boost_cap">音量增强上限</string>
   <string name="pref_advanced">高级</string>
   <string name="pref_advanced_summary">配置位置、mpv.conf</string>
@@ -325,7 +333,7 @@
   <string name="pref_anime4k_title">Anime4K 超分辨率</string>
   <string name="pref_anime4k_summary">启用 Anime4K 超分辨率滤镜</string>
   <string name="pref_anime4k_incompatibility">Anime4K 不兼容</string>
-  <string name="pref_anime4k_gpu_next_error">Anime4K 需要传统 GPU 或 Vulkan 下的 GPU Next。OpenGL 使用传统 GPU。</string>
+  <string name="pref_anime4k_gpu_next_error">Anime4K 需要传统 gpu，或启用了 Vulkan 的 gpu-next。OpenGL 上的 gpu-next 会回退到传统 gpu，以确保着色器兼容性。</string>
   <string name="pref_anime4k_cannot_use_with_gpu_next">除非启用 Vulkan，否则无法将 Anime4K 与 gpu-next 一起使用</string>
   <string name="anime4k_mode_title">Anime4K 预设</string>
   <string name="anime4k_mode_toast">Anime4K：预设 %1$s</string>
@@ -343,7 +351,7 @@
   <string name="anime4k_quality_balanced">均衡</string>
   <string name="anime4k_quality_high">高</string>
   <string name="pref_anime4k_in_4k_title">在 4K 视频中启用</string>
-  <string name="pref_anime4k_in_4k_summary">对 4K/8K 视频启用，可能增加 GPU 负载和发热。</string>
+  <string name="pref_anime4k_in_4k_summary">允许对 4K 和 8K 视频使用 Anime4K 放大（可能会增加 GPU 负载或引发发热降频）</string>
   <string name="pref_anime4k_darken_title">Anime4K 线条加深</string>
   <string name="pref_anime4k_darken_summary">在主要超分辨率处理后增加线条加深。</string>
   <string name="pref_anime4k_thin_title">Anime4K 线条细化</string>
@@ -434,8 +442,8 @@
   <string name="player_aspect_fit">适应屏幕</string>
   <string name="player_aspect_crop">裁剪</string>
   <string name="player_aspect_stretch">拉伸</string>
-  <string name="crash_screen_title">意外错误</string>
-  <string name="crash_screen_subtitle">%s 出现意外错误。请在 GitHub 问题中附上日志。</string>
+  <string name="crash_screen_title">糟糕</string>
+  <string name="crash_screen_subtitle">%s 似乎遇到了意外错误。建议在 GitHub Issue 中分享崩溃日志。</string>
   <string name="crash_screen_logs_title">崩溃日志：</string>
   <string name="crash_screen_share">分享崩溃日志</string>
   <string name="crash_screen_restart">重启应用</string>
@@ -456,12 +464,13 @@
   <string name="pref_anim_nav_style">标签页导航样式</string>
   <string name="pref_anim_speed">动画速度</string>
   <string name="pref_player_display_hide_player_control_time">隐藏播放器控制时间</string>
-  <string name="show_splash_ovals_on_double_tap_to_seek">点击定位播放时显示波纹</string>
+  <string name="show_splash_ovals_on_double_tap_to_seek">双击定位播放时显示波纹</string>
   <string name="show_time_on_double_tap_to_seek">显示定位时间</string>
   <string name="player_sheets_frame_navigation_title">逐帧导航</string>
   <string name="player_sheets_frame_navigation_include_subtitles">截图中包含字幕</string>
   <string name="player_sheets_zoom_slider_label">视频缩放</string>
   <plurals name="seconds">
+    <item quantity="one">%1$d 秒</item>
     <item quantity="other">%1$d 秒</item>
   </plurals>
   <!-- Background Playback -->
@@ -469,7 +478,7 @@
   <string name="pref_audio_background_playback_title">后台播放（音频播放器）</string>
   <string name="pref_audio_background_playback_summary">在离开音频播放器或关闭屏幕时保持音频播放</string>
   <string name="pref_video_background_playback_title">后台播放（视频播放器）</string>
-  <string name="pref_video_background_playback_summary">返回主屏幕、切换应用或关闭屏幕时继续播放视频。长按播放器中的后台播放按钮可单次在后台播放。</string>
+  <string name="pref_video_background_playback_summary">在离开视频播放器或关闭屏幕时保持视频音频播放</string>
   <string name="deselect_all">取消全选</string>
   <string name="select_all">全选</string>
   <string name="invert_selection">反选</string>
@@ -485,7 +494,7 @@
   <string name="not_set_video_default">未设置（将使用视频默认值）</string>
   <string name="enter_language_codes">输入以逗号分隔的语言代码（例如 eng,jpn,spa）</string>
   <string name="language_codes_placeholder">eng,jpn,spa</string>
-  <string name="enter_subtitle_title_preferences">用逗号分隔字幕关键词或语言代码，按从左到右的顺序匹配。</string>
+  <string name="enter_subtitle_title_preferences">按优先级输入字幕轨标题关键词或语言代码，用逗号分隔；越靠前优先级越高，并列时继续匹配后续关键词。</string>
   <string name="subtitle_title_preferences_placeholder">特效,简体,chs,zh</string>
   <string name="pref_audio_channels_auto_safe_desc">默认、安全的自动选择</string>
   <string name="pref_audio_channels_auto_desc">自动选择</string>
@@ -617,13 +626,13 @@
   <string name="pref_section_general">常规</string>
   <string name="pref_playlist_mode_title">启用上一个/下一个导航</string>
   <string name="pref_playlist_mode_summary">为文件夹中的所有视频显示上一个/下一个按钮</string>
-  <string name="pref_playlist_mode_summary_disabled">隐藏上一个/下一个按钮；自动播放由独立设置控制</string>
+  <string name="pref_playlist_mode_summary_disabled">单独播放视频（多选可创建播放列表）</string>
 
   <!-- Player - Seeking Section (additional)                      -->
   <string name="pref_online_skip_markers_title">使用在线跳过标记</string>
   <string name="pref_online_skip_markers_summary">从所选提供商获取片头、回顾、片尾、演职员表和预览标记</string>
   <string name="pref_marker_provider_title">在线标记提供商</string>
-  <string name="pref_marker_provider_summary">选择 IntroDB、TIDB、AniSkip、Anime Skip 或 SkipDB。Hybrid 使用首个有效结果。</string>
+  <string name="pref_marker_provider_summary">选择 IntroDB、TIDB、AniSkip 或 Anime Skip 获取在线片头/片尾标记</string>
   <string name="pref_chapter_detect_title">从章节标题检测片头/片尾</string>
   <string name="pref_chapter_detect_summary">分析 opening/ending/credits 等章节名称变体并创建跳过标记</string>
   <string name="pref_auto_skip_intro_title">自动跳过片头</string>
@@ -753,7 +762,7 @@
   <string name="pref_thumbnail_cache_confirm_title">清除缩略图缓存？</string>
   <string name="pref_thumbnail_cache_confirm_subtitle">这将从存储空间和内存中删除缓存的缩略图。</string>
   <string name="pref_section_notification">通知</string>
-  <string name="pref_section_logging">日志、诊断与隐私</string>
+  <string name="pref_section_logging">日志</string>
   <string name="pref_export_failed_toast">导出失败：%1$s</string>
   <string name="pref_import_failed_toast">导入失败：%1$s</string>
 
@@ -812,7 +821,7 @@
   <string name="pref_override_instructions_enabled_summary">将使用自定义提示词代替内置指令</string>
   <string name="pref_override_instructions_disabled_summary">将使用内置 AI 指令</string>
   <string name="pref_custom_prompts_header">自定义提示词</string>
-  <string name="pref_custom_prompts_description">留空时使用内置指令或已保存的全局提示词。</string>
+  <string name="pref_custom_prompts_description">留空即可使用该任务的内置指令。如果保存了旧的全局提示词，它将作为备用。</string>
   <string name="pref_custom_rename_prompt_label">自定义重命名提示词</string>
   <string name="pref_custom_rename_prompt_placeholder">AI 文件重命名指令…</string>
   <string name="pref_custom_translation_prompt_label">自定义字幕翻译提示词</string>
@@ -935,9 +944,11 @@
   <string name="toast_failed_to_delete_reason">删除失败：%1$s</string>
   <string name="toast_failed_to_rename_reason">重命名失败：%1$s</string>
   <plurals name="toast_renamed_items">
+    <item quantity="one">已重命名 %1$d 个项目</item>
     <item quantity="other">已重命名 %1$d 个项目</item>
   </plurals>
   <plurals name="toast_failed_to_rename_items">
+    <item quantity="one">%1$d 个项目重命名失败</item>
     <item quantity="other">%1$d 个项目重命名失败</item>
   </plurals>
   <string name="toast_failed_to_save_reason">保存失败：%1$s</string>
@@ -953,6 +964,7 @@
   <string name="pref_api_key_type">API 密钥：%1$s</string>
   <string name="pref_paste_api_key">粘贴您的 %1$s</string>
   <plurals name="rename_files_action">
+    <item quantity="one">重命名 %1$d 个文件</item>
     <item quantity="other">重命名 %1$d 个文件</item>
   </plurals>
   <string name="compressor_original_fps">原始 - %1$d</string>
@@ -991,7 +1003,7 @@
   <string name="hdr_mode_bt2020_description">使用 hdr-toys 色域映射进行 BT.2020 / BT.1886 转换</string>
   <string name="hdr_mode_linear">线性 HDR</string>
   <string name="hdr_mode_linear_short">线性</string>
-  <string name="hdr_mode_linear_description">原生线性 HDR。反向色调映射保持开启，色调映射固定为 Clip。</string>
+  <string name="hdr_mode_linear_description">通过 hdr-toys 的 Astra 和 Bottosson 着色器链实现的线性 HDR</string>
   <string name="pref_section_support">支持</string>
   <string name="pref_section_updates">更新</string>
   <string name="pref_section_system">系统</string>
@@ -1033,7 +1045,7 @@
   <string name="lua_no_scripts_found">未找到脚本</string>
   <string name="ambient_frame_extend">画面延伸</string>
   <string name="lua_delete_script_title">删除脚本？</string>
-  <string name="lua_delete_script_message">确定要删除 \"%1$s\" 吗？此操作无法撤销。</string>
+  <string name="lua_delete_script_message">确定要删除 "%1$s" 吗？此操作无法撤销。</string>
   <string name="search_category_advanced">高级</string>
   <string name="search_category_ai">AI</string>
   <string name="search_category_appearance">外观</string>
@@ -1272,10 +1284,10 @@
 • 播放媒体内容
 • 加载字幕文件</string>
   <string name="ui_mpvrx_has_always_required_storage_access_permission_as_it_s_esse">QuantumMPV 一直需要存储访问权限，因为这是查找设备上所有媒体和字幕文件所必需的，包括系统不支持的文件。</string>
-  <string name="ui_however_due_to_a_change_in_security_policy_apps_built_for_androi">Android 11 及以上版本需要额外权限才能访问全部存储。</string>
-  <string name="ui_please_know_that_this_permission_is_only_used_for_the_auto_disco">仅用于查找媒体和字幕，不访问其他应用的私有数据。</string>
+  <string name="ui_however_due_to_a_change_in_security_policy_apps_built_for_androi">但是，由于安全政策发生变化，面向 Android 11 及更高版本构建的应用现在需要额外权限才能继续进行相同访问。</string>
+  <string name="ui_please_know_that_this_permission_is_only_used_for_the_auto_disco">请注意，此权限仅用于自动发现设备上的媒体/字幕文件，并不会让我们以任何方式访问其他应用存储的私人数据文件。</string>
   <string name="ui_mpvrx_is_an_open_source_project_you_can_review_the_source_code_a">QuantumMPV 是一个开源项目。您可以访问我们的 GitHub 仓库查看源代码并验证权限的使用方式：</string>
-  <string name="ui_be_rest_assured_your_privacy_is_our_utmost_priority_and_we_neith">文件保留在设备上，不会上传至我们的服务器。</string>
+  <string name="ui_be_rest_assured_your_privacy_is_our_utmost_priority_and_we_neith">请放心，您的隐私是我们的首要任务。我们不会出于其他目的访问您的文件，也不会将其传输或存储到服务器；文件会安全地保留在您的设备上。</string>
   <string name="ui_app_permissions">应用权限</string>
   <string name="ui_permissions_setup_subtitle">配置权限以启用核心功能和媒体播放。</string>
   <string name="ui_file_permission_title">文件与存储访问权限</string>
@@ -1283,9 +1295,9 @@
   <string name="ui_file_permission_desc_playstore">访问和播放设备上存储的媒体文件所必需。</string>
   <string name="ui_file_permission_desc_all_files">自动搜索设备上的媒体和字幕文件所必需。</string>
   <string name="ui_notification_permission_title">通知</string>
-  <string name="ui_notification_permission_desc">可选。用于显示下载进度和更新提醒。播放控制无需此权限也能使用。</string>
+  <string name="ui_notification_permission_desc">可选。用于媒体播放控制、后台状态和更新提醒。</string>
   <string name="ui_audio_record_permission_title">录制音频</string>
-  <string name="ui_audio_record_permission_desc">可选。允许可视化效果读取实时音频电平。</string>
+  <string name="ui_audio_record_permission_desc">可选。用于音频可视化效果实时处理频谱和频率能量。</string>
   <string name="ui_permission_mandatory">必需</string>
   <string name="ui_permission_optional">可选</string>
   <string name="ui_permission_granted">已授权</string>
@@ -1298,7 +1310,7 @@
   <string name="ui_no_results_found">未找到结果</string>
   <string name="ui_no_android">非 Android</string>
   <string name="ui_script_runtime">脚本运行时</string>
-  <string name="ui_newly_enabled_scripts_can_load_during_playback_scripts_you_turn">启用的脚本立即加载；重新打开视频可完全停止已禁用脚本。</string>
+  <string name="ui_newly_enabled_scripts_can_load_during_playback_scripts_you_turn">新启用的脚本可在播放期间加载。关闭的脚本可能需要重新打开视频后才会完全停止运行。</string>
   <string name="ui_media_info">媒体信息</string>
   <string name="ui_analyzing_media_file">正在分析媒体文件...</string>
   <string name="ui_media_tracks_summary">媒体轨道摘要</string>
@@ -1381,7 +1393,7 @@
   <string name="ui_active">活动</string>
   <string name="ui_real_time_model">实时模型</string>
   <string name="ui_auto_translate_target_languages">自动翻译目标语言</string>
-  <string name="ui_when_translating_subtitles_if_1_language_is_configured_it_transl">单一语言直接翻译，多种语言则显示选择器。</string>
+  <string name="ui_when_translating_subtitles_if_1_language_is_configured_it_transl">翻译字幕时，如果配置了 1 种语言则直接翻译；如果配置了 2 种或更多语言，则会显示选择器。</string>
   <string name="ui_no_target_languages_configured">未配置目标语言</string>
   <string name="ui_search_languages">搜索语言...</string>
   <string name="ui_refresh">刷新</string>
@@ -1557,7 +1569,7 @@
   <string name="filter_preset_vibrant_neon_like_colors_with_edge">鲜艳锐利的霓虹色彩</string>
   <string name="filter_preset_enhanced_blacks_for_oled_displays">为 OLED 显示屏增强黑色表现</string>
   <string name="syncplay_title">Syncplay</string>
-  <string name="syncplay_description">通过 Syncplay 服务器同步观看。</string>
+  <string name="syncplay_description">与朋友同步观看视频。连接到 Syncplay 服务器即可开始一起观看。</string>
   <string name="syncplay_open">打开 Syncplay</string>
   <string name="syncplay_connected_as">已以 %1$s 身份连接到房间 %2$s</string>
   <string name="syncplay_users_in_room">房间中的用户：</string>
@@ -1659,7 +1671,7 @@
   <string name="secure_folder_delete_confirm_title">永久删除 %1$d 个项目？</string>
   <string name="secure_folder_delete_confirm_subtitle">此操作无法撤销 — 文件将从安全文件夹中永久移除。</string>
   <string name="secure_folder_hide_entry_title">在首选项中隐藏安全文件夹？</string>
-  <string name="secure_folder_hide_entry_subtitle">从设置中隐藏此页。返回方法：双击主页标题，输入 PIN，再打开设置。</string>
+  <string name="secure_folder_hide_entry_subtitle">“安全文件夹”选项将从首选项中移除。如需稍后再次打开，请双击主屏幕顶部的应用名称并输入PIN码。</string>
   <string name="secure_folder_working_on_it">正在处理…</string>
   <string name="secure_folder_selected_count">已选择 %1$d 项</string>
   <string name="secure_folder_cancel_selection">取消选择</string>
@@ -1672,7 +1684,7 @@
   <string name="secure_folder_move_to">移动到安全文件夹</string>
   <string name="secure_folder_moving_progress">正在移动到安全文件夹…</string>
   <string name="secure_folder_move_folders_title">将 %1$d 个文件夹移动到安全文件夹？</string>
-  <string name="secure_folder_move_folders_subtitle">隐藏这些文件夹中的所有视频，直到恢复。</string>
+  <string name="secure_folder_move_folders_subtitle">其中的每个视频都将从列表和应用其他位置消失，直到恢复。</string>
   <string name="secure_folder_move_items_title">将 %1$d 个项目移动到安全文件夹？</string>
   <string name="secure_folder_move_items_subtitle">它们将从列表和应用其他位置消失，直到恢复。</string>
   <string name="secure_folder_moved_success">已将 %1$d 个文件移动到安全文件夹</string>
@@ -1693,7 +1705,7 @@
   <string name="secure_folder_progress_format">%1$d / %2$d · %3$d%%</string>
   <string name="pref_codecs_decoders_summary">%1$d 个硬件解码器 • %2$d 个软件解码器</string>
   <string name="pref_codecs_banner_title">硬件解码与软件解码</string>
-  <string name="pref_codecs_banner_desc">硬件解码更省电；软件解码可能增加发热和耗电。</string>
+  <string name="pref_codecs_banner_desc">硬件解码器直接在专用 VPU/GPU 芯片上解码视频，功耗极低。软件解码器在 CPU 上运行，在播放 4K 或高码率视频（如无硬解支持的 AV1）时可能导致发热和电池快耗。</string>
   <string name="pref_codecs_core_title">核心视频编解码器状态</string>
   <string name="pref_codecs_search_placeholder">搜索编解码器名称、格式或 MIME...</string>
   <string name="pref_codecs_filter_all">全部 (%d)</string>
@@ -1723,7 +1735,7 @@
   <string name="pref_codecs_hardware_features">硬件特性：</string>
   <string name="pref_codecs_min_resolution">最低分辨率：%s</string>
   <string name="pref_codecs_alignment">像素对齐：%1$dx%2$d</string>
-  <string name="ui_music">音乐</string>
+  <string name="ui_music">Music</string>
   <string name="pref_nav_music_title">显示音乐标签页</string>
   <string name="pref_nav_music_summary">在底部导航栏中显示或隐藏音乐</string>
   <string name="player_up_next_title">播放列表</string>
@@ -1762,6 +1774,7 @@
     <item quantity="other">%1$d 个可播放文件</item>
   </plurals>
   <plurals name="torrent_picker_playable_count">
+    <item quantity="one">%1$d 个可播放文件</item>
     <item quantity="other">%1$d 个可播放文件</item>
   </plurals>
     <string name="pref_nav_jellyfin_title">显示 Jellyfin 标签页</string>
@@ -1785,7 +1798,7 @@
     <string name="ui_no_torrents_title">未保存任何种子</string>
     <string name="ui_no_torrents_description">在上方粘贴磁力链接或种子 URL 以流式播放动漫和电影。</string>
     <string name="ui_no_saved_media_title">未保存任何链接</string>
-    <string name="ui_no_saved_media_description">添加流地址、磁力链接或最近链接。</string>
+    <string name="ui_no_saved_media_description">粘贴流媒体 URL、磁力链接或从最近链接保存以建立您的媒体库。</string>
     <string name="ui_save_to_media">保存到媒体</string>
     <string name="ui_search_episodes">搜索剧集…</string>
     <string name="ui_sort_ascending">升序排列</string>
@@ -1829,9 +1842,9 @@
   <string name="pref_mpv_conf_override_ytdlp">yt-dlp 集成</string>
   <string name="pref_mpv_conf_override_ytdlp_summary">覆盖由应用管理的 yt-dlp 播放选项。</string>
   <string name="pref_mpv_conf_override_osd">OSD 安全区域</string>
-  <string name="pref_mpv_conf_override_osd_summary">覆盖 OSD 字体、边距和安全区域设置。</string>
+  <string name="pref_mpv_conf_override_osd_summary">覆盖 OSD 边距和安全区域设置。</string>
   <string name="mpv_config_owned_title">由 mpv.conf 控制</string>
-  <string name="mpv_config_owned_message">由 mpv.conf 控制。请在高级设置中更改选项归属后再使用此控件。</string>
+  <string name="mpv_config_owned_message">此应用控件已禁用，因为它所需的一个或多个选项已在高级设置中分配给 mpv.conf。</string>
   <string name="pref_lyrics_translation_category">歌词翻译与注音</string>
   <string name="pref_lyrics_auto_translate">自动翻译外语歌词</string>
   <string name="pref_lyrics_auto_translate_summary">自动将外语歌词翻译为首选语言</string>
@@ -2085,9 +2098,7 @@
   <string name="pref_server_set_active">设为活动服务器</string>
   <string name="pref_server_more_options">更多选项</string>
   <string name="jellyfin_no_music_library">在此 Jellyfin 服务器上未找到音乐库</string>
-    <string name="player_switch_to_audio">切换到音频播放器</string>
     <string name="player_switch_to_video">切换到视频播放器</string>
-    <string name="pref_liquid_glass_material">玻璃材质</string>
     <string name="pref_liquid_glass_frost">磨砂效果</string>
     <string name="generic_expand">展开</string>
     <string name="generic_collapse">收起</string>
@@ -2124,7 +2135,6 @@
     <string name="pref_appearance_ui_scale_restart_title">需要重启</string>
     <string name="pref_appearance_ui_scale_restart_message">重启 QuantumMPV 以应用新的 %1$d%% 应用界面缩放。</string>
     <string name="pref_appearance_ui_scale_restart_now">立即重启</string>
-    <string name="toast_press_back_again_to_exit">再按一次返回键退出</string>
     <string name="video_label_watched">已观看</string>
     <string name="video_action_mark_watched">标记为已观看</string>
     <string name="video_action_mark_unwatched">标记为未观看</string>
@@ -2134,7 +2144,6 @@
     <string name="pref_pip_on_back_title">返回键进入画中画</string>
     <string name="pref_pip_on_back_summary">按返回键时将视频缩小为悬浮窗口，而不是关闭。关闭后：只有返回主屏幕会进入画中画，返回键会关闭播放器。</string>
     <string name="pref_player_external_display_projection_title">外接显示投影</string>
-    <string name="pref_player_external_display_projection_summary">关闭手机屏幕，在 HDMI、USB-C 或无线显示器上播放。</string>
     <string name="pref_layout_media_format_badges_title">媒体格式徽标</string>
     <string name="pref_layout_media_format_badges_summary">在视频标题下方显示分辨率、编解码器、HDR 和音频信息。</string>
     <string name="pref_layout_colorize_media_format_badges_title">媒体格式徽章着色</string>
@@ -2146,17 +2155,9 @@
     <string name="pref_subtitles_secondary_pinch_zoom_summary">捏合缩放主要字幕时，同时缩放次要字幕</string>
     <string name="pref_gesture_single_tap_left_title">单击（左侧）</string>
     <string name="pref_gesture_single_tap_right_title">单击（右侧）</string>
-    <string name="pref_gesture_use_single_tap_for_left_title">左侧单击</string>
-    <string name="pref_gesture_use_single_tap_for_right_title">右侧单击</string>
-    <string name="pref_gesture_use_single_tap_for_left_summary">轻点一次而非两次，即可执行左侧操作。</string>
-    <string name="pref_gesture_use_single_tap_for_right_summary">轻点一次而非两次，即可执行右侧操作。</string>
-    <string name="pref_decoder_mediacodec_embed_title">使用 MediaCodec embed</string>
-    <string name="pref_decoder_mediacodec_embed_summary">解码器直接绘制到屏幕。</string>
     <string name="pref_decoder_mediacodec_embed_no_subtitles">此版本不支持字幕和 OSD</string>
     <string name="pref_decoder_mediacodec_embed_forced_on">使用 MediaCodec embed 时始终开启</string>
     <string name="pref_decoder_mediacodec_embed_blocks">开启 MediaCodec embed 时关闭</string>
-    <string name="pref_decoder_dolby_vision_direct_title">Dolby Vision 直通</string>
-    <string name="pref_decoder_dolby_vision_direct_summary">由手机自行解码 Dolby Vision</string>
     <string name="pref_decoder_dolby_vision_direct_needs_surface">Liquid Glass 绘制视频时不可用</string>
     <string name="pref_decoder_dovi_p7_title">Dolby Vision Profile 7</string>
     <string name="pref_decoder_dovi_p7_auto">自动</string>
@@ -2200,7 +2201,6 @@
     <string name="player_sheets_subtitles_background_radius">背景框圆角半径</string>
     <string name="cover_art_size">封面尺寸</string>
     <string name="player_sheets_sub_force_rtl">强制从右到左方向</string>
-    <string name="player_sheets_sub_force_rtl_summary">为阿拉伯语、希伯来语及其他 RTL 字幕使用从右到左布局</string>
     <string name="player_sheets_sub_primary_scale">主字幕缩放</string>
     <string name="player_sheets_sub_primary_position">主字幕位置</string>
     <string name="player_sheets_secondary_sub_scale">次字幕缩放</string>
@@ -2208,10 +2208,6 @@
     <string name="player_sheets_sub_shift">垂直偏移</string>
     <string name="player_sheets_sub_primary_shift">主字幕垂直偏移</string>
     <string name="player_sheets_secondary_sub_shift">次字幕垂直偏移</string>
-    <string name="player_speed_decrease">降低播放速度</string>
-    <string name="player_speed_increase">提高播放速度</string>
-    <string name="music_play_all">全部播放</string>
-    <string name="numeric_chooser_invalid_value">请输入有效数字</string>
     <string name="player_aspect_display_mode">显示模式</string>
     <string name="crash_screen_report_preparing">正在准备完整的崩溃报告...</string>
     <string name="crash_screen_report_failed">无法准备或分享报告，请重试。</string>
@@ -2225,8 +2221,6 @@
     <string name="timer_custom">自定义</string>
     <string name="timer_end_of_song">歌曲结束时</string>
     <string name="timer_turn_off">关闭定时器</string>
-    <string name="pref_ignore_audio_focus_title">忽略音频焦点</string>
-    <string name="pref_ignore_audio_focus_summary">允许音频和视频与其他应用同时播放，不因音频焦点变化暂停或降低音量</string>
     <string name="pref_video_background_on_back_title">返回键时继续播放视频</string>
     <string name="pref_video_background_on_back_summary">按返回键会回到列表，视频在后台继续播放，可在通知中控制。关闭后：返回键会关闭视频。</string>
     <string name="toast_background_playback_on">后台播放已开启</string>
@@ -2239,8 +2233,6 @@
     <string name="pref_app_toasts_summary">在整个应用中显示短暂的弹出消息</string>
     <string name="pref_tv_seek_duration_title">遥控器跳转时长</string>
     <string name="hdr_mode_linear_passthrough">线性直通 (hdr-toys)</string>
-    <string name="hdr_mode_linear_passthrough_short">线性直通</string>
-    <string name="hdr_mode_linear_passthrough_description">向此屏幕输出 HDR。hdr-toys 的 Astra 会先按屏幕峰值亮度对每个视频进行色调映射。需要 gpu-next 和 Vulkan。</string>
     <string name="pref_hall_of_fame_title">荣誉堂</string>
     <string name="pref_hall_of_fame_summary">创作者、贡献者与社区</string>
     <string name="hall_of_fame_original_developer">mpvEx 原始开发者</string>
@@ -2272,10 +2264,8 @@
     <item quantity="other">%1$d 次贡献</item>
   </plurals>
     <string name="ambient_edge_blend">边缘融合</string>
-    <string name="player_hwplus_unsupported">HW+ 模式不支持%1$s。请切换到 HW 或 SW 解码后使用。</string>
     <string name="player_hwplus_use_hw">使用 HW</string>
     <string name="player_hwplus_cpu_deband">CPU 去色带</string>
-    <string name="player_mediacodec_embed_unsupported">%1$s 在 MediaCodec embed 下不可用</string>
     <string name="equalizer_mode_dynamic">动态</string>
     <string name="equalizer_mode_manual">手动</string>
     <string name="equalizer_tone_warm">温暖</string>
@@ -2317,13 +2307,11 @@
     <string name="ui_pin_videos">固定视频</string>
     <string name="ui_unpin_videos">取消固定视频</string>
     <string name="ui_pinned_video">已固定视频</string>
-    <string name="ui_hidden_folder">隐藏文件夹 (.nomedia)</string>
     <string name="ui_unpin_folders">取消固定文件夹</string>
     <string name="ui_space_needed_free">需要 %1$s · 可用 %2$s</string>
     <string name="ui_space_needed">需要 %1$s</string>
     <string name="ui_space_free">可用 %1$s</string>
     <string name="ui_not_enough_space_here">此处可用空间不足</string>
-    <string name="file_op_not_enough_space">空间不足：需要 %1$s，仅剩 %2$s</string>
     <string name="ui_retry">重试</string>
     <string name="ui_image_load_failed">这张图片加载失败</string>
     <string name="ui_no_items">没有内容</string>
@@ -2391,23 +2379,17 @@
   </plurals>
     <string name="media_info_playback_snapshot">显示播放器可从此媒体流读取的信息。部分文件详细信息可能无法获取。</string>
     <string name="media_info_unavailable">无法获取此来源的媒体信息。</string>
-    <string name="ytdlp_auth_required_title">YouTube 需要验证</string>
-    <string name="ytdlp_auth_required_message">YouTube 需要验证。从可正常播放的浏览器导入新的 Netscape cookies.txt 后重试一次。</string>
     <string name="ytdlp_cookies_title">YouTube Cookie</string>
-    <string name="ytdlp_cookies_summary">在不参与备份的私有空间保存并复用 YouTube Cookie。不再需要时请清除。</string>
     <string name="ytdlp_cookies_configured">已配置 Cookie</string>
     <string name="ytdlp_cookies_help">如何导出 YouTube Cookie</string>
     <string name="ytdlp_cookies_help_failed">没有可用于打开说明的浏览器。</string>
-    <string name="ytdlp_cookies_import">导入 cookies.txt</string>
     <string name="ytdlp_cookies_import_retry">导入 Cookie 并重试</string>
-    <string name="ytdlp_cookies_invalid">请选择包含有效 YouTube Cookie、大小不超过 1 MiB 的 Netscape 格式 cookies.txt。</string>
     <string name="ytdlp_cookies_import_failed">无法更新 Cookie。请检查文件访问权限后重试。</string>
     <string name="ui_privacy_policy">隐私政策</string>
     <string name="ui_portrait_seekbar_position">竖屏进度条位置</string>
     <string name="ui_landscape_seekbar_position">横屏进度条位置</string>
     <string name="pref_player_buttons_opacity">播放器按钮背景不透明度</string>
     <string name="filter_preset_custom_section">自定义预设</string>
-    <string name="filter_preset_custom_empty">调整画面后，将设置保存为预设。</string>
     <string name="filter_preset_save_current">保存当前设置</string>
     <string name="filter_preset_save_title">保存自定义预设</string>
     <string name="filter_preset_rename_title">重命名预设</string>
@@ -2471,7 +2453,6 @@
     <string name="pref_appearance_custom_theme_edit">创建或编辑</string>
     <string name="pref_appearance_custom_theme_clear">清除</string>
     <string name="pref_appearance_custom_theme_save">保存</string>
-    <string name="pref_appearance_custom_wallpaper_title">壁纸</string>
     <string name="pref_appearance_custom_wallpaper_summary">在浏览器内容和顶部栏后显示全屏图片</string>
     <string name="pref_appearance_custom_wallpaper_home_preview">主屏幕预览</string>
     <string name="pref_appearance_custom_wallpaper_home_preview_close">点击任意位置关闭</string>
@@ -2513,14 +2494,10 @@
     <string name="pref_appearance_custom_wallpaper_colors_failed">无法从此壁纸提取颜色</string>
     <string name="wallpaper_save_failed">无法保存壁纸，请重新选择图片。</string>
     <string name="pref_haptic_feedback_title">触觉反馈</string>
-    <string name="pref_haptic_feedback_summary">选择、拖动和调整时提供触感反馈，遵循系统设置。</string>
     <string name="pref_main_page_swipes_title">在页面间滑动</string>
-    <string name="pref_main_page_swipes_summary">在首页、音乐和个人资料等主页面之间滑动切换。关闭后只能通过导航按钮切换页面。</string>
     <string name="pref_nested_tab_swipes_title">滑动切换内部标签页</string>
-    <string name="pref_nested_tab_swipes_summary">滑动切换音乐、网络和最近播放中的子标签。</string>
     <string name="oss_kmp_vibrate_description">由 WonDDak (jmseb3) 开发的触觉反馈库。</string>
     <string name="ambient_style_youtube">YouTube</string>
-    <string name="ambient_youtube_auto_hint">自动用视频的模糊投影照亮黑边。</string>
     <string name="btn_label_post_processing">后处理</string>
     <string name="clip_end_short">结束</string>
     <string name="clip_start_short">开始</string>
@@ -2711,7 +2688,6 @@
     <string name="pref_audiobookshelf_add_another_server">添加其他服务器</string>
     <string name="pref_audiobookshelf_add_another_server_desc">连接额外的 Audiobookshelf 服务器</string>
     <string name="audiobook_source_audiobookshelf">Audiobookshelf</string>
-    <string name="audiobook_source_local">本地有声书</string>
     <string name="pref_audiobookshelf_no_server">未连接 Audiobookshelf 服务器</string>
     <string name="audio_swipe_delete_title">删除音频文件？</string>
     <string name="audio_swipe_delete_folder_message">永久删除 %2$s 及其子文件夹中的 %1$d 个音频文件？其他文件和文件夹将保留。此操作无法撤销。</string>
@@ -2720,7 +2696,6 @@
     <string name="playlist_connect_source_title">尚未连接来源</string>
     <string name="playlist_connect_source_message">请先在「网络连接」页连接来源，连接后才会显示在这里。</string>
     <string name="pref_confirm_back_to_exit_title">离开播放器前确认</string>
-    <string name="pref_confirm_back_to_exit_summary">按两次返回键以离开播放器。</string>
     <string name="player_press_back_again_to_exit">再按一次返回键以离开播放器</string>
     <string name="pref_player_resume_mode_min_duration">仅限较长视频</string>
     <string name="pref_player_resume_mode_min_duration_summary">仅当视频达到最短时长时，才从保存的位置继续播放。</string>
@@ -2748,13 +2723,11 @@
     <string name="ui_snapshots">快照</string>
     <string name="ui_profile">个人资料</string>
     <string name="pref_nav_profile_title">显示“个人资料”标签页</string>
-    <string name="pref_nav_profile_summary">将最近、播放列表和快照合并到一个标签页</string>
     <string name="profile_view_all">查看全部</string>
     <string name="profile_edit">编辑个人资料</string>
     <string name="profile_layout_title">个人页面布局</string>
     <string name="profile_layout_sections">个人页面分区</string>
     <string name="profile_recently_added">最近添加</string>
-    <string name="profile_recently_added_empty">添加到媒体库的视频会显示在这里。</string>
     <string name="profile_display_name">显示名称</string>
     <string name="profile_choose_photo">选择照片</string>
     <string name="profile_remove_photo">移除照片</string>
@@ -2829,7 +2802,6 @@
     <string name="watch_stats_video">视频</string>
     <string name="watch_stats_audio">音频</string>
     <string name="watch_stats_last_seven_days">最近 7 天</string>
-    <string name="watch_stats_top_media">播放最多</string>
     <string name="watch_stats_empty">播放一些媒体后即可生成统计。</string>
     <string name="watch_stats_reset_confirm">重置所有播放统计？历史记录、观看状态和播放列表将保留。</string>
     <string name="pref_debug_log_size_title">日志大小限制</string>
@@ -2856,17 +2828,12 @@
     <string name="progressive_navigation_blur_summary">模糊悬浮导航栏后方内容。经典导航栏不支持。</string>
     <string name="pref_seekbar_preview_skip_markers">跳过标记</string>
     <string name="pref_liquid_glass_optics">光学效果</string>
-    <string name="pref_liquid_glass_opacity">背景不透明度</string>
-    <string name="pref_liquid_glass_refraction_height">折射边缘宽度</string>
     <string name="pref_liquid_glass_refraction_amount">折射强度</string>
     <string name="pref_liquid_glass_depth">深度效果</string>
     <string name="pref_liquid_glass_chromatic">色差</string>
-    <string name="pref_liquid_glass_lens_unavailable">折射效果需要 Android 13 或更高版本</string>
-    <string name="pref_liquid_glass_colors">颜色</string>
     <string name="pref_liquid_glass_vibrancy">鲜艳度</string>
     <string name="pref_liquid_glass_highlights">高光</string>
     <string name="pref_liquid_glass_highlight_style">高光样式</string>
-    <string name="pref_liquid_glass_component_default">组件默认值</string>
     <string name="pref_liquid_glass_highlight_ambient">环境光</string>
     <string name="pref_liquid_glass_highlight_plain">简洁</string>
     <string name="pref_liquid_glass_highlight_strength">高光强度</string>
@@ -3048,7 +3015,6 @@
     <string name="home_popular_studios">热门制片公司</string>
     <string name="home_popular_studios_subtitle">按制片公司探索影片</string>
     <string name="pref_experimental_badge">实验性</string>
-    <string name="pref_liquid_glass_experimental_note">液态玻璃效果仍处于实验阶段，显示效果可能因设备而异。</string>
     <string name="pref_hidden_scan_library">媒体库</string>
     <string name="pref_hidden_scan_tree">树状视图</string>
     <string name="pref_hidden_scan_folders">文件夹</string>
@@ -3182,7 +3148,6 @@
     <string name="jellyfin_details">详情</string>
     <string name="jellyfin_trailer">预告片</string>
     <string name="jellyfin_open_trailer_error">没有可打开预告片的应用。</string>
-    <string name="no_app_for_action">此设备上没有可以打开此项的应用。</string>
     <string name="tv_picker_file_exists">已存在同名文件。</string>
     <string name="tv_picker_no_access">QuantumMPV 无法访问此位置。</string>
     <string name="tv_picker_select_file">选择文件</string>
@@ -3247,11 +3212,9 @@
     <string name="pref_persistent_status_left">左侧栏位</string>
     <string name="pref_persistent_status_center">中间栏位</string>
     <string name="pref_persistent_status_right">右侧栏位</string>
-    <string name="pref_persistent_status_none">无（隐藏）</string>
     <string name="pref_persistent_status_progress">播放进度</string>
     <string name="pref_persistent_status_clock">当前时间</string>
     <string name="pref_persistent_status_battery">电池状态</string>
-    <string name="pref_persistent_status_extras">其他选项</string>
     <string name="pref_persistent_status_finish_time">优先显示预计结束时间</string>
     <string name="pref_persistent_status_finish_summary">根据播放速度计算剩余时长</string>
     <string name="pref_persistent_status_speed">速度不为 1.0 倍时显示速度标签</string>
@@ -3285,7 +3248,6 @@
     <string name="pref_layout_seekbar_below">进度条在下方</string>
     <string name="player_layout_preset_title">播放布局</string>
     <string name="pref_audio_spatial_title">空间音频</string>
-    <string name="pref_audio_spatial_summary">拓宽立体声音场，带来更沉浸的听觉体验</string>
     <string name="pref_audio_skip_silence_title">跳过静音</string>
     <string name="pref_audio_skip_silence_summary">缩短静音片段，如播客和有声书中的停顿</string>
     <string name="pref_audio_crossfade_title">淡入淡出</string>
@@ -3315,11 +3277,9 @@
     <string name="toast_updating_thumbnail_generator">正在更新缩略图</string>
     <string name="player_settings_title">播放器设置</string>
     <string name="player_settings_close">关闭播放器设置</string>
-    <string name="player_settings_search">搜索播放器设置</string>
     <string name="player_settings_clear_search">清除搜索</string>
     <string name="player_settings_favorites">收藏</string>
     <string name="player_settings_categories">所有播放器设置</string>
-    <string name="player_settings_pin_hint">点按搜索结果旁的爱心，即可将其加入收藏。</string>
     <string name="player_settings_pin">加入收藏</string>
     <string name="player_settings_unpin">取消收藏</string>
     <string name="player_settings_dependency">当前设置或媒体不支持此选项。</string>
@@ -3334,13 +3294,10 @@
     <string name="pref_ai_cached_models_invalid">无法读取已保存的模型列表。请重新获取模型列表。</string>
     <string name="motion_title">运动插帧</string>
     <string name="motion_configure">插帧设置</string>
-    <string name="motion_summary">通过 GPU 插帧让动态画面更流畅。需要 GPU Next + Vulkan。</string>
     <string name="motion_toast_on">运动插帧：%1$s</string>
     <string name="motion_toast_off">运动插帧已关闭</string>
     <string name="motion_renderer_enabled">已启用 GPU Next + Vulkan。请重新打开视频。</string>
     <string name="motion_use_gpu_next_vulkan">使用 GPU Next + Vulkan</string>
-    <string name="motion_target_title">目标帧率</string>
-    <string name="motion_target_auto">自动</string>
     <string name="motion_target_auto_summary">最高可达屏幕的最大刷新率</string>
     <string name="motion_target_auto_value">自动（%1$d fps）</string>
     <string name="motion_target_fixed_summary">最高可达所选帧率</string>
@@ -3349,14 +3306,9 @@
     <string name="motion_status_waiting">等待满足启用条件</string>
     <string name="motion_rate_unknown">–</string>
     <string name="motion_rates">%1$s → %2$s fps · %3$s Hz</string>
-    <string name="motion_status_unsupported_build">仅支持 FongMi 版本</string>
-    <string name="motion_status_unsupported_device">需要 Vulkan 1.2（Android 10+）</string>
-    <string name="motion_status_needs_renderer">需要 GPU Next + Vulkan</string>
     <string name="motion_status_unsupported_libmpv">此 mpv 版本不支持。请更新 QuantumMPV。</string>
     <string name="motion_status_config_owned">由 mpv.conf 设置</string>
     <string name="motion_status_renderer_restart">重新打开视频以应用</string>
-    <string name="motion_status_needs_display_sync">mpv.conf 中的 video-sync 必须为 display-*</string>
-    <string name="motion_status_unsupported_gpu">此 GPU 不支持</string>
     <string name="motion_state_disabled">已关闭</string>
     <string name="motion_state_ready">就绪</string>
     <string name="motion_state_active">正在插帧</string>
@@ -3594,7 +3546,6 @@
     <string name="autoeq_choose_headphones">选择耳机</string>
     <string name="autoeq_search">耳机或测量来源</string>
     <string name="autoeq_preset_details">前级增益 %1$.1f dB，%2$d 个滤波器</string>
-    <string name="autoeq_unavailable">无法为此曲目启用 AutoEq。</string>
     <string name="autoeq_download_failed">无法加载此预设，或此预设不受支持。请尝试其他配置或重试。</string>
     <string name="autoeq_no_matches">没有匹配的耳机</string>
     <string name="autoeq_reference_target">Harman 参考目标曲线</string>
@@ -3669,13 +3620,11 @@
     <string name="theme_color_tertiary">高亮强调色</string>
     <string name="permission_video_access_summary">允许访问 Downloads、Movies 和 DCIM 中的视频。</string>
     <string name="permission_media_access_summary">允许访问已存储的视频和音频文件。</string>
-    <string name="pref_audio_passthrough_summary">将环绕声音频直接传至接收器，不解码、不加音效。</string>
     <string name="pref_audio_passthrough_off">关闭</string>
     <string name="pref_audio_passthrough_dolby">Dolby Digital（AC3、E-AC3）</string>
     <string name="pref_audio_passthrough_dolby_dts">Dolby Digital 和 DTS</string>
     <string name="pref_audio_passthrough_all">全部，包括 TrueHD 和 DTS-HD</string>
     <string name="pref_floating_lyrics_title">悬浮歌词</string>
-    <string name="pref_floating_lyrics_summary">在其他应用上方显示可移动的歌词悬浮窗</string>
     <string name="floating_lyrics_permission">请允许在其他应用上层显示以使用悬浮歌词</string>
     <string name="floating_lyrics_unavailable">无法启动悬浮歌词</string>
     <string name="floating_lyrics_open_player">打开播放器</string>
@@ -3684,5 +3633,4 @@
     <string name="floating_lyrics_dismiss">隐藏到下次打开 QuantumMPV</string>
     <string name="floating_lyrics_turn_off">关闭悬浮歌词</string>
     <string name="floating_lyrics_never">不再显示</string>
-    <string name="toast_media_file_missing">此文件已不存在，列表将刷新。</string>
 </resources>

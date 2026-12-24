@@ -30,15 +30,15 @@
   <string name="pref_appearance_category_file_browser">Explorateur de fichiers</string>
   <string name="pref_appearance_category_thumbnails">Miniatures</string>
   <string name="pref_appearance_show_unplayed_old_video_label_title">Afficher une étiquette pour les nouvelles vidéos non lues</string>
-  <string name="pref_appearance_show_unplayed_old_video_label_summary">Afficher une étiquette \"Nouveau\" sur les vidéos ajoutées au cours du nombre de jours indiqué et jamais lues</string>
+  <string name="pref_appearance_show_unplayed_old_video_label_summary">Afficher une étiquette "Nouveau" sur les vidéos ajoutées au cours du nombre de jours indiqué et jamais lues</string>
   <string name="pref_appearance_unplayed_old_video_days_title">Seuil de jours pour l’étiquette de nouvelle vidéo</string>
   <string name="pref_appearance_unplayed_old_video_days_summary">Les vidéos ajoutées au cours des %d derniers jours sans historique de lecture seront marquées comme nouvelles</string>
   <string name="pref_appearance_show_video_thumbnails_title">Afficher les miniatures vidéo</string>
   <string name="pref_appearance_show_video_thumbnails_summary">Afficher les miniatures générées dans les listes de vidéos et les dossiers</string>
   <string name="pref_appearance_thumbnail_generation_title">Stratégie de génération des miniatures</string>
-  <string name="pref_appearance_thumbnail_generation_summary">Choisissez la pochette intégrée ou une image de la vidéo.</string>
+  <string name="pref_appearance_thumbnail_generation_summary">Choisir le mode de génération des miniatures, y compris l’illustration intégrée ou une position précise dans la vidéo</string>
   <string name="pref_appearance_thumbnail_generation_change_title">Modifier la stratégie des miniatures ?</string>
-  <string name="pref_appearance_thumbnail_generation_change_summary">Vider le cache des miniatures et les recréer à la navigation ?</string>
+  <string name="pref_appearance_thumbnail_generation_change_summary">Cette opération effacera les miniatures en cache. De nouvelles miniatures seront générées avec la stratégie sélectionnée au fil de la navigation.</string>
   <string name="pref_appearance_thumbnail_quality_title">Qualité des miniatures</string>
   <string name="pref_appearance_thumbnail_quality_summary">Résolution maximale des miniatures : %1$d px. Une qualité supérieure utilise plus de stockage et peut prendre plus de temps à générer.</string>
   <string name="pref_appearance_thumbnail_position_title">Position de l’image de la miniature</string>
@@ -46,8 +46,8 @@
   <string name="pref_appearance_show_network_thumbnails_title">Afficher les miniatures réseau (expérimental)</string>
   <string name="pref_appearance_show_network_thumbnails_summary">Générer des miniatures pour les flux réseau (peut augmenter l’utilisation des données mobiles)</string>
   <string name="pref_appearance_category_navigation">Navigation</string>
-  <string name="pref_nav_home_title">Accueil / Fichiers</string>
-  <string name="pref_nav_home_summary">Parcourir les fichiers et dossiers locaux (toujours disponible)</string>
+  <string name="pref_nav_home_title">Afficher l’onglet Accueil</string>
+  <string name="pref_nav_home_summary">Afficher ou masquer Accueil dans la barre de navigation inférieure</string>
   <string name="pref_nav_network_title">Afficher l’onglet Réseau</string>
   <string name="pref_nav_network_summary">Afficher ou masquer Réseau dans la barre de navigation inférieure</string>
   <string name="pref_quick_play_fab_title">FAB de lecture rapide</string>
@@ -127,13 +127,13 @@
   <string name="pref_player_autoplay_after_screen_unlock_title">Lecture automatique après déverrouillage</string>
   <string name="pref_player_autoplay_after_screen_unlock_summary">Reprendre automatiquement la vidéo après le déverrouillage si elle était en cours de lecture avant le verrouillage</string>
   <string name="pref_player_autoplay_after_screen_unlock_summary_disabled">Garder la vidéo en pause après le déverrouillage de l’écran</string>
-  <string name="pref_player_show_buffered_range_title">Afficher la zone tampon sur la barre</string>
+  <string name="pref_player_show_buffered_range_title">Afficher la plage mise en mémoire tampon sur la barre de progression</string>
   <string name="pref_player_show_buffered_range_summary">Afficher sur la barre de progression le tampon en ligne situé devant la position de lecture.</string>
   <string name="pref_player_show_chapter_indicators_title">Afficher les indicateurs de chapitres sur la barre de progression</string>
   <string name="pref_player_show_chapter_indicators_summary">Séparer visuellement les chapitres le long de la barre de progression.</string>
   <string name="pref_show_navigation_bar_title">Afficher la barre de navigation avec les commandes</string>
   <!-- Gesture Preferences Hardcoded -->
-  <string name="pref_double_tap_seek_area_width_title">Largeur de la zone des gestes par appui</string>
+  <string name="pref_double_tap_seek_area_width_title">Largeur de la zone de recherche par double appui</string>
   <!-- Advanced Preferences Hardcoded -->
   <string name="pref_export_settings_title">Exporter les paramètres</string>
   <string name="pref_export_settings_summary">Exporter les paramètres vers un fichier XML</string>
@@ -169,7 +169,7 @@
   <string name="pref_player_orientation_reverse_landscape">Paysage inversé</string>
   <string name="pref_player_orientation_sensor_landscape">Paysage par capteur</string>
   <string name="pref_player_save_position_on_quit">Enregistrer la position en quittant</string>
-  <string name="pref_player_double_tap_seek_duration">Durée du saut par appui</string>
+  <string name="pref_player_double_tap_seek_duration">Durée de recherche par double appui</string>
   <string name="pref_player_custom_skip_duration_title">Durée de saut personnalisée</string>
   <string name="pref_player_custom_skip_duration_summary">Durée du saut vers l’avant avec le bouton de saut personnalisé</string>
   <string name="pref_player_seeking_title">Recherche</string>
@@ -197,8 +197,8 @@
   <string name="pref_player_display_panel_opacity">Opacité du panneau</string>
   <string name="pref_player_display">Affichage</string>
   <string name="pref_gesture">Gestes</string>
-  <string name="pref_gesture_summary">Appui simple/double, commandes multimédias</string>
-  <string name="pref_gesture_double_tap_title">Gestes par appui</string>
+  <string name="pref_gesture_summary">Double appui, commandes multimédias</string>
+  <string name="pref_gesture_double_tap_title">Double appui</string>
   <string name="pref_gesture_double_tap_none">Aucun</string>
   <string name="pref_gesture_double_tap_seek">Rechercher</string>
   <string name="pref_gesture_double_tap_play">Lecture/Pause</string>
@@ -207,19 +207,27 @@
   <string name="pref_gesture_double_tap_center_title">Double appui (centre)</string>
   <string name="pref_gesture_single_tap_center_title">Appui simple (centre)</string>
   <string name="pref_gesture_double_tap_right_title">Double appui (droite)</string>
-  <string name="pref_gesture_use_single_tap_for_center_title">Un appui au centre</string>
-  <string name="pref_gesture_use_single_tap_for_center_summary" formatted="false">Un appui dans la zone centrale (30% de largeur et hauteur). Les autres affichent ou masquent les commandes.</string>
-  <string name="pref_gesture_center_vertical_subtitle_position_title">Faire glisser pour déplacer les sous-titres</string>
-  <string name="pref_gesture_center_vertical_subtitle_position_summary">Maintenez un sous-titre pour le déplacer, ou le centre pour la piste principale. Pincez si le redimensionnement est activé.</string>
+  <string name="pref_gesture_use_single_tap_for_center_title">Utiliser un appui simple pour le geste central</string>
+  <string name="pref_gesture_use_single_tap_for_center_summary">Utiliser un seul appui au centre pour les gestes (comme lecture/pause) au lieu d’un double appui.</string>
+  <string name="pref_gesture_center_vertical_subtitle_position_title">Maintenir et faire glisser déplace les sous-titres</string>
+  <string name="pref_gesture_center_vertical_subtitle_position_summary">Maintenez au centre, puis faites glisser vers le haut ou le bas pour déplacer les sous-titres</string>
   <string name="pref_gesture_view_title">Vue</string>
-  <string name="pref_gesture_double_tap_custom_info">Touches input.conf :\nGauche : MBTN_LEFT_DBL\nCentre : MBTN_MID_DBL\nDroite : MBTN_RIGHT_DBL</string>
+  <string name="pref_gesture_double_tap_custom_info">Vous pouvez associer des actions personnalisées à ces gestes dans input.conf avec les codes de touche suivants :
+
+Gauche : MBTN_LEFT_DBL
+Centre : MBTN_MID_DBL
+Droite : MBTN_RIGHT_DBL</string>
   <string name="pref_gesture_media_title">Commandes multimédias</string>
   <string name="pref_gesture_media_previous">Précédent</string>
   <string name="pref_gesture_media_play">Lecture/Pause</string>
   <string name="pref_gesture_media_next">Suivant</string>
-  <string name="pref_gesture_media_custom_info">Touches input.conf :\nPrécédent : PREV\nLecture/pause : PLAYPAUSE\nSuivant : NEXT</string>
+  <string name="pref_gesture_media_custom_info">Vous pouvez associer des actions personnalisées aux commandes multimédias dans input.conf avec les codes de touche suivants :
+
+Précédent : PREV
+Lecture/Pause : PLAYPAUSE
+Suivant : NEXT</string>
   <string name="pref_gesture_tap_thumbnail_to_select_title">Toucher la miniature pour sélectionner</string>
-  <string name="pref_gesture_tap_thumbnail_to_select_summary">Touchez les miniatures pour sélectionner au lieu de lire.</string>
+  <string name="pref_gesture_tap_thumbnail_to_select_summary">Lorsque cette option est activée, toucher une miniature ouvre le mode de sélection. Lorsqu’elle est désactivée, toucher une miniature lance la vidéo.</string>
   <string name="pref_decoder">Décodeur</string>
   <string name="pref_decoder_summary">Décodage matériel, format de pixel, réduction des bandes</string>
   <string name="pref_decoder_profile_title">Profil MPV</string>
@@ -233,14 +241,14 @@
   <string name="pref_decoder_debanding_title">Réduction des bandes</string>
   <string name="pref_decoder_vulkan_title">Utiliser Vulkan</string>
   <string name="pref_decoder_vulkan_summary">Activer le rendu Vulkan sur les appareils compatibles (peut améliorer les performances)</string>
-  <string name="pref_decoder_vulkan_not_supported">Non pris en charge (nécessite Android %1$d+ avec Vulkan %2$s)</string>
+  <string name="pref_decoder_vulkan_not_supported">Non pris en charge (nécessite Android 13+ avec Vulkan 1.3)</string>
   <string name="pref_decoder_vulkan_excluded_supported_device">OpenGL uniquement ; installez la version standard pour utiliser Vulkan.</string>
   <string name="pref_decoder_vulkan_excluded_unsupported_device">OpenGL uniquement ; cet appareil ne prend pas en charge Vulkan 1.3.</string>
   <string name="renderer_build_notice_title">Version sans Vulkan</string>
   <string name="renderer_build_notice_supported_device">OpenGL est utilisé ; installez la version standard pour utiliser Vulkan.</string>
   <string name="renderer_build_notice_unsupported_device">OpenGL est utilisé ; cet appareil ne prend pas en charge Vulkan 1.3.</string>
   <string name="pref_decoder_yuv420p_title">Utiliser le format de pixel YUV420P</string>
-  <string name="pref_decoder_yuv420p_summary">Peut corriger un écran noir ou accélérer la lecture, avec une qualité réduite.</string>
+  <string name="pref_decoder_yuv420p_summary">Peut corriger les écrans noirs avec certains codecs vidéo et améliorer les performances au détriment de la qualité</string>
   <string name="pref_subtitles">Sous-titres</string>
   <string name="pref_subtitles_summary">Langues préférées, polices et recherche</string>
   <string name="pref_subtitle_search_title">Recherche de sous-titres en ligne</string>
@@ -270,7 +278,7 @@
   <string name="pref_audio_summary">Langues préférées, canaux audio et correction de hauteur</string>
   <string name="pref_audio_orientation_title">Orientation du lecteur audio</string>
   <string name="pref_audio_pitch_correction_title">Activer la correction de hauteur audio</string>
-  <string name="pref_audio_pitch_correction_summary">Conserve la hauteur du son quand la vitesse change.</string>
+  <string name="pref_audio_pitch_correction_summary">Empêche le son de devenir aigu à vitesse élevée et grave à vitesse réduite</string>
   <string name="pref_audio_volume_normalization_title">Normalisation du volume</string>
   <string name="pref_audio_volume_normalization_summary">Ajuster automatiquement le volume pour conserver un niveau sonore constant</string>
   <string name="pref_music_tabs_title">Onglets de la bibliothèque musicale</string>
@@ -282,7 +290,7 @@
   <string name="pref_audio_visualizer_style_cuboid">Cuboïde</string>
   <string name="pref_audio_visualizer_galaxy_credit">Inspiré par Zain Raza sur CodePen</string>
   <string name="pref_audio_ambient_mode_title">Mode ambiant</string>
-  <string name="pref_audio_ambient_mode_summary">Couleurs de fond issues de la pochette. Masquées pendant la visualisation.</string>
+  <string name="pref_audio_ambient_mode_summary">Afficher des dégradés de couleurs dynamiques issus de la pochette d\'album dans le lecteur de musique (désactivé lorsque le visualiseur est actif)</string>
   <string name="pref_audio_wavy_seekbar_title">Barre de progression ondulée</string>
   <string name="pref_audio_wavy_seekbar_summary">Afficher une animation fluide de visualiseur ondulé multicouche au-dessus de la barre de progression</string>
   <string name="pref_audio_channels">Canaux audio</string>
@@ -291,7 +299,7 @@
   <string name="pref_audio_channels_mono">Mono</string>
   <string name="pref_audio_channels_stereo">Stéréo</string>
   <string name="pref_audio_channels_stereo_reversed">Stéréo inversée</string>
-  <string name="pref_audio_preferred_language">Codes séparés par des virgules, ex. en,eng,ja. Priorité de gauche à droite.</string>
+  <string name="pref_audio_preferred_language">Langues audio sélectionnées par défaut pour une vidéo comportant plusieurs pistes. Les codes de langue à deux ou trois lettres sont acceptés et plusieurs valeurs peuvent être séparées par des virgules.</string>
   <string name="pref_audio_volume_boost_cap">Limite d’amplification du volume</string>
   <string name="pref_advanced">Avancé</string>
   <string name="pref_advanced_summary">Emplacement de configuration, mpv.conf</string>
@@ -325,7 +333,7 @@
   <string name="pref_anime4k_title">Mise à l’échelle Anime4K</string>
   <string name="pref_anime4k_summary">Activer le filtre de mise à l’échelle Anime4K</string>
   <string name="pref_anime4k_incompatibility">Incompatibilité Anime4K</string>
-  <string name="pref_anime4k_gpu_next_error">Anime4K nécessite GPU classique ou GPU Next avec Vulkan. OpenGL utilise GPU classique.</string>
+  <string name="pref_anime4k_gpu_next_error">Anime4K nécessite soit l’ancien gpu, soit gpu-next avec Vulkan activé. gpu-next sous OpenGL repassera à l’ancien gpu pour assurer la compatibilité des shaders.</string>
   <string name="pref_anime4k_cannot_use_with_gpu_next">Impossible d’utiliser Anime4K avec gpu-next sans activer Vulkan</string>
   <string name="anime4k_mode_title">Préréglages Anime4K</string>
   <string name="anime4k_mode_toast">Anime4K : préréglage %1$s</string>
@@ -343,7 +351,7 @@
   <string name="anime4k_quality_balanced">Équilibrée</string>
   <string name="anime4k_quality_high">Élevée</string>
   <string name="pref_anime4k_in_4k_title">Activer dans les vidéos 4K</string>
-  <string name="pref_anime4k_in_4k_summary">Activer pour les vidéos 4K/8K. Peut accroître la charge GPU et la chauffe.</string>
+  <string name="pref_anime4k_in_4k_summary">Autoriser la mise à l’échelle Anime4K pour les vidéos 4K et 8K (peut augmenter la charge GPU ou la limitation thermique)</string>
   <string name="pref_anime4k_darken_title">Anime4K assombrir les lignes</string>
   <string name="pref_anime4k_darken_summary">Ajoute un assombrissement des lignes après le module principal de mise à l’échelle.</string>
   <string name="pref_anime4k_thin_title">Affiner les lignes Anime4K</string>
@@ -434,8 +442,8 @@
   <string name="player_aspect_fit">Adapter à l’écran</string>
   <string name="player_aspect_crop">Rogner</string>
   <string name="player_aspect_stretch">Étirer</string>
-  <string name="crash_screen_title">Erreur inattendue</string>
-  <string name="crash_screen_subtitle">Erreur inattendue dans %s. Partagez les journaux dans un ticket GitHub.</string>
+  <string name="crash_screen_title">Oups</string>
+  <string name="crash_screen_subtitle">Il semble que %s ait rencontré une erreur inattendue. Pensez à partager les journaux de plantage dans un ticket GitHub.</string>
   <string name="crash_screen_logs_title">Journaux de plantage :</string>
   <string name="crash_screen_share">Partager les journaux de plantage</string>
   <string name="crash_screen_restart">Redémarrer l’application</string>
@@ -456,7 +464,7 @@
   <string name="pref_anim_nav_style">Style de navigation par onglets</string>
   <string name="pref_anim_speed">Vitesse d’animation</string>
   <string name="pref_player_display_hide_player_control_time">Masquer l’heure des commandes du lecteur</string>
-  <string name="show_splash_ovals_on_double_tap_to_seek">Afficher une onde lors du saut par appui</string>
+  <string name="show_splash_ovals_on_double_tap_to_seek">Afficher une onde lors de la recherche par double appui</string>
   <string name="show_time_on_double_tap_to_seek">Afficher le temps de recherche</string>
   <string name="player_sheets_frame_navigation_title">Navigation image par image</string>
   <string name="player_sheets_frame_navigation_include_subtitles">Inclure les sous-titres dans la capture</string>
@@ -470,7 +478,7 @@
   <string name="pref_audio_background_playback_title">Lecture en arrière-plan (Lecteur Audio)</string>
   <string name="pref_audio_background_playback_summary">Continuer la lecture audio en quittant le lecteur audio ou en éteignant l\’écran</string>
   <string name="pref_video_background_playback_title">Lecture en arrière-plan (Lecteur Vidéo)</string>
-  <string name="pref_video_background_playback_summary">Continue la lecture des vidéos lorsque vous revenez à l’écran d’accueil, changez d’application ou éteignez l’écran. Appuyez longuement sur le bouton d’arrière-plan du lecteur pour le faire une seule fois.</string>
+  <string name="pref_video_background_playback_summary">Continuer la lecture du son de la vidéo en quittant le lecteur vidéo ou en éteignant l\’écran</string>
   <string name="deselect_all">Tout désélectionner</string>
   <string name="select_all">Tout sélectionner</string>
   <string name="invert_selection">Inverser la sélection</string>
@@ -616,13 +624,13 @@
   <string name="pref_section_general">Général</string>
   <string name="pref_playlist_mode_title">Activer la navigation suivant/précédent</string>
   <string name="pref_playlist_mode_summary">Afficher les boutons suivant/précédent pour toutes les vidéos du dossier</string>
-  <string name="pref_playlist_mode_summary_disabled">Masquer les boutons suivant/précédent ; la lecture automatique se règle séparément</string>
+  <string name="pref_playlist_mode_summary_disabled">Lire les vidéos individuellement (sélectionnez-en plusieurs pour une liste)</string>
 
   <!-- Player - Seeking Section (additional)                      -->
   <string name="pref_online_skip_markers_title">Utiliser les marqueurs de saut en ligne</string>
   <string name="pref_online_skip_markers_summary">Récupérer les marqueurs d’introduction, résumé, fin, générique et aperçu auprès du fournisseur choisi</string>
   <string name="pref_marker_provider_title">Fournisseur de marqueurs en ligne</string>
-  <string name="pref_marker_provider_summary">Choisir IntroDB, TIDB, AniSkip, Anime Skip ou SkipDB. Hybrid utilise le premier résultat valide.</string>
+  <string name="pref_marker_provider_summary">Choisir IntroDB, TIDB, AniSkip ou Anime Skip pour les marqueurs d’introduction/fin en ligne</string>
   <string name="pref_chapter_detect_title">Détecter l’introduction/la fin à partir des titres de chapitres</string>
   <string name="pref_chapter_detect_summary">Analyser les variantes de titres comme ouverture/fin/générique et créer des marqueurs de saut</string>
   <string name="pref_auto_skip_intro_title">Ignorer automatiquement l’introduction</string>
@@ -752,7 +760,7 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
   <string name="pref_thumbnail_cache_confirm_title">Effacer le cache des miniatures ?</string>
   <string name="pref_thumbnail_cache_confirm_subtitle">Les miniatures en cache seront supprimées du stockage et de la mémoire.</string>
   <string name="pref_section_notification">Notification</string>
-  <string name="pref_section_logging">Journalisation, diagnostics et confidentialité</string>
+  <string name="pref_section_logging">Journalisation</string>
   <string name="pref_export_failed_toast">Échec de l’exportation : %1$s</string>
   <string name="pref_import_failed_toast">Échec de l’importation : %1$s</string>
 
@@ -811,7 +819,7 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
   <string name="pref_override_instructions_enabled_summary">L’instruction personnalisée sera utilisée à la place des instructions intégrées</string>
   <string name="pref_override_instructions_disabled_summary">Les instructions IA intégrées seront utilisées</string>
   <string name="pref_custom_prompts_header">Instructions personnalisées</string>
-  <string name="pref_custom_prompts_description">Les champs vides utilisent les instructions intégrées ou votre consigne globale enregistrée.</string>
+  <string name="pref_custom_prompts_description">Laissez un champ vide pour utiliser l’instruction intégrée de la tâche. Une ancienne instruction globale enregistrée sera utilisée en secours.</string>
   <string name="pref_custom_rename_prompt_label">Instruction personnalisée de renommage</string>
   <string name="pref_custom_rename_prompt_placeholder">Instructions de renommage de fichiers par IA…</string>
   <string name="pref_custom_translation_prompt_label">Instruction personnalisée de traduction</string>
@@ -993,7 +1001,7 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
   <string name="hdr_mode_bt2020_description">Conversion BT.2020 / BT.1886 avec le gamut mapping de hdr-toys</string>
   <string name="hdr_mode_linear">HDR linéaire</string>
   <string name="hdr_mode_linear_short">Linéaire</string>
-  <string name="hdr_mode_linear_description">HDR linéaire natif. Le tone mapping inverse reste actif et le tone mapping est verrouillé sur Clip.</string>
+  <string name="hdr_mode_linear_description">Pipeline HDR linéaire via la chaîne de shaders Astra et Bottosson de hdr-toys</string>
   <string name="pref_section_support">Assistance</string>
   <string name="pref_section_updates">Mises à jour</string>
   <string name="pref_section_system">Système</string>
@@ -1035,7 +1043,7 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
   <string name="lua_no_scripts_found">Aucun script trouvé</string>
   <string name="ambient_frame_extend">Extension de l’image</string>
   <string name="lua_delete_script_title">Supprimer le script ?</string>
-  <string name="lua_delete_script_message">Voulez-vous vraiment supprimer \"%1$s\" ? Cette action est irréversible.</string>
+  <string name="lua_delete_script_message">Voulez-vous vraiment supprimer "%1$s" ? Cette action est irréversible.</string>
   <string name="search_category_advanced">Avancé</string>
   <string name="search_category_ai">IA</string>
   <string name="search_category_appearance">Apparence</string>
@@ -1274,10 +1282,10 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
 • Lire du contenu multimédia
 • Charger des fichiers de sous-titres</string>
   <string name="ui_mpvrx_has_always_required_storage_access_permission_as_it_s_esse">QuantumMPV a toujours nécessité l’accès au stockage, indispensable pour trouver tous les fichiers multimédias et de sous-titres de votre appareil, y compris ceux que le système ne prend pas en charge.</string>
-  <string name="ui_however_due_to_a_change_in_security_policy_apps_built_for_androi">Android 11 et versions ultérieures exigent une permission supplémentaire pour l’accès complet.</string>
-  <string name="ui_please_know_that_this_permission_is_only_used_for_the_auto_disco">Utilisée uniquement pour trouver médias et sous-titres, pas les données privées des applications.</string>
+  <string name="ui_however_due_to_a_change_in_security_policy_apps_built_for_androi">Cependant, en raison d’un changement de politique de sécurité, les applications conçues pour Android 11 et versions ultérieures nécessitent désormais une autorisation supplémentaire pour conserver le même accès.</string>
+  <string name="ui_please_know_that_this_permission_is_only_used_for_the_auto_disco">Cette autorisation sert uniquement à détecter automatiquement les fichiers multimédias et de sous-titres sur votre appareil et ne nous permet en aucun cas d’accéder aux données privées stockées par d’autres applications.</string>
   <string name="ui_mpvrx_is_an_open_source_project_you_can_review_the_source_code_a">QuantumMPV est un projet open source. Vous pouvez consulter le code source et vérifier l’utilisation des autorisations dans notre dépôt GitHub :</string>
-  <string name="ui_be_rest_assured_your_privacy_is_our_utmost_priority_and_we_neith">Les fichiers restent sur votre appareil. Nous ne les envoyons pas à nos serveurs.</string>
+  <string name="ui_be_rest_assured_your_privacy_is_our_utmost_priority_and_we_neith">Soyez rassuré : votre confidentialité est notre priorité absolue. Nous n’accédons pas à vos fichiers à d’autres fins, ne les transférons pas et ne les stockons pas sur nos serveurs. Ils restent sur votre appareil.</string>
   <string name="ui_app_permissions">Autorisations de l’application</string>
   <string name="ui_permissions_setup_subtitle">Configurez les autorisations pour activer les fonctionnalités principales et la lecture média.</string>
   <string name="ui_file_permission_title">Accès aux fichiers et au stockage</string>
@@ -1285,9 +1293,9 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
   <string name="ui_file_permission_desc_playstore">Requis pour accéder et lire les fichiers multimédias stockés sur votre appareil.</string>
   <string name="ui_file_permission_desc_all_files">Requis pour découvrir les fichiers multimédias et de sous-titres sur votre appareil.</string>
   <string name="ui_notification_permission_title">Notifications</string>
-  <string name="ui_notification_permission_desc">Facultatif. Sert à afficher la progression des téléchargements et les alertes de mise à jour. Les commandes de lecture fonctionnent sans.</string>
+  <string name="ui_notification_permission_desc">Optionnel. Requis pour les commandes de lecture, le statut en arrière-plan et les alertes de mise à jour.</string>
   <string name="ui_audio_record_permission_title">Enregistrement audio</string>
-  <string name="ui_audio_record_permission_desc">Facultative. Permet au visualiseur de lire les niveaux audio en direct.</string>
+  <string name="ui_audio_record_permission_desc">Optionnel. Requis pour les visualiseurs audio afin de traiter le spectre et l\'énergie fréquentielle en temps réel.</string>
   <string name="ui_permission_mandatory">Obligatoire</string>
   <string name="ui_permission_optional">Optionnel</string>
   <string name="ui_permission_granted">Accordé</string>
@@ -1300,7 +1308,7 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
   <string name="ui_no_results_found">Aucun résultat trouvé</string>
   <string name="ui_no_android">Pas Android</string>
   <string name="ui_script_runtime">Environnement d’exécution des scripts</string>
-  <string name="ui_newly_enabled_scripts_can_load_during_playback_scripts_you_turn">Les scripts activés se chargent maintenant. Rouvrez la vidéo pour arrêter ceux désactivés.</string>
+  <string name="ui_newly_enabled_scripts_can_load_during_playback_scripts_you_turn">Les scripts nouvellement activés peuvent être chargés pendant la lecture. Les scripts désactivés peuvent nécessiter la réouverture de la vidéo avant de s’arrêter complètement.</string>
   <string name="ui_media_info">Informations du média</string>
   <string name="ui_analyzing_media_file">Analyse du fichier multimédia...</string>
   <string name="ui_media_tracks_summary">Résumé des pistes multimédias</string>
@@ -1383,7 +1391,7 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
   <string name="ui_active">Actif</string>
   <string name="ui_real_time_model">Modèle en temps réel</string>
   <string name="ui_auto_translate_target_languages">Langues cibles de traduction automatique</string>
-  <string name="ui_when_translating_subtitles_if_1_language_is_configured_it_transl">Une langue traduit directement ; plusieurs ouvrent un sélecteur.</string>
+  <string name="ui_when_translating_subtitles_if_1_language_is_configured_it_transl">Lors de la traduction des sous-titres, si une langue est configurée, la traduction est directe. Avec 2 langues ou plus, un sélecteur apparaît.</string>
   <string name="ui_no_target_languages_configured">Aucune langue cible configurée</string>
   <string name="ui_search_languages">Rechercher des langues...</string>
   <string name="ui_refresh">Actualiser</string>
@@ -1401,9 +1409,9 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
   <string name="ui_help">Aide</string>
   <string name="ui_no_storage_location_set">Aucun emplacement de stockage défini</string>
   <string name="ui_failed_to_create_file">Échec de la création du fichier</string>
-  <string name="ui_long_press_to_reorder_items_tap_the_icon_to_remove_them">Appuyez longuement pour réorganiser les éléments. Touchez l’icône \"-\" pour les supprimer.</string>
+  <string name="ui_long_press_to_reorder_items_tap_the_icon_to_remove_them">Appuyez longuement pour réorganiser les éléments. Touchez l’icône "-" pour les supprimer.</string>
   <string name="ui_drop_zone_is_empty">La zone de dépôt est vide</string>
-  <string name="ui_tap_buttons_from_the_available_palette_below">Touchez les boutons de la \"Palette disponible\" ci-dessous</string>
+  <string name="ui_tap_buttons_from_the_available_palette_below">Touchez les boutons de la "Palette disponible" ci-dessous</string>
   <string name="ui_all_available_buttons_are_in_use">Tous les boutons disponibles sont utilisés.</string>
   <string name="ui_icons_legend">Légende des icônes</string>
   <string name="ui_what_is_each_icon_for">À quoi sert chaque icône ?</string>
@@ -1433,7 +1441,7 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
   <string name="ui_portrait_playback_buttons">Boutons de lecture en mode portrait</string>
   <string name="ui_time_network_clock">Horloge heure + réseau</string>
   <string name="ui_show_media_info_in_chooser">Afficher les informations du média dans le sélecteur</string>
-  <string name="ui_show_media_info_in_system">Afficher Informations du média dans les menus système \"Ouvrir avec\" / partage afin d’analyser les fichiers d’autres applications.</string>
+  <string name="ui_show_media_info_in_system">Afficher Informations du média dans les menus système "Ouvrir avec" / partage afin d’analyser les fichiers d’autres applications.</string>
   <string name="ui_e_g_intro_opening_op">p. ex. intro, opening, op</string>
   <string name="ui_e_g_outro_ending_ed">p. ex. outro, ending, ed</string>
   <string name="ui_image_format">Format d’image</string>
@@ -1559,7 +1567,7 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
   <string name="filter_preset_vibrant_neon_like_colors_with_edge">Couleurs néon éclatantes et tranchées</string>
   <string name="filter_preset_enhanced_blacks_for_oled_displays">Noirs renforcés pour les écrans OLED</string>
   <string name="syncplay_title">Syncplay</string>
-  <string name="syncplay_description">Regardez ensemble via un serveur Syncplay.</string>
+  <string name="syncplay_description">Regardez des vidéos en synchronisation avec vos amis. Connectez-vous à un serveur Syncplay pour commencer à regarder ensemble.</string>
   <string name="syncplay_open">Ouvrir Syncplay</string>
   <string name="syncplay_connected_as">Connecté en tant que %1$s dans le salon %2$s</string>
   <string name="syncplay_users_in_room">Utilisateurs dans le salon :</string>
@@ -1661,7 +1669,7 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
   <string name="secure_folder_delete_confirm_title">Supprimer définitivement %1$d élément(s) ?</string>
   <string name="secure_folder_delete_confirm_subtitle">Cette action est irréversible — les fichiers seront définitivement supprimés de votre Dossier sécurisé.</string>
   <string name="secure_folder_hide_entry_title">Masquer le Dossier sécurisé des Préférences ?</string>
-  <string name="secure_folder_hide_entry_subtitle">Masque cette page des réglages. Pour revenir : touchez deux fois le titre Accueil, saisissez le PIN, puis ouvrez les réglages.</string>
+  <string name="secure_folder_hide_entry_subtitle">La ligne \"Dossier sécurisé\" sera retirée des Préférences. Pour le rouvrir plus tard, appuyez deux fois sur le nom de l\'application en haut de l\'écran d\'accueil et saisissez votre code PIN.</string>
   <string name="secure_folder_working_on_it">Traitement en cours…</string>
   <string name="secure_folder_selected_count">%1$d sélectionné(s)</string>
   <string name="secure_folder_cancel_selection">Annuler la sélection</string>
@@ -1674,7 +1682,7 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
   <string name="secure_folder_move_to">Déplacer vers le Dossier sécurisé</string>
   <string name="secure_folder_moving_progress">Déplacement vers le Dossier sécurisé…</string>
   <string name="secure_folder_move_folders_title">Déplacer %1$d dossier(s) vers le Dossier sécurisé ?</string>
-  <string name="secure_folder_move_folders_subtitle">Masque toutes les vidéos de ces dossiers jusqu’à leur restauration.</string>
+  <string name="secure_folder_move_folders_subtitle">Chaque vidéo contenue disparaîtra de cette liste et de l\'application jusqu\'à sa restauration.</string>
   <string name="secure_folder_move_items_title">Déplacer %1$d élément(s) vers le Dossier sécurisé ?</string>
   <string name="secure_folder_move_items_subtitle">Ils disparaîtront de cette liste et de l\'application jusqu\'à leur restauration.</string>
   <string name="secure_folder_moved_success">%1$d fichier(s) déplacé(s) vers le Dossier sécurisé</string>
@@ -1695,7 +1703,7 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
   <string name="secure_folder_progress_format">%1$d sur %2$d · %3$d%%</string>
   <string name="pref_codecs_decoders_summary">%1$d matériels • %2$d décodeurs logiciels</string>
   <string name="pref_codecs_banner_title">Décodage matériel ou logiciel</string>
-  <string name="pref_codecs_banner_desc">Le décodage matériel consomme moins. Le décodage logiciel peut accroître la chauffe et la consommation.</string>
+  <string name="pref_codecs_banner_desc">"Les décodeurs matériels décodent le flux directement sur les puces VPU/GPU dédiées. Les décodeurs logiciels s'exécutent sur le processeur (CPU), augmentant la consommation de batterie et la chauffe lors de la lecture 4K."</string>
   <string name="pref_codecs_core_title">Statut des codecs vidéo principaux</string>
   <string name="pref_codecs_search_placeholder">Rechercher nom de codec, format ou MIME...</string>
   <string name="pref_codecs_filter_all">Tous (%d)</string>
@@ -1725,7 +1733,7 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
   <string name="pref_codecs_hardware_features">Fonctionnalités matérielles :</string>
   <string name="pref_codecs_min_resolution">Résolution min : %s</string>
   <string name="pref_codecs_alignment">Alignement des pixels : %1$dx%2$d</string>
-  <string name="ui_music">Musique</string>
+  <string name="ui_music">Music</string>
   <string name="pref_nav_music_title">Afficher l’onglet Musique</string>
   <string name="pref_nav_music_summary">Afficher ou masquer Musique dans la barre de navigation inférieure</string>
   <string name="player_up_next_title">File d\'attente</string>
@@ -1788,7 +1796,7 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
     <string name="ui_no_torrents_title">Aucun torrent enregistré</string>
     <string name="ui_no_torrents_description">Collez un lien magnet ou une URL torrent ci-dessus pour diffuser des animes et des films.</string>
     <string name="ui_no_saved_media_title">Aucun lien enregistré</string>
-    <string name="ui_no_saved_media_description">Ajoutez une URL de flux, un lien magnet ou un lien récent.</string>
+    <string name="ui_no_saved_media_description">Collez une URL de flux, un lien magnet ou enregistrez depuis les liens récents pour créer votre collection.</string>
     <string name="ui_save_to_media">Enregistrer dans Médias</string>
     <string name="ui_search_episodes">Rechercher des épisodes…</string>
     <string name="ui_sort_ascending">Ordre croissant</string>
@@ -1832,9 +1840,9 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
   <string name="pref_mpv_conf_override_ytdlp">Intégration yt-dlp</string>
   <string name="pref_mpv_conf_override_ytdlp_summary">Remplace les options de lecture yt-dlp de l’application.</string>
   <string name="pref_mpv_conf_override_osd">Zone sûre de l’OSD</string>
-  <string name="pref_mpv_conf_override_osd_summary">Remplace la police, les marges et les zones sûres de l’OSD.</string>
+  <string name="pref_mpv_conf_override_osd_summary">Remplace les marges OSD et les zones sûres.</string>
   <string name="mpv_config_owned_title">Contrôlé par mpv.conf</string>
-  <string name="mpv_config_owned_message">Géré par mpv.conf. Modifiez l’attribution de l’option dans les réglages avancés pour utiliser ce contrôle.</string>
+  <string name="mpv_config_owned_message">Cette commande de l’application est désactivée, car une ou plusieurs options requises sont attribuées à mpv.conf dans les paramètres avancés.</string>
   <string name="pref_lyrics_translation_category">Traduction et romanisation des paroles</string>
   <string name="pref_lyrics_auto_translate">Traduire automatiquement les paroles étrangères</string>
   <string name="pref_lyrics_auto_translate_summary">Traduit automatiquement les paroles en langue étrangère vers la langue préférée</string>
@@ -2088,9 +2096,7 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
   <string name="pref_server_set_active">Définir comme actif</string>
   <string name="pref_server_more_options">Plus d\'options</string>
   <string name="jellyfin_no_music_library">Aucune bibliothèque musicale trouvée sur ce serveur Jellyfin</string>
-    <string name="player_switch_to_audio">Passer au lecteur audio</string>
     <string name="player_switch_to_video">Passer au lecteur vidéo</string>
-    <string name="pref_liquid_glass_material">Matériau du verre</string>
     <string name="pref_liquid_glass_frost">Effet givré</string>
     <string name="generic_expand">Développer</string>
     <string name="generic_collapse">Réduire</string>
@@ -2127,7 +2133,6 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
     <string name="pref_appearance_ui_scale_restart_title">Redémarrage requis</string>
     <string name="pref_appearance_ui_scale_restart_message">Redémarrez QuantumMPV pour appliquer la nouvelle échelle de l’interface de %1$d%%.</string>
     <string name="pref_appearance_ui_scale_restart_now">Redémarrer maintenant</string>
-    <string name="toast_press_back_again_to_exit">Appuyez à nouveau sur Retour pour quitter</string>
     <string name="video_label_watched">Vu</string>
     <string name="video_action_mark_watched">Marquer comme vu</string>
     <string name="video_action_mark_unwatched">Marquer comme non vu</string>
@@ -2137,7 +2142,6 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
     <string name="pref_pip_on_back_title">Retour active l’image dans l’image</string>
     <string name="pref_pip_on_back_summary">Retour réduit la vidéo dans une fenêtre flottante au lieu de la fermer. Désactivé : seul l’écran d’accueil active l’image dans l’image et Retour ferme le lecteur.</string>
     <string name="pref_player_external_display_projection_title">Projection sur écran externe</string>
-    <string name="pref_player_external_display_projection_summary">Lit sur un écran HDMI, USB-C ou sans fil avec l’écran du téléphone éteint.</string>
     <string name="pref_layout_media_format_badges_title">Badges de format multimédia</string>
     <string name="pref_layout_media_format_badges_summary">Afficher la résolution, les codecs, le HDR et les informations audio sous le titre de la vidéo.</string>
     <string name="pref_layout_colorize_media_format_badges_title">Coloriser les badges de format</string>
@@ -2149,17 +2153,9 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
     <string name="pref_subtitles_secondary_pinch_zoom_summary">En pinçant le sous-titre principal, le secondaire est aussi mis à l’échelle</string>
     <string name="pref_gesture_single_tap_left_title">Appui simple (gauche)</string>
     <string name="pref_gesture_single_tap_right_title">Appui simple (droite)</string>
-    <string name="pref_gesture_use_single_tap_for_left_title">Un appui à gauche</string>
-    <string name="pref_gesture_use_single_tap_for_right_title">Un appui à droite</string>
-    <string name="pref_gesture_use_single_tap_for_left_summary">Appuyez une fois au lieu de deux pour lancer l’action de gauche.</string>
-    <string name="pref_gesture_use_single_tap_for_right_summary">Appuyez une fois au lieu de deux pour lancer l’action de droite.</string>
-    <string name="pref_decoder_mediacodec_embed_title">Utiliser MediaCodec embed</string>
-    <string name="pref_decoder_mediacodec_embed_summary">Le décodeur affiche directement à l’écran.</string>
     <string name="pref_decoder_mediacodec_embed_no_subtitles">Pas de sous-titres ni d’OSD sur cette version</string>
     <string name="pref_decoder_mediacodec_embed_forced_on">Toujours activé avec MediaCodec embed</string>
     <string name="pref_decoder_mediacodec_embed_blocks">Désactivé tant que MediaCodec embed est activé</string>
-    <string name="pref_decoder_dolby_vision_direct_title">Passthrough Dolby Vision</string>
-    <string name="pref_decoder_dolby_vision_direct_summary">Le téléphone décode lui-même le Dolby Vision</string>
     <string name="pref_decoder_dolby_vision_direct_needs_surface">Indisponible lorsque Liquid Glass affiche la vidéo</string>
     <string name="pref_decoder_dovi_p7_title">Dolby Vision Profil 7</string>
     <string name="pref_decoder_dovi_p7_auto">Automatique</string>
@@ -2203,7 +2199,6 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
     <string name="player_sheets_subtitles_background_radius">Rayon des coins du cadre</string>
     <string name="cover_art_size">Taille de la pochette</string>
     <string name="player_sheets_sub_force_rtl">Forcer la direction de droite à gauche</string>
-    <string name="player_sheets_sub_force_rtl_summary">Utiliser une disposition de droite à gauche pour les sous-titres arabes, hébreux et autres RTL</string>
     <string name="player_sheets_sub_primary_scale">Échelle des sous-titres principaux</string>
     <string name="player_sheets_sub_primary_position">Position des sous-titres principaux</string>
     <string name="player_sheets_secondary_sub_scale">Échelle des sous-titres secondaires</string>
@@ -2211,10 +2206,6 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
     <string name="player_sheets_sub_shift">Décalage vertical</string>
     <string name="player_sheets_sub_primary_shift">Décalage vertical principal</string>
     <string name="player_sheets_secondary_sub_shift">Décalage vertical secondaire</string>
-    <string name="player_speed_decrease">Diminuer la vitesse de lecture</string>
-    <string name="player_speed_increase">Augmenter la vitesse de lecture</string>
-    <string name="music_play_all">Tout lire</string>
-    <string name="numeric_chooser_invalid_value">Saisissez un nombre valide</string>
     <string name="player_aspect_display_mode">Mode d’affichage</string>
     <string name="crash_screen_report_preparing">Préparation du rapport de plantage complet...</string>
     <string name="crash_screen_report_failed">Impossible de préparer ou de partager le rapport. Veuillez réessayer.</string>
@@ -2240,8 +2231,6 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
     <string name="pref_app_toasts_summary">Afficher des messages brefs dans toute l’application</string>
     <string name="pref_tv_seek_duration_title">Durée de saut à la télécommande</string>
     <string name="hdr_mode_linear_passthrough">Transmission linéaire (hdr-toys)</string>
-    <string name="hdr_mode_linear_passthrough_short">Transmission linéaire</string>
-    <string name="hdr_mode_linear_passthrough_description">Envoie du HDR à cet écran. Astra de hdr-toys adapte d’abord chaque vidéo à la luminosité maximale de l’écran. Nécessite gpu-next avec Vulkan.</string>
     <string name="pref_hall_of_fame_title">Tableau d\'honneur</string>
     <string name="pref_hall_of_fame_summary">Créateurs, contributeurs et communauté</string>
     <string name="hall_of_fame_original_developer">Développeur original de mpvEx</string>
@@ -2277,10 +2266,8 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
     <item quantity="other">%1$d contributions</item>
   </plurals>
     <string name="ambient_edge_blend">Fondu des bords</string>
-    <string name="player_hwplus_unsupported">%1$s : non pris en charge en mode HW+. Passez au décodage HW ou SW pour l\'utiliser.</string>
     <string name="player_hwplus_use_hw">Utiliser HW</string>
     <string name="player_hwplus_cpu_deband">Réduction des bandes par CPU</string>
-    <string name="player_mediacodec_embed_unsupported">%1$s n’est pas disponible avec MediaCodec embed</string>
     <string name="equalizer_mode_dynamic">Dynamique</string>
     <string name="equalizer_mode_manual">Manuel</string>
     <string name="equalizer_tone_warm">Chaud</string>
@@ -2322,13 +2309,11 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
     <string name="ui_pin_videos">Épingler les vidéos</string>
     <string name="ui_unpin_videos">Désépingler les vidéos</string>
     <string name="ui_pinned_video">Vidéo épinglée</string>
-    <string name="ui_hidden_folder">Dossier masqué (.nomedia)</string>
     <string name="ui_unpin_folders">Désépingler les dossiers</string>
     <string name="ui_space_needed_free">Requis : %1$s · %2$s libres</string>
     <string name="ui_space_needed">Requis : %1$s</string>
     <string name="ui_space_free">%1$s libres</string>
     <string name="ui_not_enough_space_here">Espace libre insuffisant ici</string>
-    <string name="file_op_not_enough_space">Espace insuffisant : %1$s requis, seulement %2$s libres</string>
     <string name="playlist_add_songs">Ajouter des morceaux</string>
     <string name="playlist_add_songs_title">Sélectionner des morceaux à ajouter</string>
     <string name="playlist_add_songs_button">Ajouter %1$d morceaux</string>
@@ -2376,23 +2361,17 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
   </plurals>
     <string name="media_info_playback_snapshot">Les informations affichées proviennent du flux lu par le lecteur. Certains détails du fichier peuvent manquer.</string>
     <string name="media_info_unavailable">Aucune information de média disponible pour cette source.</string>
-    <string name="ytdlp_auth_required_title">Vérification YouTube requise</string>
-    <string name="ytdlp_auth_required_message">YouTube exige une vérification. Importez un cookies.txt Netscape récent depuis un navigateur fonctionnel pour réessayer une fois.</string>
     <string name="ytdlp_cookies_title">Cookies YouTube</string>
-    <string name="ytdlp_cookies_summary">Réutilise les cookies YouTube en stockage privé, hors sauvegardes. Effacez-les si vous ne les utilisez plus.</string>
     <string name="ytdlp_cookies_configured">Cookies configurés</string>
     <string name="ytdlp_cookies_help">Comment exporter les cookies YouTube</string>
     <string name="ytdlp_cookies_help_failed">Aucun navigateur disponible pour ouvrir les instructions.</string>
-    <string name="ytdlp_cookies_import">Importer cookies.txt</string>
     <string name="ytdlp_cookies_import_retry">Importer les cookies et réessayer</string>
-    <string name="ytdlp_cookies_invalid">Choisissez un fichier cookies.txt au format Netscape contenant des cookies YouTube valides, de 1 MiB maximum.</string>
     <string name="ytdlp_cookies_import_failed">Impossible de mettre à jour les cookies. Vérifiez l’accès au fichier et réessayez.</string>
     <string name="ui_privacy_policy">Politique de confidentialité</string>
     <string name="ui_portrait_seekbar_position">Position de la barre de progression en portrait</string>
     <string name="ui_landscape_seekbar_position">Position de la barre de progression en paysage</string>
     <string name="pref_player_buttons_opacity">Opacité du fond des boutons du lecteur</string>
     <string name="filter_preset_custom_section">Préréglages personnalisés</string>
-    <string name="filter_preset_custom_empty">Ajustez l’image, puis enregistrez vos réglages comme préréglage.</string>
     <string name="filter_preset_save_current">Enregistrer l\'actuel</string>
     <string name="filter_preset_save_title">Enregistrer un préréglage personnalisé</string>
     <string name="filter_preset_rename_title">Renommer le préréglage</string>
@@ -2456,7 +2435,6 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
     <string name="pref_appearance_custom_theme_edit">Créer ou modifier</string>
     <string name="pref_appearance_custom_theme_clear">Effacer</string>
     <string name="pref_appearance_custom_theme_save">Enregistrer</string>
-    <string name="pref_appearance_custom_wallpaper_title">Fond d’écran</string>
     <string name="pref_appearance_custom_wallpaper_summary">Afficher une image en plein écran derrière le contenu et la barre supérieure</string>
     <string name="pref_appearance_custom_wallpaper_home_preview">Aperçu de l’accueil</string>
     <string name="pref_appearance_custom_wallpaper_home_preview_close">Touchez n’importe où pour fermer</string>
@@ -2498,18 +2476,13 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
     <string name="pref_appearance_custom_wallpaper_colors_failed">Impossible d’extraire les couleurs de ce fond d’écran</string>
     <string name="wallpaper_save_failed">Impossible de sauvegarder le fond. Veuillez sélectionner à nouveau l’image.</string>
     <string name="pref_haptic_feedback_title">Retour haptique</string>
-    <string name="pref_haptic_feedback_summary">Retour tactile pour sélection, déplacement et réglages. Suit les paramètres système.</string>
     <string name="pref_main_page_swipes_title">Balayer entre les pages</string>
-    <string name="pref_main_page_swipes_summary">Balayer entre les pages principales comme Accueil, Musique et Profil. Désactivez pour changer de page uniquement avec les boutons de navigation.</string>
     <string name="pref_nested_tab_swipes_title">Balayer entre les onglets internes</string>
-    <string name="pref_nested_tab_swipes_summary">Balayez entre les sous-onglets Musique, Réseau et Récents.</string>
     <string name="oss_kmp_vibrate_description">Bibliothèque de retour haptique de WonDDak (jmseb3).</string>
     <string name="ambient_style_youtube">YouTube</string>
-    <string name="ambient_youtube_auto_hint">Éclaire automatiquement les bandes avec une projection floutée de la vidéo.</string>
     <string name="btn_label_post_processing">Post-traitement</string>
     <string name="clip_end_short">Fin</string>
     <string name="clip_start_short">Début</string>
-    <string name="enter_subtitle_title_preferences">Mots-clés ou codes de langue séparés par des virgules, par priorité de gauche à droite.</string>
     <string name="generic_configure">Configurer</string>
     <string name="generic_install">Installer</string>
     <string name="music_source_navidrome">Musique Navidrome</string>
@@ -2698,7 +2671,6 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
     <string name="pref_audiobookshelf_add_another_server">Ajouter un autre serveur</string>
     <string name="pref_audiobookshelf_add_another_server_desc">Connecter un serveur Audiobookshelf supplémentaire</string>
     <string name="audiobook_source_audiobookshelf">Audiobookshelf</string>
-    <string name="audiobook_source_local">Livres audio locaux</string>
     <string name="pref_audiobookshelf_no_server">Aucun serveur Audiobookshelf connecté</string>
     <string name="audio_swipe_delete_title">Supprimer les fichiers audio ?</string>
     <string name="audio_swipe_delete_folder_message">Supprimer définitivement %1$d fichiers audio dans %2$s et ses sous-dossiers ? Les autres fichiers et dossiers seront conservés. Cette action est irréversible.</string>
@@ -2724,7 +2696,6 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
     <string name="playlist_connect_source_title">Aucune source connectée</string>
     <string name="playlist_connect_source_message">Connectez d\'abord une source dans l\'onglet Réseau — seules les sources connectées apparaissent ici.</string>
     <string name="pref_confirm_back_to_exit_title">Confirmer avant de quitter le lecteur</string>
-    <string name="pref_confirm_back_to_exit_summary">Appuyez deux fois sur Retour pour quitter le lecteur.</string>
     <string name="player_press_back_again_to_exit">Appuyez à nouveau sur Retour pour quitter le lecteur</string>
     <string name="pref_player_resume_mode_min_duration">Uniquement pour les vidéos longues</string>
     <string name="pref_player_resume_mode_min_duration_summary">Reprendre à la position enregistrée uniquement si la vidéo atteint la durée minimale.</string>
@@ -2752,13 +2723,11 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
     <string name="ui_snapshots">Captures</string>
     <string name="ui_profile">Profil</string>
     <string name="pref_nav_profile_title">Afficher l\'onglet Profil</string>
-    <string name="pref_nav_profile_summary">Regrouper Récents, Playlists et Captures dans un seul onglet</string>
     <string name="profile_view_all">Tout afficher</string>
     <string name="profile_edit">Modifier le profil</string>
     <string name="profile_layout_title">Disposition du profil</string>
     <string name="profile_layout_sections">Sections du profil</string>
     <string name="profile_recently_added">Ajouts récents</string>
-    <string name="profile_recently_added_empty">Les vidéos ajoutées à votre bibliothèque apparaissent ici.</string>
     <string name="profile_display_name">Nom affiché</string>
     <string name="profile_choose_photo">Choisir une photo</string>
     <string name="profile_remove_photo">Supprimer la photo</string>
@@ -2833,7 +2802,6 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
     <string name="watch_stats_video">Vidéo</string>
     <string name="watch_stats_audio">Audio</string>
     <string name="watch_stats_last_seven_days">7 derniers jours</string>
-    <string name="watch_stats_top_media">Les plus lus</string>
     <string name="watch_stats_empty">Lisez des médias pour commencer à créer vos statistiques.</string>
     <string name="watch_stats_reset_confirm">Réinitialiser toutes les statistiques de lecture ? Votre historique, les éléments vus et les playlists seront conservés.</string>
     <string name="pref_debug_log_size_title">Limite de taille des journaux</string>
@@ -2862,17 +2830,12 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
     <string name="progressive_navigation_blur_summary">Flou derrière la barre flottante. Indisponible avec la navigation classique.</string>
     <string name="pref_seekbar_preview_skip_markers">Marqueurs de saut</string>
     <string name="pref_liquid_glass_optics">Optique</string>
-    <string name="pref_liquid_glass_opacity">Opacité du fond</string>
-    <string name="pref_liquid_glass_refraction_height">Largeur du bord de réfraction</string>
     <string name="pref_liquid_glass_refraction_amount">Intensité de la réfraction</string>
     <string name="pref_liquid_glass_depth">Effet de profondeur</string>
     <string name="pref_liquid_glass_chromatic">Aberration chromatique</string>
-    <string name="pref_liquid_glass_lens_unavailable">La réfraction nécessite Android 13 ou une version ultérieure</string>
-    <string name="pref_liquid_glass_colors">Couleur</string>
     <string name="pref_liquid_glass_vibrancy">Éclat des couleurs</string>
     <string name="pref_liquid_glass_highlights">Reflets</string>
     <string name="pref_liquid_glass_highlight_style">Style des reflets</string>
-    <string name="pref_liquid_glass_component_default">Valeur par défaut du composant</string>
     <string name="pref_liquid_glass_highlight_ambient">Ambiant</string>
     <string name="pref_liquid_glass_highlight_plain">Simple</string>
     <string name="pref_liquid_glass_highlight_strength">Intensité des reflets</string>
@@ -3066,7 +3029,6 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
     <string name="home_popular_studios">Studios populaires</string>
     <string name="home_popular_studios_subtitle">Explorer les films par société de production</string>
     <string name="pref_experimental_badge">Expérimental</string>
-    <string name="pref_liquid_glass_experimental_note">Les effets de verre liquide sont expérimentaux et peuvent varier selon l\'appareil.</string>
     <string name="pref_hidden_scan_library">Bibliothèque</string>
     <string name="pref_hidden_scan_tree">Arborescence</string>
     <string name="pref_hidden_scan_folders">Dossiers</string>
@@ -3204,7 +3166,6 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
     <string name="jellyfin_details">Détails</string>
     <string name="jellyfin_trailer">Bande-annonce</string>
     <string name="jellyfin_open_trailer_error">Aucune application disponible pour ouvrir les bandes-annonces.</string>
-    <string name="no_app_for_action">Aucune application de cet appareil ne peut ouvrir ceci.</string>
     <string name="tv_picker_file_exists">Un fichier porte déjà ce nom.</string>
     <string name="tv_picker_no_access">QuantumMPV ne peut pas accéder à cet emplacement.</string>
     <string name="tv_picker_select_file">Sélectionner un fichier</string>
@@ -3269,11 +3230,9 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
     <string name="pref_persistent_status_left">Zone gauche</string>
     <string name="pref_persistent_status_center">Zone centrale</string>
     <string name="pref_persistent_status_right">Zone droite</string>
-    <string name="pref_persistent_status_none">Aucun (masqué)</string>
     <string name="pref_persistent_status_progress">Progression de lecture</string>
     <string name="pref_persistent_status_clock">Heure actuelle</string>
     <string name="pref_persistent_status_battery">État de la batterie</string>
-    <string name="pref_persistent_status_extras">Options supplémentaires</string>
     <string name="pref_persistent_status_finish_time">Préférer une heure de fin estimée</string>
     <string name="pref_persistent_status_finish_summary">Calculer le temps restant selon la vitesse de lecture</string>
     <string name="pref_persistent_status_speed">Afficher la vitesse si différente de 1,0x</string>
@@ -3306,10 +3265,7 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
     <string name="pref_layout_seekbar_above">Barre de progression au-dessus</string>
     <string name="pref_layout_seekbar_below">Barre de progression en dessous</string>
     <string name="player_layout_preset_title">Disposition de lecture</string>
-    <string name="pref_ignore_audio_focus_title">Ignorer le focus audio</string>
-    <string name="pref_ignore_audio_focus_summary">Continuer à lire les contenus audio et vidéo avec les autres applications sans pause ni baisse du volume</string>
     <string name="pref_audio_spatial_title">Audio spatial</string>
-    <string name="pref_audio_spatial_summary">Élargit les pistes stéréo pour une expérience plus immersive</string>
     <string name="pref_audio_skip_silence_title">Ignorer les silences</string>
     <string name="pref_audio_skip_silence_summary">Raccourcit les passages silencieux, comme les pauses dans les podcasts et livres audio</string>
     <string name="pref_audio_crossfade_title">Fondu enchaîné</string>
@@ -3339,11 +3295,9 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
     <string name="toast_updating_thumbnail_generator">Mise à jour des miniatures</string>
     <string name="player_settings_title">Paramètres du lecteur</string>
     <string name="player_settings_close">Fermer les paramètres du lecteur</string>
-    <string name="player_settings_search">Rechercher dans les paramètres du lecteur</string>
     <string name="player_settings_clear_search">Effacer la recherche</string>
     <string name="player_settings_favorites">Favoris</string>
     <string name="player_settings_categories">Tous les paramètres du lecteur</string>
-    <string name="player_settings_pin_hint">Utilisez le cœur à côté d’un résultat de recherche pour l’ajouter aux favoris.</string>
     <string name="player_settings_pin">Ajouter aux favoris</string>
     <string name="player_settings_unpin">Retirer des favoris</string>
     <string name="player_settings_dependency">Indisponible avec les paramètres ou le média actuels.</string>
@@ -3359,13 +3313,10 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
     <string name="pref_ai_cached_models_invalid">Impossible de lire la liste des modèles enregistrée. Récupérez à nouveau les modèles.</string>
     <string name="motion_title">Interpolation de mouvement</string>
     <string name="motion_configure">Paramètres d’interpolation</string>
-    <string name="motion_summary">Mouvements plus fluides grâce à l’interpolation d’images par le GPU. Nécessite GPU Next + Vulkan.</string>
     <string name="motion_toast_on">Interpolation de mouvement : %1$s</string>
     <string name="motion_toast_off">Interpolation de mouvement désactivée</string>
     <string name="motion_renderer_enabled">GPU Next + Vulkan activés. Rouvrez la vidéo.</string>
     <string name="motion_use_gpu_next_vulkan">Utiliser GPU Next + Vulkan</string>
-    <string name="motion_target_title">Fréquence d’images cible</string>
-    <string name="motion_target_auto">Auto</string>
     <string name="motion_target_auto_summary">Jusqu’à la fréquence de rafraîchissement maximale de l’écran</string>
     <string name="motion_target_auto_value">Auto (%1$d images/s)</string>
     <string name="motion_target_fixed_summary">Jusqu’à la fréquence choisie</string>
@@ -3374,14 +3325,9 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
     <string name="motion_status_waiting">En attente des conditions requises</string>
     <string name="motion_rate_unknown">–</string>
     <string name="motion_rates">%1$s → %2$s images/s · %3$s Hz</string>
-    <string name="motion_status_unsupported_build">Version FongMi uniquement</string>
-    <string name="motion_status_unsupported_device">Nécessite Vulkan 1.2 (Android 10+)</string>
-    <string name="motion_status_needs_renderer">Nécessite GPU Next + Vulkan</string>
     <string name="motion_status_unsupported_libmpv">Indisponible dans cette version de mpv. Mettez QuantumMPV à jour.</string>
     <string name="motion_status_config_owned">Défini par votre mpv.conf</string>
     <string name="motion_status_renderer_restart">Rouvrez la vidéo pour appliquer les changements</string>
-    <string name="motion_status_needs_display_sync">Dans mpv.conf, video-sync doit être réglé sur display-*</string>
-    <string name="motion_status_unsupported_gpu">Non pris en charge par ce GPU</string>
     <string name="motion_state_disabled">Désactivée</string>
     <string name="motion_state_ready">Prête</string>
     <string name="motion_state_active">Interpolation en cours</string>
@@ -3619,7 +3565,6 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
     <string name="autoeq_choose_headphones">Choisir un casque</string>
     <string name="autoeq_search">Casque ou source de mesure</string>
     <string name="autoeq_preset_details">Préampli %1$.1f dB, %2$d filtres</string>
-    <string name="autoeq_unavailable">Impossible d’activer AutoEq pour ce morceau.</string>
     <string name="autoeq_download_failed">Le préréglage n’a pas pu être chargé ou n’est pas pris en charge. Essayez un autre profil ou réessayez.</string>
     <string name="autoeq_no_matches">Aucun casque correspondant</string>
     <string name="autoeq_reference_target">Courbe cible de référence Harman</string>
@@ -3694,13 +3639,11 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
     <string name="theme_color_tertiary">Accent de surbrillance</string>
     <string name="permission_video_access_summary">Autorise l’accès aux vidéos dans Downloads, Movies et DCIM.</string>
     <string name="permission_media_access_summary">Autorise l’accès aux fichiers vidéo et audio stockés.</string>
-    <string name="pref_audio_passthrough_summary">Transmet le son surround au récepteur sans décodage ni effets.</string>
     <string name="pref_audio_passthrough_off">Désactivé</string>
     <string name="pref_audio_passthrough_dolby">Dolby Digital (AC3, E-AC3)</string>
     <string name="pref_audio_passthrough_dolby_dts">Dolby Digital et DTS</string>
     <string name="pref_audio_passthrough_all">Tout, y compris TrueHD et DTS-HD</string>
     <string name="pref_floating_lyrics_title">Paroles flottantes</string>
-    <string name="pref_floating_lyrics_summary">Afficher une bulle de paroles déplaçable sur les autres applications</string>
     <string name="floating_lyrics_permission">Autorisez l’affichage sur les autres applications pour les paroles flottantes</string>
     <string name="floating_lyrics_unavailable">Impossible de démarrer les paroles flottantes</string>
     <string name="floating_lyrics_open_player">Ouvrir le lecteur</string>
@@ -3709,5 +3652,4 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
     <string name="floating_lyrics_dismiss">Masquer jusqu’à la réouverture de QuantumMPV</string>
     <string name="floating_lyrics_turn_off">Désactiver les paroles flottantes</string>
     <string name="floating_lyrics_never">Jamais</string>
-    <string name="toast_media_file_missing">Ce fichier n’existe plus ; la liste va être actualisée.</string>
 </resources>
