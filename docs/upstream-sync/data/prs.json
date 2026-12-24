@@ -1899,14 +1899,14 @@
  },
  "other_open": [
   {
+   "number": 284,
+   "title": "build(deps): bump the website-prod-minor-patch group in /website with 2 updates",
+   "head": "dependabot/npm_and_yarn/website/website-prod-minor-patch-c49af7cd00"
+  },
+  {
    "number": 283,
    "title": "feat(sync): shared utilities, DI and domain helpers (R3: WG-15)",
    "head": "sync/r3-shared-utilities"
-  },
-  {
-   "number": 282,
-   "title": "feat(sync): upstream resources, strings and translations (R2: WG-16)",
-   "head": "sync/r2-resources-i18n"
   },
   {
    "number": 280,
