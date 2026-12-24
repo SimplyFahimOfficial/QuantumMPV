@@ -115,9 +115,9 @@
   "WG-16-resources-i18n": {
    "build_compatibility": "not-verified",
    "build_risk": "no cross-group imports found (still unbuilt)",
-   "bytes": 485,
-   "files": 1,
-   "sha256": "9bf850ce59ff2ee527cf9a497c05a536924b7abc003e9a6f3eed11a279c478ad",
+   "bytes": 1184,
+   "files": 2,
+   "sha256": "157fca9fd946e64938973ede86383fc158bd6e372df43d54c1a55e40582a733f",
    "textual_apply": "pass"
   },
   "WG-17-build-deps": {
@@ -130,6 +130,6 @@
   }
  },
  "target_ref": "sync/r2-resources-i18n",
- "target_sha": "b609f48d69889411134691a0d91654582b270cb8",
+ "target_sha": "888c4df4cbd445f88343cc3d21fbde9cc824c4b2",
  "upstream_sha": "899ecafb9c79e71b5ea8b26a8e2b92ed7880abeb"
 }
