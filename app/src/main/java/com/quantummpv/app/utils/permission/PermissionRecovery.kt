@@ -114,8 +114,8 @@ object PermissionRecovery {
       acknowledge(activity, dialogKinds)
       dialogLauncher.launch(dialogKinds.mapNotNull { runtimePermission(it) }.toTypedArray())
     } else if (Kind.STORAGE in pending && usesAllFilesAccess()) {
-      acknowledge(activity, listOf(Kind.STORAGE))
-      openAllFilesAccessSettings(activity)
+      // Stay pending if no settings page opened, so the next check tries again.
+      if (openAllFilesAccessSettings(activity)) acknowledge(activity, listOf(Kind.STORAGE))
     }
   }
 
@@ -128,6 +128,8 @@ object PermissionRecovery {
         Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply { data = packageUri },
       )
+    // A service or application context cannot start an activity without a new task.
+    if (context !is Activity) intents.forEach { it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
     return intents.any { intent -> runCatching { context.startActivity(intent) }.isSuccess }
   }
 
