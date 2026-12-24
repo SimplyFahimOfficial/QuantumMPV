@@ -100,8 +100,9 @@ object PermissionRecovery {
   }
 
   /**
-   * Launches one prompt for every revoked grant that has a system dialog. Revoked all-files access
-   * opens its settings page instead, and only when no dialog is launched in the same pass.
+   * Handles a revoked storage grant: one system dialog where the build has one, otherwise the
+   * All files access settings page. Notification and audio revocations are reported by
+   * [pendingRevocations] but not prompted here.
    */
   fun requestRevoked(
     activity: Activity,
