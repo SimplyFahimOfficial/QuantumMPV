@@ -6,7 +6,7 @@ app/src/main/assets/shaders/hdr-toys/tone-mapping/bt2390.glsl,WG-02-player-core,
 app/src/main/assets/shaders/hdr-toys/tone-mapping/bt2446a.glsl,WG-02-player-core,delete-candidate,port,refs:0;
 app/src/main/assets/shaders/hdr-toys/tone-mapping/bt2446c.glsl,WG-02-player-core,delete-candidate,port,refs:0;
 app/src/main/assets/shaders/hdr-toys/tone-mapping/false.glsl,WG-02-player-core,delete-candidate,keep,refs:564;
-app/src/main/assets/shaders/hdr-toys/tone-mapping/linear.glsl,WG-02-player-core,delete-candidate,keep,refs:19;
+app/src/main/assets/shaders/hdr-toys/tone-mapping/linear.glsl,WG-02-player-core,delete-candidate,keep,refs:18;
 app/src/main/assets/shaders/hdr-toys/tone-mapping/reinhard.glsl,WG-02-player-core,delete-candidate,keep,refs:2;
 app/src/main/assets/shaders/hdr-toys/tone-mapping/st2094-10.glsl,WG-02-player-core,delete-candidate,keep,refs:2;
 app/src/main/assets/shaders/hdr-toys/transfer-function/bt709.glsl,WG-02-player-core,delete-candidate,keep,refs:1;

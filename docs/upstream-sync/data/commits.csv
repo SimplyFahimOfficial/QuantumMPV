@@ -1173,7 +1173,7 @@ d863e7237,v3.2.0,2026-11-24,feat,tv,decided-excluded,,excluded,0,19,WG-02-player
 2ab653727,v3.2.0,2026-11-25,revert,subtitles,in-master,,done,0,13,WG-02-player-core;WG-09-settings-prefs;WG-15-ai-misc;WG-16-resources-i18n,revert(subtitles): drop the missing-font downloader
 38b2adbe9,v3.2.0,2026-11-25,build,deps,in-master,deps,done,0,1,WG-17-build-deps,build(deps): update mpvlib to 1.1.8.9
 b5c50aaf5,v3.2.0,2026-11-25,chore,i18n,decided-excluded,behavior,excluded,0,11,WG-16-resources-i18n,chore(i18n): remove 41 unused strings
-ff30beaf3,v3.2.0,2026-11-25,chore,widget,in-master,behavior,excluded,1,3,WG-16-resources-i18n,chore(widget): remove unused media widget resources
+ff30beaf3,v3.2.0,2026-11-25,chore,widget,decided-excluded,behavior,excluded,1,3,WG-16-resources-i18n,chore(widget): remove unused media widget resources
 e7b661e14,v3.2.0,2026-11-25,chore,assets,decided-excluded,behavior,excluded,1,6,UNASSIGNED;WG-13-media-tools;excluded,chore(assets): remove unused bundled images
 52d407dfb,v3.2.0,2026-11-25,refactor,ytdlp,decided-excluded,,excluded,0,3,WG-09-settings-prefs;WG-11-ytdlp-torrent-flavors,refactor(ytdlp): drop the unreachable format preferences
 5d07fe5c8,v3.2.0,2026-11-25,build,,decided-excluded,behavior;deps,excluded,1,2,WG-17-build-deps,build: remove the commented-out oniguruma dependency
