@@ -10,9 +10,12 @@ import android.util.AtomicFile
 import android.util.Base64
 import com.quantummpv.app.network.awaitResponse
 import com.quantummpv.app.ui.player.MpvOsdFont
+import com.quantummpv.app.ui.player.SubtitleFontInstaller
 import com.yubyf.truetypeparser.TTFFile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -53,35 +56,39 @@ class GoogleFontsRepository(
   private val legacyActiveFontFile = File(directory, LEGACY_ACTIVE_FONT_FILE_NAME)
   private val mpvFontsDirectory = File(appContext.filesDir, MPV_FONTS_DIRECTORY_NAME)
   private val installedFontsLock = Any()
+  private val catalogLock = Mutex()
   private val json = Json { ignoreUnknownKeys = true }
 
   suspend fun loadCatalog(forceRefresh: Boolean = false): Result<List<GoogleFontFamily>> =
     withContext(Dispatchers.IO) {
-      val cached = readCatalog()
-      if (!forceRefresh && cached != null && catalogFile.isFresh()) {
-        return@withContext Result.success(cached)
-      }
+      // One fetch-and-write at a time: AtomicFile shares a single temp file, so overlapping writes would corrupt the cache.
+      catalogLock.withLock {
+        val cached = readCatalog()
+        if (!forceRefresh && cached != null && catalogFile.isFresh()) {
+          return@withLock Result.success(cached)
+        }
 
-      try {
-        val request =
-          Request
-            .Builder()
-            .url(CATALOG_URL)
-            .header("User-Agent", USER_AGENT)
-            .get()
-            .build()
-        val payload =
-          httpClient.newCall(request).awaitResponse().use { response ->
-            if (!response.isSuccessful) throw IOException("Google Fonts catalog returned HTTP ${response.code}")
-            response.body.string()
-          }
-        val catalog = parseCatalog(payload)
-        writeAtomically(catalogFile, payload.toByteArray(Charsets.UTF_8))
-        Result.success(catalog)
-      } catch (cancellation: CancellationException) {
-        throw cancellation
-      } catch (error: Exception) {
-        cached?.let(Result.Companion::success) ?: Result.failure(error)
+        try {
+          val request =
+            Request
+              .Builder()
+              .url(CATALOG_URL)
+              .header("User-Agent", USER_AGENT)
+              .get()
+              .build()
+          val payload =
+            httpClient.newCall(request).awaitResponse().use { response ->
+              if (!response.isSuccessful) throw IOException("Google Fonts catalog returned HTTP ${response.code}")
+              response.body.string()
+            }
+          val catalog = parseCatalog(payload)
+          writeAtomically(catalogFile, payload.toByteArray(Charsets.UTF_8))
+          Result.success(catalog)
+        } catch (cancellation: CancellationException) {
+          throw cancellation
+        } catch (error: Exception) {
+          cached?.let(Result.Companion::success) ?: Result.failure(error)
+        }
       }
     }
 
@@ -126,10 +133,10 @@ class GoogleFontsRepository(
       }
     }
 
+  /** The installed file for [family], or null. The legacy single-font file records no family, so it is only used by migration. */
   fun fontFile(family: String): File? =
     synchronized(installedFontsLock) {
       fontFileForFamily(family).takeIf(File::isFile)
-        ?: legacyActiveFontFile.takeIf { family.isNotBlank() && it.isFile }
     }
 
   /** Removes a downloaded font from the shared app and mpv font directory. */
@@ -152,6 +159,7 @@ class GoogleFontsRepository(
         .sortedBy { it.family }
     }
 
+  /** One-time cleanup: moves the legacy active font to [legacySelectedFamily]'s own file and deletes the old mpvRx font names. */
   fun syncMpvFonts(legacySelectedFamily: String? = null) {
     synchronized(installedFontsLock) {
       migrateLegacyActiveFont(legacySelectedFamily)
@@ -164,8 +172,8 @@ class GoogleFontsRepository(
   fun clearImportedMpvFonts() {
     synchronized(installedFontsLock) {
       mpvFontsDirectory.listFiles()?.forEach { file ->
-        // MpvOsdFont installs the bundled OSD face in this same directory; keep it.
-        val keep = file.isFile && (file.name.startsWith(MPV_GOOGLE_FONT_PREFIX) || file.name == MpvOsdFont.FONT_FILE_NAME)
+        // The bundled OSD and subtitle fallback faces are installed into this same directory; keep them.
+        val keep = file.isFile && (file.name.startsWith(MPV_GOOGLE_FONT_PREFIX) || file.name in BUNDLED_FONT_FILE_NAMES)
         if (!keep) {
           file.deleteRecursively()
         }
@@ -291,6 +299,7 @@ class GoogleFontsRepository(
     const val MPV_GOOGLE_FONT_PREFIX = "quantummpv-google-font-"
     const val LEGACY_BUNDLED_MPV_FONT_FILE_NAME = "mpvrx-google-sans-flex.ttf"
     const val LEGACY_ACTIVE_MPV_FONT_FILE_NAME = "mpvrx-app-font.ttf"
+    val BUNDLED_FONT_FILE_NAMES = setOf(MpvOsdFont.FONT_FILE_NAME, SubtitleFontInstaller.FONT_FILE_NAME)
     const val CATALOG_MAX_AGE_DAYS = 7L
     const val MAX_FONT_BYTES = 10 * 1024 * 1024
     val TTF_URL_REGEX = Regex("url\\((https://fonts\\.gstatic\\.com/[^)]+\\.ttf)\\)")

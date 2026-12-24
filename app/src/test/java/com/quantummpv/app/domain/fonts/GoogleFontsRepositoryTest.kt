@@ -1,30 +1,145 @@
 package com.quantummpv.app.domain.fonts
 
-import android.content.Context
 import com.quantummpv.app.ui.player.MpvOsdFont
-import io.mockk.every
-import io.mockk.mockk
+import com.quantummpv.app.ui.player.SubtitleFontInstaller
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.runBlocking
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
-import org.junit.Rule
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 import java.io.File
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
+@RunWith(RobolectricTestRunner::class)
+@Config(manifest = Config.NONE, sdk = [34])
 class GoogleFontsRepositoryTest {
-  @get:Rule val tmp = TemporaryFolder()
+  private val app get() = RuntimeEnvironment.getApplication()
+  private val fonts get() = File(app.filesDir, "fonts")
+  private val catalogFile get() = File(app.filesDir, "app-fonts/catalog.json")
+  private val legacyFile get() = File(app.filesDir, "app-fonts/active.ttf")
+
+  @Before
+  fun clean() {
+    fonts.deleteRecursively()
+    File(app.filesDir, "app-fonts").deleteRecursively()
+  }
+
+  private fun repo(handler: () -> String?) =
+    GoogleFontsRepository(
+      app,
+      OkHttpClient
+        .Builder()
+        .addInterceptor { chain ->
+          val body = handler() ?: throw IOException("offline")
+          Response
+            .Builder()
+            .request(chain.request())
+            .protocol(Protocol.HTTP_1_1)
+            .code(200)
+            .message("OK")
+            .body(body.toResponseBody("application/json".toMediaType()))
+            .build()
+        }.build(),
+    )
+
+  private val catalogJson =
+    """{"familyMetadataList":[
+      {"family":"Zed","popularity":2},
+      {"family":"Closed","popularity":1,"isOpenSource":false},
+      {"family":"","popularity":1},
+      {"family":"Beta","popularity":5},
+      {"family":"Alpha","popularity":5},
+      {"family":"Alpha","popularity":9},
+      {"family":"Top","popularity":1}]}"""
 
   @Test
-  fun clearingImportedFontsKeepsTheBundledOsdFontAndManagedGoogleFonts() {
-    val context = mockk<Context>()
-    every { context.applicationContext } returns context
-    every { context.filesDir } returns tmp.root
-    val fonts = File(tmp.root, "fonts").apply { mkdirs() }
-    val keep = listOf(MpvOsdFont.FONT_FILE_NAME, "quantummpv-google-font-Zm9v.ttf")
+  fun catalogDropsClosedBlankAndDuplicateFamiliesAndSortsByPopularityThenName() {
+    val catalog = runBlocking { repo { catalogJson }.loadCatalog() }.getOrThrow()
+    assertEquals(listOf("Top", "Zed", "Alpha", "Beta"), catalog.map { it.family })
+  }
+
+  @Test
+  fun anEmptyCatalogIsAFailure() {
+    assertTrue(runBlocking { repo { """{"familyMetadataList":[]}""" }.loadCatalog() }.isFailure)
+  }
+
+  @Test
+  fun aStaleCacheStillServesWhenTheNetworkFails() {
+    runBlocking { repo { catalogJson }.loadCatalog() }.getOrThrow()
+    assertTrue(catalogFile.setLastModified(System.currentTimeMillis() - TimeUnit.DAYS.toMillis(30)))
+
+    val offline = runBlocking { repo { null }.loadCatalog() }
+    assertEquals(listOf("Top", "Zed", "Alpha", "Beta"), offline.getOrThrow().map { it.family })
+  }
+
+  @Test
+  fun noCacheAndNoNetworkIsAFailure() {
+    assertTrue(runBlocking { repo { null }.loadCatalog() }.isFailure)
+  }
+
+  @Test
+  fun overlappingRefreshesNeverWriteTheCatalogTogether() {
+    val inFlight = AtomicInteger()
+    val peak = AtomicInteger()
+    val repository =
+      repo {
+        peak.accumulateAndGet(inFlight.incrementAndGet(), ::maxOf)
+        Thread.sleep(80)
+        inFlight.decrementAndGet()
+        catalogJson
+      }
+    runBlocking { (1..4).map { async { repository.loadCatalog(forceRefresh = true) } }.awaitAll() }
+    assertEquals(1, peak.get())
+    assertEquals(4, runBlocking { repository.loadCatalog() }.getOrThrow().size)
+  }
+
+  @Test
+  fun clearingImportedFontsKeepsBundledOsdAndSubtitleFacesAndManagedGoogleFonts() {
+    fonts.mkdirs()
+    val keep = listOf(MpvOsdFont.FONT_FILE_NAME, SubtitleFontInstaller.FONT_FILE_NAME, "quantummpv-google-font-Zm9v.ttf")
     (keep + "user-import.ttf").forEach { File(fonts, it).writeText("x") }
 
-    GoogleFontsRepository(context, OkHttpClient()).clearImportedMpvFonts()
+    repo { null }.clearImportedMpvFonts()
 
     assertEquals(keep.sorted(), fonts.list()!!.sorted())
+  }
+
+  @Test
+  fun theLegacyFontMigratesToItsFamilyAndTheFamilyNameSurvivesTheFileName() {
+    legacyFile.parentFile!!.mkdirs()
+    legacyFile.writeText("x")
+    val repository = repo { null }
+
+    val installed = repository.installedFonts(legacySelectedFamily = "Noto Sans JP/+")
+
+    assertEquals(listOf("Noto Sans JP/+"), installed.map { it.appFamily })
+    assertFalse(legacyFile.exists())
+    assertEquals(installed.single().file, repository.fontFile("Noto Sans JP/+"))
+  }
+
+  @Test
+  fun aMissingFamilyIsNeverAnsweredWithAnotherFamilysFont() {
+    legacyFile.parentFile!!.mkdirs()
+    legacyFile.writeText("x")
+    val repository = repo { null }
+
+    assertNull(repository.fontFile("Roboto"))
+    repository.installedFonts("Lato")
+    assertNull(repository.fontFile("Roboto"))
   }
 }

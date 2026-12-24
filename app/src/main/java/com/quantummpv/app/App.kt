@@ -111,6 +111,9 @@ class App :
       return
     }
 
+    // Only keeps the context; the low-end check itself runs on first use.
+    com.quantummpv.app.utils.device.DevicePerformance.init(this)
+
     CrashConfig.Builder.create()
       .enabled(true)
       .errorActivity(CrashActivity::class.java)
@@ -408,6 +411,7 @@ class App :
     // Bitmap caches owned by objects; ThumbnailRepository registers its own callback.
     com.quantummpv.app.presentation.components.RemoteImageLoader.trimMemory(level)
     com.quantummpv.app.ui.browser.music.trimAlbumArtCache(level)
+    com.quantummpv.app.utils.memory.BitmapMemoryCaches.trimMemory(level)
   }
 
   override fun onActivityPreDestroyed(activity: Activity) {
