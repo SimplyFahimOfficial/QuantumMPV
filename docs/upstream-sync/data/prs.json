@@ -1511,10 +1511,10 @@
  },
  "275": {
   "touched": 31,
-  "stale-base": 3,
+  "stale-base": 4,
   "closes": 0,
   "closer": 5,
-  "farther": 7,
+  "farther": 6,
   "no-upstream-counterpart": 15,
   "groups": {
    "WG-17-build-deps": 1,
@@ -1576,9 +1576,9 @@
     "group": "WG-15-ai-misc",
     "master": "conflict",
     "pr": "conflict",
-    "delta_master": 403,
+    "delta_master": 407,
     "delta_pr": 411,
-    "kind": "farther"
+    "kind": "stale-base"
    },
    {
     "path": "app/src/main/java/com/quantummpv/app/preferences/AdvancedPreferences.kt",
