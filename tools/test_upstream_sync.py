@@ -44,7 +44,9 @@ assert u.classify("b", "u", "t") == "changed-in-both" and u.classify(None, "u", 
 res = lambda *e: ("<resources>\n" + "".join(f'    <string name="{k}">{v}</string>\n' for k, v in e) + "</resources>\n").encode()
 kept, merged, st = u.merge_strings(res(("a", "1"), ("b", "Q"), ("c", "Q")), res(("a", "1"), ("b", "1"), ("c", "1")), res(("a", "2"), ("b", "2"), ("c", "1"), ("d", "mpvRx new")))
 m = u.entries(merged)
-assert m["a"].endswith(">2</string>") and m["b"].endswith(">Q</string>") and "d" in m and (kept, st["added"], st["brand"]) == (1, 1, 1)
+assert m["a"].endswith(">1</string>") and m["b"].endswith(">Q</string>") and "d" in m and (kept, st["added"], st["held"], st["brand"]) == (1, 1, 2, 1), "rewording of a key QuantumMPV has is held back"
+assert "d" not in u.entries(u.merge_strings(res(("a", "1")), res(("a", "1")), res(("d", "x")), hold=frozenset({"d"}))[1])
+assert u.canon('<string name="a">  mpvRx   rocks </string>') == "QuantumMPV rocks"
 assert u.toml_versions('[versions]\nmpvlib = "1.1.11.1"\n')["versions:mpvlib"] == "1.1.11.1"
 assert u.commit_flags("fix: sanitize path traversal", []) == "security"
 assert u.RES.findall("android.R.string.ok R.string.cancel") == [("string", "cancel")]
@@ -126,13 +128,19 @@ for d in (up_bare, origin_bare):
     sh(d, "init", "-q", "--bare", "-b", "master")
 UP = "app/src/main/java/app/gyrolet/mpvrx"
 QM = "app/src/main/java/com/quantummpv/app"
+RES = "app/src/main/res"
+res_xml = lambda *e: "<resources>\n" + "".join(f'  <string name="{k}">{v}</string>\n' for k, v in e) + "</resources>\n"
 sh(tmp, "clone", "-q", str(up_bare), str(upw))
-write(upw, {f"{UP}/Foo.kt": "package app.gyrolet.mpvrx\n\nclass Foo {\n  fun one() = 1\n  fun two() = 2\n}\n", f"{UP}/Bar.kt": "package app.gyrolet.mpvrx\n\nclass Bar\n", "README.md": "mpvRx\n"})
+write(upw, {f"{UP}/Foo.kt": "package app.gyrolet.mpvrx\n\nclass Foo {\n  fun one() = 1\n  fun two() = 2\n}\n", f"{UP}/Bar.kt": "package app.gyrolet.mpvrx\n\nclass Bar\n", "README.md": "mpvRx\n",
+            RES + "/values/strings.xml": res_xml(("a", "1"), ("b", "1")), RES + "/values-fr/strings.xml": res_xml(("a", "1fr"))})
 sh(upw, "add", "-A"), sh(upw, "commit", "-qm", "base")
 sh(upw, "branch", "-M", "master"), sh(upw, "tag", "v1.0.0")
 base_sha = sh(upw, "rev-parse", "HEAD")
 write(upw, {f"{UP}/Foo.kt": "package app.gyrolet.mpvrx\n\nclass Foo {\n  fun one() = 1\n  fun two() = 2\n  fun three() = 3\n}\n", f"{UP}/Bar.kt": None,
-            f"{UP}/New.kt": "package app.gyrolet.mpvrx\n\nimport app.gyrolet.mpvrx.Foo\n\nclass New(val f: Foo)\n"})
+            f"{UP}/New.kt": "package app.gyrolet.mpvrx\n\nimport app.gyrolet.mpvrx.Foo\n\nclass New(val f: Foo)\n",
+            RES + "/values/strings.xml": res_xml(("a", "2"), ("b", "1"), ("c", "new"), ("d", "mpvRx text")),
+            RES + "/values-fr/strings.xml": res_xml(("a", "2fr"), ("b", "1fr"), ("c", "nouveau")),
+            RES + "/values-uk/strings.xml": res_xml(("a", "uk-a"), ("c", "uk-c"), ("z", "uk-z"))})
 sh(upw, "add", "-A"), sh(upw, "commit", "-qm", "feat: three, drop Bar, add New"), sh(upw, "tag", "v1.1.0")
 sh(upw, "push", "-q", str(up_bare), "master", "--tags")
 # QuantumMPV: the base commit with the package renamed, plus its own commit; origin has the same master
@@ -140,6 +148,7 @@ sh(tmp, "clone", "-q", str(origin_bare), str(work))
 sh(work, "fetch", "-q", str(up_bare), "master")
 sh(work, "checkout", "-q", "-b", "master", base_sha)
 write(work, {f"{UP}/Foo.kt": None, f"{UP}/Bar.kt": None, "README.md": None})
+write(work, {RES + "/values/strings.xml": res_xml(("a", "Q"), ("b", "1")), RES + "/values-fr/strings.xml": res_xml(("a", "1fr")), RES + "/values-uk/strings.xml": res_xml(("c", "uk-c QuantumMPV"))})
 write(work, {f"{QM}/Foo.kt": "package com.quantummpv.app\n\nclass Foo {\n  fun one() = 1\n  fun two() = 2\n}\n", f"{QM}/Bar.kt": "package com.quantummpv.app\n\nclass Bar\n", "README.md": "QuantumMPV\n"})
 sh(work, "add", "-A"), sh(work, "commit", "-qm", "quantum: rename package")
 sh(work, "remote", "set-url", "origin", str(origin_bare)), sh(work, "push", "-q", "origin", "master")
@@ -205,6 +214,13 @@ try:
     assert by["Foo.kt"]["class"] == "clean-patch" and by["New.kt"]["class"] in ("new-file-copy", "new-file-needs-other-group")
     assert by["Bar.kt"]["class"] == "decision" and by["Bar.kt"]["proposal"] in ("keep", "port"), "an unresolved deletion must stay pending"
     assert by["README.md"]["class"] in ("excluded", "qmpv-only", "done")
+    sx = {r["path"].split("res/")[1]: r for r in rows if "/res/" in r["path"]}
+    # keyed strings: new keys come in; rewording of a key QuantumMPV has stays out, and so do translations of reworded defaults
+    assert "keyed:+2/held1/master-wins1" in sx["values/strings.xml"]["flags"] and "keyed:+2/held0" in sx["values-fr/strings.xml"]["flags"]
+    assert sx["values-uk/strings.xml"]["class"] == "clean-patch" and "keyed:+1/" in sx["values-uk/strings.xml"]["flags"], "a locale both sides added is compared by key"
+    patch = (u.CACHE / "patches" / f"{sh(work, 'rev-parse', 'master')[:9]}-{tag_before[:9]}" / "WG-01-core.patch").read_text()
+    added = lambda path: re.findall(r'^\+\s*<string name="(\w+)"', next(x for x in patch.split("diff --git ") if x.startswith(f"a/{RES}/{path} ")), re.M)
+    assert added("values-fr/strings.xml") == ["b", "c"] and added("values/strings.xml") == ["c", "d"] and added("values-uk/strings.xml") == ["z"]
     pending = [r for r in rows if r["class"] in u.PENDING]
     assert by["Bar.kt"] in pending
     u.LEDGER_PATH = ledger_file([good])
@@ -235,6 +251,7 @@ try:
              {"id": "F4", "release": "v1.1.0", "wg": "WG-01-core", "title": "t", "probes": [["class New"]], "evidence": []},
              {"id": "F5", "release": "v1.1.0", "wg": "WG-01-core", "title": "t", "probes": [["class New"]], "evidence": [], "paths": ["New\\.kt$"]}]
     # probes ignore test sources unless asked; min_files counts callers besides the definition
+    assert u.probe_files("master", ["uk-c"]) == 0, "a resource string alone is not an implementation"
     assert u.probe_files("master", ["OwnDesignTest"]) == 0 and u.probe_files("master", ["OwnDesignTest"], tests=True) == 1
     assert u.probe_files("master", ["Foo"]) >= 2 and not u.probe_hit("master", ["class Foo", "", 3])
     u.write_csv(u.OUT / "files.csv", rows3, u.FILE_COLS)

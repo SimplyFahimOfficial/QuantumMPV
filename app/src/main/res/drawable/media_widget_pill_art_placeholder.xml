@@ -3,9 +3,9 @@
     android:shape="oval">
     <gradient
         android:angle="270"
-        android:centerColor="#FF1B2130"
+        android:centerColor="@color/media_widget_pill_art_center"
         android:centerY="0.45"
-        android:endColor="#FF07090E"
-        android:startColor="#FF2E3446"
+        android:endColor="@color/media_widget_pill_art_end"
+        android:startColor="@color/media_widget_pill_art_start"
         android:type="linear" />
 </shape>
