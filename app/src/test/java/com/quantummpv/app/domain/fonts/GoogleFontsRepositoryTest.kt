@@ -5,14 +5,19 @@ import com.quantummpv.app.ui.player.SubtitleFontInstaller
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
+import okhttp3.CookieJar
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
+import okhttp3.ResponseBody
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
+import okio.BufferedSource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -141,5 +146,63 @@ class GoogleFontsRepositoryTest {
     assertNull(repository.fontFile("Roboto"))
     repository.installedFonts("Lato")
     assertNull(repository.fontFile("Roboto"))
+  }
+  private fun response(
+    chain: okhttp3.Interceptor.Chain,
+    body: ResponseBody,
+  ) = Response
+    .Builder()
+    .request(chain.request())
+    .protocol(Protocol.HTTP_1_1)
+    .code(200)
+    .message("OK")
+    .body(body)
+    .build()
+
+  /** Answers the stylesheet request with a gstatic font URL and the font request with [font]. */
+  private fun fontRepo(font: ResponseBody) =
+    GoogleFontsRepository(
+      app,
+      OkHttpClient
+        .Builder()
+        .addInterceptor { chain ->
+          if (chain.request().url.host == "fonts.googleapis.com") {
+            response(chain, "url(https://fonts.gstatic.com/s/x/y.ttf)".toResponseBody("text/css".toMediaType()))
+          } else {
+            response(chain, font)
+          }
+        }.build(),
+    )
+
+  @Test
+  fun googleFontsNeverUseTheAppCookieJar() {
+    val shared = OkHttpClient.Builder().cookieJar(object : CookieJar {
+      override fun loadForRequest(url: okhttp3.HttpUrl) = emptyList<okhttp3.Cookie>()
+
+      override fun saveFromResponse(url: okhttp3.HttpUrl, cookies: List<okhttp3.Cookie>) = Unit
+    }).build()
+    assertSame(CookieJar.NO_COOKIES, GoogleFontsRepository(app, shared).httpClient.cookieJar)
+  }
+
+  @Test
+  fun aFontBodyWithoutALengthIsRejectedOnceItPassesTheLimit() {
+    val oversized =
+      object : ResponseBody() {
+        override fun contentType() = null
+
+        override fun contentLength() = -1L
+
+        override fun source(): BufferedSource = Buffer().write(ByteArray(10 * 1024 * 1024 + 1))
+      }
+    val result = runBlocking { fontRepo(oversized).install("Big") }
+    assertTrue(result.exceptionOrNull()!!.message!!.contains("too large"))
+    assertNull(fontRepo(oversized).fontFile("Big"))
+  }
+
+  @Test
+  fun aSmallFontIsInstalledUnderItsFamily() {
+    val repository = fontRepo("not-really-a-font".toResponseBody("font/ttf".toMediaType()))
+    runBlocking { repository.install("Small One") }.getOrThrow()
+    assertTrue(repository.fontFile("Small One")!!.isFile)
   }
 }

@@ -19,6 +19,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import okhttp3.CookieJar
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -48,8 +49,11 @@ data class InstalledGoogleFont(
 
 class GoogleFontsRepository(
   context: Context,
-  private val httpClient: OkHttpClient,
+  client: OkHttpClient,
 ) {
+  // The shared client's cookie jar reads and writes the WebView cookie store; Google Fonts must neither
+  // receive a signed-in session nor leave its own cookies there.
+  internal val httpClient: OkHttpClient = client.newBuilder().cookieJar(CookieJar.NO_COOKIES).build()
   private val appContext = context.applicationContext
   private val directory = File(appContext.filesDir, DIRECTORY_NAME)
   private val catalogFile = File(directory, CATALOG_FILE_NAME)
@@ -108,8 +112,11 @@ class GoogleFontsRepository(
             if (!response.isSuccessful) throw IOException("Font download returned HTTP ${response.code}")
             val contentLength = response.body.contentLength()
             if (contentLength > MAX_FONT_BYTES) throw IOException("Font file is too large")
-            response.body.bytes().also { bytes ->
-              if (bytes.isEmpty() || bytes.size > MAX_FONT_BYTES) throw IOException("Invalid font file size")
+            // Without a Content-Length the body is only buffered up to the limit, never in full.
+            val source = response.body.source()
+            if (source.request(MAX_FONT_BYTES + 1L)) throw IOException("Font file is too large")
+            source.readByteArray().also { bytes ->
+              if (bytes.isEmpty()) throw IOException("Invalid font file size")
             }
           }
 
