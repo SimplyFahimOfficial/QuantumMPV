@@ -42,10 +42,10 @@
   },
   "WG-07-network-servers": {
    "build_compatibility": "not-verified",
-   "build_risk": "needs groups: WG-02-player-core, WG-10-theme-ui-kit, WG-15-ai-misc",
-   "bytes": 143405,
-   "files": 23,
-   "sha256": "7531f5c0b17284953c4d823e3aebcaea481a235b8a12dbf3e93b4d15834d6fe5",
+   "build_risk": "needs groups: WG-02-player-core, WG-15-ai-misc",
+   "bytes": 112696,
+   "files": 19,
+   "sha256": "d4fe795ac1c53a266977c21cd78eab46933f1d774f3101152289b284ee387902",
    "textual_apply": "pass"
   },
   "WG-08-database-snapshots-stats": {
@@ -129,7 +129,7 @@
    "textual_apply": "pass"
   }
  },
- "target_ref": "sync/r3-shared-utilities",
- "target_sha": "14b6ca2e5f8be6be156aa3a87e39362dc5e4dcf9",
+ "target_ref": "parity/combined-02",
+ "target_sha": "8998cb0b610a12102e4fa5e2485f4d67d97b1d6c",
  "upstream_sha": "899ecafb9c79e71b5ea8b26a8e2b92ed7880abeb"
 }
