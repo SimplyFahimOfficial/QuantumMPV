@@ -2,12 +2,12 @@
  "upstream": "Riteshp2001/mpvRx",
  "target": "v3.4.0",
  "target_sha": "899ecafb9",
- "master": "14b6ca2e5",
- "master_ref": "sync/r3-shared-utilities",
- "master_full": "14b6ca2e5f8be6be156aa3a87e39362dc5e4dcf9",
- "origin_master": "eecc87e829163e093c48ddc4ec3fd014d06e8f53",
+ "master": "8998cb0b6",
+ "master_ref": "parity/combined-02",
+ "master_full": "8998cb0b610a12102e4fa5e2485f4d67d97b1d6c",
+ "origin_master": "23774b488020593e55528090fa5f0207cc77296f",
  "pr_heads": {
-  "264": "8d21633db22db81dcb0cfbca56dba5b16554a1ca",
+  "264": "8998cb0b610a12102e4fa5e2485f4d67d97b1d6c",
   "265": "dd9237640553d3e8fee7f2e822f7c7630ada4821",
   "266": "179b09705c95ab833f2a64fffa2756d238f05df3",
   "267": "e0942ff90e2c5e0c8611de578a57f8a01ee91e03",
@@ -26,7 +26,7 @@
  "merge_base_date": "2026-08-21",
  "merge_base_tag": "v2.2.2",
  "upstream_tags_reachable_from_master": [],
- "master_commits_since_base": 1914,
+ "master_commits_since_base": 1921,
  "upstream_commits_since_base": 1480,
  "releases": [
   {

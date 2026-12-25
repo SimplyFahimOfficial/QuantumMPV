@@ -1,192 +1,44 @@
 {
  "264": {
-  "touched": 27,
-  "stale-base": 1,
+  "touched": 0,
+  "stale-base": 0,
   "closes": 0,
-  "closer": 4,
-  "farther": 9,
-  "no-upstream-counterpart": 13,
-  "groups": {
-   "WG-17-build-deps": 1,
-   "WG-07-network-servers": 4,
-   "WG-14-security-updates": 6,
-   "WG-09-settings-prefs": 2,
-   "WG-16-resources-i18n": 1
-  },
-  "touched_files": [
-   "app/src/main/AndroidManifest.xml",
-   "app/src/main/java/com/quantummpv/app/domain/syncplay/SyncplayClient.kt",
-   "app/src/main/java/com/quantummpv/app/domain/syncplay/SyncplayEndpoint.kt",
-   "app/src/main/java/com/quantummpv/app/domain/syncplay/SyncplayManager.kt",
-   "app/src/main/java/com/quantummpv/app/domain/update/UpdateDownloadStore.kt",
-   "app/src/main/java/com/quantummpv/app/domain/update/UpdateInstallPolicy.kt",
-   "app/src/main/java/com/quantummpv/app/domain/update/UpdateManager.kt",
-   "app/src/main/java/com/quantummpv/app/domain/update/UpdatePreflight.kt",
-   "app/src/main/java/com/quantummpv/app/domain/update/UpdateWorker.kt",
-   "app/src/main/java/com/quantummpv/app/preferences/SecureFolderPreferences.kt",
-   "app/src/main/java/com/quantummpv/app/ui/browser/networkstreaming/SyncplayPanel.kt",
-   "app/src/main/java/com/quantummpv/app/ui/preferences/AboutScreen.kt",
-   "app/src/main/java/com/quantummpv/app/ui/securefolder/SecureFolderAccountDialogs.kt",
-   "app/src/main/java/com/quantummpv/app/ui/securefolder/SecureFolderGateScreen.kt",
-   "app/src/main/java/com/quantummpv/app/ui/securefolder/SecureFolderResetProof.kt",
-   "app/src/main/java/com/quantummpv/app/ui/securefolder/SecureFolderScreen.kt",
-   "app/src/main/java/com/quantummpv/app/ui/securefolder/SecureFolderViewModel.kt",
-   "app/src/main/java/com/quantummpv/app/ui/update/UpdateViewModel.kt",
-   "app/src/main/res/values/strings.xml",
-   "app/src/test/java/com/quantummpv/app/domain/syncplay/SyncplayClientTest.kt",
-   "app/src/test/java/com/quantummpv/app/domain/syncplay/SyncplayEndpointTest.kt",
-   "app/src/test/java/com/quantummpv/app/domain/syncplay/SyncplayManagerTest.kt",
-   "app/src/test/java/com/quantummpv/app/domain/update/UpdateInstallActivityTest.kt",
-   "app/src/test/java/com/quantummpv/app/domain/update/UpdateIntegrityTest.kt",
-   "app/src/test/java/com/quantummpv/app/domain/update/UpdateManagerCachedApkTest.kt",
-   "app/src/test/java/com/quantummpv/app/preferences/SecureFolderPreferencesTest.kt",
-   "app/src/test/java/com/quantummpv/app/ui/securefolder/SingleUseTokenTest.kt"
-  ],
+  "closer": 0,
+  "farther": 0,
+  "no-upstream-counterpart": 0,
+  "groups": {},
+  "touched_files": [],
   "db_files": [],
   "migrations": [],
-  "files": [
-   {
-    "path": "app/src/main/AndroidManifest.xml",
-    "group": "WG-17-build-deps",
-    "master": "conflict",
-    "pr": "conflict",
-    "delta_master": 1570,
-    "delta_pr": 1584,
-    "kind": "farther"
-   },
-   {
-    "path": "app/src/main/java/com/quantummpv/app/domain/syncplay/SyncplayClient.kt",
-    "group": "WG-07-network-servers",
-    "master": "clean",
-    "pr": "conflict",
-    "delta_master": 215,
-    "delta_pr": 22,
-    "kind": "closer"
-   },
-   {
-    "path": "app/src/main/java/com/quantummpv/app/domain/syncplay/SyncplayEndpoint.kt",
-    "group": "WG-07-network-servers",
-    "master": "new-file",
-    "pr": "conflict",
-    "delta_master": 88,
-    "delta_pr": 1,
-    "kind": "closer"
-   },
-   {
-    "path": "app/src/main/java/com/quantummpv/app/domain/syncplay/SyncplayManager.kt",
-    "group": "WG-07-network-servers",
-    "master": "clean",
-    "pr": "conflict",
-    "delta_master": 133,
-    "delta_pr": 30,
-    "kind": "closer"
-   },
-   {
-    "path": "app/src/main/java/com/quantummpv/app/domain/update/UpdateManager.kt",
-    "group": "WG-14-security-updates",
-    "master": "conflict",
-    "pr": "conflict",
-    "delta_master": 509,
-    "delta_pr": 540,
-    "kind": "farther"
-   },
-   {
-    "path": "app/src/main/java/com/quantummpv/app/preferences/SecureFolderPreferences.kt",
-    "group": "WG-09-settings-prefs",
-    "master": "conflict",
-    "pr": "conflict",
-    "delta_master": 239,
-    "delta_pr": 269,
-    "kind": "farther"
-   },
-   {
-    "path": "app/src/main/java/com/quantummpv/app/ui/browser/networkstreaming/SyncplayPanel.kt",
-    "group": "WG-07-network-servers",
-    "master": "clean",
-    "pr": "conflict",
-    "delta_master": 96,
-    "delta_pr": 80,
-    "kind": "closer"
-   },
-   {
-    "path": "app/src/main/java/com/quantummpv/app/ui/preferences/AboutScreen.kt",
-    "group": "WG-09-settings-prefs",
-    "master": "conflict",
-    "pr": "conflict",
-    "delta_master": 837,
-    "delta_pr": 879,
-    "kind": "farther"
-   },
-   {
-    "path": "app/src/main/java/com/quantummpv/app/ui/securefolder/SecureFolderAccountDialogs.kt",
-    "group": "WG-14-security-updates",
-    "master": "conflict",
-    "pr": "conflict",
-    "delta_master": 269,
-    "delta_pr": 344,
-    "kind": "farther"
-   },
-   {
-    "path": "app/src/main/java/com/quantummpv/app/ui/securefolder/SecureFolderGateScreen.kt",
-    "group": "WG-14-security-updates",
-    "master": "conflict",
-    "pr": "conflict",
-    "delta_master": 702,
-    "delta_pr": 717,
-    "kind": "farther"
-   },
-   {
-    "path": "app/src/main/java/com/quantummpv/app/ui/securefolder/SecureFolderScreen.kt",
-    "group": "WG-14-security-updates",
-    "master": "conflict",
-    "pr": "conflict",
-    "delta_master": 217,
-    "delta_pr": 369,
-    "kind": "farther"
-   },
-   {
-    "path": "app/src/main/java/com/quantummpv/app/ui/securefolder/SecureFolderViewModel.kt",
-    "group": "WG-14-security-updates",
-    "master": "conflict",
-    "pr": "conflict",
-    "delta_master": 143,
-    "delta_pr": 236,
-    "kind": "farther"
-   },
-   {
-    "path": "app/src/main/java/com/quantummpv/app/ui/update/UpdateViewModel.kt",
-    "group": "WG-14-security-updates",
-    "master": "conflict",
-    "pr": "conflict",
-    "delta_master": 408,
-    "delta_pr": 474,
-    "kind": "farther"
-   },
-   {
-    "path": "app/src/main/res/values/strings.xml",
-    "group": "WG-16-resources-i18n",
-    "master": "done",
-    "pr": "clean",
-    "delta_master": 3811,
-    "delta_pr": 2691,
-    "kind": "stale-base"
-   }
-  ],
-  "commits": 5,
-  "room_version": 27,
+  "files": [],
+  "commits": 0,
+  "room_version": 28,
   "title": "PR-02 implementation (work in progress)",
   "draft": true,
-  "mergeable_state": "behind",
-  "head": "8d21633d",
+  "mergeable_state": "blocked",
+  "head": "8998cb0b",
   "commits_shared_with_other_prs": 0,
-  "unique_commits": 5,
-  "file_subset_of": []
+  "unique_commits": 0,
+  "file_subset_of": [
+   265,
+   266,
+   267,
+   268,
+   269,
+   270,
+   271,
+   272,
+   273,
+   274,
+   275,
+   276
+  ]
  },
  "265": {
   "touched": 25,
-  "stale-base": 1,
+  "stale-base": 2,
   "closes": 0,
-  "closer": 6,
+  "closer": 5,
   "farther": 3,
   "no-upstream-counterpart": 14,
   "groups": {
@@ -233,9 +85,9 @@
     "group": "WG-17-build-deps",
     "master": "conflict",
     "pr": "conflict",
-    "delta_master": 1570,
+    "delta_master": 1584,
     "delta_pr": 1568,
-    "kind": "closer"
+    "kind": "stale-base"
    },
    {
     "path": "app/src/main/java/com/quantummpv/app/preferences/PlayerPreferences.kt",
@@ -884,9 +736,9 @@
  },
  "271": {
   "touched": 38,
-  "stale-base": 4,
+  "stale-base": 5,
   "closes": 0,
-  "closer": 5,
+  "closer": 4,
   "farther": 4,
   "no-upstream-counterpart": 23,
   "groups": {
@@ -967,9 +819,9 @@
     "group": "WG-17-build-deps",
     "master": "conflict",
     "pr": "conflict",
-    "delta_master": 1570,
+    "delta_master": 1584,
     "delta_pr": 1568,
-    "kind": "closer"
+    "kind": "stale-base"
    },
    {
     "path": "app/src/main/java/com/quantummpv/app/database/MpvRxDatabase.kt",
@@ -1101,9 +953,9 @@
  },
  "272": {
   "touched": 23,
-  "stale-base": 1,
+  "stale-base": 2,
   "closes": 0,
-  "closer": 5,
+  "closer": 4,
   "farther": 2,
   "no-upstream-counterpart": 14,
   "groups": {
@@ -1147,9 +999,9 @@
     "group": "WG-17-build-deps",
     "master": "conflict",
     "pr": "conflict",
-    "delta_master": 1570,
+    "delta_master": 1584,
     "delta_pr": 1568,
-    "kind": "closer"
+    "kind": "stale-base"
    },
    {
     "path": "app/src/main/java/com/quantummpv/app/preferences/PlayerPreferences.kt",
@@ -1236,9 +1088,9 @@
  },
  "273": {
   "touched": 21,
-  "stale-base": 1,
+  "stale-base": 2,
   "closes": 0,
-  "closer": 5,
+  "closer": 4,
   "farther": 2,
   "no-upstream-counterpart": 11,
   "groups": {
@@ -1281,9 +1133,9 @@
     "group": "WG-17-build-deps",
     "master": "conflict",
     "pr": "conflict",
-    "delta_master": 1570,
+    "delta_master": 1584,
     "delta_pr": 1568,
-    "kind": "closer"
+    "kind": "stale-base"
    },
    {
     "path": "app/src/main/java/com/quantummpv/app/domain/torrent/TorrentStreamingEngine.kt",
@@ -1379,9 +1231,9 @@
  },
  "274": {
   "touched": 20,
-  "stale-base": 1,
+  "stale-base": 2,
   "closes": 0,
-  "closer": 5,
+  "closer": 4,
   "farther": 2,
   "no-upstream-counterpart": 11,
   "groups": {
@@ -1422,9 +1274,9 @@
     "group": "WG-17-build-deps",
     "master": "conflict",
     "pr": "conflict",
-    "delta_master": 1570,
+    "delta_master": 1584,
     "delta_pr": 1568,
-    "kind": "closer"
+    "kind": "stale-base"
    },
    {
     "path": "app/src/main/java/com/quantummpv/app/preferences/PlayerPreferences.kt",
@@ -1511,9 +1363,9 @@
  },
  "275": {
   "touched": 31,
-  "stale-base": 4,
+  "stale-base": 5,
   "closes": 0,
-  "closer": 5,
+  "closer": 4,
   "farther": 6,
   "no-upstream-counterpart": 15,
   "groups": {
@@ -1567,9 +1419,9 @@
     "group": "WG-17-build-deps",
     "master": "conflict",
     "pr": "conflict",
-    "delta_master": 1570,
+    "delta_master": 1584,
     "delta_pr": 1568,
-    "kind": "closer"
+    "kind": "stale-base"
    },
    {
     "path": "app/src/main/java/com/quantummpv/app/App.kt",
@@ -1702,7 +1554,7 @@
     "group": "WG-16-resources-i18n",
     "master": "done",
     "pr": "clean",
-    "delta_master": 3811,
+    "delta_master": 3835,
     "delta_pr": 2682,
     "kind": "stale-base"
    }
@@ -1719,9 +1571,9 @@
  },
  "276": {
   "touched": 28,
-  "stale-base": 1,
+  "stale-base": 2,
   "closes": 0,
-  "closer": 5,
+  "closer": 4,
   "farther": 6,
   "no-upstream-counterpart": 15,
   "groups": {
@@ -1774,9 +1626,9 @@
     "group": "WG-17-build-deps",
     "master": "conflict",
     "pr": "conflict",
-    "delta_master": 1570,
+    "delta_master": 1584,
     "delta_pr": 1568,
-    "kind": "closer"
+    "kind": "stale-base"
    },
    {
     "path": "app/src/main/java/com/quantummpv/app/database/repository/SecureFolderRepository.kt",
@@ -1902,11 +1754,6 @@
    "number": 284,
    "title": "build(deps): bump the website-prod-minor-patch group in /website with 2 updates",
    "head": "dependabot/npm_and_yarn/website/website-prod-minor-patch-c49af7cd00"
-  },
-  {
-   "number": 283,
-   "title": "feat(sync): shared utilities, DI and domain helpers (R3: WG-15)",
-   "head": "sync/r3-shared-utilities"
   },
   {
    "number": 280,
