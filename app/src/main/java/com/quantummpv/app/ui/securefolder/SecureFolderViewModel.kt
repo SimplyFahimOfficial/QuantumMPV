@@ -386,7 +386,12 @@ class SecureFolderViewModel(
         val result =
           runCatching {
             val all = repository.getAll()
-            repository.deleteForever(all)
+            // deleteForever refuses an empty list, and an empty folder must still be resettable.
+            if (all.isEmpty()) {
+              Result.success(SecureFolderRepository.BatchResult(emptyList(), emptyList()))
+            } else {
+              repository.deleteForever(all)
+            }
           }
         result
           .onSuccess { deleteResult ->

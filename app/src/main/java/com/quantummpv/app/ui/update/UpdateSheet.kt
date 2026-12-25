@@ -144,10 +144,11 @@ fun UpdateSheet(
           }
         }
         Spacer(modifier = Modifier.weight(1f))
+        // Also shown while downloading: an offline download waits for a connection, and this is the way out.
+        TextButton(onClick = onDismiss) {
+          Text(stringResource(R.string.generic_cancel))
+        }
         if (!isDownloading) {
-          TextButton(onClick = onDismiss) {
-            Text(stringResource(R.string.generic_cancel))
-          }
           Button(onClick = onAction) {
             Text(
               if (isInstallReady) {

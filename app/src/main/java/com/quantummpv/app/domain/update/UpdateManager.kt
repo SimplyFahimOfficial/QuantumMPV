@@ -289,7 +289,8 @@ class UpdateManager(
             lastPercent = Int.MIN_VALUE
           }
           val body = response.body
-          val contentLength = if (resumed) body.contentLength().takeIf { it > 0 } ?: (asset.size - offset) else body.contentLength().takeIf { it > 0 } ?: asset.size
+          // A 206 reports only the remaining bytes; progress is measured against the whole file.
+          val contentLength = body.contentLength().takeIf { it > 0 }?.plus(offset) ?: asset.size
           body.byteStream().use { input ->
             FileOutputStream(partial, resumed).use { output ->
               val buffer = ByteArray(64 * 1024)

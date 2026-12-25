@@ -48,9 +48,8 @@ object UpdatePreflight {
     if (archive.packageName != installed.packageName) {
       return UpdatePreflightResult.Rejected("package_mismatch")
     }
-    if (release.isPreview != installed.isPreviewBuild) {
-      return UpdatePreflightResult.Rejected("build_mismatch")
-    }
+    // Stable and preview share the application ID and key, so moving between channels is allowed
+    // (docs/RELEASE.md); the version code and version/build checks below still refuse a downgrade.
     if (archive.versionCode <= installed.versionCode) {
       return UpdatePreflightResult.Rejected("downgrade")
     }
@@ -149,7 +148,9 @@ object UpdatePreflight {
 
   private fun signingFlags(): Int =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-      PackageManager.GET_SIGNING_CERTIFICATES
+      // Android 9 and 10 only collect an archive's certificates when GET_SIGNATURES is also set.
+      @Suppress("DEPRECATION")
+      (PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES)
     } else {
       @Suppress("DEPRECATION")
       PackageManager.GET_SIGNATURES
@@ -164,6 +165,10 @@ object UpdatePreflight {
         if (history.isEmpty()) {
           info.apkContentsSigners?.forEach { history += sha256(it.toByteArray()) }
         }
+      }
+      if (history.isEmpty()) {
+        @Suppress("DEPRECATION")
+        signatures?.forEach { history += sha256(it.toByteArray()) }
       }
     } else {
       @Suppress("DEPRECATION")
