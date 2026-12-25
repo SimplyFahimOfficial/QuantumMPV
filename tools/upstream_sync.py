@@ -297,7 +297,10 @@ def resource_names(files: dict[str, bytes]) -> dict[tuple[str, str], str]:
 
 # ---------------------------------------------------------------- keyed strings merge
 STRINGS_FILE = re.compile(r"^app/src/main/res/values[^/]*/(strings|plurals|arrays)[a-z_]*\.xml$")
-ENTRY = re.compile(r'<(string|plurals|string-array|integer-array)\s[^>]*?name="([^"]+)"[^>]*?(?:/>|>(?:<!\[CDATA\[.*?\]\]>|.)*?</\1>)', re.S)
+# Every character can be consumed by one branch only (a CDATA section ends at its first "]]>"), so there is no
+# exponential backtracking on unterminated input.
+ENTRY = re.compile(r'<(string|plurals|string-array|integer-array)\s[^>]*?name="([^"]+)"[^>]*?'
+                   r'(?:/>|>(?:[^<]|<(?!!\[CDATA\[)|<!\[CDATA\[[^\]]*(?:\](?!\]>)[^\]]*)*\]\]>)*?</\1>)')
 
 
 def entries(b: bytes) -> dict[str, str]:

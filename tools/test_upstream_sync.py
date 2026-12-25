@@ -5,6 +5,7 @@ import io
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -51,6 +52,11 @@ assert u.entries(u.merge_strings(b'<resources xmlns:tools="t">\n</resources>\n',
 assert u.entries(u.drop_entries(res(("a", "1"), ("zz_b", "2"), ("c", "3")), "^zz_", frozenset({"c"}))) == u.entries(res(("a", "1")))
 _cd = b'<resources>\n  <string name="app_icon_x"><![CDATA[a</string><b>]]></string>\n  <string name="keep"><![CDATA[<string name="app_icon_x">q</string>]]></string>\n  <string name="app_icon_y">z</string>\n</resources>\n'
 assert u.drop_entries(_cd, "^app_icon_", frozenset()) == b'<resources>\n  <string name="keep"><![CDATA[<string name="app_icon_x">q</string>]]></string>\n</resources>\n', "CDATA and look-alike markup survive filtering"
+signal.alarm(20)  # an exponential ENTRY pattern would hang here instead of failing
+for blocks in ("<![CDATA[]]>" * 5000, "<![CDATA[" + "]]><![CDATA[" * 5000):
+    assert u.entries(('<string name="a">' + blocks).encode()) == {}
+signal.alarm(0)
+assert u.entries(b'<string name="a"><![CDATA[x]y]]z]]]></string>') == {"a": '<string name="a"><![CDATA[x]y]]z]]]></string>'}
 class _Side:
     def __init__(self, files): self.files = files
     def read(self, path): return self.files.get(path)
