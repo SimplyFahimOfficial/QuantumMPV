@@ -3166,4 +3166,5 @@
   <string name="floating_lyrics_dismiss">Приховати до повторного відкриття QuantumMPV</string>
   <string name="floating_lyrics_turn_off">Вимкнути плаваючі тексти</string>
   <string name="floating_lyrics_never">Ніколи</string>
+    <string name="pref_playlist_mode_summary_disabled">Приховувати кнопки наступного/попереднього файлу; автовідтворення налаштовується окремо</string>
 </resources>
