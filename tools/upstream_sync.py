@@ -182,7 +182,9 @@ def load_ledger() -> list[dict]:
 
 
 def ledger_hit(led: list[dict], path: str | None = None, feature: str | None = None) -> dict | None:
-    return next((e for e in led if (path and e["rx"] and e["rx"].search(path)) or (feature and e["match"].get("feature") == feature)), None)
+    """The entry for a path or feature. When a proposal and its later approval both match, the approval decides."""
+    hits = [e for e in led if (path and e["rx"] and e["rx"].search(path)) or (feature and e["match"].get("feature") == feature)]
+    return next((e for e in hits if e["status"] == "approved"), hits[0] if hits else None)
 
 
 def cmd_decide(a, c) -> None:
@@ -311,12 +313,21 @@ def canon(entry: str) -> str:
 def diverged_defaults(tgt: "Side", up: "Side", path: str) -> frozenset:
     """Keys whose default English text differs between QuantumMPV and upstream. A translation written for upstream's text
     would describe something else, so a locale file does not take translations of these keys."""
-    m = re.match(r"(app/src/main/res/)values-[^/]+/(strings[a-z_]*\.xml)$", path)
+    m = re.match(r"(app/src/main/res/)values-[^/]+/((?:strings|plurals|arrays)[a-z_]*\.xml)$", path)
     a, b = (tgt.read(m.group(1) + "values/" + m.group(2)), up.read(m.group(1) + "values/" + m.group(2))) if m else (None, None)
     if not a or not b:
         return frozenset()
     ea, eb = entries(a), entries(b)
     return frozenset(k for k in ea if k in eb and canon(ea[k]) != canon(eb[k]))
+
+
+def drop_entries(data: bytes, skip: str, hold: frozenset) -> bytes:
+    """A strings file without the entries `merge_strings` would keep out, for a file QuantumMPV does not have yet."""
+    text = data.decode(errors="replace")
+    for k, e in entries(data).items():
+        if k in hold or (skip and re.search(skip, k)):
+            text = re.sub(r"[ \t]*" + re.escape(e) + r"[ \t]*\n?", "", text, count=1)
+    return text.encode()
 
 
 def merge_strings(cur: bytes, base: bytes, other: bytes, skip: str = "", hold: frozenset = frozenset()) -> tuple[int, bytes, dict]:
@@ -326,10 +337,14 @@ def merge_strings(cur: bytes, base: bytes, other: bytes, skip: str = "", hold: f
     mc, bc, uc = entries(cur), entries(base), entries(other)
     uc = {k: v for k, v in uc.items() if k not in hold and not (skip and re.search(skip, k))}
     text, add, held, conf = cur.decode(errors="replace"), [], 0, 0
+    declared = set(re.findall(r"xmlns:([\w.-]+)=", text))
     for k, u in uc.items():
         m, b = mc.get(k), bc.get(k)
         if m is None:
             if b is None:
+                if set(re.findall(r"\s([A-Za-z_][\w.-]*):[\w.-]+=", u)) - declared - {"xmlns", "xml"}:
+                    held += 1  # uses a namespace prefix the target file does not declare; copying it would break the XML
+                    continue
                 add.append(u)
         elif u != m and u != b:
             held += 1
@@ -373,6 +388,8 @@ def analyze(c: dict, target_ref: str, only: set[str] | None = None, patches: boo
         if cat == "upstream-only":
             row["status"] = "new-file"
             if text:
+                if STRINGS_FILE.match(p):
+                    ub = drop_entries(ub, c.get("string_key_skip", ""), diverged_defaults(tgt, up, p))
                 merged[p], row["delta"] = ub, ub.count(b"\n")
             else:
                 row["flags"] += "binary;"  # never auto-ported: native libs and archives need provenance review
