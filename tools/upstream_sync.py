@@ -297,14 +297,27 @@ def resource_names(files: dict[str, bytes]) -> dict[tuple[str, str], str]:
 
 # ---------------------------------------------------------------- keyed strings merge
 STRINGS_FILE = re.compile(r"^app/src/main/res/values[^/]*/(strings|plurals|arrays)[a-z_]*\.xml$")
-# Every character can be consumed by one branch only (a CDATA section ends at its first "]]>"), so there is no
-# exponential backtracking on unterminated input.
-ENTRY = re.compile(r'<(string|plurals|string-array|integer-array)\s[^>]*?name="([^"]+)"[^>]*?'
-                   r'(?:/>|>(?:[^<]|<(?!!\[CDATA\[)|<!\[CDATA\[[^\]]*(?:\](?!\]>)[^\]]*)*\]\]>)*?</\1>)')
+ENTRY = re.compile(r'<(string|plurals|string-array|integer-array)\s[^>]*?name="([^"]+)"[^>]*?(?:/>|>.*?</\1>)', re.S)
+
+
+def mask_cdata(text: str) -> str:
+    """Same-length copy with CDATA bodies blanked, so markup inside them cannot start or end an entry."""
+    out, pos = [], 0
+    while (start := text.find("<![CDATA[", pos)) >= 0 and (end := text.find("]]>", start + 9)) >= 0:
+        out += [text[pos : start + 9], "_" * (end - start - 9)]
+        pos = end
+    out.append(text[pos:])
+    return "".join(out)
+
+
+def entry_spans(text: str) -> list[tuple[str, int, int]]:
+    """(name, start, end) of every string, plurals and array entry."""
+    return [(m.group(2), *m.span()) for m in ENTRY.finditer(mask_cdata(text))]
 
 
 def entries(b: bytes) -> dict[str, str]:
-    return {m.group(2): m.group(0) for m in ENTRY.finditer(b.decode(errors="replace"))}
+    text = b.decode(errors="replace")
+    return {name: text[start:end] for name, start, end in entry_spans(text)}
 
 
 def canon(entry: str) -> str:
@@ -327,7 +340,7 @@ def diverged_defaults(tgt: "Side", up: "Side", path: str) -> frozenset:
 def drop_entries(data: bytes, skip: str, hold: frozenset) -> bytes:
     """A strings file without the entries `merge_strings` would keep out, for a file QuantumMPV does not have yet."""
     text = data.decode(errors="replace")
-    spans = [m.span() for m in ENTRY.finditer(text) if m.group(2) in hold or (skip and re.search(skip, m.group(2)))]
+    spans = [(start, end) for name, start, end in entry_spans(text) if name in hold or (skip and re.search(skip, name))]
     for start, end in reversed(spans):  # by position, so equal text elsewhere is never touched
         while start > 0 and text[start - 1] in " \t":
             start -= 1
