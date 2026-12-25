@@ -231,7 +231,12 @@ class UpdateDownloadWorker(
       UpdateNotifications.notifyInstallBlocked(context, reason)
       return Result.failure()
     }
-    setForeground(UpdateNotifications.foregroundInfo(context, store.snapshot().progressPercent))
+    // Android 12+ can refuse a foreground service for a download scheduled in the background. It then
+    // runs as ordinary work: shorter time limit, and the partial file lets the next run resume.
+    try {
+      setForeground(UpdateNotifications.foregroundInfo(context, store.snapshot().progressPercent))
+    } catch (_: IllegalStateException) {
+    }
     try {
       manager.downloadUpdate(release).collect { progress ->
         val total = selectTotal(release)
@@ -295,8 +300,10 @@ class UpdateCheckWorker(
     val store = UpdateDownloadStore.get(context)
     if (store.snapshot().status == DownloadStatus.DOWNLOADING) return Result.success()
     return try {
-      val release = UpdateManager(context).checkForUpdate(channel = AppUpdateChannel.PREVIEW, forceShow = false)
-      if (release != null) {
+      val manager = UpdateManager(context)
+      val release = manager.checkForUpdate(channel = AppUpdateChannel.PREVIEW, forceShow = false)
+      // A verified copy is already on disk: the user has been told, so don't download or notify again.
+      if (release != null && manager.getApkFile(release) == null) {
         prefs.edit().putLong("app_update_last_checked_at", System.currentTimeMillis()).apply()
         UpdateScheduler.enqueueDownload(context, release)
       }
@@ -329,7 +336,8 @@ class UpdateInstallActivity : androidx.activity.ComponentActivity() {
     lifecycleScope.launch {
       val handoff = withContext(Dispatchers.IO) { prepare(applicationContext) }
       when (handoff) {
-        is InstallHandoff.LaunchInstaller -> start(handoff.intent)
+        is InstallHandoff.LaunchInstaller -> if (start(handoff.intent)) UpdateNotifications.cancel(applicationContext)
+        // The notification stays: it is the way back once installs are allowed.
         is InstallHandoff.RequestInstallPermission -> start(handoff.intent)
         is InstallHandoff.Refused -> UpdateNotifications.notifyInstallBlocked(applicationContext, handoff.reason)
         null -> Unit
@@ -338,14 +346,14 @@ class UpdateInstallActivity : androidx.activity.ComponentActivity() {
     }
   }
 
-  private fun start(intent: Intent) {
+  private fun start(intent: Intent): Boolean =
     try {
       startActivity(intent)
-      UpdateNotifications.cancel(applicationContext)
+      true
     } catch (error: Exception) {
       UpdateNotifications.notifyInstallBlocked(applicationContext, error.message ?: "installer_unavailable")
+      false
     }
-  }
 
   private suspend fun prepare(context: Context): InstallHandoff? {
     val store = UpdateDownloadStore.get(context)
