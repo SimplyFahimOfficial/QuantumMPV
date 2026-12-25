@@ -95,8 +95,23 @@ class UpdateIntegrityTest {
     assertEquals("unsigned", rejection(newer.copy(signingHistory = emptyList())))
     assertEquals("downgrade", rejection(identity(versionCode = 10400, versionName = "1.4.0")))
     assertEquals("downgrade", rejection(identity(versionCode = 10300, versionName = "1.3.0"), stableRelease("v1.3.0")))
-    assertEquals("build_mismatch", rejection(newer, previewRelease(150)))
     assertEquals("abi_mismatch", rejection(newer, abis = setOf("x86_64")))
+  }
+
+  @Test
+  fun preflightAllowsMovingBetweenStableAndPreviewWithoutDowngrading() {
+    val stable = identity(versionCode = 10400, versionName = "1.4.0", gitCount = 100)
+    val previewArchive = identity(versionCode = 20150, versionName = "1.4.0-beta.r150", preview = true, gitCount = 150)
+    assertEquals(
+      UpdatePreflightResult.Allowed,
+      UpdatePreflight.validate(previewArchive, stable, previewRelease(150), null, setOf("arm64-v8a")),
+    )
+    val preview = identity(versionCode = 20150, versionName = "1.4.0-beta.r150", preview = true, gitCount = 150)
+    val nextStable = identity(versionCode = 29999, versionName = "1.5.0", gitCount = 160)
+    assertEquals(
+      UpdatePreflightResult.Allowed,
+      UpdatePreflight.validate(nextStable, preview, stableRelease("v1.5.0"), null, setOf("arm64-v8a")),
+    )
   }
 
   @Test

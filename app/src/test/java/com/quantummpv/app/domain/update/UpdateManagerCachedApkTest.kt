@@ -91,7 +91,11 @@ class UpdateManagerCachedApkTest {
             publishedAt = "",
             assets = listOf(Asset(url, name, payload.size.toLong(), "apk", sha256 = hash)),
           )
-        UpdateManager(context).downloadUpdate(release).collect {}
+        val progress = mutableListOf<Float>()
+        UpdateManager(context).downloadUpdate(release).collect { progress += it }
+        assertEquals("a resumed download reports progress against the whole file", 50f, progress.first())
+        assertEquals(progress.sorted(), progress)
+        assertEquals(100f, progress.last())
         assertEquals("bytes=100000-", rangeHeader.get())
         assertEquals(cached, runBlocking { UpdateManager(context).getApkFile(release) })
         assertFalse(partial.exists())
