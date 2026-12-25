@@ -49,6 +49,8 @@ assert "d" not in u.entries(u.merge_strings(res(("a", "1")), res(("a", "1")), re
 assert "x" not in u.entries(u.merge_strings(res(("a", "1")), res(), b'<resources>\n    <string name="x" tools:ignore="Y">1</string>\n</resources>\n')[1]), "an entry using an undeclared prefix is held"
 assert u.entries(u.merge_strings(b'<resources xmlns:tools="t">\n</resources>\n', b"", b'<resources>\n    <string name="x" tools:ignore="Y">1</string>\n</resources>\n')[1]).get("x")
 assert u.entries(u.drop_entries(res(("a", "1"), ("zz_b", "2"), ("c", "3")), "^zz_", frozenset({"c"}))) == u.entries(res(("a", "1")))
+_cd = b'<resources>\n  <string name="app_icon_x"><![CDATA[a</string><b>]]></string>\n  <string name="keep"><![CDATA[<string name="app_icon_x">q</string>]]></string>\n  <string name="app_icon_y">z</string>\n</resources>\n'
+assert u.drop_entries(_cd, "^app_icon_", frozenset()) == b'<resources>\n  <string name="keep"><![CDATA[<string name="app_icon_x">q</string>]]></string>\n</resources>\n', "CDATA and look-alike markup survive filtering"
 class _Side:
     def __init__(self, files): self.files = files
     def read(self, path): return self.files.get(path)
