@@ -694,7 +694,7 @@ app/src/main/java/com/quantummpv/app/domain/download/LinkDownloadCoordinator.kt,
 app/src/main/java/com/quantummpv/app/domain/download/YtdlpDownloadEngine.kt,WG-11-ytdlp-torrent-flavors,quantummpv-only,qmpv-only,qmpv-only,0,0,"v2.6.0,v3.0.0,v3.0.2,v3.1.1",,,,
 app/src/main/java/com/quantummpv/app/domain/download/YtdlpDownloadService.kt,WG-11-ytdlp-torrent-flavors,quantummpv-only,qmpv-only,qmpv-only,0,0,"v2.6.0,v3.0.0,v3.1.1",,,,
 app/src/main/java/com/quantummpv/app/domain/download/YtdlpMediaMerger.kt,WG-11-ytdlp-torrent-flavors,quantummpv-only,qmpv-only,qmpv-only,0,0,"v2.6.0,v3.0.2,v3.1.1",,,,
-app/src/main/java/com/quantummpv/app/domain/fonts/GoogleFontsRepository.kt,WG-15-ai-misc,added-in-both-differently,conflict,adapt-large,0,86,"v2.7.1,v2.7.2,v3.1.1,v3.2.0,v3.3.0",,,,
+app/src/main/java/com/quantummpv/app/domain/fonts/GoogleFontsRepository.kt,WG-15-ai-misc,added-in-both-differently,conflict,adapt-large,0,128,"v2.7.1,v2.7.2,v3.1.1,v3.2.0,v3.3.0",,,,
 app/src/main/java/com/quantummpv/app/domain/framecapture/FrameCapture.kt,WG-08-database-snapshots-stats,upstream-only,new-file,new-file-copy,0,64,v2.7.0,,,,
 app/src/main/java/com/quantummpv/app/domain/framecapture/FrameCaptureRepository.kt,WG-08-database-snapshots-stats,upstream-only,new-file,new-file-copy,0,112,v2.7.0,,,,
 app/src/main/java/com/quantummpv/app/domain/framecapture/FrameCaptureRepositoryImpl.kt,WG-08-database-snapshots-stats,upstream-only,new-file,new-file-copy,0,223,"v2.7.0,v3.2.0",,,,
@@ -1552,7 +1552,7 @@ app/src/main/java/com/quantummpv/app/utils/memory/MemoryTrim.kt,WG-15-ai-misc,qu
 app/src/main/java/com/quantummpv/app/utils/permission/PermissionRecovery.kt,WG-15-ai-misc,added-in-both-differently,conflict,adapt-small,0,11,"v3.0.0,v3.1.1,v3.2.0",,,,
 app/src/main/java/com/quantummpv/app/utils/permission/PermissionUtils.kt,WG-15-ai-misc,changed-in-both,conflict,architectural,12,314,"v2.5.0,v2.6.0,v3.0.0,v3.1.1,v3.2.0",,,,
 app/src/main/java/com/quantummpv/app/utils/security/PinHasher.kt,WG-15-ai-misc,quantummpv-changed-only,qmpv-only,qmpv-only,0,0,,,,,
-app/src/main/java/com/quantummpv/app/utils/sort/SortUtils.kt,WG-15-ai-misc,identical,done,done,0,0,"v3.0.2,v3.2.0",,,,
+app/src/main/java/com/quantummpv/app/utils/sort/SortUtils.kt,WG-15-ai-misc,changed-in-both,done,done,0,11,"v3.0.2,v3.2.0",,,,
 app/src/main/java/com/quantummpv/app/utils/storage/FolderDeletion.kt,WG-06-library-thumbnails,quantummpv-only,qmpv-only,qmpv-only,0,0,,,,,
 app/src/main/java/com/quantummpv/app/utils/storage/FolderViewScanner.kt,WG-06-library-thumbnails,changed-in-both,conflict,architectural,30,539,"v2.5.0,v2.7.0,v3.0.0,v3.0.2,v3.2.0,v3.3.0",,,,
 app/src/main/java/com/quantummpv/app/utils/storage/LocalPlaylistScanner.kt,WG-06-library-thumbnails,upstream-only,new-file,new-file-needs-other-group,0,236,"v2.7.0,v3.1.1,v3.2.0",WG-02-player-core,,,cross-group-dep;
@@ -1762,14 +1762,14 @@ app/src/main/res/values-pt-rBR/stats.xml,WG-16-resources-i18n,added-in-both-diff
 app/src/main/res/values-pt-rBR/strings.xml,WG-16-resources-i18n,changed-in-both,done,done,44,3323,"v2.3.0,v2.4.0,v2.5.0,v2.6.0,v2.7.0,v2.7.1,v2.7.2,v3.0.0,v3.0.1,v3.0.2,v3.1.1,v3.2.0,v3.3.0,v3.4.0",,,,keyed:+0/held35/master-wins25;
 app/src/main/res/values-pt-rBR/strings_background.xml,WG-16-resources-i18n,identical,done,done,0,0,"v3.0.0,v3.1.1",,,,
 app/src/main/res/values-ru/stats.xml,WG-16-resources-i18n,added-in-both-differently,conflict,adapt-small,0,2,v3.1.1,,D013:keep:proposed,,
-app/src/main/res/values-ru/strings.xml,WG-16-resources-i18n,changed-in-both,done,done,57,3358,"v2.3.0,v2.4.0,v2.5.0,v2.6.0,v2.7.0,v2.7.1,v2.7.2,v3.0.0,v3.0.1,v3.0.2,v3.1.1,v3.2.0,v3.3.0,v3.4.0",,,,keyed:+0/held39/master-wins26;
+app/src/main/res/values-ru/strings.xml,WG-16-resources-i18n,changed-in-both,done,done,57,3360,"v2.3.0,v2.4.0,v2.5.0,v2.6.0,v2.7.0,v2.7.1,v2.7.2,v3.0.0,v3.0.1,v3.0.2,v3.1.1,v3.2.0,v3.3.0,v3.4.0",,,,keyed:+0/held39/master-wins26;
 app/src/main/res/values-ru/strings_background.xml,WG-16-resources-i18n,identical,done,done,0,0,"v3.0.0,v3.1.1",,,,
 app/src/main/res/values-uk/stats.xml,WG-16-resources-i18n,identical,done,done,0,0,v3.1.1,,,,
-app/src/main/res/values-uk/strings.xml,WG-16-resources-i18n,added-in-both-differently,clean,clean-patch,0,242,"v3.0.0,v3.0.1,v3.0.2,v3.1.1,v3.2.0,v3.3.0,v3.4.0",,,,keyed:+2/held27;
+app/src/main/res/values-uk/strings.xml,WG-16-resources-i18n,added-in-both-differently,clean,clean-patch,0,248,"v3.0.0,v3.0.1,v3.0.2,v3.1.1,v3.2.0,v3.3.0,v3.4.0",,,,keyed:+2/held29;
 app/src/main/res/values-uk/strings_background.xml,WG-16-resources-i18n,identical,done,done,0,0,"v3.0.0,v3.1.1",,,,
 app/src/main/res/values-v31/colors_app_icon_dynamic.xml,excluded,upstream-only,excluded,excluded,0,0,v3.0.0,,,,excluded:launcher-identity;
 app/src/main/res/values-zh-rCN/stats.xml,WG-16-resources-i18n,added-in-both-differently,conflict,adapt-small,0,2,v3.1.1,,D013:keep:proposed,,
-app/src/main/res/values-zh-rCN/strings.xml,WG-16-resources-i18n,changed-in-both,done,done,43,3304,"v2.3.0,v2.4.0,v2.5.0,v2.6.0,v2.7.0,v2.7.1,v2.7.2,v3.0.0,v3.0.1,v3.0.2,v3.1.1,v3.2.0,v3.3.0,v3.4.0",,,,keyed:+0/held32/master-wins24;
+app/src/main/res/values-zh-rCN/strings.xml,WG-16-resources-i18n,changed-in-both,done,done,43,3304,"v2.3.0,v2.4.0,v2.5.0,v2.6.0,v2.7.0,v2.7.1,v2.7.2,v3.0.0,v3.0.1,v3.0.2,v3.1.1,v3.2.0,v3.3.0,v3.4.0",,,,keyed:+0/held33/master-wins25;
 app/src/main/res/values-zh-rCN/strings_background.xml,WG-16-resources-i18n,identical,done,done,0,0,"v3.0.0,v3.1.1",,,,
 app/src/main/res/values/colors.xml,excluded,upstream-only,excluded,excluded,0,0,v3.0.0,,,,excluded:launcher-identity;
 app/src/main/res/values/colors_app_icon.xml,excluded,upstream-only,excluded,excluded,0,0,v3.0.0,,,,excluded:launcher-identity;

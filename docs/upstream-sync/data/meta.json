@@ -117,7 +117,7 @@
    "build_risk": "no cross-group imports found (still unbuilt)",
    "bytes": 1184,
    "files": 2,
-   "sha256": "157fca9fd946e64938973ede86383fc158bd6e372df43d54c1a55e40582a733f",
+   "sha256": "ad607bf05e7164edfc92723da9b136be8516cf70bb6cd24bc68d13ec6fb8798f",
    "textual_apply": "pass"
   },
   "WG-17-build-deps": {
@@ -130,6 +130,6 @@
   }
  },
  "target_ref": "sync/r3-shared-utilities",
- "target_sha": "706ce4481f5b1f2fe0ee94412d0dbb2add4aa8c8",
+ "target_sha": "d397d25a34b9804c6e7b3126b788218d56bd5061",
  "upstream_sha": "899ecafb9c79e71b5ea8b26a8e2b92ed7880abeb"
 }
