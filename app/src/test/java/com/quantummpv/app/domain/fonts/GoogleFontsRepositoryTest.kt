@@ -160,8 +160,10 @@ class GoogleFontsRepositoryTest {
     .build()
 
   /** Answers the stylesheet request with a gstatic font URL and the font request with [font]. */
-  private fun fontRepo(font: ResponseBody) =
-    GoogleFontsRepository(
+  private fun fontRepo(
+    font: ResponseBody,
+    loadable: Boolean = true,
+  ) = GoogleFontsRepository(
       app,
       OkHttpClient
         .Builder()
@@ -172,6 +174,7 @@ class GoogleFontsRepositoryTest {
             response(chain, font)
           }
         }.build(),
+      isLoadableFont = { loadable },
     )
 
   @Test
@@ -201,8 +204,40 @@ class GoogleFontsRepositoryTest {
 
   @Test
   fun aSmallFontIsInstalledUnderItsFamily() {
-    val repository = fontRepo("not-really-a-font".toResponseBody("font/ttf".toMediaType()))
+    val repository = fontRepo("font-bytes".toResponseBody("font/ttf".toMediaType()))
     runBlocking { repository.install("Small One") }.getOrThrow()
     assertTrue(repository.fontFile("Small One")!!.isFile)
+  }
+
+  @Test
+  fun aFontThePlatformCannotLoadIsRejectedAndTheInstalledOneKept() {
+    val good = fontRepo("good".toResponseBody("font/ttf".toMediaType()))
+    runBlocking { good.install("Keep Me") }.getOrThrow()
+    val before = good.fontFile("Keep Me")!!.readText()
+
+    val bad = fontRepo("bad".toResponseBody("font/ttf".toMediaType()), loadable = false)
+    assertTrue(runBlocking { bad.install("Keep Me") }.isFailure)
+
+    assertEquals(before, bad.fontFile("Keep Me")!!.readText())
+    assertEquals(listOf(good.fontFile("Keep Me")!!.name), fonts.list()!!.toList())
+  }
+
+  @Test
+  fun reinstallingReplacesTheFontWithoutLeavingTemporaryOrBackupFiles() {
+    runBlocking { fontRepo("one".toResponseBody("font/ttf".toMediaType())).install("Swap") }.getOrThrow()
+    val repository = fontRepo("two".toResponseBody("font/ttf".toMediaType()))
+    runBlocking { repository.install("Swap") }.getOrThrow()
+
+    assertEquals("two", repository.fontFile("Swap")!!.readText())
+    assertEquals(1, fonts.list()!!.size)
+  }
+
+  @Test
+  fun aCatalogThatCannotBeCachedIsStillReturned() {
+    File(app.filesDir, "app-fonts").writeText("a file where the cache directory should be")
+
+    val catalog = runBlocking { repo { catalogJson }.loadCatalog() }
+
+    assertEquals(4, catalog.getOrThrow().size)
   }
 }
