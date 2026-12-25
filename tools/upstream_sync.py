@@ -297,7 +297,7 @@ def resource_names(files: dict[str, bytes]) -> dict[tuple[str, str], str]:
 
 # ---------------------------------------------------------------- keyed strings merge
 STRINGS_FILE = re.compile(r"^app/src/main/res/values[^/]*/(strings|plurals|arrays)[a-z_]*\.xml$")
-ENTRY = re.compile(r'<(string|plurals|string-array|integer-array)\s[^>]*?name="([^"]+)"[^>]*?(?:/>|>.*?</\1>)', re.S)
+ENTRY = re.compile(r'<(string|plurals|string-array|integer-array)\s[^>]*?name="([^"]+)"[^>]*?(?:/>|>(?:<!\[CDATA\[.*?\]\]>|.)*?</\1>)', re.S)
 
 
 def entries(b: bytes) -> dict[str, str]:
@@ -324,9 +324,14 @@ def diverged_defaults(tgt: "Side", up: "Side", path: str) -> frozenset:
 def drop_entries(data: bytes, skip: str, hold: frozenset) -> bytes:
     """A strings file without the entries `merge_strings` would keep out, for a file QuantumMPV does not have yet."""
     text = data.decode(errors="replace")
-    for k, e in entries(data).items():
-        if k in hold or (skip and re.search(skip, k)):
-            text = re.sub(r"[ \t]*" + re.escape(e) + r"[ \t]*\n?", "", text, count=1)
+    spans = [m.span() for m in ENTRY.finditer(text) if m.group(2) in hold or (skip and re.search(skip, m.group(2)))]
+    for start, end in reversed(spans):  # by position, so equal text elsewhere is never touched
+        while start > 0 and text[start - 1] in " \t":
+            start -= 1
+        while end < len(text) and text[end] in " \t":
+            end += 1
+        end += text[end : end + 1] == "\n"
+        text = text[:start] + text[end:]
     return text.encode()
 
 
