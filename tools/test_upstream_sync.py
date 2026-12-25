@@ -46,6 +46,16 @@ kept, merged, st = u.merge_strings(res(("a", "1"), ("b", "Q"), ("c", "Q")), res(
 m = u.entries(merged)
 assert m["a"].endswith(">1</string>") and m["b"].endswith(">Q</string>") and "d" in m and (kept, st["added"], st["held"], st["brand"]) == (1, 1, 2, 1), "rewording of a key QuantumMPV has is held back"
 assert "d" not in u.entries(u.merge_strings(res(("a", "1")), res(("a", "1")), res(("d", "x")), hold=frozenset({"d"}))[1])
+assert "x" not in u.entries(u.merge_strings(res(("a", "1")), res(), b'<resources>\n    <string name="x" tools:ignore="Y">1</string>\n</resources>\n')[1]), "an entry using an undeclared prefix is held"
+assert u.entries(u.merge_strings(b'<resources xmlns:tools="t">\n</resources>\n', b"", b'<resources>\n    <string name="x" tools:ignore="Y">1</string>\n</resources>\n')[1]).get("x")
+assert u.entries(u.drop_entries(res(("a", "1"), ("zz_b", "2"), ("c", "3")), "^zz_", frozenset({"c"}))) == u.entries(res(("a", "1")))
+class _Side:
+    def __init__(self, files): self.files = files
+    def read(self, path): return self.files.get(path)
+_d = "app/src/main/res/values/plurals.xml"
+assert u.diverged_defaults(_Side({_d: res(("n", "files"))}), _Side({_d: res(("n", "selected files"))}), "app/src/main/res/values-fr/plurals.xml") == {"n"}, "plurals and arrays files get the same default check"
+_led = [{"id": "D1", "decision": "keep", "status": "proposed", "match": {"path": "x"}, "rx": re.compile("x")}, {"id": "D2", "decision": "keep", "status": "approved", "match": {"path": "x"}, "rx": re.compile("x")}]
+assert u.ledger_hit(_led, path="x")["id"] == "D2" and u.ledger_hit(_led[:1], path="x")["id"] == "D1" and u.ledger_hit(_led, path="y") is None, "an approval beats the proposal it replaces"
 assert u.canon('<string name="a">  mpvRx   rocks </string>') == "QuantumMPV rocks"
 assert u.toml_versions('[versions]\nmpvlib = "1.1.11.1"\n')["versions:mpvlib"] == "1.1.11.1"
 assert u.commit_flags("fix: sanitize path traversal", []) == "security"
@@ -140,7 +150,8 @@ write(upw, {f"{UP}/Foo.kt": "package app.gyrolet.mpvrx\n\nclass Foo {\n  fun one
             f"{UP}/New.kt": "package app.gyrolet.mpvrx\n\nimport app.gyrolet.mpvrx.Foo\n\nclass New(val f: Foo)\n",
             RES + "/values/strings.xml": res_xml(("a", "2"), ("b", "1"), ("c", "new"), ("d", "mpvRx text")),
             RES + "/values-fr/strings.xml": res_xml(("a", "2fr"), ("b", "1fr"), ("c", "nouveau")),
-            RES + "/values-uk/strings.xml": res_xml(("a", "uk-a"), ("c", "uk-c"), ("z", "uk-z"))})
+            RES + "/values-uk/strings.xml": res_xml(("a", "uk-a"), ("c", "uk-c"), ("z", "uk-z")),
+            RES + "/values-de/strings.xml": res_xml(("a", "de-a"), ("c", "de-c"), ("zz_x", "de-skip"))})
 sh(upw, "add", "-A"), sh(upw, "commit", "-qm", "feat: three, drop Bar, add New"), sh(upw, "tag", "v1.1.0")
 sh(upw, "push", "-q", str(up_bare), "master", "--tags")
 # QuantumMPV: the base commit with the package renamed, plus its own commit; origin has the same master
@@ -156,7 +167,7 @@ sh(work, "tag", "qm-1.0")  # a QuantumMPV tag that setup must never touch
 
 cfg = {"upstream": "Riteshp2001/mpvRx", "base": base_sha, "base_tag": "v1.0.0", "target": "v1.1.0", "releases": ["v1.1.0"], "parity_prs": [], "fork": "x/y",
        "rename": [["app.gyrolet.mpvrx", "com.quantummpv.app"], ["app/gyrolet/mpvrx", "com/quantummpv/app"]], "protected": [r"^README"],
-       "exclusions": [{"id": "docs", "reason": "r", "paths": [r"^README"]}], "groups": [{"id": "WG-01-core", "title": "t", "paths": [r"^app/src/"]}]}
+       "string_key_skip": "^zz_", "exclusions": [{"id": "docs", "reason": "r", "paths": [r"^README"]}], "groups": [{"id": "WG-01-core", "title": "t", "paths": [r"^app/src/"]}]}
 saved = (u.ROOT, u.OUT, u.CACHE, u.MASTER)
 u.ROOT, u.OUT, u.CACHE, u.MASTER = work, tmp / "data", tmp / "cache", "master"
 try:
@@ -221,6 +232,7 @@ try:
     patch = (u.CACHE / "patches" / f"{sh(work, 'rev-parse', 'master')[:9]}-{tag_before[:9]}" / "WG-01-core.patch").read_text()
     added = lambda path: re.findall(r'^\+\s*<string name="(\w+)"', next(x for x in patch.split("diff --git ") if x.startswith(f"a/{RES}/{path} ")), re.M)
     assert added("values-fr/strings.xml") == ["b", "c"] and added("values/strings.xml") == ["c", "d"] and added("values-uk/strings.xml") == ["z"]
+    assert added("values-de/strings.xml") == ["c"], "a locale only upstream has is filtered like the keyed merge: 'a' is reworded on master, 'zz_x' is skipped"
     pending = [r for r in rows if r["class"] in u.PENDING]
     assert by["Bar.kt"] in pending
     u.LEDGER_PATH = ledger_file([good])

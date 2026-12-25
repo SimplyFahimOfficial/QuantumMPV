@@ -236,7 +236,7 @@
   <string name="pref_player_gestures_volume">Жести гучності</string>
   <string name="pref_player_gestures_pinch_to_zoom">Масштабування щипком</string>
   <string name="pref_player_gestures_pinch_to_zoom_subtitles">Масштабування субтитрів щипком</string>
-  <string name="pref_player_gestures_swipe_subtitles_to_seek_dialog">Проведення по субтитрах для діалогу пошуку</string>
+  <string name="pref_player_gestures_swipe_subtitles_to_seek_dialog">Проведення по субтитрах для переходу між репліками</string>
   <string name="pref_player_gestures_swipe_subtitles_invert_direction">Інвертувати напрямок проведення по субтитрах</string>
   <string name="pref_player_gestures_swipe_subtitles_invert_direction_summary">Проведення справа наліво перемотує вперед, зліва направо — назад</string>
   <string name="pref_player_gestures_horizontal_swipe_to_seek">Горизонтальне проведення для перемотування</string>
@@ -770,7 +770,7 @@
   <string name="pref_tv_seek_duration_title">Крок перемотування з пульта</string>
   <string name="pref_section_landscape_controls">Альбомні елементи керування</string>
   <string name="pref_section_portrait_controls">Портретні елементи керування</string>
-  <string name="pref_section_seekbar_style">Стиль панелі пошуку</string>
+  <string name="pref_section_seekbar_style">Стиль смуги перемотування</string>
   <string name="pref_section_player_controls_appearance">Зовнішній вигляд</string>
   <string name="pref_custom_time_dialog_text">Введіть власний час приховування в мілісекундах</string>
   <string name="pref_custom_time_label">Мілісекунди</string>
@@ -1444,7 +1444,7 @@
     <item quantity="other">Видалити %1$d елементів зі списку відтворення?</item>
   </plurals>
   <plurals name="playlist_remove_dialog_message" tools:ignore="ImpliedQuantity">
-    <item quantity="one">Вибране відео буде вилучено з цього списку відтворення. Оригінальний файл не буде видалено.</item>
+    <item quantity="one">Вилучення стосується лише записів списку відтворення. Оригінальні файли збережуться.</item>
     <item quantity="few">Вибрані відео буде вилучено з цього списку відтворення. Оригінальні файли не буде видалено.</item>
     <item quantity="many">Вибрані відео буде вилучено з цього списку відтворення. Оригінальні файли не буде видалено.</item>
     <item quantity="other">Вибрані відео буде вилучено з цього списку відтворення. Оригінальні файли не буде видалено.</item>

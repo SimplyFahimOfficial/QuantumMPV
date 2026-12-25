@@ -25,6 +25,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.concurrent.TimeUnit
 
 @Serializable
@@ -47,10 +49,16 @@ data class InstalledGoogleFont(
   val file: File,
 )
 
-class GoogleFontsRepository(
+/** [Typeface.Builder] returns null for a file it cannot load; [Typeface.createFromFile] can fall back to a default face. */
+private fun platformLoadsFont(file: File): Boolean = Typeface.Builder(file).build() != null
+
+class GoogleFontsRepository internal constructor(
   context: Context,
   client: OkHttpClient,
+  private val isLoadableFont: (File) -> Boolean,
 ) {
+  constructor(context: Context, client: OkHttpClient) : this(context, client, ::platformLoadsFont)
+
   // The shared client's cookie jar reads and writes the WebView cookie store; Google Fonts must neither
   // receive a signed-in session nor leave its own cookies there.
   internal val httpClient: OkHttpClient = client.newBuilder().cookieJar(CookieJar.NO_COOKIES).build()
@@ -86,7 +94,8 @@ class GoogleFontsRepository(
               response.body.string()
             }
           val catalog = parseCatalog(payload)
-          writeAtomically(catalogFile, payload.toByteArray(Charsets.UTF_8))
+          // A cache that cannot be written must not discard the catalog just fetched.
+          runCatching { writeCatalog(payload.toByteArray(Charsets.UTF_8)) }
           Result.success(catalog)
         } catch (cancellation: CancellationException) {
           throw cancellation
@@ -124,13 +133,12 @@ class GoogleFontsRepository(
         val validationFile = File.createTempFile("font-", ".ttf", directory)
         try {
           validationFile.writeBytes(fontBytes)
-          runCatching { Typeface.createFromFile(validationFile) }
-            .getOrElse { throw IOException("Downloaded font for $family could not be loaded", it) }
+          if (!isLoadableFont(validationFile)) throw IOException("Downloaded font for $family could not be loaded")
         } finally {
           validationFile.delete()
         }
         synchronized(installedFontsLock) {
-          writeAtomically(fontFileForFamily(family), fontBytes)
+          replaceFile(fontFileForFamily(family), fontBytes)
         }
         Result.success(Unit)
       } catch (cancellation: CancellationException) {
@@ -223,7 +231,7 @@ class GoogleFontsRepository(
     val family = selectedFamily?.takeIf(String::isNotBlank) ?: return
     if (!legacyActiveFontFile.isFile || fontFileForFamily(family).isFile) return
     val bytes = legacyActiveFontFile.readBytes()
-    writeAtomically(fontFileForFamily(family), bytes)
+    replaceFile(fontFileForFamily(family), bytes)
     legacyActiveFontFile.delete()
     File(legacyActiveFontFile.path + ".bak").delete()
   }
@@ -277,12 +285,9 @@ class GoogleFontsRepository(
   private fun File.isFresh(): Boolean =
     isFile && System.currentTimeMillis() - lastModified() < TimeUnit.DAYS.toMillis(CATALOG_MAX_AGE_DAYS)
 
-  private fun writeAtomically(
-    target: File,
-    bytes: ByteArray,
-  ) {
-    target.parentFile?.mkdirs()
-    val atomicFile = AtomicFile(target)
+  private fun writeCatalog(bytes: ByteArray) {
+    catalogFile.parentFile?.mkdirs()
+    val atomicFile = AtomicFile(catalogFile)
     val output = atomicFile.startWrite()
     try {
       output.write(bytes)
@@ -290,6 +295,25 @@ class GoogleFontsRepository(
     } catch (error: Throwable) {
       atomicFile.failWrite(output)
       throw error
+    }
+  }
+
+  /**
+   * Installed fonts are read as plain files. On Android 8 AtomicFile writes into the target after moving the old
+   * one to a backup, so a process death would leave a half-written font that looks installed. Writing a sibling
+   * file and renaming it never exposes one.
+   */
+  private fun replaceFile(
+    target: File,
+    bytes: ByteArray,
+  ) {
+    target.parentFile?.mkdirs()
+    val temp = File(target.path + ".tmp")
+    try {
+      temp.writeBytes(bytes)
+      Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
+    } finally {
+      temp.delete()
     }
   }
 

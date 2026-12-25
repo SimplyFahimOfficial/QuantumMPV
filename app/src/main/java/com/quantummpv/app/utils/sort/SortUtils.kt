@@ -156,9 +156,11 @@ object SortUtils {
             ib = numB.exclusiveEndIndex
           }
           else -> {
-            // Compare single character
-            val ca = if (ignoreCase) a[ia].lowercaseChar() else a[ia]
-            val cb = if (ignoreCase) b[ib].lowercaseChar() else b[ib]
+            // Compare single character. A digit of any script counts as its ASCII digit here, so a
+            // number sorts the same against every non-digit whatever script its digits are written in
+            // (otherwise number < number, number < letter and letter < number can form a cycle).
+            val ca = foldChar(a[ia])
+            val cb = foldChar(b[ib])
             val cmp = ca.compareTo(cb)
             if (cmp != 0) return cmp
             ia++
@@ -167,6 +169,9 @@ object SortUtils {
         }
       }
     }
+
+    private fun foldChar(c: Char): Char =
+      if (c.isDigit()) '0' + c.digitToInt() else if (ignoreCase) c.lowercaseChar() else c
 
     private data class ParsedNumber(
       val significantStart: Int,
