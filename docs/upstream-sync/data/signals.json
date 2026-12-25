@@ -898,9 +898,7 @@
     ".domain.download.DirectDownloadService",
     "androidx.work.impl.foreground.SystemForegroundService"
    ],
-   "missing_in_master": [
-    "androidx.work.impl.foreground.SystemForegroundService"
-   ],
+   "missing_in_master": [],
    "removed_upstream": []
   },
   "uses-feature": {
@@ -1153,7 +1151,6 @@
    "seasonal_themes",
    "secondary_sub_offset_y",
    "secondary_sub_pinch_zoom",
-   "secure_folder_pin_length",
    "separate_audio_swipe_actions",
    "show_app_toasts",
    "show_seekbar_during_horizontal_seeking",
