@@ -47,8 +47,8 @@ The first plan proposed 10 new PRs. This one puts work into the 10 existing draf
 | WG-12-tv-remote | #272 + G2 (gated) | ipc-listener | 14 | 3406 | 0 | only the D-pad and settings focus part; pairing listener and documents provider stay gated |
 | WG-10-theme-ui-kit | #274 | - | 72 | 15349 | 1 | the audit assigns 10 of its 13 checkpoints (navigation, themes, shared components) to PR-13; it is imported by other groups, so #274 merges before them |
 | WG-09-settings-prefs | distributed | - | 97 | 32753 | - | preference keys travel with the feature that reads them |
-| WG-15-ai-misc | R3 | - | 46 | 8946 | - | utility hub imported by eight groups; lives in R3. #276 keeps S57-S62 (distribution, profile, AI check, SkipDB, Compose performance) |
-| WG-16-resources-i18n | R2 | - | 29 | 411 | - | - |
+| WG-15-ai-misc | R3 | - | 46 | 8988 | - | utility hub imported by eight groups; lives in R3. #276 keeps S57-S62 (distribution, profile, AI check, SkipDB, Compose performance) |
+| WG-16-resources-i18n | R2 | - | 29 | 417 | - | - |
 
 | Group | Audit checkpoint owners | Host |
 |---|---|---|
