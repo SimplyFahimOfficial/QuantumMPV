@@ -24,7 +24,7 @@ Generated from `data/` by `tools/upstream_sync.py report`. Plan only: nothing he
 | decided-keep (approved ledger decision: keep QuantumMPV's version) | 6 |
 | done | 235 |
 | excluded | 276 |
-| qmpv-only | 448 |
+| qmpv-only | 450 |
 
 ## Consolidated sequence
 
@@ -36,17 +36,17 @@ The first plan proposed 10 new PRs. This one puts work into the 10 existing draf
 | WG-17-build-deps | R1 | - | 8 | 2367 | - | - |
 | WG-11-ytdlp-torrent-flavors | #273 + G1 (gated) | binaries | 47 | 6390 | 1 | only the torrent staging part; flavors and bundled Python stay gated |
 | WG-08-database-snapshots-stats | #271 | migration | 57 | 18024 | 2 | PR-09 already adds the snapshot table and its migration; keep all Room changes in it |
-| WG-05-visualizer | #266 | - | 33 | 2507 | 0 | PR-04 owns visualizer input, trackball rotation and decoded-audio capture |
+| WG-05-visualizer | #266 | - | 33 | 2507 | 9 | PR-04 owns visualizer input, trackball rotation and decoded-audio capture |
 | WG-04-music-lyrics | #270 | - | 77 | 24615 | 1 | PR-08 owns lyrics timing, parsing and provider policy |
 | WG-13-media-tools | distributed | - | 224 | 12172 | - | split by audit scope: S22 clip export to #271, S35/S36 image previews and Media Info to #272, S55 editor to #275 |
-| WG-02-player-core | #265 | - | 185 | 62572 | 6 | PR-03 owns playback lifecycle, queue and native-event ordering |
+| WG-02-player-core | #265 | - | 185 | 62581 | 6 | PR-03 owns playback lifecycle, queue and native-event ordering |
 | WG-03-player-controls-ui | #271 | - | 96 | 36713 | 2 | the audit assigns 11 of its 12 checkpoints (gestures, layout, live settings, subtitles) to PR-09 |
 | WG-07-network-servers | #269 | - | 78 | 22979 | 2 | PR-07 owns SMB, LAN discovery and Xtream streaming |
 | WG-06-library-thumbnails | #267 | - | 143 | 36546 | 6 | PR-05 owns folder identity, metadata batching and file operations |
 | WG-14-security-updates | #264 | security | 24 | 7251 | 7 | PR-02 is the reference design for Secure Folder and the update flow; crash and debug-log files go to #275 |
 | WG-12-tv-remote | #272 + G2 (gated) | ipc-listener | 14 | 3406 | 0 | only the D-pad and settings focus part; pairing listener and documents provider stay gated |
 | WG-10-theme-ui-kit | #274 | - | 72 | 15349 | 1 | the audit assigns 10 of its 13 checkpoints (navigation, themes, shared components) to PR-13; it is imported by other groups, so #274 merges before them |
-| WG-09-settings-prefs | distributed | - | 97 | 32821 | - | preference keys travel with the feature that reads them |
+| WG-09-settings-prefs | distributed | - | 97 | 32828 | - | preference keys travel with the feature that reads them |
 | WG-15-ai-misc | R3 | - | 46 | 8991 | - | utility hub imported by eight groups; lives in R3. #276 keeps S57-S62 (distribution, profile, AI check, SkipDB, Compose performance) |
 | WG-16-resources-i18n | R2 | - | 29 | 416 | - | - |
 
@@ -82,7 +82,7 @@ Host cross-check against the audit ledger: every host owns at least one checkpoi
 
 ### Drafts outside the group plan
 
-- **#268**: PR-06 (S10.1 chapter seeks keyed to the playback generation, S10.2 bookmark identity and CRUD, S27.1 equalizer persistence). It hosts no work group, so the group plan never placed it. Order: the audit makes PR-06 require PR-03, so #268 lands after #265 and before #270, #274, #275 and #276 (and so before #271). #265 therefore cannot call #268's classes. #268 rebases onto #265's port of PlayerViewModel and PlayerControls and replaces upstream's inline pending-chapter state with ChapterSeekPolicy; #271 ports upstream's bookmark UI against PlaybackBookmarkRepository, not the DAO. It merges cleanly into R3 and pairwise with #266, #271 and #276. Equalizer decision (D014, proposed): #268 keeps its 5-band model but renames its keys from audio_equalizer_* to audio_eq5_* before it merges, because upstream stores 7 float bands under audio_equalizer_bands (plus mode, AutoEQ and tone keys) and the same key with a different shape would silently reset on read. Nothing is migrated at that point: master has never stored these keys. When upstream's equalizer block is ported after #268, it keeps upstream's keys and retires the 5-band codec, with a one-time read of audio_eq5_bands, interpolation to 7 bands, a write to audio_equalizer_bands and deletion of the old key. Its other five checkpoints (S11.x, S26.x, S27.2) have no code in the draft and stay with #270 and #265.
+- **#268**: PR-06, narrowed to S27.1 equalizer persistence (S10.1 chapter seeks and S10.2 bookmark CRUD were unwired in the draft and are not in it). It hosts no work group, so the group plan never placed it. Order: the audit makes PR-06 require PR-03, so #268 lands after #265 and before #270, #274, #275 and #276 (and so before #271). #265 therefore cannot call #268's classes. #268 rebases onto #265's port of PlayerViewModel; #271 ports upstream's bookmark UI and chapter state. It merges cleanly into R3 and pairwise with #266, #271 and #276. Equalizer decision (D014, approved): #268 keeps its 5-band model but renames its keys from audio_equalizer_* to audio_eq5_* before it merges, because upstream stores 7 float bands under audio_equalizer_bands (plus mode, AutoEQ and tone keys) and the same key with a different shape would silently reset on read. Nothing is migrated at that point: master has never stored these keys. When upstream's equalizer block is ported after #268, it keeps upstream's keys and retires the 5-band codec, with a one-time read of audio_eq5_bands, interpolation to 7 bands, a write to audio_equalizer_bands and deletion of the old key. Its other five checkpoints (S11.x, S26.x, S27.2) have no code in the draft and stay with #270 and #265.
 
 ### Gated (no PR until decided)
 
@@ -116,23 +116,23 @@ Constraints: new PRs first, in id order (every draft carries a v1.1.9 repin that
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | #264 | unknown | 11 | 11 | 0 | 52 | 28 | - | - | 0 | 0 | 27 |
 | #265 | unknown | 18 | 14 | 4 | 52 | 28 | - | - | 0 | 0 | 23 |
-| #266 | blocked | 0 | 0 | 0 | 0 | 28 | - | #264, #265, #267, #268, #269, #270, #271, #272, #273, #274, #275, #276 | 0 | 0 | 0 |
+| #266 | unknown | 14 | 14 | 0 | 28 | 28 | - | - | 0 | 0 | 16 |
 | #267 | behind | 8 | 8 | 0 | 21 | 27 | - | - | 1 | 8 | 11 |
-| #268 | behind | 5 | 5 | 0 | 11 | 27 | - | - | 0 | 2 | 8 |
+| #268 | blocked | 0 | 0 | 0 | 0 | 28 | - | #264, #265, #266, #267, #269, #270, #271, #272, #273, #274, #275, #276 | 0 | 0 | 0 |
 | #269 | behind | 11 | 11 | 0 | 19 | 27 | - | - | 0 | 3 | 14 |
 | #270 | behind | 6 | 6 | 0 | 8 | 27 | - | - | 0 | 1 | 7 |
-| #271 | dirty | 15 | 10 | 5 | 38 | 28 | 27->28 | - | 0 | 2 | 23 |
+| #271 | dirty | 15 | 10 | 5 | 38 | 28 | 27->28 | - | 0 | 1 | 23 |
 | #272 | dirty | 13 | 8 | 5 | 23 | 27 | - | - | 0 | 0 | 14 |
 | #273 | dirty | 9 | 4 | 5 | 21 | 27 | - | - | 0 | 0 | 11 |
 | #274 | dirty | 7 | 2 | 5 | 20 | 27 | - | - | 0 | 0 | 11 |
 | #275 | dirty | 11 | 6 | 5 | 31 | 27 | - | - | 0 | 4 | 15 |
-| #276 | dirty | 9 | 4 | 5 | 28 | 27 | - | - | 0 | 4 | 15 |
+| #276 | dirty | 9 | 4 | 5 | 28 | 27 | - | - | 0 | 3 | 15 |
 
 These drafts are QuantumMPV-original designs, not ports; `closes` is 0 for every PR. `Farther` is expected when a PR adds QuantumMPV-only logic to a file upstream also changed. Files master changed after a PR forked are `stale-base` and not compared.
 
 ### Redundancy and duplicates
 
-- PRs with no commit of their own: #266. PRs whose files are all inside another PR's files: #266 in #264, #265, #267, #268, #269, #270, #271, #272, #273, #274, #275, #276.
+- PRs with no commit of their own: #268. PRs whose files are all inside another PR's files: #268 in #264, #265, #266, #267, #269, #270, #271, #272, #273, #274, #275, #276.
 - 5 commits are identical (same patch-id) in #265, #271, #272, #273, #274, #275, #276: "PR-03: decouple autoplay queue and serialize native events"; "PR-03: extract player orientation policy"; "PR-03: extract player orientation policy with tests"; "PR-03: repin mpvlib v1.1.9 and enable player predictive ba"; "PR-03: wire predictive back and TV focus in player sheets". Merging the owner (#265) first lets the others drop them on rebase; never cherry-pick them twice. None of the PRs is redundant, but #271, #272, #273, #274, #275, #276 each carry 5 commits that exist only to stack on #265.
 - Open Dependabot Gradle PRs own routine bumps, so R1 must not duplicate them: #260 build(deps): bump gradle-wrapper from 9.8.2 to 9.9.4; #259 build(deps): bump the kotlin-toolchain group across 1 direct; #251 build(deps): bump io.netty:netty-codec from 4.2.19.Final to ; #249 build(deps): bump ch.qos.logback:logback-core from 1.6.6 to ; #246 build(deps): bump com.squareup.wire:wire-runtime from 6.4.5 .
 
@@ -193,7 +193,7 @@ Ledger:
 | D011 | `^app/src/main/res/drawable/ic_seerr_logo\.xml$` | keep | proposed | app/src/main/java/com/quantummpv/app/ui/preferences/MediaServersPreferencesScreen.kt:478 |
 | D012 | `^app/src/main/res/(layout/media_player_pill_widget|drawable/media_widget_[a-z_]+|values/media_widget)\.xml$` | keep | proposed | app/src/main/res/values/media_widget.xml |
 | D013 | `^app/src/main/res/values[^/]*/stats\.xml$` | keep | proposed | app/src/main/res/values/stats.xml |
-| D014 | `^app/src/main/java/com/quantummpv/app/preferences/AudioPreferences\.kt$` | adapt | proposed | docs/upstream-sync/REMAINING_PLAN.md#drafts-outside-the-group-plan |
+| D014 | `^app/src/main/java/com/quantummpv/app/preferences/AudioPreferences\.kt$` | adapt | approved | docs/upstream-sync/REMAINING_PLAN.md#drafts-outside-the-group-plan |
 
 ## Dependencies, native libraries, migrations
 
