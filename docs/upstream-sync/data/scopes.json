@@ -192,6 +192,13 @@
     "#269"
    ]
   },
+  "S14": {
+   "commits": [],
+   "groups": [],
+   "where": [
+    "#266 body"
+   ]
+  },
   "S15": {
    "commits": [
     "ab40e3600"
@@ -218,6 +225,7 @@
     "WG-02-player-core"
    ],
    "where": [
+    "#266 body",
     "master"
    ]
   },
@@ -231,6 +239,20 @@
    ],
    "where": [
     "#271"
+   ]
+  },
+  "S24": {
+   "commits": [],
+   "groups": [],
+   "where": [
+    "#266 body"
+   ]
+  },
+  "S25": {
+   "commits": [],
+   "groups": [],
+   "where": [
+    "#266 body"
    ]
   },
   "S28": {

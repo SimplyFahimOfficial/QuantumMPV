@@ -24,7 +24,7 @@ Generated from `data/` by `tools/upstream_sync.py report`. Plan only: nothing he
 | decided-keep (approved ledger decision: keep QuantumMPV's version) | 6 |
 | done | 235 |
 | excluded | 276 |
-| qmpv-only | 447 |
+| qmpv-only | 448 |
 
 ## Consolidated sequence
 
@@ -36,7 +36,7 @@ The first plan proposed 10 new PRs. This one puts work into the 10 existing draf
 | WG-17-build-deps | R1 | - | 8 | 2367 | - | - |
 | WG-11-ytdlp-torrent-flavors | #273 + G1 (gated) | binaries | 47 | 6390 | 1 | only the torrent staging part; flavors and bundled Python stay gated |
 | WG-08-database-snapshots-stats | #271 | migration | 57 | 18024 | 2 | PR-09 already adds the snapshot table and its migration; keep all Room changes in it |
-| WG-05-visualizer | #266 | - | 33 | 2492 | 0 | PR-04 owns visualizer input, trackball rotation and decoded-audio capture |
+| WG-05-visualizer | #266 | - | 33 | 2507 | 0 | PR-04 owns visualizer input, trackball rotation and decoded-audio capture |
 | WG-04-music-lyrics | #270 | - | 77 | 24615 | 1 | PR-08 owns lyrics timing, parsing and provider policy |
 | WG-13-media-tools | distributed | - | 224 | 12172 | - | split by audit scope: S22 clip export to #271, S35/S36 image previews and Media Info to #272, S55 editor to #275 |
 | WG-02-player-core | #265 | - | 185 | 62572 | 6 | PR-03 owns playback lifecycle, queue and native-event ordering |

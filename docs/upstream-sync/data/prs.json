@@ -667,10 +667,10 @@
   "files": [],
   "commits": 0,
   "room_version": 28,
-  "title": "PR-04 implementation (work in progress)",
-  "draft": true,
+  "title": "PR-04: visualizer trackball and decoded-audio capture",
+  "draft": false,
   "mergeable_state": "blocked",
-  "head": "afab511f",
+  "head": "966aa8c1",
   "commits_shared_with_other_prs": 0,
   "unique_commits": 0,
   "file_subset_of": [
