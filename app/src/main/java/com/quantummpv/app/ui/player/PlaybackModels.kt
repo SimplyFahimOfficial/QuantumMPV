@@ -360,11 +360,18 @@ internal object PlaybackQueueReducer {
   }
 
   private fun insert(
-    previous: PlaybackQueueState,
+    queued: PlaybackQueueState,
     additions: List<PlaybackItem>,
     playNext: Boolean,
   ): PlaybackQueueState? {
-    if (additions.isEmpty() || previous.currentIndex !in previous.items.indices) return null
+    if (additions.isEmpty() || queued.currentIndex !in queued.items.indices) return null
+    // Queueing onto an autoplay-only queue starts the user's own queue from the current item, not the whole folder.
+    val previous =
+      if (queued.isExplicitQueue) {
+        queued
+      } else {
+        queued.copy(items = listOf(queued.items[queued.currentIndex]), currentIndex = 0, shuffleOrder = emptyList())
+      }
 
     if (!previous.shuffleEnabled) {
       val insertionIndex = if (playNext) previous.currentIndex + 1 else previous.items.size

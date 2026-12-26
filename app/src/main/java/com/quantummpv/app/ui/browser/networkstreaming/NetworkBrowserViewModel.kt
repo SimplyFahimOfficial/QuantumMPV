@@ -261,9 +261,12 @@ class NetworkBrowserViewModel(
       return listOf(clickedFile)
     }
 
+    // A folder queued only for autoplay stays with the clicked file's kind, as local folders do.
+    val sameKindOnly = !playerPreferences.playlistMode.get()
     val files =
       _files.value
         .filter { it.isPlayableNetworkMedia(includeAudio) }
+        .filter { !sameKindOnly || it.isPlayableNetworkAudio() == clickedFile.isPlayableNetworkAudio() }
         .sortedForNetworkBrowser(
           sortType = browserPreferences.networkSortType.get(),
           sortOrder = browserPreferences.networkSortOrder.get(),

@@ -46,6 +46,17 @@ class AutoplayQueueTest {
   }
 
   @Test
+  fun queueingOntoItStartsTheUsersQueueFromTheCurrentFile() {
+    val added = PlaybackItem(stableId = "added", originalUri = "file:///added.mkv")
+    val state = PlaybackQueueReducer.append(queue(explicit = false), listOf(added))!!
+
+    assertEquals(listOf("1", "added"), state.items.map { it.stableId })
+    assertTrue(state.isExplicitQueue)
+    assertEquals("added", PlaybackQueueReducer.next(state)!!.currentItem!!.stableId)
+    assertEquals(items.size + 1, PlaybackQueueReducer.append(queue(explicit = true), listOf(added))!!.items.size)
+  }
+
+  @Test
   fun titlesStillComeFromTheQueueOnceItHoldsSeveralFiles() {
     assertTrue(queue(explicit = false).namesItsItems)
     assertFalse(PlaybackQueueState(items = items.take(1), currentIndex = 0).namesItsItems)
