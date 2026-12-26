@@ -20,6 +20,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.quantummpv.app.ui.theme.AppMotion
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -70,6 +71,8 @@ internal fun ParticleOverlay(
 
 internal interface PaletteConsumer {
   fun updatePalette(value: VisualizerPalette)
+
+  fun setReducedMotion(reducedMotion: Boolean)
 }
 
 @Composable
@@ -80,6 +83,7 @@ private fun <T> VisualizerOverlay(
   features: AudioFeatures,
   factory: (android.content.Context, AudioFeatures, VisualizerPalette) -> T,
 ) where T : GLSurfaceView, T : PaletteConsumer {
+  val reducedMotion = AppMotion.shouldReduceMotion()
   AndroidView(
     factory = { ctx ->
       factory(ctx, features, palette).apply {
@@ -93,6 +97,7 @@ private fun <T> VisualizerOverlay(
     modifier = modifier,
     update = { view ->
       view.updatePalette(palette)
+      view.setReducedMotion(reducedMotion)
       if (isSheetOpen) {
         // Translucent GL surfaces sit above the app window, so hide them while a sheet is open.
         view.visibility = View.INVISIBLE

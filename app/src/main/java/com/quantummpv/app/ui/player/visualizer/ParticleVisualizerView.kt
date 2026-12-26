@@ -46,7 +46,7 @@ internal class ParticleVisualizerView(
     renderer.updatePalette(value)
   }
 
-  fun setReducedMotion(reducedMotion: Boolean) {
+  override fun setReducedMotion(reducedMotion: Boolean) {
     renderer.setReducedMotion(reducedMotion)
   }
 

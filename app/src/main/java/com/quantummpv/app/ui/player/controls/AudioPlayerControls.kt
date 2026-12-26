@@ -168,6 +168,7 @@ import com.quantummpv.app.ui.player.visualizer.AudioSpectrumAnalyzer
 import com.quantummpv.app.ui.player.visualizer.BlobOverlay
 import com.quantummpv.app.ui.player.visualizer.CuboidOverlay
 import com.quantummpv.app.ui.player.visualizer.GalaxyOverlay
+import com.quantummpv.app.ui.player.visualizer.MpvPcmCapture
 import com.quantummpv.app.ui.player.visualizer.ParticleOverlay
 import com.quantummpv.app.ui.player.visualizer.VisualizerPalette
 import com.quantummpv.app.ui.player.visualizer.rememberAudioVisualizerFeatures
@@ -503,6 +504,8 @@ private fun AudioSpectrumCaptureEffect(
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
   val analyzerActive = remember(features) { AtomicBoolean(false) }
+  // FongMi's mpv hands its decoded audio to the visualizers, which then need no microphone access.
+  val readsMpvAudio = MpvPcmCapture.isSupported
   var hasRecordPermission by remember {
     mutableStateOf(
       ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
@@ -520,7 +523,7 @@ private fun AudioSpectrumCaptureEffect(
   LaunchedEffect(visualizerOn) {
     hasRecordPermission =
       ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-    if (visualizerOn && !visualizerWasOn && !hasRecordPermission) {
+    if (visualizerOn && !visualizerWasOn && !hasRecordPermission && !readsMpvAudio) {
       recordPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
     visualizerWasOn = visualizerOn
@@ -538,7 +541,8 @@ private fun AudioSpectrumCaptureEffect(
   }
 
   DisposableEffect(enabled, hasRecordPermission, features, visible) {
-    val analyzer = if (enabled && hasRecordPermission && visible) AudioSpectrumAnalyzer(features) else null
+    val canCapture = readsMpvAudio || hasRecordPermission
+    val analyzer = if (enabled && canCapture && visible) AudioSpectrumAnalyzer(features) else null
     val job =
       scope.launch(Dispatchers.Default) {
         while (isActive && analyzer != null) {
@@ -552,7 +556,7 @@ private fun AudioSpectrumCaptureEffect(
     onDispose {
       job.cancel()
       analyzerActive.set(false)
-      analyzer?.stop(resetFeatures = false)
+      analyzer?.close()
     }
   }
 }
