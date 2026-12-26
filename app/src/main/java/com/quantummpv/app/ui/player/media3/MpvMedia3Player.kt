@@ -82,7 +82,8 @@ class MpvMedia3Player(
         positionSeconds = PlaybackSession.propDouble[PROPERTY_POSITION].value,
         durationSeconds = PlaybackSession.propDouble[PROPERTY_DURATION].value,
         speed = PlaybackSession.propDouble[PROPERTY_SPEED].value,
-        hasQueue = queueState.items.isNotEmpty() && queueState.currentItem != null,
+        // Without this, controllers could jump to any entry of an autoplay-only queue, or shuffle it.
+        hasQueue = !queueState.isAutoplayOnly && queueState.items.isNotEmpty() && queueState.currentItem != null,
         hasNextItem = PlaybackSession.canSkipNext(),
         hasPreviousItem = PlaybackSession.canSkipPrevious(),
       )
