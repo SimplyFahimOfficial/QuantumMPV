@@ -194,12 +194,16 @@ internal fun screenLockProven(): Boolean =
     }
   }.isSuccess
 
-private fun buildBiometricCipherOrNull(): Cipher? =
-  runCatching {
-    Cipher.getInstance(SECURE_FOLDER_BIOMETRIC_TRANSFORMATION).apply {
-      init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
-    }
-  }.getOrNull()
+private fun buildBiometricCipherOrNull(): Cipher? {
+  fun build(): Cipher =
+    Cipher.getInstance(SECURE_FOLDER_BIOMETRIC_TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey()) }
+  return runCatching { build() }
+    .recoverCatching {
+      // An invalidated key, or the CBC key an older recovery prompt stored under this alias. It protects no data.
+      KeyStore.getInstance(SECURE_FOLDER_BIOMETRIC_KEYSTORE).apply { load(null) }.deleteEntry(SECURE_FOLDER_BIOMETRIC_KEY_ALIAS)
+      build()
+    }.getOrNull()
+}
 
 /** Preset security question resource IDs — no free-text question, only the answer is typed. */
 val SECURITY_QUESTION_PRESET_RES_IDS =
@@ -353,38 +357,6 @@ data object SecureFolderGateScreen : Screen {
       }
     }
 
-    fun getOrCreateRecoverySecretKey(): SecretKey {
-      val keyStore = KeyStore.getInstance(SECURE_FOLDER_BIOMETRIC_KEYSTORE).apply { load(null) }
-      val existingKey = keyStore.getKey(SECURE_FOLDER_BIOMETRIC_KEY_ALIAS, null) as? SecretKey
-      if (existingKey != null) return existingKey
-
-      val keyGenerator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, SECURE_FOLDER_BIOMETRIC_KEYSTORE)
-      val keySpec =
-        KeyGenParameterSpec.Builder(
-          SECURE_FOLDER_BIOMETRIC_KEY_ALIAS,
-          KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
-        )
-          .setBlockModes(KeyProperties.BLOCK_MODE_CBC)
-          .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_PKCS7)
-          .setUserAuthenticationRequired(true)
-          .setInvalidatedByBiometricEnrollment(true)
-          .build()
-      keyGenerator.init(keySpec)
-      return keyGenerator.generateKey()
-    }
-
-    fun getRecoveryCipher(): Cipher =
-      Cipher.getInstance(
-        "${KeyProperties.KEY_ALGORITHM_AES}/${KeyProperties.BLOCK_MODE_CBC}/${KeyProperties.ENCRYPTION_PADDING_PKCS7}",
-      )
-
-    fun initRecoveryCipher(): Cipher? =
-      runCatching {
-        val cipher = getRecoveryCipher()
-        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateRecoverySecretKey())
-        cipher
-      }.getOrNull()
-
     fun showScreenLockRecoveryPrompt() {
       if (canConfirmScreenLockCompat) {
         confirmScreenLockCompat(
@@ -395,7 +367,11 @@ data object SecureFolderGateScreen : Screen {
         return
       }
       val fragmentActivity = context as? FragmentActivity ?: return
-      val cipher = initRecoveryCipher() ?: return
+      val cipher = buildBiometricCipherOrNull()
+      if (cipher == null) {
+        Toast.makeText(context, R.string.secure_folder_screen_lock_failed, Toast.LENGTH_SHORT).show()
+        return
+      }
       keyboardController?.hide()
       val callback =
         object : BiometricPrompt.AuthenticationCallback() {
@@ -403,9 +379,11 @@ data object SecureFolderGateScreen : Screen {
             super.onAuthenticationSucceeded(result)
             val authenticatedCipher = result.cryptoObject?.cipher ?: return
             runCatching {
-              authenticatedCipher.doFinal("secure-folder-recovery".toByteArray())
+              authenticatedCipher.doFinal(SECURE_FOLDER_BIOMETRIC_CHALLENGE)
             }.onSuccess {
               if (gateIsCurrent()) viewModel.recoveredWithScreenLock()
+            }.onFailure {
+              Toast.makeText(context, R.string.secure_folder_screen_lock_failed, Toast.LENGTH_SHORT).show()
             }
           }
 
@@ -516,10 +494,10 @@ data object SecureFolderGateScreen : Screen {
                     onSubmit = { answer ->
                       val ok = viewModel.verifySecurityAnswerForRecovery(answer)
                       if (ok) {
-                        if (canUseScreenLock) {
+                        if (keyguardManager?.isDeviceSecure == true) {
                           showScreenLockRecoveryPrompt()
                         } else {
-                          viewModel.failRecoveryWithoutScreenLock()
+                          viewModel.recoverWithoutScreenLock()
                         }
                       }
                       ok

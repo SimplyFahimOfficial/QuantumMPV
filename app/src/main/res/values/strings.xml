@@ -1778,7 +1778,7 @@
   <string name="ui_preview_builds_summary">Preview builds are signed test versions published from the latest QuantumMPV changes and may be unstable.</string>
   <string name="ui_auto_install_updates">Auto-install updates</string>
   <string name="ui_auto_install_summary">Opens the system installer after package, version and signer checks pass. Android still asks before installing.</string>
-  <string name="ui_preview_rollback_warning">Preview builds cannot be downgraded: once a newer preview is installed, older builds are rejected.</string>
+  <string name="ui_preview_rollback_warning">Preview builds cannot be downgraded: once a newer preview is installed, older builds are rejected. With auto check on, new preview builds are also downloaded over Wi-Fi.</string>
   <string name="update_notification_channel">Update downloads</string>
   <string name="update_downloading">Downloading update</string>
   <string name="update_notification_ready">QuantumMPV %1$s is ready to install</string>

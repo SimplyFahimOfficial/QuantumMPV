@@ -41,6 +41,9 @@ import java.util.concurrent.TimeUnit
 object UpdateNotifications {
   const val CHANNEL_ID = "update_downloads"
   const val NOTIFICATION_ID = 7201
+
+  /** Ready, failed and blocked outlive the worker; WorkManager removes [NOTIFICATION_ID] when it ends. */
+  const val RESULT_NOTIFICATION_ID = 7202
   const val ACTION_CANCEL = "com.quantummpv.app.action.UPDATE_CANCEL"
   const val ACTION_RETRY = "com.quantummpv.app.action.UPDATE_RETRY"
 
@@ -110,12 +113,13 @@ object UpdateNotifications {
         .setSmallIcon(android.R.drawable.stat_sys_download_done)
         .setContentTitle(context.getString(R.string.update_ready_to_install))
         .setContentText(context.getString(R.string.update_notification_ready, release.tagName))
-        .setAutoCancel(true)
+        // Stays until the installer starts: the tap may only open the install-permission settings.
+        .setAutoCancel(false)
         .setContentIntent(install)
         .addAction(0, context.getString(R.string.update_install), install)
         .addAction(0, context.getString(R.string.update_cancel), action(context, ACTION_CANCEL))
         .build()
-    notifySafely(context, notification)
+    notifySafely(context, notification, RESULT_NOTIFICATION_ID)
   }
 
   fun notifyFailure(context: Context, message: String) {
@@ -128,7 +132,7 @@ object UpdateNotifications {
         .setAutoCancel(true)
         .addAction(0, context.getString(R.string.update_retry), action(context, ACTION_RETRY))
         .build()
-    notifySafely(context, notification)
+    notifySafely(context, notification, RESULT_NOTIFICATION_ID)
   }
 
   fun notifyInstallBlocked(context: Context, reason: String) {
@@ -140,19 +144,22 @@ object UpdateNotifications {
         .setContentText(context.getString(R.string.update_install_blocked_message, reason))
         .setAutoCancel(true)
         .build()
-    notifySafely(context, notification)
+    notifySafely(context, notification, RESULT_NOTIFICATION_ID)
   }
 
   fun cancel(context: Context) {
-    NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
+    NotificationManagerCompat.from(context).run {
+      cancel(NOTIFICATION_ID)
+      cancel(RESULT_NOTIFICATION_ID)
+    }
   }
 
   /** Missing notification permission is a normal user choice; the transfer still runs. */
-  private fun notifySafely(context: Context, notification: android.app.Notification) {
+  private fun notifySafely(context: Context, notification: android.app.Notification, id: Int = NOTIFICATION_ID) {
     val manager = NotificationManagerCompat.from(context)
     if (!manager.areNotificationsEnabled()) return
     try {
-      manager.notify(NOTIFICATION_ID, notification)
+      manager.notify(id, notification)
     } catch (_: SecurityException) {
     }
   }
@@ -162,19 +169,21 @@ object UpdateScheduler {
   private const val WORK_DOWNLOAD = "update-download"
   private const val WORK_CHECK = "update-check"
 
-  fun enqueueDownload(context: Context, release: Release) {
+  fun enqueueDownload(context: Context, release: Release, network: NetworkType = NetworkType.CONNECTED) {
+    UpdateNotifications.cancel(context)
     UpdateDownloadStore.get(context).setPendingRelease(release)
     UpdateDownloadStore.get(context).update {
       it.copy(
         tagName = release.tagName,
-        status = DownloadStatus.DOWNLOADING,
+        // A background download may wait for Wi-Fi; it shows as downloading once it runs.
+        status = if (network == NetworkType.CONNECTED) DownloadStatus.DOWNLOADING else DownloadStatus.IDLE,
         totalBytes = selectAssetSize(release),
         error = null,
       )
     }
     val request =
       OneTimeWorkRequestBuilder<UpdateDownloadWorker>()
-        .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+        .setConstraints(Constraints.Builder().setRequiredNetworkType(network).build())
         .addTag(WORK_DOWNLOAD)
         .build()
     WorkManager.getInstance(context).enqueueUniqueWork(WORK_DOWNLOAD, ExistingWorkPolicy.REPLACE, request)
@@ -284,6 +293,8 @@ class UpdateDownloadWorker(
     release.assets.firstOrNull { it.name.endsWith(".apk", ignoreCase = true) }?.size ?: 0L
 }
 
+private const val KEY_AUTO_DOWNLOADED = "app_update_auto_downloaded_tag"
+
 class UpdateCheckWorker(
   appContext: Context,
   params: WorkerParameters,
@@ -302,10 +313,14 @@ class UpdateCheckWorker(
     return try {
       val manager = UpdateManager(context)
       val release = manager.checkForUpdate(channel = AppUpdateChannel.PREVIEW, forceShow = false)
-      // A verified copy is already on disk: the user has been told, so don't download or notify again.
-      if (release != null && manager.getApkFile(release) == null) {
-        prefs.edit().putLong("app_update_last_checked_at", System.currentTimeMillis()).apply()
-        UpdateScheduler.enqueueDownload(context, release)
+      // One automatic download per build: a cancelled, dismissed or rejected one is not fetched again.
+      if (release != null && release.tagName != prefs.getString(KEY_AUTO_DOWNLOADED, null) && manager.getApkFile(release) == null) {
+        prefs
+          .edit()
+          .putLong("app_update_last_checked_at", System.currentTimeMillis())
+          .putString(KEY_AUTO_DOWNLOADED, release.tagName)
+          .apply()
+        UpdateScheduler.enqueueDownload(context, release, NetworkType.UNMETERED)
       }
       Result.success()
     } catch (_: Exception) {

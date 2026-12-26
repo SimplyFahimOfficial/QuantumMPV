@@ -201,8 +201,7 @@ class SecureFolderViewModel(
     val result = preferences.checkSecurityAnswer(answer)
     val ok = result == SecureFolderCheck.Success
     if (ok) {
-      // The answer alone never unlocks recovery: the UI must still prove the device screen lock
-      // before recoveredWithScreenLock() advances to the new-PIN screen.
+      // On a device with a screen lock the UI must still prove it before the new-PIN screen.
       questionRecoveryVerified = true
       _gateError.value = null
     } else {
@@ -211,10 +210,9 @@ class SecureFolderViewModel(
     return ok
   }
 
-  fun failRecoveryWithoutScreenLock() {
-    questionRecoveryVerified = false
-    _gateError.value =
-      getApplication<Application>().getString(R.string.secure_folder_recovery_requires_screen_lock)
+  /** A device with no screen lock has no second proof to give; refusing would lock the owner out of their files. */
+  fun recoverWithoutScreenLock() {
+    if (questionRecoveryVerified) recoveredWithScreenLock()
   }
 
   fun hasVerifiedRecoveryAnswer(): Boolean = questionRecoveryVerified

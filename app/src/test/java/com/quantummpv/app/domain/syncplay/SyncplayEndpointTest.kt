@@ -19,6 +19,8 @@ class SyncplayEndpointTest {
     assertEquals(SyncplayEndpoint("2001:db8::1", 8999), SyncplayEndpoint.parse("[2001:db8::1]", 8999))
     assertEquals(SyncplayEndpoint("2001:db8::1", 9100), SyncplayEndpoint.parse("syncplay://[2001:db8::1]:9100", 8999))
     assertEquals(SyncplayEndpoint("::1", 8999), SyncplayEndpoint.parse("  [::1]  ", 8999))
+    assertEquals(SyncplayEndpoint("my_nas", 8999), SyncplayEndpoint.parse("my_nas", 8999))
+    assertEquals(SyncplayEndpoint("b\u00fccher.de", 9000), SyncplayEndpoint.parse("b\u00fccher.de:9000", 8999))
   }
 
   @Test
@@ -37,6 +39,8 @@ class SyncplayEndpointTest {
         "example.org:notaport",
         "2001:zz::1",
         "[::1]:8999:extra",
+        "user@my_nas",
+        "my_nas:port",
       )
     malformed.forEach {
       val failed = runCatching { SyncplayEndpoint.parse(it, 8999) }.isFailure

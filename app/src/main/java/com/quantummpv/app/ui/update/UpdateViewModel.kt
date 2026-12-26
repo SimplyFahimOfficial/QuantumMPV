@@ -91,6 +91,7 @@ class UpdateViewModel(
 
     prefs.edit().putString(UPDATE_CHANNEL_KEY, channel.name).apply()
     _updateChannel.value = channel
+    UpdateScheduler.cancelDownload(app)
     updateManager.clearCache()
     _updateState.value = UpdateState.Idle
     UpdateScheduler.syncScheduledChecks(app, _isAutoUpdateEnabled.value, channel)

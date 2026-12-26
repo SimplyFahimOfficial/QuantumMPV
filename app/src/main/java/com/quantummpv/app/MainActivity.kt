@@ -547,6 +547,7 @@ class MainActivity : AppCompatActivity() {
     val updateState by (updateViewModel?.updateState ?: fallbackUpdateState).collectAsState()
     val isDownloading by (updateViewModel?.isDownloading ?: fallbackIsDownloading).collectAsState()
     val downloadProgress by (updateViewModel?.downloadProgress ?: fallbackDownloadProgress).collectAsState()
+    val downloadError by (updateViewModel?.downloadError ?: MutableStateFlow(null)).collectAsState()
 
     // Provide both LocalBackStack and the LazyList/Grid states to all screens
     CompositionLocalProvider(
@@ -672,6 +673,7 @@ class MainActivity : AppCompatActivity() {
             UpdateSheet(
               release = release,
               isDownloading = isDownloading,
+              error = downloadError,
               progress = downloadProgress,
               isInstallReady = false,
               currentVersion = currentVersion,
@@ -685,6 +687,7 @@ class MainActivity : AppCompatActivity() {
             UpdateSheet(
               release = release,
               isDownloading = isDownloading,
+              error = downloadError,
               progress = downloadProgress,
               isInstallReady = true,
               currentVersion = currentVersion,
