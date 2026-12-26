@@ -48,6 +48,7 @@ internal class BlobVisualizerView(
     val pointerCount = event.pointerCount
     when (event.actionMasked) {
       MotionEvent.ACTION_DOWN -> {
+        blobRenderer.grabTouch()
         previousX = event.x
         previousY = event.y
         previousEventTimeMillis = event.eventTime
@@ -134,8 +135,8 @@ internal class BlobVisualizerView(
     blobRenderer.updatePalette(value)
   }
 
-  fun setReducedMotion(value: Boolean) {
-    blobRenderer.setReducedMotion(value)
+  override fun setReducedMotion(reducedMotion: Boolean) {
+    blobRenderer.setReducedMotion(reducedMotion)
   }
 
   private fun spacing(event: MotionEvent): Float {

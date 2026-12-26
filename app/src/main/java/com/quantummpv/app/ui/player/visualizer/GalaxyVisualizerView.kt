@@ -50,13 +50,14 @@ internal class GalaxyVisualizerView(
     galaxyRenderer.updatePalette(value)
   }
 
-  fun setReducedMotion(reducedMotion: Boolean) {
+  override fun setReducedMotion(reducedMotion: Boolean) {
     galaxyRenderer.setReducedMotion(reducedMotion)
   }
 
   override fun onTouchEvent(event: MotionEvent): Boolean {
     when (event.actionMasked) {
       MotionEvent.ACTION_DOWN -> {
+        galaxyRenderer.grabTouch()
         previousX = event.x
         previousY = event.y
         previousEventTimeMillis = event.eventTime

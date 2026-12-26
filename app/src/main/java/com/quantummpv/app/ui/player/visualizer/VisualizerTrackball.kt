@@ -45,7 +45,7 @@ internal class VisualizerTrackball {
   private var held = false
 
   /** Drag in normalized viewport coordinates (positive x right, positive y down). */
-  fun drag(dxNormalized: Float, dyNormalized: Float, dtSeconds: Float, reducedMotion: Boolean) {
+  fun drag(dxNormalized: Float, dyNormalized: Float, dtSeconds: Float) {
     if (!dxNormalized.isFinite() || !dyNormalized.isFinite() || dxNormalized == 0f && dyNormalized == 0f) return
     val dt = dtSeconds.coerceIn(1f / 240f, 0.1f)
     val yaw = dxNormalized * DRAG_GAIN / dt
@@ -53,7 +53,7 @@ internal class VisualizerTrackball {
     velocityYaw = yaw.coerceIn(-MAX_VELOCITY, MAX_VELOCITY)
     velocityPitch = pitch.coerceIn(-MAX_VELOCITY, MAX_VELOCITY)
     held = true
-    applyRotation(dxNormalized * DRAG_GAIN, dyNormalized * DRAG_GAIN)
+    orientation = rotated(orientation, dxNormalized * DRAG_GAIN, dyNormalized * DRAG_GAIN)
   }
 
   /** Normalized hover position in -1..1; zero keeps no hover tilt. */
@@ -62,19 +62,15 @@ internal class VisualizerTrackball {
     hoverY = if (yNormalized.isFinite()) yNormalized.coerceIn(-1f, 1f) else 0f
   }
 
-  /** Lets the velocity left from the drag carry on as inertia. */
-  fun release() {
-    held = false
-  }
-
-  fun reset() {
-    orientation = Orientation()
+  /** A finger put on the ball stops its coast, whether or not it goes on to drag. */
+  fun grab() {
     velocityYaw = 0f
     velocityPitch = 0f
-    hoverX = 0f
-    hoverY = 0f
-    hoverAppliedX = 0f
-    hoverAppliedY = 0f
+    held = true
+  }
+
+  /** Lets the velocity left from the drag carry on as inertia. */
+  fun release() {
     held = false
   }
 
@@ -90,23 +86,17 @@ internal class VisualizerTrackball {
       return
     }
     if (!held && (abs(velocityYaw) > 1e-3f || abs(velocityPitch) > 1e-3f)) {
-      applyRotation(velocityYaw * dt, velocityPitch * dt)
+      orientation = rotated(orientation, velocityYaw * dt, velocityPitch * dt)
     }
     velocityYaw *= decay
     velocityPitch *= decay
     if (abs(velocityYaw) <= 1e-3f) velocityYaw = 0f
     if (abs(velocityPitch) <= 1e-3f) velocityPitch = 0f
-    // Hover is a bounded tilt that eases toward its target, not accumulated into inertia.
-    val targetHoverX = hoverX * HOVER_TILT
-    val targetHoverY = hoverY * HOVER_TILT
-    if (targetHoverX != hoverAppliedX || targetHoverY != hoverAppliedY) {
-      val follow = 1f - exp(-dt * HOVER_FOLLOW_PER_SECOND)
-      val nextX = hoverAppliedX + (targetHoverX - hoverAppliedX) * follow
-      val nextY = hoverAppliedY + (targetHoverY - hoverAppliedY) * follow
-      applyRotation(nextX - hoverAppliedX, nextY - hoverAppliedY)
-      hoverAppliedX = nextX
-      hoverAppliedY = nextY
-    }
+    // Hover is a bounded tilt that eases toward its target. It is only applied when drawing, so
+    // pointer loops leave no rotation behind (quaternion deltas would not cancel).
+    val follow = 1f - exp(-dt * HOVER_FOLLOW_PER_SECOND)
+    hoverAppliedX += (hoverX * HOVER_TILT - hoverAppliedX) * follow
+    hoverAppliedY += (hoverY * HOVER_TILT - hoverAppliedY) * follow
   }
 
   fun velocityMagnitude(): Float = sqrt(velocityYaw * velocityYaw + velocityPitch * velocityPitch)
@@ -114,7 +104,7 @@ internal class VisualizerTrackball {
   /** Writes the orientation as a column-major 4x4 rotation matrix (OpenGL layout). */
   fun writeRotationMatrix(out: FloatArray) {
     require(out.size >= 16) { "rotation matrix needs 16 elements" }
-    val q = orientation.normalized()
+    val q = rotated(orientation, hoverAppliedX, hoverAppliedY)
     val xx = q.x * q.x
     val yy = q.y * q.y
     val zz = q.z * q.z
@@ -142,14 +132,13 @@ internal class VisualizerTrackball {
     out[15] = 1f
   }
 
-  private fun applyRotation(yaw: Float, pitch: Float) {
-    if (!yaw.isFinite() || !pitch.isFinite()) return
-    if (yaw == 0f && pitch == 0f) return
+  private fun rotated(base: Orientation, yaw: Float, pitch: Float): Orientation {
+    if (!yaw.isFinite() || !pitch.isFinite() || (yaw == 0f && pitch == 0f)) return base
     val halfYaw = yaw * 0.5f
     val halfPitch = pitch * 0.5f
     val qYaw = Orientation(x = 0f, y = sin(halfYaw), z = 0f, w = cos(halfYaw))
     val qPitch = Orientation(x = sin(halfPitch), y = 0f, z = 0f, w = cos(halfPitch))
-    orientation = multiply(qPitch, multiply(qYaw, orientation)).normalized()
+    return multiply(qPitch, multiply(qYaw, base)).normalized()
   }
 
   private fun multiply(a: Orientation, b: Orientation): Orientation =

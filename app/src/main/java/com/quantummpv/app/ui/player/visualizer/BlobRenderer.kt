@@ -176,7 +176,7 @@ internal class BlobRenderer(
     dtSeconds: Float = 1f / 60f,
   ) {
     synchronized(rotationLock) {
-      trackball.drag(normalizedDx, normalizedDy, dtSeconds, reducedMotionEnabled)
+      trackball.drag(normalizedDx, normalizedDy, dtSeconds)
     }
   }
 
@@ -184,12 +184,12 @@ internal class BlobRenderer(
     synchronized(rotationLock) { trackball.hover(xNormalized, yNormalized) }
   }
 
-  fun releaseTouch() {
-    synchronized(rotationLock) { trackball.release() }
+  fun grabTouch() {
+    synchronized(rotationLock) { trackball.grab() }
   }
 
-  fun resetRotation() {
-    synchronized(rotationLock) { trackball.reset() }
+  fun releaseTouch() {
+    synchronized(rotationLock) { trackball.release() }
   }
 
   override fun onSurfaceCreated(

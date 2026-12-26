@@ -9,7 +9,7 @@ class VisualizerTrackballTest {
   @Test
   fun dragRotatesOrientationAndKeepsItNormalized() {
     val trackball = VisualizerTrackball()
-    trackball.drag(dxNormalized = 0.1f, dyNormalized = 0f, dtSeconds = 1f / 60f, reducedMotion = false)
+    trackball.drag(dxNormalized = 0.1f, dyNormalized = 0f, dtSeconds = 1f / 60f)
     val after = trackball.orientation
     assertTrue(after.angleRadians() > 0.1f)
     val length = kotlin.math.sqrt(after.x * after.x + after.y * after.y + after.z * after.z + after.w * after.w)
@@ -19,9 +19,9 @@ class VisualizerTrackballTest {
   @Test
   fun dragsComposeAndOppositeDragsPartiallyUndo() {
     val forward = VisualizerTrackball()
-    forward.drag(0.1f, 0f, 1f / 60f, false)
+    forward.drag(0.1f, 0f, 1f / 60f)
     val before = forward.orientation
-    forward.drag(-0.1f, 0f, 1f / 60f, false)
+    forward.drag(-0.1f, 0f, 1f / 60f)
     assertTrue(forward.orientation.angleRadians() < before.angleRadians())
   }
 
@@ -29,19 +29,22 @@ class VisualizerTrackballTest {
   fun inertiaDecaysFrameRateIndependently() {
     val a = VisualizerTrackball()
     val b = VisualizerTrackball()
-    a.drag(0.05f, 0f, 1f / 60f, false)
-    b.drag(0.05f, 0f, 1f / 60f, false)
+    a.drag(0.05f, 0f, 1f / 60f)
+    b.drag(0.05f, 0f, 1f / 60f)
+    a.release()
+    b.release()
     val start = a.velocityMagnitude()
     repeat(30) { a.advance(1f / 30f, false) }
     repeat(60) { b.advance(1f / 60f, false) }
     assertEquals(a.velocityMagnitude(), b.velocityMagnitude(), 0.02f)
     assertTrue(a.velocityMagnitude() < start)
+    assertTrue(a.velocityMagnitude() > 0f)
   }
 
   @Test
   fun heldBallStaysWithTheFingerAndReleasedBallCoasts() {
     val trackball = VisualizerTrackball()
-    trackball.drag(0.05f, 0f, 1f / 60f, false)
+    trackball.drag(0.05f, 0f, 1f / 60f)
     val dragged = trackball.orientation.angleRadians()
     trackball.advance(1f / 60f, false)
     assertEquals(dragged, trackball.orientation.angleRadians(), 1e-4f)
@@ -54,7 +57,7 @@ class VisualizerTrackballTest {
   @Test
   fun restingBeforeLiftingDoesNotFling() {
     val trackball = VisualizerTrackball()
-    trackball.drag(0.05f, 0f, 1f / 60f, false)
+    trackball.drag(0.05f, 0f, 1f / 60f)
     val velocity = trackball.velocityMagnitude()
     repeat(18) { trackball.advance(1f / 60f, false) }
     trackball.release()
@@ -66,7 +69,7 @@ class VisualizerTrackballTest {
     val normal = VisualizerTrackball()
     val reduced = VisualizerTrackball()
     for (t in listOf(normal, reduced)) {
-      t.drag(0.05f, 0.02f, 1f / 60f, true)
+      t.drag(0.05f, 0.02f, 1f / 60f)
       t.release()
     }
     normal.hover(1f, -1f)
@@ -82,22 +85,39 @@ class VisualizerTrackballTest {
   }
 
   @Test
-  fun hoverAddsSmallBoundedTiltAndResetRestoresIdentity() {
+  fun hoverTiltsTheViewAndLeavesNoTraceWhenItEnds() {
     val trackball = VisualizerTrackball()
-    trackball.hover(2f, 2f)
-    repeat(120) { trackball.advance(1f / 60f, false) }
-    assertTrue(trackball.orientation.angleRadians() > 0f)
-    assertTrue(trackball.orientation.angleRadians() < 0.5f)
-    trackball.reset()
+    val matrix = FloatArray(16)
+    fun settle(x: Float, y: Float) {
+      trackball.hover(x, y)
+      repeat(120) { trackball.advance(1f / 60f, false) }
+      trackball.writeRotationMatrix(matrix)
+    }
+    settle(1f, 0f)
+    assertTrue(abs(matrix[2]) > 0.05f)
+    settle(1f, 1f)
+    settle(0f, 1f)
+    settle(0f, 0f)
     assertEquals(VisualizerTrackball.Orientation(), trackball.orientation)
-    assertEquals(0f, trackball.velocityMagnitude(), 0f)
+    for (i in 0 until 16) assertEquals(if (i % 5 == 0) 1f else 0f, matrix[i], 1e-4f)
+  }
+
+  @Test
+  fun grabStopsACoastingBall() {
+    val trackball = VisualizerTrackball()
+    trackball.drag(0.05f, 0f, 1f / 60f)
+    trackball.release()
+    trackball.grab()
+    val caught = trackball.orientation
+    repeat(10) { trackball.advance(1f / 60f, false) }
+    assertEquals(caught, trackball.orientation)
   }
 
   @Test
   fun rejectsNonFiniteDrags() {
     val trackball = VisualizerTrackball()
-    trackball.drag(Float.NaN, 0f, 1f / 60f, false)
-    trackball.drag(Float.POSITIVE_INFINITY, 1f, 1f / 60f, false)
+    trackball.drag(Float.NaN, 0f, 1f / 60f)
+    trackball.drag(Float.POSITIVE_INFINITY, 1f, 1f / 60f)
     assertEquals(0f, trackball.orientation.angleRadians(), 0f)
     assertEquals(0f, trackball.velocityMagnitude(), 0f)
     trackball.hover(Float.NaN, Float.NaN)
@@ -119,7 +139,7 @@ class VisualizerTrackballMatrixTest {
   @Test
   fun dragWritesOrthonormalRotationMatrix() {
     val trackball = VisualizerTrackball()
-    trackball.drag(dxNormalized = 0.3f, dyNormalized = -0.2f, dtSeconds = 1f / 60f, reducedMotion = false)
+    trackball.drag(dxNormalized = 0.3f, dyNormalized = -0.2f, dtSeconds = 1f / 60f)
     val m = FloatArray(16)
     trackball.writeRotationMatrix(m)
     for (col in 0 until 3) {
