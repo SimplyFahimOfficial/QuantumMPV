@@ -16,7 +16,7 @@
   "title": "PR-02 implementation (work in progress)",
   "draft": true,
   "mergeable_state": "blocked",
-  "head": "8998cb0b",
+  "head": "3bfdbf23",
   "commits_shared_with_other_prs": 0,
   "unique_commits": 0,
   "file_subset_of": [
@@ -35,12 +35,12 @@
   ]
  },
  "265": {
-  "touched": 25,
-  "stale-base": 2,
+  "touched": 31,
+  "stale-base": 11,
   "closes": 0,
-  "closer": 5,
-  "farther": 3,
-  "no-upstream-counterpart": 14,
+  "closer": 6,
+  "farther": 4,
+  "no-upstream-counterpart": 9,
   "groups": {
    "WG-17-build-deps": 1,
    "WG-09-settings-prefs": 1,
@@ -48,12 +48,11 @@
    "WG-06-library-thumbnails": 3,
    "WG-07-network-servers": 1,
    "WG-02-player-core": 3,
-   "WG-03-player-controls-ui": 1
+   "WG-03-player-controls-ui": 1,
+   "WG-16-resources-i18n": 11
   },
   "touched_files": [
-   "NATIVE_ARTIFACT_AUDIT.md",
    "app/src/main/AndroidManifest.xml",
-   "app/src/main/assets/native-build-metadata.properties",
    "app/src/main/java/com/quantummpv/app/preferences/PlayerPreferences.kt",
    "app/src/main/java/com/quantummpv/app/presentation/components/PlayerSheet.kt",
    "app/src/main/java/com/quantummpv/app/ui/browser/filesystem/FileSystemBrowserScreen.kt",
@@ -66,16 +65,24 @@
    "app/src/main/java/com/quantummpv/app/ui/player/PlayerActivity.kt",
    "app/src/main/java/com/quantummpv/app/ui/player/PlayerOrientationPolicy.kt",
    "app/src/main/java/com/quantummpv/app/ui/player/controls/components/sheets/SubtitleTracksSheet.kt",
+   "app/src/main/res/values-ar/strings.xml",
+   "app/src/main/res/values-de/strings.xml",
+   "app/src/main/res/values-es/strings.xml",
+   "app/src/main/res/values-fr/strings.xml",
+   "app/src/main/res/values-hi/strings.xml",
+   "app/src/main/res/values-ja/strings.xml",
+   "app/src/main/res/values-pt-rBR/strings.xml",
+   "app/src/main/res/values-ru/strings.xml",
+   "app/src/main/res/values-uk/strings.xml",
+   "app/src/main/res/values-zh-rCN/strings.xml",
+   "app/src/main/res/values/strings.xml",
    "app/src/test/java/com/quantummpv/app/preferences/PreferenceDefaultsGenerationTest.kt",
    "app/src/test/java/com/quantummpv/app/ui/player/PlaybackResumePolicyTest.kt",
    "app/src/test/java/com/quantummpv/app/ui/player/PlayerLifecyclePolicyTest.kt",
    "app/src/test/java/com/quantummpv/app/ui/player/PlayerOrientationPolicyTest.kt",
    "app/src/test/java/com/quantummpv/app/ui/player/ScreenUnlockPlaybackControllerTest.kt",
    "app/src/test/java/com/quantummpv/app/ui/player/SurfaceSwitchTest.kt",
-   "app/src/test/java/com/quantummpv/app/ui/player/TvPlayerRemotePolicyTest.kt",
-   "native-artifacts.json",
-   "native-artifacts.properties",
-   "tools/test_native_artifacts.py"
+   "app/src/test/java/com/quantummpv/app/ui/player/TvPlayerRemotePolicyTest.kt"
   ],
   "db_files": [],
   "migrations": [],
@@ -158,8 +165,8 @@
     "master": "conflict",
     "pr": "conflict",
     "delta_master": 6467,
-    "delta_pr": 6396,
-    "kind": "stale-base"
+    "delta_pr": 6429,
+    "kind": "closer"
    },
    {
     "path": "app/src/main/java/com/quantummpv/app/ui/player/PlayerOrientationPolicy.kt",
@@ -178,16 +185,115 @@
     "delta_master": 717,
     "delta_pr": 711,
     "kind": "closer"
+   },
+   {
+    "path": "app/src/main/res/values-ar/strings.xml",
+    "group": "WG-16-resources-i18n",
+    "master": "done",
+    "pr": "done",
+    "delta_master": 3397,
+    "delta_pr": 3395,
+    "kind": "stale-base"
+   },
+   {
+    "path": "app/src/main/res/values-de/strings.xml",
+    "group": "WG-16-resources-i18n",
+    "master": "done",
+    "pr": "done",
+    "delta_master": 3327,
+    "delta_pr": 3325,
+    "kind": "stale-base"
+   },
+   {
+    "path": "app/src/main/res/values-es/strings.xml",
+    "group": "WG-16-resources-i18n",
+    "master": "done",
+    "pr": "done",
+    "delta_master": 3324,
+    "delta_pr": 3322,
+    "kind": "stale-base"
+   },
+   {
+    "path": "app/src/main/res/values-fr/strings.xml",
+    "group": "WG-16-resources-i18n",
+    "master": "done",
+    "pr": "done",
+    "delta_master": 3362,
+    "delta_pr": 3360,
+    "kind": "stale-base"
+   },
+   {
+    "path": "app/src/main/res/values-hi/strings.xml",
+    "group": "WG-16-resources-i18n",
+    "master": "done",
+    "pr": "done",
+    "delta_master": 3386,
+    "delta_pr": 3384,
+    "kind": "stale-base"
+   },
+   {
+    "path": "app/src/main/res/values-ja/strings.xml",
+    "group": "WG-16-resources-i18n",
+    "master": "done",
+    "pr": "done",
+    "delta_master": 3299,
+    "delta_pr": 3297,
+    "kind": "stale-base"
+   },
+   {
+    "path": "app/src/main/res/values-pt-rBR/strings.xml",
+    "group": "WG-16-resources-i18n",
+    "master": "done",
+    "pr": "done",
+    "delta_master": 3323,
+    "delta_pr": 3321,
+    "kind": "stale-base"
+   },
+   {
+    "path": "app/src/main/res/values-ru/strings.xml",
+    "group": "WG-16-resources-i18n",
+    "master": "done",
+    "pr": "done",
+    "delta_master": 3360,
+    "delta_pr": 3358,
+    "kind": "stale-base"
+   },
+   {
+    "path": "app/src/main/res/values-uk/strings.xml",
+    "group": "WG-16-resources-i18n",
+    "master": "clean",
+    "pr": "clean",
+    "delta_master": 248,
+    "delta_pr": 249,
+    "kind": "farther"
+   },
+   {
+    "path": "app/src/main/res/values-zh-rCN/strings.xml",
+    "group": "WG-16-resources-i18n",
+    "master": "done",
+    "pr": "done",
+    "delta_master": 3304,
+    "delta_pr": 3302,
+    "kind": "stale-base"
+   },
+   {
+    "path": "app/src/main/res/values/strings.xml",
+    "group": "WG-16-resources-i18n",
+    "master": "done",
+    "pr": "done",
+    "delta_master": 3835,
+    "delta_pr": 3809,
+    "kind": "stale-base"
    }
   ],
-  "commits": 7,
-  "room_version": 27,
+  "commits": 8,
+  "room_version": 28,
   "title": "PR-03 implementation (work in progress)",
   "draft": true,
-  "mergeable_state": "dirty",
-  "head": "dd923764",
-  "commits_shared_with_other_prs": 5,
-  "unique_commits": 2,
+  "mergeable_state": "clean",
+  "head": "aca9d64c",
+  "commits_shared_with_other_prs": 4,
+  "unique_commits": 4,
   "file_subset_of": []
  },
  "266": {

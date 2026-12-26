@@ -554,7 +554,7 @@ app/src/main/cpp/third_party/quickjs/quickjs.h,WG-01-native-mpvlib,added-in-both
 app/src/main/cpp/ytdl_wrapper.c,WG-01-native-mpvlib,identical,done,done,0,0,v2.5.0,,,,
 app/src/main/java/com/quantummpv/app/App.kt,WG-15-ai-misc,changed-in-both,conflict,architectural,25,407,"v2.3.0,v2.5.0,v2.6.0,v2.7.0,v2.7.2,v3.0.0,v3.0.1,v3.0.2,v3.1.1,v3.2.0,v3.3.0,v3.4.0",,,,
 app/src/main/java/com/quantummpv/app/ClassicMainActivity.kt,excluded,upstream-only,excluded,excluded,0,0,v3.0.0,,,,excluded:launcher-identity;
-app/src/main/java/com/quantummpv/app/MainActivity.kt,WG-15-ai-misc,changed-in-both,conflict,architectural,21,867,"v2.3.0,v2.5.0,v2.6.0,v2.7.0,v3.0.0,v3.0.1,v3.0.2,v3.1.1,v3.2.0,v3.3.0,v3.4.0",,,,
+app/src/main/java/com/quantummpv/app/MainActivity.kt,WG-15-ai-misc,changed-in-both,conflict,architectural,21,870,"v2.3.0,v2.5.0,v2.6.0,v2.7.0,v3.0.0,v3.0.1,v3.0.2,v3.1.1,v3.2.0,v3.3.0,v3.4.0",,,,
 app/src/main/java/com/quantummpv/app/PurpleMainActivity.kt,excluded,upstream-only,excluded,excluded,0,0,"v3.0.0,v3.2.0",,,,excluded:launcher-identity;
 app/src/main/java/com/quantummpv/app/data/artwork/AppleMusicArtworkRepository.kt,WG-04-music-lyrics,upstream-only,new-file,new-file-needs-other-group,0,380,"v3.0.2,v3.1.1,v3.2.0",WG-15-ai-misc,,,cross-group-dep;
 app/src/main/java/com/quantummpv/app/data/artwork/HighQualityArtworkRepository.kt,WG-04-music-lyrics,upstream-only,new-file,new-file-needs-other-group,0,313,v3.2.0,WG-15-ai-misc,,,cross-group-dep;
@@ -729,7 +729,7 @@ app/src/main/java/com/quantummpv/app/domain/recentlyplayed/repository/RecentlyPl
 app/src/main/java/com/quantummpv/app/domain/seerr/SeerrModels.kt,WG-15-ai-misc,added-in-both-differently,conflict,adapt-large,0,175,"v2.3.0,v2.6.0,v3.0.0,v3.1.1,v3.2.0",,,,
 app/src/main/java/com/quantummpv/app/domain/syncplay/SyncplayClient.kt,WG-07-network-servers,changed-in-both,conflict,adapt-large,8,22,"v3.0.0,v3.2.0,v3.3.0",,,,
 app/src/main/java/com/quantummpv/app/domain/syncplay/SyncplayCredentialsStore.kt,WG-07-network-servers,identical,done,done,0,0,,,,,
-app/src/main/java/com/quantummpv/app/domain/syncplay/SyncplayEndpoint.kt,WG-07-network-servers,added-in-both-differently,conflict,adapt-small,0,1,"v3.0.0,v3.2.0",,,,
+app/src/main/java/com/quantummpv/app/domain/syncplay/SyncplayEndpoint.kt,WG-07-network-servers,added-in-both-differently,conflict,adapt-small,0,15,"v3.0.0,v3.2.0",,,,
 app/src/main/java/com/quantummpv/app/domain/syncplay/SyncplayManager.kt,WG-07-network-servers,changed-in-both,conflict,adapt-large,4,30,"v3.0.0,v3.2.0",,,,
 app/src/main/java/com/quantummpv/app/domain/syncplay/SyncplayMessages.kt,WG-07-network-servers,identical,done,done,0,0,,,,,
 app/src/main/java/com/quantummpv/app/domain/thumbnail/EmbeddedArtworkCandidates.kt,WG-06-library-thumbnails,changed-in-both,conflict,adapt-large,5,200,"v2.3.0,v2.6.0,v3.0.0,v3.1.1,v3.2.0",,,,
@@ -1450,12 +1450,12 @@ app/src/main/java/com/quantummpv/app/ui/securefolder/DeviceCredentialPrompt.kt,W
 app/src/main/java/com/quantummpv/app/ui/securefolder/SecureConfirmDialog.kt,WG-14-security-updates,changed-in-both,clean,clean-patch,0,13,"v3.0.1,v3.2.0",,,,
 app/src/main/java/com/quantummpv/app/ui/securefolder/SecureFolderAccountDialogs.kt,WG-14-security-updates,changed-in-both,conflict,adapt-large,7,344,"v3.0.0,v3.1.1,v3.2.0",,,,
 app/src/main/java/com/quantummpv/app/ui/securefolder/SecureFolderAddFilesScreen.kt,WG-14-security-updates,changed-in-both,conflict,adapt-large,6,93,"v2.5.0,v2.7.0,v3.0.0,v3.1.1,v3.2.0,v3.3.0",,,,
-app/src/main/java/com/quantummpv/app/ui/securefolder/SecureFolderGateScreen.kt,WG-14-security-updates,changed-in-both,conflict,architectural,19,717,"v3.0.0,v3.0.2,v3.1.1,v3.2.0,v3.3.0,v3.4.0",,,,
+app/src/main/java/com/quantummpv/app/ui/securefolder/SecureFolderGateScreen.kt,WG-14-security-updates,changed-in-both,conflict,architectural,19,689,"v3.0.0,v3.0.2,v3.1.1,v3.2.0,v3.3.0,v3.4.0",,,,
 app/src/main/java/com/quantummpv/app/ui/securefolder/SecureFolderProgressDialog.kt,WG-14-security-updates,upstream-changed-only,clean,clean-patch,0,66,"v3.0.0,v3.2.0",,,,
 app/src/main/java/com/quantummpv/app/ui/securefolder/SecureFolderResetProof.kt,WG-14-security-updates,quantummpv-only,qmpv-only,qmpv-only,0,0,,,,,
 app/src/main/java/com/quantummpv/app/ui/securefolder/SecureFolderScreen.kt,WG-14-security-updates,changed-in-both,conflict,architectural,10,369,"v2.5.0,v2.6.0,v2.7.0,v3.0.0,v3.0.1,v3.1.1,v3.2.0,v3.3.0",,,,
 app/src/main/java/com/quantummpv/app/ui/securefolder/SecureFolderSettingsScreen.kt,WG-14-security-updates,upstream-only,needs-prereq,architectural,0,331,"v3.0.0,v3.0.2,v3.1.1,v3.2.0",WG-09-settings-prefs;WG-12-tv-remote,,,cross-group-dep;unresolved:com.quantummpv.app.ui.utils.popSafely;
-app/src/main/java/com/quantummpv/app/ui/securefolder/SecureFolderViewModel.kt,WG-14-security-updates,changed-in-both,conflict,adapt-large,4,241,"v3.0.0,v3.1.1,v3.2.0",,,,
+app/src/main/java/com/quantummpv/app/ui/securefolder/SecureFolderViewModel.kt,WG-14-security-updates,changed-in-both,conflict,adapt-large,4,239,"v3.0.0,v3.1.1,v3.2.0",,,,
 app/src/main/java/com/quantummpv/app/ui/theme/AppTheme.kt,WG-10-theme-ui-kit,changed-in-both,conflict,architectural,10,464,"v2.5.0,v2.6.0,v3.0.0,v3.1.1,v3.2.0",,,,
 app/src/main/java/com/quantummpv/app/ui/theme/AppWallpaper.kt,WG-10-theme-ui-kit,added-in-both-differently,conflict,adapt-large,0,393,"v2.6.0,v2.7.0,v3.0.0,v3.0.1,v3.0.2,v3.1.1,v3.2.0,v3.3.0",,,,
 app/src/main/java/com/quantummpv/app/ui/theme/Color.kt,WG-10-theme-ui-kit,upstream-changed-only,clean,clean-patch,0,235,v3.1.1,,,,
@@ -1486,8 +1486,8 @@ app/src/main/java/com/quantummpv/app/ui/tv/TvPickerActivity.kt,WG-12-tv-remote,u
 app/src/main/java/com/quantummpv/app/ui/tv/TvRefresh.kt,WG-12-tv-remote,upstream-only,new-file,new-file-copy,0,121,v3.0.2,,,,
 app/src/main/java/com/quantummpv/app/ui/tv/TvReorder.kt,WG-12-tv-remote,upstream-only,new-file,new-file-copy,0,72,v3.0.2,,,,
 app/src/main/java/com/quantummpv/app/ui/tv/TvStorageRoots.kt,WG-12-tv-remote,upstream-only,new-file,new-file-copy,0,107,"v3.1.1,v3.2.0",,,,
-app/src/main/java/com/quantummpv/app/ui/update/UpdateSheet.kt,WG-14-security-updates,changed-in-both,conflict,adapt-large,7,301,"v2.3.0,v2.5.0,v3.0.1,v3.0.2,v3.1.1,v3.2.0,v3.3.0",,,,
-app/src/main/java/com/quantummpv/app/ui/update/UpdateViewModel.kt,WG-14-security-updates,changed-in-both,conflict,architectural,11,474,"v2.3.0,v3.0.0,v3.0.1,v3.0.2,v3.1.1,v3.2.0,v3.3.0",,,,
+app/src/main/java/com/quantummpv/app/ui/update/UpdateSheet.kt,WG-14-security-updates,changed-in-both,conflict,adapt-large,8,308,"v2.3.0,v2.5.0,v3.0.1,v3.0.2,v3.1.1,v3.2.0,v3.3.0",,,,
+app/src/main/java/com/quantummpv/app/ui/update/UpdateViewModel.kt,WG-14-security-updates,changed-in-both,conflict,architectural,11,475,"v2.3.0,v3.0.0,v3.0.1,v3.0.2,v3.1.1,v3.2.0,v3.3.0",,,,
 app/src/main/java/com/quantummpv/app/ui/utils/ActivityResultGuard.kt,WG-10-theme-ui-kit,quantummpv-only,qmpv-only,qmpv-only,0,0,,,,,
 app/src/main/java/com/quantummpv/app/ui/utils/AppHaptics.kt,WG-10-theme-ui-kit,added-in-both-differently,conflict,adapt-small,0,45,"v2.6.0,v3.0.0,v3.0.2,v3.2.0,v3.3.0",,,,
 app/src/main/java/com/quantummpv/app/ui/utils/BackToExit.kt,WG-10-theme-ui-kit,quantummpv-only,qmpv-only,qmpv-only,0,0,,,,,
@@ -1862,6 +1862,7 @@ app/src/test/java/com/quantummpv/app/domain/update/PreviewAssetUrlsTest.kt,WG-14
 app/src/test/java/com/quantummpv/app/domain/update/UpdateInstallActivityTest.kt,WG-14-security-updates,quantummpv-only,qmpv-only,qmpv-only,0,0,,,,,
 app/src/test/java/com/quantummpv/app/domain/update/UpdateIntegrityTest.kt,WG-14-security-updates,quantummpv-only,qmpv-only,qmpv-only,0,0,,,,,
 app/src/test/java/com/quantummpv/app/domain/update/UpdateManagerCachedApkTest.kt,WG-14-security-updates,quantummpv-only,qmpv-only,qmpv-only,0,0,,,,,
+app/src/test/java/com/quantummpv/app/domain/update/UpdateNotificationsTest.kt,WG-14-security-updates,quantummpv-only,qmpv-only,qmpv-only,0,0,,,,,
 app/src/test/java/com/quantummpv/app/preferences/AudioPreferencesTest.kt,WG-09-settings-prefs,quantummpv-only,qmpv-only,qmpv-only,0,0,,,,,
 app/src/test/java/com/quantummpv/app/preferences/CustomFilterPresetTest.kt,WG-09-settings-prefs,quantummpv-only,qmpv-only,qmpv-only,0,0,,,,,
 app/src/test/java/com/quantummpv/app/preferences/LiquidGlassPreferencesTest.kt,WG-09-settings-prefs,quantummpv-only,qmpv-only,qmpv-only,0,0,,,,,

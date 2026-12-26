@@ -1,6 +1,6 @@
 # WG-14 assessment: Secure Folder, update flow and crash reporting
 
-Compares master, draft #264 (PR-02, head `8998cb0b`) and mpvRx v3.4.0. Generated; verdict text comes from `wg14` in the config and states its basis. `read` means a source read or function-level comparison; `identifier probe` means a regex over both trees; `file list` means only file names were compared.
+Compares master, draft #264 (PR-02, head `3bfdbf23`) and mpvRx v3.4.0. Generated; verdict text comes from `wg14` in the config and states its basis. `read` means a source read or function-level comparison; `identifier probe` means a regex over both trees; `file list` means only file names were compared.
 
 ## Features
 
@@ -34,13 +34,13 @@ Compares master, draft #264 (PR-02, head `8998cb0b`) and mpvRx v3.4.0. Generated
 | `ui/securefolder/SecureConfirmDialog.kt` | clean-patch | 0 | 13 | v3.0.1 | - | port-clean | clean 3-way merge; declaration delta shows no new declarations |
 | `ui/securefolder/SecureFolderAccountDialogs.kt` | adapt-large | 7 | 344 | v3.0.0 | - | keep-264-review | source read: declaration deltas and call sites |
 | `ui/securefolder/SecureFolderAddFilesScreen.kt` | adapt-large | 6 | 93 | v2.5.0 | - | adapt | source read: declaration delta (2 upstream-only names) |
-| `ui/securefolder/SecureFolderGateScreen.kt` | architectural | 19 | 717 | v3.0.0 | - | keep-264-review | source read: declaration deltas and call sites |
+| `ui/securefolder/SecureFolderGateScreen.kt` | architectural | 19 | 689 | v3.0.0 | - | keep-264-review | source read: declaration deltas and call sites |
 | `ui/securefolder/SecureFolderProgressDialog.kt` | clean-patch | 0 | 66 | v3.0.0 | - | port-clean | clean 3-way merge; declaration delta shows no new declarations |
 | `ui/securefolder/SecureFolderScreen.kt` | architectural | 10 | 369 | v2.5.0 | - | keep-264-review | source read: declaration deltas and call sites |
 | `ui/securefolder/SecureFolderSettingsScreen.kt` | architectural | 0 | 331 | v3.0.0 | - | port | source read: identifier probe plus call-site read |
-| `ui/securefolder/SecureFolderViewModel.kt` | adapt-large | 4 | 241 | v3.0.0 | - | keep-264-review | source read: reset and destroy bodies |
-| `ui/update/UpdateSheet.kt` | adapt-large | 7 | 301 | v2.3.0 | - | adapt-after-264 | source read: declaration delta |
-| `ui/update/UpdateViewModel.kt` | architectural | 11 | 474 | v2.3.0 | - | adapt-after-264 | source read: declaration delta (36 upstream-only, 13 added by #264) |
+| `ui/securefolder/SecureFolderViewModel.kt` | adapt-large | 4 | 239 | v3.0.0 | - | keep-264-review | source read: reset and destroy bodies |
+| `ui/update/UpdateSheet.kt` | adapt-large | 8 | 308 | v2.3.0 | - | adapt-after-264 | source read: declaration delta |
+| `ui/update/UpdateViewModel.kt` | architectural | 11 | 475 | v2.3.0 | - | adapt-after-264 | source read: declaration delta (36 upstream-only, 13 added by #264) |
 
 ## Verdict notes
 
