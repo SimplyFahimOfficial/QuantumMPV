@@ -61,6 +61,7 @@ import java.util.TimeZone
 fun UpdateSheet(
   release: Release,
   isDownloading: Boolean,
+  error: String? = null,
   progress: Float,
   isInstallReady: Boolean,
   currentVersion: String,
@@ -128,6 +129,12 @@ fun UpdateSheet(
 
       if (isDownloading) {
         DownloadProgressSection(progress = progress)
+      } else if (error != null) {
+        Text(
+          text = "${stringResource(R.string.update_download_failed_title)}: $error",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.error,
+        )
       }
 
       Row(
@@ -144,10 +151,11 @@ fun UpdateSheet(
           }
         }
         Spacer(modifier = Modifier.weight(1f))
+        // Also shown while downloading: an offline download waits for a connection, and this is the way out.
+        TextButton(onClick = onDismiss) {
+          Text(stringResource(R.string.generic_cancel))
+        }
         if (!isDownloading) {
-          TextButton(onClick = onDismiss) {
-            Text(stringResource(R.string.generic_cancel))
-          }
           Button(onClick = onAction) {
             Text(
               if (isInstallReady) {

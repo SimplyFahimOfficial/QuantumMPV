@@ -6,7 +6,6 @@
  "ledger_path": "docs/upstream-sync/scopes/CHECKPOINTS.csv",
  "ledger_rows": 163,
  "pr_checkpoint_commits": {
-  "#264": 2,
   "#265": 6,
   "#266": 8,
   "#267": 7,
@@ -76,37 +75,57 @@
    ]
   },
   "S04": {
-   "commits": [],
-   "groups": [],
+   "commits": [
+    "3bfdbf237"
+   ],
+   "groups": [
+    "WG-07-network-servers",
+    "WG-14-security-updates",
+    "WG-15-ai-misc",
+    "WG-16-resources-i18n"
+   ],
    "where": [
-    "#264 body"
+    "#264 body",
+    "master"
    ]
   },
   "S05": {
    "commits": [
-    "3ff18e831",
-    "4c406f5cb"
+    "3bfdbf237",
+    "850e13bbb",
+    "8998cb0b6",
+    "d7321d83a",
+    "ee3d5e005"
    ],
    "groups": [
+    "WG-07-network-servers",
     "WG-14-security-updates",
+    "WG-15-ai-misc",
+    "WG-16-resources-i18n",
     "WG-17-build-deps"
    ],
    "where": [
-    "#264",
-    "#264 body"
+    "#264 body",
+    "master"
    ]
   },
   "S06": {
    "commits": [
-    "4c406f5cb",
-    "8d21633db"
+    "2ac5c54f3",
+    "3bfdbf237",
+    "850e13bbb",
+    "8998cb0b6",
+    "ee3d5e005"
    ],
    "groups": [
+    "WG-07-network-servers",
     "WG-14-security-updates",
+    "WG-15-ai-misc",
+    "WG-16-resources-i18n",
     "WG-17-build-deps"
    ],
    "where": [
-    "#264"
+    "master"
    ]
   },
   "S07": {
@@ -123,7 +142,7 @@
   },
   "S09": {
    "commits": [
-    "dd9237640"
+    "b418a273c"
    ],
    "groups": [
     "WG-02-player-core",

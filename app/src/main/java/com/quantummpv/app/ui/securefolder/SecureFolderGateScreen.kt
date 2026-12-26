@@ -116,19 +116,20 @@ import javax.crypto.SecretKey
 
 private const val SECURE_FOLDER_BIOMETRIC_KEYSTORE = "AndroidKeyStore"
 private const val SECURE_FOLDER_BIOMETRIC_KEY_ALIAS = "mpvrx.secure-folder-biometric.v1"
+private const val SECURE_FOLDER_RECOVERY_KEY_ALIAS = "quantummpv.secure-folder-recovery.v1"
 private const val SECURE_FOLDER_BIOMETRIC_TRANSFORMATION = "AES/GCM/NoPadding"
 private val SECURE_FOLDER_BIOMETRIC_CHALLENGE = byteArrayOf(0x6d, 0x70, 0x76, 0x72, 0x78)
 
 @Synchronized
-private fun getOrCreateSecretKey(): SecretKey {
+private fun getOrCreateSecretKey(alias: String = SECURE_FOLDER_BIOMETRIC_KEY_ALIAS): SecretKey {
   val keyStore = KeyStore.getInstance(SECURE_FOLDER_BIOMETRIC_KEYSTORE).apply { load(null) }
-  (keyStore.getKey(SECURE_FOLDER_BIOMETRIC_KEY_ALIAS, null) as? SecretKey)?.let { return it }
+  (keyStore.getKey(alias, null) as? SecretKey)?.let { return it }
 
   val keyGenerator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, SECURE_FOLDER_BIOMETRIC_KEYSTORE)
   val keySpecBuilder =
     KeyGenParameterSpec
       .Builder(
-        SECURE_FOLDER_BIOMETRIC_KEY_ALIAS,
+        alias,
         KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
       ).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
       .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
@@ -173,7 +174,7 @@ private fun getOrCreateScreenLockKey(): SecretKey {
 }
 
 /** Makes sure a usable screen-lock key exists before the user authenticates; one invalidated by a lock change is replaced. */
-private fun prepareScreenLockKey(): Boolean =
+internal fun prepareScreenLockKey(): Boolean =
   runCatching {
     try {
       Cipher.getInstance(SECURE_FOLDER_BIOMETRIC_TRANSFORMATION).init(Cipher.ENCRYPT_MODE, getOrCreateScreenLockKey())
@@ -186,7 +187,7 @@ private fun prepareScreenLockKey(): Boolean =
   }.isSuccess
 
 /** True only when the keystore accepts the screen-lock key, that is, the user confirmed the lock moments ago. */
-private fun screenLockProven(): Boolean =
+internal fun screenLockProven(): Boolean =
   runCatching {
     Cipher.getInstance(SECURE_FOLDER_BIOMETRIC_TRANSFORMATION).apply {
       init(Cipher.ENCRYPT_MODE, getOrCreateScreenLockKey())
@@ -198,6 +199,18 @@ private fun buildBiometricCipherOrNull(): Cipher? =
   runCatching {
     Cipher.getInstance(SECURE_FOLDER_BIOMETRIC_TRANSFORMATION).apply {
       init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
+    }
+  }.getOrNull()
+
+/**
+ * A cipher for the recovery prompt (Android 11+), from its own key made anew each time: an older or invalidated key
+ * may only accept a biometric, and recovery must also accept the screen lock.
+ */
+private fun buildRecoveryCipherOrNull(): Cipher? =
+  runCatching {
+    KeyStore.getInstance(SECURE_FOLDER_BIOMETRIC_KEYSTORE).apply { load(null) }.deleteEntry(SECURE_FOLDER_RECOVERY_KEY_ALIAS)
+    Cipher.getInstance(SECURE_FOLDER_BIOMETRIC_TRANSFORMATION).apply {
+      init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey(SECURE_FOLDER_RECOVERY_KEY_ALIAS))
     }
   }.getOrNull()
 
@@ -353,38 +366,6 @@ data object SecureFolderGateScreen : Screen {
       }
     }
 
-    fun getOrCreateRecoverySecretKey(): SecretKey {
-      val keyStore = KeyStore.getInstance(SECURE_FOLDER_BIOMETRIC_KEYSTORE).apply { load(null) }
-      val existingKey = keyStore.getKey(SECURE_FOLDER_BIOMETRIC_KEY_ALIAS, null) as? SecretKey
-      if (existingKey != null) return existingKey
-
-      val keyGenerator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, SECURE_FOLDER_BIOMETRIC_KEYSTORE)
-      val keySpec =
-        KeyGenParameterSpec.Builder(
-          SECURE_FOLDER_BIOMETRIC_KEY_ALIAS,
-          KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
-        )
-          .setBlockModes(KeyProperties.BLOCK_MODE_CBC)
-          .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_PKCS7)
-          .setUserAuthenticationRequired(true)
-          .setInvalidatedByBiometricEnrollment(true)
-          .build()
-      keyGenerator.init(keySpec)
-      return keyGenerator.generateKey()
-    }
-
-    fun getRecoveryCipher(): Cipher =
-      Cipher.getInstance(
-        "${KeyProperties.KEY_ALGORITHM_AES}/${KeyProperties.BLOCK_MODE_CBC}/${KeyProperties.ENCRYPTION_PADDING_PKCS7}",
-      )
-
-    fun initRecoveryCipher(): Cipher? =
-      runCatching {
-        val cipher = getRecoveryCipher()
-        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateRecoverySecretKey())
-        cipher
-      }.getOrNull()
-
     fun showScreenLockRecoveryPrompt() {
       if (canConfirmScreenLockCompat) {
         confirmScreenLockCompat(
@@ -395,7 +376,11 @@ data object SecureFolderGateScreen : Screen {
         return
       }
       val fragmentActivity = context as? FragmentActivity ?: return
-      val cipher = initRecoveryCipher() ?: return
+      val cipher = buildRecoveryCipherOrNull()
+      if (cipher == null) {
+        Toast.makeText(context, R.string.secure_folder_screen_lock_failed, Toast.LENGTH_SHORT).show()
+        return
+      }
       keyboardController?.hide()
       val callback =
         object : BiometricPrompt.AuthenticationCallback() {
@@ -403,9 +388,11 @@ data object SecureFolderGateScreen : Screen {
             super.onAuthenticationSucceeded(result)
             val authenticatedCipher = result.cryptoObject?.cipher ?: return
             runCatching {
-              authenticatedCipher.doFinal("secure-folder-recovery".toByteArray())
+              authenticatedCipher.doFinal(SECURE_FOLDER_BIOMETRIC_CHALLENGE)
             }.onSuccess {
               if (gateIsCurrent()) viewModel.recoveredWithScreenLock()
+            }.onFailure {
+              Toast.makeText(context, R.string.secure_folder_screen_lock_failed, Toast.LENGTH_SHORT).show()
             }
           }
 
@@ -483,6 +470,7 @@ data object SecureFolderGateScreen : Screen {
                 SecureFolderViewModel.GateStep.ENTER_PIN ->
                   EnterPinContent(
                     error = gateError,
+                    pinLength = viewModel.requiredPinLength(),
                     onSubmit = { pin ->
                       val ok = viewModel.verifyPin(pin)
                       if (ok) backstack.replaceTop(SecureFolderScreen)
@@ -512,7 +500,17 @@ data object SecureFolderGateScreen : Screen {
                         .get()
                         .takeIf { viewModel.preferences.isSecurityQuestionSet() },
                     error = gateError,
-                    onSubmit = { answer -> viewModel.verifySecurityAnswerForRecovery(answer) },
+                    onSubmit = { answer ->
+                      val ok = viewModel.verifySecurityAnswerForRecovery(answer)
+                      if (ok) {
+                        if (keyguardManager?.isDeviceSecure == true) {
+                          showScreenLockRecoveryPrompt()
+                        } else {
+                          viewModel.recoverWithoutScreenLock()
+                        }
+                      }
+                      ok
+                    },
                     onUseScreenLock = ::showScreenLockRecoveryPrompt.takeIf { canUseScreenLock },
                     onCancel = { viewModel.cancelForgotPinFlow() },
                   )
@@ -540,6 +538,7 @@ data object SecureFolderGateScreen : Screen {
 @Composable
 private fun EnterPinContent(
   error: String?,
+  pinLength: Int,
   onSubmit: (String) -> Boolean,
   onForgotPin: () -> Unit,
   isBiometricAvailable: Boolean,
@@ -583,9 +582,9 @@ private fun EnterPinContent(
     return ok
   }
 
-  // PIN is fixed at 4 digits now, so there's no ambiguity — verify the instant it's complete.
-  LaunchedEffect(pin) {
-    if (pin.length == 4) {
+  // Verify the instant the stored PIN length is complete (4 for legacy accounts, 6 for new PINs).
+  LaunchedEffect(pin, pinLength) {
+    if (pin.length == pinLength) {
       submit()
     }
   }
@@ -648,11 +647,11 @@ private fun EnterPinContent(
           .height(32.dp)
           .offset { IntOffset(shakeOffset.value.toInt(), 0) },
     ) {
-      PinDots(filledCount = pin.length)
+      PinDots(filledCount = pin.length, count = pinLength)
 
       BasicTextField(
         value = pin,
-        onValueChange = { pin = it.filter(Char::isDigit).take(4) },
+        onValueChange = { pin = it.filter(Char::isDigit).take(pinLength) },
         modifier =
           Modifier
             .matchParentSize()
@@ -714,10 +713,11 @@ private fun EnterPinContent(
   }
 }
 
-/** Row of 4 dot placeholders — filled solid as each digit of the (fixed 4-digit) PIN is typed. */
+/** Row of dot placeholders — filled solid as each digit of the PIN is typed. */
 @Composable
 private fun PinDots(
   filledCount: Int,
+  count: Int,
   modifier: Modifier = Modifier,
 ) {
   Row(
@@ -725,7 +725,7 @@ private fun PinDots(
     horizontalArrangement = Arrangement.spacedBy(20.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    repeat(4) { index ->
+    repeat(count) { index ->
       val filled = index < filledCount
       Box(
         modifier =
@@ -816,7 +816,7 @@ private fun SetupContent(
     PinField(
       value = pin,
       onValueChange = {
-        pin = it.filter(Char::isDigit).take(4)
+        pin = it.filter(Char::isDigit).take(6)
         validationErrorRes = null
       },
       showPin = showPin,
@@ -827,7 +827,7 @@ private fun SetupContent(
     PinField(
       value = confirmPin,
       onValueChange = {
-        confirmPin = it.filter(Char::isDigit).take(4)
+        confirmPin = it.filter(Char::isDigit).take(6)
         validationErrorRes = null
       },
       showPin = showPin,
@@ -879,7 +879,7 @@ private fun SetupContent(
     Button(
       onClick = {
         when {
-          pin.length < 4 -> validationErrorRes = R.string.secure_folder_error_pin_min_digits
+          pin.length != 6 -> validationErrorRes = R.string.secure_folder_error_pin_min_digits
           pin != confirmPin -> validationErrorRes = R.string.secure_folder_error_pins_dont_match
           else -> onSubmit(pin, question, answer)
         }
@@ -962,7 +962,7 @@ private fun ChoosePinContent(
     PinField(
       value = pin,
       onValueChange = {
-        pin = it.filter(Char::isDigit).take(4)
+        pin = it.filter(Char::isDigit).take(6)
         mismatchErrorRes = null
       },
       showPin = showPin,
@@ -973,7 +973,7 @@ private fun ChoosePinContent(
     PinField(
       value = confirmPin,
       onValueChange = {
-        confirmPin = it.filter(Char::isDigit).take(4)
+        confirmPin = it.filter(Char::isDigit).take(6)
         mismatchErrorRes = null
       },
       showPin = showPin,
@@ -997,7 +997,7 @@ private fun ChoosePinContent(
     Button(
       onClick = {
         when {
-          pin.length < 4 -> mismatchErrorRes = R.string.secure_folder_error_pin_min_digits
+          pin.length != 6 -> mismatchErrorRes = R.string.secure_folder_error_pin_min_digits
           pin != confirmPin -> mismatchErrorRes = R.string.secure_folder_error_pins_dont_match
           else -> onSubmit(pin)
         }

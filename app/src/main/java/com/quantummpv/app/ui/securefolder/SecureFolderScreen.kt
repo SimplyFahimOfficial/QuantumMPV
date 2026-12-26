@@ -9,8 +9,17 @@
 
 package com.quantummpv.app.ui.securefolder
 
+import android.app.Activity
+import android.app.KeyguardManager
+import android.content.Context
+import android.content.ContextWrapper
+import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,6 +60,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.quantummpv.app.R
 import com.quantummpv.app.database.repository.VideoMetadataCacheRepository
@@ -60,6 +71,7 @@ import com.quantummpv.app.preferences.BrowserPreferences
 import com.quantummpv.app.preferences.MediaLayoutMode
 import com.quantummpv.app.preferences.preference.collectAsState
 import com.quantummpv.app.presentation.Screen
+import com.quantummpv.app.presentation.components.ConfirmDialog
 import com.quantummpv.app.ui.browser.cards.VideoCard
 import com.quantummpv.app.ui.browser.cards.VideoCardUiConfig
 import com.quantummpv.app.ui.browser.components.BrowserTopBar
@@ -235,13 +247,103 @@ data object SecureFolderScreen : Screen {
     var changePinOpen by remember { mutableStateOf(false) }
     var changeSecurityQuestionOpen by remember { mutableStateOf(false) }
     var hideEntryPointConfirmOpen by remember { mutableStateOf(false) }
+    var biometricPinPromptOpen by remember { mutableStateOf(false) }
+    var entryPointPinPromptOpen by remember { mutableStateOf(false) }
+    var resetConfirmOpen by remember { mutableStateOf(false) }
+    var legacyPin by remember { mutableStateOf(viewModel.usesLegacyPinLength()) }
     var sortDialogOpen by rememberSaveable { mutableStateOf(false) }
     var isScrollbarDragging by remember { mutableStateOf(false) }
+    val resetComplete by viewModel.resetComplete.collectAsState()
+
+    val resetTitle = stringResource(R.string.secure_folder_reset_device_credential_title)
+    val resetSubtitle = stringResource(R.string.secure_folder_reset_device_credential_subtitle)
+    val legacyPinNotice = stringResource(R.string.secure_folder_legacy_pin_notice)
+    val resetScreenLockLauncher =
+      rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK && SecureFolderResetProof.completeLegacy()) {
+          viewModel.resetSecureFolder()
+        } else {
+          Toast.makeText(context, R.string.secure_folder_screen_lock_failed, Toast.LENGTH_SHORT).show()
+        }
+      }
+
+    val requestDeviceCredentialReset: () -> Unit = {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        val canConfirm =
+          BiometricManager.from(context)
+            .canAuthenticate(BiometricManager.Authenticators.DEVICE_CREDENTIAL) == BiometricManager.BIOMETRIC_SUCCESS
+        val activity = context.findActivity() as? FragmentActivity
+        // The cipher is the proof: the reset runs only if the keystore accepts it after the user confirmed the lock.
+        val cipher = if (canConfirm && activity != null) SecureFolderResetProof.newCipher() else null
+        if (cipher == null || activity == null) {
+          Toast.makeText(context, R.string.secure_folder_reset_requires_screen_lock, Toast.LENGTH_SHORT).show()
+        } else {
+          val callback =
+            object : BiometricPrompt.AuthenticationCallback() {
+              override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                super.onAuthenticationSucceeded(result)
+                if (SecureFolderResetProof.complete(result.cryptoObject?.cipher)) {
+                  viewModel.resetSecureFolder()
+                } else {
+                  Toast.makeText(context, R.string.secure_folder_screen_lock_failed, Toast.LENGTH_SHORT).show()
+                }
+              }
+
+              override fun onAuthenticationError(
+                errorCode: Int,
+                errString: CharSequence,
+              ) {
+                super.onAuthenticationError(errorCode, errString)
+                SecureFolderResetProof.cancel(cipher)
+              }
+            }
+          val prompt = BiometricPrompt(activity, ContextCompat.getMainExecutor(context), callback)
+          prompt.authenticate(
+            BiometricPrompt.PromptInfo.Builder()
+              .setTitle(resetTitle)
+              .setSubtitle(resetSubtitle)
+              .setAllowedAuthenticators(BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+              .build(),
+            BiometricPrompt.CryptoObject(cipher),
+          )
+        }
+      } else {
+        @Suppress("DEPRECATION")
+        val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        @Suppress("DEPRECATION")
+        val intent =
+          if (keyguard?.isDeviceSecure == true && SecureFolderResetProof.prepareLegacy()) {
+            keyguard.createConfirmDeviceCredentialIntent(
+              resetTitle,
+              resetSubtitle,
+            )
+          } else {
+            null
+          }
+        if (intent != null) {
+          resetScreenLockLauncher.launch(intent)
+        } else {
+          Toast.makeText(context, R.string.secure_folder_reset_requires_screen_lock, Toast.LENGTH_SHORT).show()
+        }
+      }
+    }
 
     LaunchedEffect(operationResult) {
       operationResult?.let {
         snackbarHostState.showSnackbar(it)
         viewModel.clearOperationResult()
+      }
+    }
+
+    LaunchedEffect(Unit) {
+      if (legacyPin) snackbarHostState.showSnackbar(legacyPinNotice)
+    }
+
+    LaunchedEffect(resetComplete) {
+      if (resetComplete) {
+        viewModel.clearResetComplete()
+        Toast.makeText(context, R.string.secure_folder_reset_complete, Toast.LENGTH_SHORT).show()
+        backstack.popSafely()
       }
     }
 
@@ -291,7 +393,7 @@ data object SecureFolderScreen : Screen {
                   )
                 }
                 DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                  DropdownMenuItem(index = 0, itemCount = 4,
+                  DropdownMenuItem(index = 0, itemCount = 5,
                     text = {
                       Text(
                         if (isEntryPointHidden) {
@@ -308,17 +410,11 @@ data object SecureFolderScreen : Screen {
                       )
                     },
                     onClick = {
-                      if (isEntryPointHidden) {
-                        viewModel.toggleEntryPointHidden()
-                      } else if (viewModel.preferences.dontAskBeforeHideEntryPoint.get()) {
-                        viewModel.toggleEntryPointHidden()
-                      } else {
-                        hideEntryPointConfirmOpen = true
-                      }
+                      entryPointPinPromptOpen = true
                       menuExpanded = false
                     },
                   )
-                  DropdownMenuItem(index = 1, itemCount = 4,
+                  DropdownMenuItem(index = 1, itemCount = 5,
                     text = { Text(stringResource(R.string.secure_folder_change_pin)) },
                     leadingIcon = { Icon(Icons.RoundedFilled.Lock, contentDescription = null) },
                     onClick = {
@@ -326,7 +422,7 @@ data object SecureFolderScreen : Screen {
                       menuExpanded = false
                     },
                   )
-                  DropdownMenuItem(index = 2, itemCount = 4,
+                  DropdownMenuItem(index = 2, itemCount = 5,
                     text = { Text(stringResource(R.string.secure_folder_change_security_question)) },
                     leadingIcon = { Icon(Icons.RoundedFilled.HelpOutline, contentDescription = null) },
                     onClick = {
@@ -334,7 +430,7 @@ data object SecureFolderScreen : Screen {
                       menuExpanded = false
                     },
                   )
-                  DropdownMenuItem(index = 3, itemCount = 4,
+                  DropdownMenuItem(index = 3, itemCount = 5,
                     text = {
                       Text(
                         if (viewModel.isBiometricEnabled()) {
@@ -351,7 +447,15 @@ data object SecureFolderScreen : Screen {
                       )
                     },
                     onClick = {
-                      viewModel.setBiometricEnabled(!viewModel.isBiometricEnabled())
+                      biometricPinPromptOpen = true
+                      menuExpanded = false
+                    },
+                  )
+                  DropdownMenuItem(index = 4, itemCount = 5,
+                    text = { Text(stringResource(R.string.secure_folder_reset_menu)) },
+                    leadingIcon = { Icon(Icons.RoundedFilled.Lock, contentDescription = null) },
+                    onClick = {
+                      resetConfirmOpen = true
                       menuExpanded = false
                     },
                   )
@@ -608,11 +712,52 @@ data object SecureFolderScreen : Screen {
       onCancel = { viewModel.cancelCurrentOperation() },
     )
 
+    VerifyPinDialog(
+      isOpen = biometricPinPromptOpen,
+      title = stringResource(R.string.secure_folder_verify_pin_for_biometrics),
+      preferences = viewModel.preferences,
+      onVerified = {
+        biometricPinPromptOpen = false
+        viewModel.setBiometricEnabled(!viewModel.isBiometricEnabled())
+      },
+      onDismiss = { biometricPinPromptOpen = false },
+    )
+
+    VerifyPinDialog(
+      isOpen = entryPointPinPromptOpen,
+      title = stringResource(R.string.secure_folder_verify_pin_for_entry_point),
+      preferences = viewModel.preferences,
+      onVerified = {
+        entryPointPinPromptOpen = false
+        if (!isEntryPointHidden && !viewModel.preferences.dontAskBeforeHideEntryPoint.get()) {
+          hideEntryPointConfirmOpen = true
+        } else {
+          viewModel.toggleEntryPointHidden()
+        }
+      },
+      onDismiss = { entryPointPinPromptOpen = false },
+    )
+
+    if (resetConfirmOpen) {
+      ConfirmDialog(
+        title = stringResource(R.string.secure_folder_reset_confirm_title),
+        subtitle = stringResource(R.string.secure_folder_reset_confirm_subtitle),
+        onConfirm = {
+          resetConfirmOpen = false
+          requestDeviceCredentialReset()
+        },
+        onCancel = { resetConfirmOpen = false },
+      )
+    }
+
     ChangePinDialog(
       isOpen = changePinOpen,
       preferences = viewModel.preferences,
       onDismiss = { changePinOpen = false },
-      onChanged = { Toast.makeText(context, pinChangedMessage, Toast.LENGTH_SHORT).show() },
+      onChanged = {
+        legacyPin = false
+        Toast.makeText(context, pinChangedMessage, Toast.LENGTH_SHORT).show()
+      },
     )
 
     ChangeSecurityQuestionDialog(
@@ -637,6 +782,13 @@ data object SecureFolderScreen : Screen {
 }
 
 private enum class PendingAction { RESTORE, DELETE }
+
+private tailrec fun Context.findActivity(): Activity? =
+  when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+  }
 
 private fun formatDuration(durationMs: Long): String {
   if (durationMs <= 0) return "0s"

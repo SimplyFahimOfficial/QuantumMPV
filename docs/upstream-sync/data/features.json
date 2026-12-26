@@ -1131,8 +1131,8 @@
   "states": {
    "upstream": "implemented",
    "master": "implemented",
-   "#264": "missing",
-   "#265": "missing",
+   "#264": "implemented",
+   "#265": "implemented",
    "#266": "missing",
    "#267": "missing",
    "#268": "missing",
@@ -2698,10 +2698,10 @@
   "gate": null,
   "probes_total": 2,
   "valid": true,
-  "state": "missing",
+  "state": "partial",
   "states": {
    "upstream": "implemented",
-   "master": "missing",
+   "master": "partial",
    "#264": "partial",
    "#265": "missing",
    "#266": "missing",
@@ -2717,8 +2717,8 @@
    "#276": "missing"
   },
   "evidence_detail": {
-   "hits": 0,
-   "alt": false,
+   "hits": 1,
+   "alt": true,
    "tests": true
   },
   "corroborated": true,
@@ -2726,9 +2726,7 @@
    "623d675"
   ],
   "disposition": "D006 keep (proposed)",
-  "pr_cover": [
-   "#264"
-  ],
+  "pr_cover": [],
   "pr_own": []
  },
  {
@@ -2755,10 +2753,10 @@
   "gate": null,
   "probes_total": 1,
   "valid": true,
-  "state": "missing",
+  "state": "needs-review",
   "states": {
    "upstream": "implemented",
-   "master": "missing",
+   "master": "needs-review",
    "#264": "needs-review",
    "#265": "missing",
    "#266": "missing",
@@ -2775,7 +2773,7 @@
   },
   "evidence_detail": {
    "hits": 0,
-   "alt": false,
+   "alt": true,
    "tests": false
   },
   "corroborated": true,
@@ -2824,10 +2822,10 @@
   "gate": null,
   "probes_total": 2,
   "valid": true,
-  "state": "missing",
+  "state": "partial",
   "states": {
    "upstream": "implemented",
-   "master": "missing",
+   "master": "partial",
    "#264": "partial",
    "#265": "missing",
    "#266": "missing",
@@ -2843,8 +2841,8 @@
    "#276": "missing"
   },
   "evidence_detail": {
-   "hits": 0,
-   "alt": false,
+   "hits": 1,
+   "alt": true,
    "tests": true
   },
   "corroborated": true,
@@ -2855,9 +2853,7 @@
    "ee2f3ea"
   ],
   "disposition": "",
-  "pr_cover": [
-   "#264"
-  ],
+  "pr_cover": [],
   "pr_own": []
  },
  {

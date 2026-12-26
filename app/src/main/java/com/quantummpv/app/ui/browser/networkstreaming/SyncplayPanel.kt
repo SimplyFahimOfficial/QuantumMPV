@@ -37,6 +37,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.quantummpv.app.R
+import com.quantummpv.app.domain.syncplay.SyncplayConnectionFailure
 import com.quantummpv.app.domain.syncplay.SyncplayManager
 import org.koin.compose.koinInject
 
@@ -134,6 +135,7 @@ fun SyncplayPanel(syncplayManager: SyncplayManager = koinInject()) {
           onValueChange = { host = it },
           label = { Text(stringResource(R.string.syncplay_server_host)) },
           singleLine = true,
+          enabled = !state.isConnecting,
           modifier = Modifier.fillMaxWidth(),
         )
       }
@@ -143,6 +145,7 @@ fun SyncplayPanel(syncplayManager: SyncplayManager = koinInject()) {
           onValueChange = { port = it },
           label = { Text(stringResource(R.string.syncplay_port)) },
           singleLine = true,
+          enabled = !state.isConnecting,
           modifier = Modifier.fillMaxWidth(),
         )
       }
@@ -152,6 +155,7 @@ fun SyncplayPanel(syncplayManager: SyncplayManager = koinInject()) {
           onValueChange = { username = it },
           label = { Text(stringResource(R.string.syncplay_username)) },
           singleLine = true,
+          enabled = !state.isConnecting,
           modifier = Modifier.fillMaxWidth(),
         )
       }
@@ -161,6 +165,7 @@ fun SyncplayPanel(syncplayManager: SyncplayManager = koinInject()) {
           onValueChange = { room = it },
           label = { Text(stringResource(R.string.syncplay_room_name)) },
           singleLine = true,
+          enabled = !state.isConnecting,
           modifier = Modifier.fillMaxWidth(),
         )
       }
@@ -171,6 +176,7 @@ fun SyncplayPanel(syncplayManager: SyncplayManager = koinInject()) {
           label = { Text(stringResource(R.string.syncplay_password_optional)) },
           visualTransformation = PasswordVisualTransformation(),
           singleLine = true,
+          enabled = !state.isConnecting,
           modifier = Modifier.fillMaxWidth(),
         )
       }
@@ -180,7 +186,19 @@ fun SyncplayPanel(syncplayManager: SyncplayManager = koinInject()) {
           Text(
             text =
               if (state.connectionFailed) {
-                stringResource(R.string.syncplay_connection_failed)
+                stringResource(
+                  when (state.connectionFailure) {
+                    SyncplayConnectionFailure.INVALID_ENDPOINT -> R.string.syncplay_failure_endpoint
+                    SyncplayConnectionFailure.NAME_LOOKUP -> R.string.syncplay_failure_dns
+                    SyncplayConnectionFailure.REFUSED -> R.string.syncplay_failure_refused
+                    SyncplayConnectionFailure.TIMEOUT -> R.string.syncplay_failure_timeout
+                    SyncplayConnectionFailure.UNREACHABLE -> R.string.syncplay_failure_unreachable
+                    SyncplayConnectionFailure.HANDSHAKE_TIMEOUT -> R.string.syncplay_failure_handshake
+                    SyncplayConnectionFailure.CLOSED -> R.string.syncplay_failure_closed
+                    SyncplayConnectionFailure.PROTOCOL -> R.string.syncplay_failure_protocol
+                    else -> R.string.syncplay_failure_network
+                  },
+                )
               } else {
                 stringResource(R.string.syncplay_error, state.error.orEmpty())
               },

@@ -8,15 +8,15 @@ S02.3,S02,PR-01,263,WG-11-ytdlp-torrent-flavors,work-group,pending=47,,47 pendin
 S03.1,S03,PR-01,263,WG-07-network-servers,work-group,pending=78,,78 pending files,merged-recheck,#263 body;master,group WG-07-network-servers: 78 pending files at v3.4.0; #263 touches 0
 S03.2,S03,PR-01,263,WG-07-network-servers,work-group,pending=78,,78 pending files,merged-recheck,#263 body;master,group WG-07-network-servers: 78 pending files at v3.4.0; #263 touches 0
 S03.3,S03,PR-01,263,WG-07-network-servers,work-group,pending=78,,78 pending files,merged-recheck,#263 body;master,group WG-07-network-servers: 78 pending files at v3.4.0; #263 touches 0
-S04.1,S04,PR-02,264,WG-07-network-servers,work-group,pending=78,,78 pending files,draft-named,#264 body,group WG-07-network-servers: 78 pending files at v3.4.0; #264 touches 4
-S04.2,S04,PR-02,264,WG-07-network-servers,work-group,pending=78,,78 pending files,draft-named,#264 body,group WG-07-network-servers: 78 pending files at v3.4.0; #264 touches 4
-S04.3,S04,PR-02,264,WG-07-network-servers,work-group,pending=78,,78 pending files,draft-named,#264 body,group WG-07-network-servers: 78 pending files at v3.4.0; #264 touches 4
-S05.1,S05,PR-02,264,WG-14-security-updates,work-group,pending=24,,24 pending files,draft-named,#264;#264 body,group WG-14-security-updates: 24 pending files at v3.4.0; #264 touches 6
-S05.2,S05,PR-02,264,WG-14-security-updates,work-group,pending=24,,24 pending files,draft-named,#264;#264 body,group WG-14-security-updates: 24 pending files at v3.4.0; #264 touches 6
-S05.3,S05,PR-02,264,F300-securefolder-settings-screen,feature,missing,needs-review,v3.0.0 probe-valid,draft-named,#264;#264 body,"feature F300-securefolder-settings-screen: master=missing, 264=needs-review"
-S06.1,S06,PR-02,264,WG-14-security-updates,work-group,pending=24,,24 pending files,draft-named,#264,group WG-14-security-updates: 24 pending files at v3.4.0; #264 touches 6
-S06.2,S06,PR-02,264,F302-update-persistent-downloads,feature,missing,partial,v3.0.2 probe-valid,feature-in-draft,#264,"feature F302-update-persistent-downloads: master=missing, 264=partial"
-S06.3,S06,PR-02,264,F302-update-persistent-downloads,feature,missing,partial,v3.0.2 probe-valid,feature-in-draft,#264,"feature F302-update-persistent-downloads: master=missing, 264=partial"
+S04.1,S04,PR-02,264,WG-07-network-servers,work-group,pending=78,,78 pending files,draft-named,#264 body,group WG-07-network-servers: 78 pending files at v3.4.0; #264 touches 0
+S04.2,S04,PR-02,264,WG-07-network-servers,work-group,pending=78,,78 pending files,draft-named,#264 body,group WG-07-network-servers: 78 pending files at v3.4.0; #264 touches 0
+S04.3,S04,PR-02,264,WG-07-network-servers,work-group,pending=78,,78 pending files,draft-named,#264 body,group WG-07-network-servers: 78 pending files at v3.4.0; #264 touches 0
+S05.1,S05,PR-02,264,WG-14-security-updates,work-group,pending=24,,24 pending files,draft-named,#264 body,group WG-14-security-updates: 24 pending files at v3.4.0; #264 touches 0
+S05.2,S05,PR-02,264,WG-14-security-updates,work-group,pending=24,,24 pending files,draft-named,#264 body,group WG-14-security-updates: 24 pending files at v3.4.0; #264 touches 0
+S05.3,S05,PR-02,264,F300-securefolder-settings-screen,feature,needs-review,needs-review,v3.0.0 probe-valid,draft-named,#264 body,"feature F300-securefolder-settings-screen: master=needs-review, 264=needs-review"
+S06.1,S06,PR-02,264,WG-14-security-updates,work-group,pending=24,,24 pending files,open,,group WG-14-security-updates: 24 pending files at v3.4.0; #264 touches 0
+S06.2,S06,PR-02,264,F302-update-persistent-downloads,feature,partial,partial,v3.0.2 probe-valid,open,,"feature F302-update-persistent-downloads: master=partial, 264=partial"
+S06.3,S06,PR-02,264,F302-update-persistent-downloads,feature,partial,partial,v3.0.2 probe-valid,open,,"feature F302-update-persistent-downloads: master=partial, 264=partial"
 S07.1,S07,PR-05,267,WG-06-library-thumbnails,work-group,pending=143,,143 pending files,draft-named,#267,group WG-06-library-thumbnails: 143 pending files at v3.4.0; #267 touches 6
 S07.2,S07,PR-05,267,WG-06-library-thumbnails,work-group,pending=143,,143 pending files,draft-named,#267,group WG-06-library-thumbnails: 143 pending files at v3.4.0; #267 touches 6
 S07.3,S07,PR-05,267,WG-06-library-thumbnails,work-group,pending=143,,143 pending files,draft-named,#267,group WG-06-library-thumbnails: 143 pending files at v3.4.0; #267 touches 6
@@ -31,9 +31,9 @@ S10.2,S10,PR-06,268,WG-03-player-controls-ui,work-group,pending=96,,96 pending f
 S11.1,S11,PR-06,268,WG-02-player-core,work-group,pending=186,,186 pending files,draft-touches,,group WG-02-player-core: 186 pending files at v3.4.0; #268 touches 1
 S11.2,S11,PR-06,268,WG-04-music-lyrics,work-group,pending=77,,77 pending files,open,,group WG-04-music-lyrics: 77 pending files at v3.4.0; #268 touches 0
 S11.3,S11,PR-06,268,WG-04-music-lyrics,work-group,pending=77,,77 pending files,open,,group WG-04-music-lyrics: 77 pending files at v3.4.0; #268 touches 0
-S12.1,S12,PR-03,265,F340-mpvlib-1.1.11.1,feature,implemented,missing,v3.4.0 probe-valid,superseded-target,#265 body,"the plan pins mpvlib 1.1.9 (v3.3.0); the v3.4.0 target pins 1.1.11.1, delivered by R1; feature F340-mpvlib-1.1.11.1: master=implemented, 265=missing"
-S12.2,S12,PR-03,265,F340-mpvlib-1.1.11.1,feature,implemented,missing,v3.4.0 probe-valid,superseded-target,#265 body,"the plan pins mpvlib 1.1.9 (v3.3.0); the v3.4.0 target pins 1.1.11.1, delivered by R1; feature F340-mpvlib-1.1.11.1: master=implemented, 265=missing"
-S12.3,S12,PR-03,265,F340-mpvlib-1.1.11.1,feature,implemented,missing,v3.4.0 probe-valid,superseded-target,#265 body,"the plan pins mpvlib 1.1.9 (v3.3.0); the v3.4.0 target pins 1.1.11.1, delivered by R1; feature F340-mpvlib-1.1.11.1: master=implemented, 265=missing"
+S12.1,S12,PR-03,265,F340-mpvlib-1.1.11.1,feature,implemented,implemented,v3.4.0 probe-valid,superseded-target,#265 body,"the plan pins mpvlib 1.1.9 (v3.3.0); the v3.4.0 target pins 1.1.11.1, delivered by R1; feature F340-mpvlib-1.1.11.1: master=implemented, 265=implemented"
+S12.2,S12,PR-03,265,F340-mpvlib-1.1.11.1,feature,implemented,implemented,v3.4.0 probe-valid,superseded-target,#265 body,"the plan pins mpvlib 1.1.9 (v3.3.0); the v3.4.0 target pins 1.1.11.1, delivered by R1; feature F340-mpvlib-1.1.11.1: master=implemented, 265=implemented"
+S12.3,S12,PR-03,265,F340-mpvlib-1.1.11.1,feature,implemented,implemented,v3.4.0 probe-valid,superseded-target,#265 body,"the plan pins mpvlib 1.1.9 (v3.3.0); the v3.4.0 target pins 1.1.11.1, delivered by R1; feature F340-mpvlib-1.1.11.1: master=implemented, 265=implemented"
 S13.1,S13,PR-07,269,F330-smb-sftp-stability,feature,missing,missing,v3.3.0 probe-valid,draft-named,#269,"feature F330-smb-sftp-stability: master=missing, 269=missing"
 S13.2,S13,PR-07,269,WG-07-network-servers,work-group,pending=78,,78 pending files,draft-named,#269,group WG-07-network-servers: 78 pending files at v3.4.0; #269 touches 2
 S13.3,S13,PR-07,269,WG-07-network-servers,work-group,pending=78,,78 pending files,draft-named,#269,group WG-07-network-servers: 78 pending files at v3.4.0; #269 touches 2
