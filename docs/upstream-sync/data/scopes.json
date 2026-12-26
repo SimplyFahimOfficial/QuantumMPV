@@ -7,7 +7,7 @@
  "ledger_rows": 163,
  "pr_checkpoint_commits": {
   "#264": 2,
-  "#266": 8,
+  "#265": 6,
   "#267": 7,
   "#268": 4,
   "#269": 10,
@@ -148,7 +148,8 @@
   },
   "S09": {
    "commits": [
-    "b418a273c"
+    "b418a273c",
+    "d1907e657"
    ],
    "groups": [
     "WG-02-player-core",
@@ -156,6 +157,7 @@
     "WG-06-library-thumbnails"
    ],
    "where": [
+    "#265",
     "#265 body",
     "master"
    ]
@@ -210,13 +212,13 @@
   },
   "S16": {
    "commits": [
-    "179b09705"
+    "736c50ed1"
    ],
    "groups": [
     "WG-02-player-core"
    ],
    "where": [
-    "#266"
+    "master"
    ]
   },
   "S23": {

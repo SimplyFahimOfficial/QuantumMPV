@@ -3,9 +3,9 @@
   "WG-02-player-core": {
    "build_compatibility": "not-verified",
    "build_risk": "needs groups: WG-06-library-thumbnails, WG-09-settings-prefs, WG-10-theme-ui-kit, WG-13-media-tools, WG-15-ai-misc",
-   "bytes": 1420228,
-   "files": 54,
-   "sha256": "ba65f58c80e50012f119481189d0fec346ce5ef430d8ef7ea77d6144f2881f00",
+   "bytes": 1416463,
+   "files": 53,
+   "sha256": "8610c47a84b83fb0340d9add6083af27e8e6e3f018fee884aa01d55ac59483ae",
    "textual_apply": "pass"
   },
   "WG-03-player-controls-ui": {
@@ -26,10 +26,10 @@
   },
   "WG-05-visualizer": {
    "build_compatibility": "not-verified",
-   "build_risk": "needs groups: WG-02-player-core, WG-04-music-lyrics",
-   "bytes": 85823,
-   "files": 19,
-   "sha256": "20d00ae9f724175351bac65c5ff5b0a96d853a5f43c9379c47b3e671d7e67478",
+   "build_risk": "needs groups: WG-04-music-lyrics",
+   "bytes": 50744,
+   "files": 15,
+   "sha256": "8c6e6cad6a0483a0b04cbf8dd33007d84023b14d70b90cb511c8fbfe95eab5f6",
    "textual_apply": "pass"
   },
   "WG-06-library-thumbnails": {
@@ -129,7 +129,7 @@
    "textual_apply": "pass"
   }
  },
- "target_ref": "parity/combined-03",
- "target_sha": "096c169fbfd6872023dd2bef39946d8cda9c479b",
+ "target_ref": "parity/combined-04",
+ "target_sha": "afab511fe5ab9c504a5aea4fc8f57bfc8cdedc9c",
  "upstream_sha": "899ecafb9c79e71b5ea8b26a8e2b92ed7880abeb"
 }

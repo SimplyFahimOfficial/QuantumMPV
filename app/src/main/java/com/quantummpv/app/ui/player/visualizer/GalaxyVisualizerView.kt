@@ -32,6 +32,7 @@ internal class GalaxyVisualizerView(
 
   private var previousX = 0f
   private var previousY = 0f
+  private var previousEventTimeMillis = 0L
 
   init {
     setEGLContextClientVersion(3)
@@ -58,6 +59,7 @@ internal class GalaxyVisualizerView(
       MotionEvent.ACTION_DOWN -> {
         previousX = event.x
         previousY = event.y
+        previousEventTimeMillis = event.eventTime
         parent?.requestDisallowInterceptTouchEvent(true)
         return true
       }
@@ -66,28 +68,62 @@ internal class GalaxyVisualizerView(
         if (event.pointerCount == 1) {
           val dx = event.x - previousX
           val dy = event.y - previousY
+          val dtSeconds =
+            if (previousEventTimeMillis > 0L) {
+              (event.eventTime - previousEventTimeMillis) / 1_000f
+            } else {
+              1f / 60f
+            }
           previousX = event.x
           previousY = event.y
+          previousEventTimeMillis = event.eventTime
           galaxyRenderer.addTouchRotation(
             normalizedDx = dx / width.coerceAtLeast(1),
             normalizedDy = dy / height.coerceAtLeast(1),
+            dtSeconds = dtSeconds,
           )
         }
         return true
       }
 
+      MotionEvent.ACTION_POINTER_UP -> {
+        val stays = if (event.actionIndex == 0) 1 else 0
+        previousX = event.getX(stays)
+        previousY = event.getY(stays)
+        previousEventTimeMillis = event.eventTime
+        return true
+      }
+
       MotionEvent.ACTION_UP -> {
+        previousEventTimeMillis = 0L
+        galaxyRenderer.releaseTouch()
         parent?.requestDisallowInterceptTouchEvent(false)
         performClick()
         return true
       }
 
       MotionEvent.ACTION_CANCEL -> {
+        previousEventTimeMillis = 0L
+        galaxyRenderer.releaseTouch()
+        galaxyRenderer.hover(0f, 0f)
         parent?.requestDisallowInterceptTouchEvent(false)
         return true
       }
     }
     return super.onTouchEvent(event)
+  }
+
+  override fun onHoverEvent(event: MotionEvent): Boolean {
+    when (event.actionMasked) {
+      MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE ->
+        galaxyRenderer.hover(
+          event.x / width.coerceAtLeast(1) * 2f - 1f,
+          event.y / height.coerceAtLeast(1) * 2f - 1f,
+        )
+      MotionEvent.ACTION_HOVER_EXIT -> galaxyRenderer.hover(0f, 0f)
+      else -> return super.onHoverEvent(event)
+    }
+    return true
   }
 
   override fun performClick(): Boolean {

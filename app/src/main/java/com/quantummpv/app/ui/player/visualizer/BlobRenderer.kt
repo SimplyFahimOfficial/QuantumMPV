@@ -143,11 +143,10 @@ internal class BlobRenderer(
   private var smoothG = primaryRgb[1]
   private var smoothB = primaryRgb[2]
 
-  @Volatile private var targetYaw = 0f
-
-  @Volatile private var targetPitch = 0f
-  private var yaw = 0f
-  private var pitch = 0f
+  private val rotationLock = Any()
+  private val trackball = VisualizerTrackball()
+  private val rotationMatrix = FloatArray(16)
+  private val rotatedModel = FloatArray(16)
 
   @Volatile private var pinchScale = 1f
   private var zoomDistance = 7.0f
@@ -174,9 +173,23 @@ internal class BlobRenderer(
   fun addTouchRotation(
     normalizedDx: Float,
     normalizedDy: Float,
+    dtSeconds: Float = 1f / 60f,
   ) {
-    targetYaw += normalizedDx * 150f
-    targetPitch = (targetPitch + normalizedDy * 100f).coerceIn(-38f, 38f)
+    synchronized(rotationLock) {
+      trackball.drag(normalizedDx, normalizedDy, dtSeconds, reducedMotionEnabled)
+    }
+  }
+
+  fun hover(xNormalized: Float, yNormalized: Float) {
+    synchronized(rotationLock) { trackball.hover(xNormalized, yNormalized) }
+  }
+
+  fun releaseTouch() {
+    synchronized(rotationLock) { trackball.release() }
+  }
+
+  fun resetRotation() {
+    synchronized(rotationLock) { trackball.reset() }
   }
 
   override fun onSurfaceCreated(
@@ -254,7 +267,7 @@ internal class BlobRenderer(
     if (targetsDirty) recreateTargets()
     updateAdaptiveQuality()
     val visualTime = if (reducedMotionEnabled) 0f else time
-    updateMatrices(visualTime)
+    updateMatrices(visualTime, frameMs / 1_000f)
     updateColor(visualTime)
 
     renderBlob(visualTime)
@@ -432,14 +445,17 @@ internal class BlobRenderer(
   }
 
   @Suppress("LocalVariableName")
-  private fun updateMatrices(time: Float) {
-    yaw += (targetYaw - yaw) * 0.065f
-    pitch += (targetPitch - pitch) * 0.065f
+  private fun updateMatrices(time: Float, deltaSeconds: Float) {
+    synchronized(rotationLock) {
+      trackball.advance(deltaSeconds, reducedMotionEnabled)
+      trackball.writeRotationMatrix(rotationMatrix)
+    }
 
     Matrix.setIdentityM(model, 0)
     val idleRotation = time * (4.5f + audio.mid * 5f)
-    Matrix.rotateM(model, 0, if (reducedMotionEnabled) 0f else yaw + idleRotation, 0f, 1f, 0f)
-    Matrix.rotateM(model, 0, if (reducedMotionEnabled) 0f else pitch + time * 1.7f, 1f, 0f, 0f)
+    Matrix.rotateM(model, 0, if (reducedMotionEnabled) 0f else idleRotation, 0f, 1f, 0f)
+    Matrix.rotateM(model, 0, if (reducedMotionEnabled) 0f else time * 1.7f, 1f, 0f, 0f)
+    Matrix.multiplyMM(rotatedModel, 0, rotationMatrix, 0, model, 0)
     val reactiveScale =
       if (reducedMotionEnabled) {
         1.20f + audio.energy * 0.025f
@@ -447,8 +463,8 @@ internal class BlobRenderer(
         1.15f + audio.energy * 0.12f + audio.bass * 0.09f + audio.subBass * 0.06f + audio.beat * 0.06f
       }
     val scale = pinchScale * reactiveScale
-    Matrix.scaleM(model, 0, scale, scale, scale)
-    Matrix.multiplyMM(viewModel, 0, view, 0, model, 0)
+    Matrix.scaleM(rotatedModel, 0, scale, scale, scale)
+    Matrix.multiplyMM(viewModel, 0, view, 0, rotatedModel, 0)
     Matrix.multiplyMM(mvp, 0, projection, 0, viewModel, 0)
   }
 

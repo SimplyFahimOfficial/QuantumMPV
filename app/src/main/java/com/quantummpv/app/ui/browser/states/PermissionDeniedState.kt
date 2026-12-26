@@ -92,6 +92,7 @@ import com.quantummpv.app.ui.icons.Icons
 import com.quantummpv.app.ui.player.controls.components.rememberTvInitialFocusRequester
 import com.quantummpv.app.ui.player.controls.components.tvFocusHighlight
 import com.quantummpv.app.ui.player.controls.components.tvInitialFocus
+import com.quantummpv.app.ui.player.visualizer.MpvPcmCapture
 import com.quantummpv.app.ui.theme.AppShapeScale
 import com.quantummpv.app.utils.device.DeviceFormFactor
 import com.quantummpv.app.utils.permission.PermissionUtils
@@ -216,12 +217,14 @@ fun PermissionDeniedState(
   }
 
   val browserPreferences = koinInject<BrowserPreferences>()
+  // Only the visualizers record audio, and FongMi builds hand them mpv's decoded audio instead.
+  val asksForAudio = remember { !MpvPcmCapture.isBuildSupported }
   val steps =
     remember {
       buildList {
         add(OnboardingStep.STORAGE)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(OnboardingStep.NOTIFICATIONS)
-        add(OnboardingStep.AUDIO)
+        if (asksForAudio) add(OnboardingStep.AUDIO)
         add(OnboardingStep.FINISH)
       }
     }
@@ -449,7 +452,7 @@ fun PermissionDeniedState(
                       if (!isNotificationGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         add(stringResource(R.string.ui_notification_permission_title))
                       }
-                      if (!isAudioGranted) add(stringResource(R.string.ui_audio_record_permission_title))
+                      if (asksForAudio && !isAudioGranted) add(stringResource(R.string.ui_audio_record_permission_title))
                     }
                     if (missingPermissions.isNotEmpty()) {
                       val warningColor = Color(0xFFFFB300)

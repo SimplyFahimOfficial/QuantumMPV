@@ -37,9 +37,10 @@ internal class GalaxyRenderer(
 
   @Volatile private var reducedMotionEnabled = reducedMotion
 
-  @Volatile private var targetYaw = 0f
-
-  @Volatile private var targetPitch = 0f
+  private val rotationLock = Any()
+  private val trackball = VisualizerTrackball()
+  private val rotationMatrix = FloatArray(16)
+  private val rotatedModel = FloatArray(16)
 
   private var appliedPalette: VisualizerPalette? = null
   private var primaryR = 1f
@@ -112,8 +113,6 @@ internal class GalaxyRenderer(
   private val viewModel = FloatArray(16)
   private val mvp = FloatArray(16)
 
-  private var yaw = 0f
-  private var pitch = 0f
   private var previousFrameNanos = 0L
   private var elapsedSeconds = 0f
   private var frameTimeEmaMs = 16.6f
@@ -131,9 +130,23 @@ internal class GalaxyRenderer(
   fun addTouchRotation(
     normalizedDx: Float,
     normalizedDy: Float,
+    dtSeconds: Float = 1f / 60f,
   ) {
-    targetYaw += normalizedDx * 125f
-    targetPitch = (targetPitch + normalizedDy * 90f).coerceIn(-34f, 34f)
+    synchronized(rotationLock) {
+      trackball.drag(normalizedDx, normalizedDy, dtSeconds, reducedMotionEnabled)
+    }
+  }
+
+  fun hover(xNormalized: Float, yNormalized: Float) {
+    synchronized(rotationLock) { trackball.hover(xNormalized, yNormalized) }
+  }
+
+  fun releaseTouch() {
+    synchronized(rotationLock) { trackball.release() }
+  }
+
+  fun resetRotation() {
+    synchronized(rotationLock) { trackball.reset() }
   }
 
   override fun onSurfaceCreated(
@@ -197,7 +210,7 @@ internal class GalaxyRenderer(
 
     applyPalette(force = false)
     updateAdaptiveDrawCount()
-    updateMatrices(time, audio)
+    updateMatrices(time, audio, frameMs / MILLISECONDS_PER_SECOND)
 
     GLES30.glViewport(0, 0, surfaceWidth, surfaceHeight)
     GLES30.glClearColor(0f, 0f, 0f, 0f)
@@ -233,13 +246,14 @@ internal class GalaxyRenderer(
   private fun updateMatrices(
     time: Float,
     audio: AudioFeatureFrame,
+    deltaSeconds: Float,
   ) {
-    yaw += (targetYaw - yaw) * TOUCH_EASING
-    pitch += (targetPitch - pitch) * TOUCH_EASING
+    synchronized(rotationLock) {
+      trackball.advance(deltaSeconds, reducedMotionEnabled)
+      trackball.writeRotationMatrix(rotationMatrix)
+    }
 
     Matrix.setIdentityM(model, 0)
-    Matrix.rotateM(model, 0, pitch, 1f, 0f, 0f)
-    Matrix.rotateM(model, 0, yaw, 0f, 1f, 0f)
     Matrix.rotateM(model, 0, GALAXY_TILT_DEGREES, 1f, 0f, 0f)
     val automaticRotation = if (reducedMotionEnabled) 0f else time * (2.4f + audio.mid * 2.8f)
     Matrix.rotateM(model, 0, automaticRotation, 0f, 0f, 1f)
@@ -249,7 +263,8 @@ internal class GalaxyRenderer(
     val scale = if (reducedMotionEnabled) reducedScale else fullScale
     Matrix.scaleM(model, 0, scale, scale, scale)
 
-    Matrix.multiplyMM(viewModel, 0, view, 0, model, 0)
+    Matrix.multiplyMM(rotatedModel, 0, rotationMatrix, 0, model, 0)
+    Matrix.multiplyMM(viewModel, 0, view, 0, rotatedModel, 0)
     Matrix.multiplyMM(mvp, 0, projection, 0, viewModel, 0)
   }
 
@@ -391,7 +406,6 @@ internal class GalaxyRenderer(
     const val SLOW_FRAME_THRESHOLD_MS = 20.5f
     const val FAST_FRAME_THRESHOLD_MS = 14.5f
     const val FRAME_TIME_EMA_WEIGHT = 0.025f
-    const val TOUCH_EASING = 0.075f
     const val GALAXY_TILT_DEGREES = 56f
     const val BASE_SCALE = 1.10f
     const val MIN_RADIUS = 0.035f
