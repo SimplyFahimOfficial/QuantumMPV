@@ -324,7 +324,7 @@
   "title": "PR-03 implementation (work in progress)",
   "draft": false,
   "mergeable_state": "blocked",
-  "head": "54dea0c6",
+  "head": "539f73a1",
   "commits_shared_with_other_prs": 0,
   "unique_commits": 0,
   "file_subset_of": [
@@ -344,10 +344,10 @@
  },
  "266": {
   "touched": 28,
-  "stale-base": 2,
+  "stale-base": 3,
   "closes": 0,
   "closer": 0,
-  "farther": 14,
+  "farther": 13,
   "no-upstream-counterpart": 12,
   "groups": {
    "WG-09-settings-prefs": 3,
@@ -429,16 +429,16 @@
     "group": "WG-02-player-core",
     "master": "conflict",
     "pr": "conflict",
-    "delta_master": 3832,
+    "delta_master": 3839,
     "delta_pr": 3912,
-    "kind": "farther"
+    "kind": "stale-base"
    },
    {
     "path": "app/src/main/java/com/quantummpv/app/ui/player/PlayerActivity.kt",
     "group": "WG-02-player-core",
     "master": "conflict",
     "pr": "conflict",
-    "delta_master": 6459,
+    "delta_master": 6450,
     "delta_pr": 6447,
     "kind": "stale-base"
    },
@@ -545,10 +545,10 @@
  },
  "267": {
   "touched": 21,
-  "stale-base": 0,
+  "stale-base": 1,
   "closes": 0,
   "closer": 1,
-  "farther": 9,
+  "farther": 8,
   "no-upstream-counterpart": 11,
   "groups": {
    "WG-08-database-snapshots-stats": 1,
@@ -598,9 +598,9 @@
     "group": "WG-06-library-thumbnails",
     "master": "conflict",
     "pr": "conflict",
-    "delta_master": 1527,
+    "delta_master": 1528,
     "delta_pr": 1551,
-    "kind": "farther"
+    "kind": "stale-base"
    },
    {
     "path": "app/src/main/java/com/quantummpv/app/ui/browser/folderlist/FolderListViewModel.kt",
@@ -888,10 +888,10 @@
  },
  "271": {
   "touched": 38,
-  "stale-base": 10,
+  "stale-base": 13,
   "closes": 0,
-  "closer": 1,
-  "farther": 3,
+  "closer": 0,
+  "farther": 2,
   "no-upstream-counterpart": 23,
   "groups": {
    "WG-08-database-snapshots-stats": 2,
@@ -1016,18 +1016,18 @@
     "group": "WG-06-library-thumbnails",
     "master": "conflict",
     "pr": "conflict",
-    "delta_master": 1527,
+    "delta_master": 1528,
     "delta_pr": 1527,
-    "kind": "same"
+    "kind": "stale-base"
    },
    {
     "path": "app/src/main/java/com/quantummpv/app/ui/browser/medialibrary/MediaLibraryContent.kt",
     "group": "WG-06-library-thumbnails",
     "master": "conflict",
     "pr": "conflict",
-    "delta_master": 859,
+    "delta_master": 869,
     "delta_pr": 856,
-    "kind": "closer"
+    "kind": "stale-base"
    },
    {
     "path": "app/src/main/java/com/quantummpv/app/ui/browser/networkstreaming/NetworkBrowserViewModel.kt",
@@ -1043,16 +1043,16 @@
     "group": "WG-02-player-core",
     "master": "conflict",
     "pr": "conflict",
-    "delta_master": 3832,
+    "delta_master": 3839,
     "delta_pr": 3834,
-    "kind": "farther"
+    "kind": "stale-base"
    },
    {
     "path": "app/src/main/java/com/quantummpv/app/ui/player/PlayerActivity.kt",
     "group": "WG-02-player-core",
     "master": "conflict",
     "pr": "conflict",
-    "delta_master": 6459,
+    "delta_master": 6450,
     "delta_pr": 6412,
     "kind": "stale-base"
    },
@@ -1105,10 +1105,10 @@
  },
  "272": {
   "touched": 23,
-  "stale-base": 6,
+  "stale-base": 9,
   "closes": 0,
-  "closer": 1,
-  "farther": 1,
+  "closer": 0,
+  "farther": 0,
   "no-upstream-counterpart": 14,
   "groups": {
    "WG-17-build-deps": 1,
@@ -1178,18 +1178,18 @@
     "group": "WG-06-library-thumbnails",
     "master": "conflict",
     "pr": "conflict",
-    "delta_master": 1527,
+    "delta_master": 1528,
     "delta_pr": 1527,
-    "kind": "same"
+    "kind": "stale-base"
    },
    {
     "path": "app/src/main/java/com/quantummpv/app/ui/browser/medialibrary/MediaLibraryContent.kt",
     "group": "WG-06-library-thumbnails",
     "master": "conflict",
     "pr": "conflict",
-    "delta_master": 859,
+    "delta_master": 869,
     "delta_pr": 856,
-    "kind": "closer"
+    "kind": "stale-base"
    },
    {
     "path": "app/src/main/java/com/quantummpv/app/ui/browser/networkstreaming/NetworkBrowserViewModel.kt",
@@ -1205,16 +1205,16 @@
     "group": "WG-02-player-core",
     "master": "conflict",
     "pr": "conflict",
-    "delta_master": 3832,
+    "delta_master": 3839,
     "delta_pr": 3834,
-    "kind": "farther"
+    "kind": "stale-base"
    },
    {
     "path": "app/src/main/java/com/quantummpv/app/ui/player/PlayerActivity.kt",
     "group": "WG-02-player-core",
     "master": "conflict",
     "pr": "conflict",
-    "delta_master": 6459,
+    "delta_master": 6450,
     "delta_pr": 6428,
     "kind": "stale-base"
    },
@@ -1240,10 +1240,10 @@
  },
  "273": {
   "touched": 21,
-  "stale-base": 6,
+  "stale-base": 9,
   "closes": 0,
-  "closer": 1,
-  "farther": 1,
+  "closer": 0,
+  "farther": 0,
   "no-upstream-counterpart": 11,
   "groups": {
    "WG-17-build-deps": 1,
@@ -1321,18 +1321,18 @@
     "group": "WG-06-library-thumbnails",
     "master": "conflict",
     "pr": "conflict",
-    "delta_master": 1527,
+    "delta_master": 1528,
     "delta_pr": 1527,
-    "kind": "same"
+    "kind": "stale-base"
    },
    {
     "path": "app/src/main/java/com/quantummpv/app/ui/browser/medialibrary/MediaLibraryContent.kt",
     "group": "WG-06-library-thumbnails",
     "master": "conflict",
     "pr": "conflict",
-    "delta_master": 859,
+    "delta_master": 869,
     "delta_pr": 856,
-    "kind": "closer"
+    "kind": "stale-base"
    },
    {
     "path": "app/src/main/java/com/quantummpv/app/ui/browser/networkstreaming/NetworkBrowserViewModel.kt",
@@ -1348,16 +1348,16 @@
     "group": "WG-02-player-core",
     "master": "conflict",
     "pr": "conflict",
-    "delta_master": 3832,
+    "delta_master": 3839,
     "delta_pr": 3834,
-    "kind": "farther"
+    "kind": "stale-base"
    },
    {
     "path": "app/src/main/java/com/quantummpv/app/ui/player/PlayerActivity.kt",
     "group": "WG-02-player-core",
     "master": "conflict",
     "pr": "conflict",
-    "delta_master": 6459,
+    "delta_master": 6450,
     "delta_pr": 6412,
     "kind": "stale-base"
    },
@@ -1383,10 +1383,10 @@
  },
  "274": {
   "touched": 20,
-  "stale-base": 6,
+  "stale-base": 9,
   "closes": 0,
-  "closer": 1,
-  "farther": 1,
+  "closer": 0,
+  "farther": 0,
   "no-upstream-counterpart": 11,
   "groups": {
    "WG-17-build-deps": 1,
@@ -1453,18 +1453,18 @@
     "group": "WG-06-library-thumbnails",
     "master": "conflict",
     "pr": "conflict",
-    "delta_master": 1527,
+    "delta_master": 1528,
     "delta_pr": 1527,
-    "kind": "same"
+    "kind": "stale-base"
    },
    {
     "path": "app/src/main/java/com/quantummpv/app/ui/browser/medialibrary/MediaLibraryContent.kt",
     "group": "WG-06-library-thumbnails",
     "master": "conflict",
     "pr": "conflict",
-    "delta_master": 859,
+    "delta_master": 869,
     "delta_pr": 856,
-    "kind": "closer"
+    "kind": "stale-base"
    },
    {
     "path": "app/src/main/java/com/quantummpv/app/ui/browser/networkstreaming/NetworkBrowserViewModel.kt",
@@ -1480,16 +1480,16 @@
     "group": "WG-02-player-core",
     "master": "conflict",
     "pr": "conflict",
-    "delta_master": 3832,
+    "delta_master": 3839,
     "delta_pr": 3834,
-    "kind": "farther"
+    "kind": "stale-base"
    },
    {
     "path": "app/src/main/java/com/quantummpv/app/ui/player/PlayerActivity.kt",
     "group": "WG-02-player-core",
     "master": "conflict",
     "pr": "conflict",
-    "delta_master": 6459,
+    "delta_master": 6450,
     "delta_pr": 6412,
     "kind": "stale-base"
    },
@@ -1515,10 +1515,10 @@
  },
  "275": {
   "touched": 31,
-  "stale-base": 9,
+  "stale-base": 12,
   "closes": 0,
-  "closer": 1,
-  "farther": 5,
+  "closer": 0,
+  "farther": 4,
   "no-upstream-counterpart": 15,
   "groups": {
    "WG-17-build-deps": 1,
@@ -1625,18 +1625,18 @@
     "group": "WG-06-library-thumbnails",
     "master": "conflict",
     "pr": "conflict",
-    "delta_master": 1527,
+    "delta_master": 1528,
     "delta_pr": 1527,
-    "kind": "same"
+    "kind": "stale-base"
    },
    {
     "path": "app/src/main/java/com/quantummpv/app/ui/browser/medialibrary/MediaLibraryContent.kt",
     "group": "WG-06-library-thumbnails",
     "master": "conflict",
     "pr": "conflict",
-    "delta_master": 859,
+    "delta_master": 869,
     "delta_pr": 856,
-    "kind": "closer"
+    "kind": "stale-base"
    },
    {
     "path": "app/src/main/java/com/quantummpv/app/ui/browser/networkstreaming/NetworkBrowserViewModel.kt",
@@ -1652,16 +1652,16 @@
     "group": "WG-02-player-core",
     "master": "conflict",
     "pr": "conflict",
-    "delta_master": 3832,
+    "delta_master": 3839,
     "delta_pr": 3834,
-    "kind": "farther"
+    "kind": "stale-base"
    },
    {
     "path": "app/src/main/java/com/quantummpv/app/ui/player/PlayerActivity.kt",
     "group": "WG-02-player-core",
     "master": "conflict",
     "pr": "conflict",
-    "delta_master": 6459,
+    "delta_master": 6450,
     "delta_pr": 6412,
     "kind": "stale-base"
    },
@@ -1723,10 +1723,10 @@
  },
  "276": {
   "touched": 28,
-  "stale-base": 6,
+  "stale-base": 9,
   "closes": 0,
-  "closer": 1,
-  "farther": 5,
+  "closer": 0,
+  "farther": 4,
   "no-upstream-counterpart": 15,
   "groups": {
    "WG-17-build-deps": 1,
@@ -1823,18 +1823,18 @@
     "group": "WG-06-library-thumbnails",
     "master": "conflict",
     "pr": "conflict",
-    "delta_master": 1527,
+    "delta_master": 1528,
     "delta_pr": 1527,
-    "kind": "same"
+    "kind": "stale-base"
    },
    {
     "path": "app/src/main/java/com/quantummpv/app/ui/browser/medialibrary/MediaLibraryContent.kt",
     "group": "WG-06-library-thumbnails",
     "master": "conflict",
     "pr": "conflict",
-    "delta_master": 859,
+    "delta_master": 869,
     "delta_pr": 856,
-    "kind": "closer"
+    "kind": "stale-base"
    },
    {
     "path": "app/src/main/java/com/quantummpv/app/ui/browser/networkstreaming/NetworkBrowserViewModel.kt",
@@ -1850,16 +1850,16 @@
     "group": "WG-02-player-core",
     "master": "conflict",
     "pr": "conflict",
-    "delta_master": 3832,
+    "delta_master": 3839,
     "delta_pr": 3834,
-    "kind": "farther"
+    "kind": "stale-base"
    },
    {
     "path": "app/src/main/java/com/quantummpv/app/ui/player/PlayerActivity.kt",
     "group": "WG-02-player-core",
     "master": "conflict",
     "pr": "conflict",
-    "delta_master": 6459,
+    "delta_master": 6450,
     "delta_pr": 6412,
     "kind": "stale-base"
    },

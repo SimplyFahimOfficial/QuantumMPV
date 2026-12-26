@@ -39,10 +39,10 @@ The first plan proposed 10 new PRs. This one puts work into the 10 existing draf
 | WG-05-visualizer | #266 | - | 34 | 2856 | 6 | PR-04 owns visualizer input, trackball rotation and voice-band tracking |
 | WG-04-music-lyrics | #270 | - | 77 | 24615 | 1 | PR-08 owns lyrics timing, parsing and provider policy |
 | WG-13-media-tools | distributed | - | 224 | 12172 | - | split by audit scope: S22 clip export to #271, S35/S36 image previews and Media Info to #272, S55 editor to #275 |
-| WG-02-player-core | #265 | - | 186 | 62648 | 0 | PR-03 owns playback lifecycle, queue and native-event ordering |
+| WG-02-player-core | #265 | - | 186 | 62660 | 0 | PR-03 owns playback lifecycle, queue and native-event ordering |
 | WG-03-player-controls-ui | #271 | - | 96 | 36721 | 2 | the audit assigns 11 of its 12 checkpoints (gestures, layout, live settings, subtitles) to PR-09 |
 | WG-07-network-servers | #269 | - | 78 | 22979 | 2 | PR-07 owns SMB, LAN discovery and Xtream streaming |
-| WG-06-library-thumbnails | #267 | - | 143 | 36535 | 6 | PR-05 owns folder identity, metadata batching and file operations |
+| WG-06-library-thumbnails | #267 | - | 143 | 36547 | 6 | PR-05 owns folder identity, metadata batching and file operations |
 | WG-14-security-updates | #264 | security | 24 | 7251 | 7 | PR-02 is the reference design for Secure Folder and the update flow; crash and debug-log files go to #275 |
 | WG-12-tv-remote | #272 + G2 (gated) | ipc-listener | 14 | 3406 | 0 | only the D-pad and settings focus part; pairing listener and documents provider stay gated |
 | WG-10-theme-ui-kit | #274 | - | 72 | 15349 | 1 | the audit assigns 10 of its 13 checkpoints (navigation, themes, shared components) to PR-13; it is imported by other groups, so #274 merges before them |
@@ -115,17 +115,17 @@ Cycle breakers (move the imported symbols, then the train shrinks): WG-03 import
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | #264 | unknown | 11 | 11 | 0 | 52 | 28 | - | - | 0 | 0 | 27 |
 | #265 | blocked | 0 | 0 | 0 | 0 | 28 | - | #264, #266, #267, #268, #269, #270, #271, #272, #273, #274, #275, #276 | 0 | 0 | 0 |
-| #266 | behind | 9 | 9 | 0 | 28 | 27 | - | - | 0 | 14 | 12 |
-| #267 | behind | 8 | 8 | 0 | 21 | 27 | - | - | 1 | 9 | 11 |
+| #266 | behind | 9 | 9 | 0 | 28 | 27 | - | - | 0 | 13 | 12 |
+| #267 | behind | 8 | 8 | 0 | 21 | 27 | - | - | 1 | 8 | 11 |
 | #268 | behind | 5 | 5 | 0 | 11 | 27 | - | - | 0 | 2 | 8 |
 | #269 | behind | 11 | 11 | 0 | 19 | 27 | - | - | 0 | 3 | 14 |
 | #270 | behind | 6 | 6 | 0 | 8 | 27 | - | - | 0 | 1 | 7 |
-| #271 | dirty | 15 | 10 | 5 | 38 | 28 | 27->28 | - | 1 | 3 | 23 |
-| #272 | dirty | 13 | 8 | 5 | 23 | 27 | - | - | 1 | 1 | 14 |
-| #273 | dirty | 9 | 4 | 5 | 21 | 27 | - | - | 1 | 1 | 11 |
-| #274 | dirty | 7 | 2 | 5 | 20 | 27 | - | - | 1 | 1 | 11 |
-| #275 | dirty | 11 | 6 | 5 | 31 | 27 | - | - | 1 | 5 | 15 |
-| #276 | dirty | 9 | 4 | 5 | 28 | 27 | - | - | 1 | 5 | 15 |
+| #271 | dirty | 15 | 10 | 5 | 38 | 28 | 27->28 | - | 0 | 2 | 23 |
+| #272 | dirty | 13 | 8 | 5 | 23 | 27 | - | - | 0 | 0 | 14 |
+| #273 | dirty | 9 | 4 | 5 | 21 | 27 | - | - | 0 | 0 | 11 |
+| #274 | dirty | 7 | 2 | 5 | 20 | 27 | - | - | 0 | 0 | 11 |
+| #275 | dirty | 11 | 6 | 5 | 31 | 27 | - | - | 0 | 4 | 15 |
+| #276 | dirty | 9 | 4 | 5 | 28 | 27 | - | - | 0 | 4 | 15 |
 
 These drafts are QuantumMPV-original designs, not ports; `closes` is 0 for every PR. `Farther` is expected when a PR adds QuantumMPV-only logic to a file upstream also changed. Files master changed after a PR forked are `stale-base` and not compared.
 
