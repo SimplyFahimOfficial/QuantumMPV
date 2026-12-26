@@ -3,7 +3,7 @@
 
 ### Changes
 
-- **Autoplay no longer depends on playlist mode**: with playlist mode off and autoplay on, opening one file now continues through the files of the same type in its folder. The player's next/previous and shuffle stay off. Turn autoplay off to stop at the end of the file.
+- **Autoplay no longer depends on playlist mode**: with playlist mode off and autoplay on, opening one file now continues through the files of the same type in its folder. The player's next/previous and shuffle stay off; the mini player, notification, widget and headset controls can still skip. Turn autoplay off to stop at the end of the file.
 - **Predictive back in the player**, and D-pad focus for subtitle actions on TV.
 
 ## 2.0.0
