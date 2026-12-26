@@ -83,8 +83,8 @@ class MpvMedia3Player(
         durationSeconds = PlaybackSession.propDouble[PROPERTY_DURATION].value,
         speed = PlaybackSession.propDouble[PROPERTY_SPEED].value,
         hasQueue = queueState.items.isNotEmpty() && queueState.currentItem != null,
-        hasNextItem = PlaybackSession.hasNext(),
-        hasPreviousItem = PlaybackSession.hasPrevious(),
+        hasNextItem = PlaybackSession.canSkipNext(),
+        hasPreviousItem = PlaybackSession.canSkipPrevious(),
       )
     val playlist = playlistFor(queueState, snapshot.durationMs)
     val playbackState = playbackStateFor(snapshot.playbackState, playlist.isEmpty())
@@ -97,7 +97,7 @@ class MpvMedia3Player(
       .setPlaybackState(playbackState)
       .setPlayerError(playbackErrorFor(sessionState.error))
       .setRepeatMode(queueState.repeatMode.toMedia3RepeatMode())
-      .setShuffleModeEnabled(queueState.shuffleEnabled)
+      .setShuffleModeEnabled(queueState.shuffleEnabled && !queueState.isAutoplayOnly)
       .setPlaybackParameters(PlaybackParameters(snapshot.speed))
       .setSeekBackIncrementMs(host.seekIncrementMillis())
       .setSeekForwardIncrementMs(host.seekIncrementMillis())

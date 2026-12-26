@@ -1045,10 +1045,20 @@ object PlaybackSession : MPVLib.EventObserver, MPVLib.LogObserver {
       true
     }
 
+  /** Counts "Play next" and "Add to queue", so a folder scan started earlier does not replace what the user queued. */
+  @Volatile var userQueueEdits = 0
+    private set
+
+  /** For next/previous controls. Autoplay uses [hasNext], which also follows a queue built only for it. */
+  fun canSkipNext(): Boolean = !queue.value.isAutoplayOnly && hasNext()
+
+  fun canSkipPrevious(): Boolean = !queue.value.isAutoplayOnly && hasPrevious()
+
   fun insertQueueItemsNext(items: List<PlaybackItem>): Boolean =
     nativeLock.withLock {
       if (_queue.value.items.any { it.audiobook != null } || items.any { it.audiobook != null }) return@withLock false
       val next = PlaybackQueueReducer.insertNext(_queue.value, items) ?: return@withLock false
+      userQueueEdits++
       _queue.value = next
       updateState { it.copy(currentItem = next.currentItem) }
       true
@@ -1058,6 +1068,7 @@ object PlaybackSession : MPVLib.EventObserver, MPVLib.LogObserver {
     nativeLock.withLock {
       if (_queue.value.items.any { it.audiobook != null } || items.any { it.audiobook != null }) return@withLock false
       val next = PlaybackQueueReducer.append(_queue.value, items) ?: return@withLock false
+      userQueueEdits++
       _queue.value = next
       updateState { it.copy(currentItem = next.currentItem) }
       true

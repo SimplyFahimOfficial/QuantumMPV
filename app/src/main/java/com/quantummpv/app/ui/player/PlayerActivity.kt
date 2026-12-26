@@ -5637,11 +5637,11 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
     // Transport intents control the existing session and must not replace its media/source intent.
     when (intent.action) {
       MediaPlaybackService.ACTION_NOTIFICATION_PREVIOUS -> {
-        playPreviousQueueItem()
+        if (PlaybackSession.canSkipPrevious()) playPreviousQueueItem()
         return
       }
       MediaPlaybackService.ACTION_NOTIFICATION_NEXT -> {
-        playNextQueueItem()
+        if (PlaybackSession.canSkipNext()) playNextQueueItem()
         return
       }
       MediaPlaybackService.ACTION_OPEN_PLAYER -> {
@@ -7005,11 +7005,11 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
       }
 
       override fun onSkipToNextRequested() {
-        if (ownsPlaybackSession()) playNextQueueItem()
+        if (ownsPlaybackSession() && PlaybackSession.canSkipNext()) playNextQueueItem()
       }
 
       override fun onSkipToPreviousRequested() {
-        if (ownsPlaybackSession()) playPreviousQueueItem()
+        if (ownsPlaybackSession() && PlaybackSession.canSkipPrevious()) playPreviousQueueItem()
       }
 
       override fun onSeekToItemRequested(index: Int) {
@@ -8561,6 +8561,7 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
     expectedGeneration: Long = mediaRequestGeneration,
   ): Boolean =
     runCatching {
+      val queueEditsAtStart = PlaybackSession.userQueueEdits
       val currentFile = File(currentPath)
       if (!currentFile.exists()) return@runCatching false
 
@@ -8577,7 +8578,7 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
       if (!isCurrentMediaRequest(expectedGeneration)) return@runCatching false
 
       withContext(Dispatchers.Main) {
-        if (!isCurrentMediaRequest(expectedGeneration)) return@withContext
+        if (!isCurrentMediaRequest(expectedGeneration) || queueEditsAtStart != PlaybackSession.userQueueEdits) return@withContext
         playlistEntity = null
         playlistItems = emptyList()
         isM3uPlaylist = false

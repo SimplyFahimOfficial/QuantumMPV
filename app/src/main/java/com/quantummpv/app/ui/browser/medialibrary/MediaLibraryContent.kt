@@ -319,12 +319,17 @@ fun MediaLibraryContent(forceAudio: Boolean = false) {
   )
 
   fun playFromMediaLibrary(video: Video) {
-    if (!playlistMode || mediaTypeVideosWithInfo.size <= 1) {
+    // Without playlist mode the queue only serves autoplay: same order as shown, but only this folder and kind.
+    val folder = java.io.File(video.path).parent
+    val playlistVideos =
+      mediaTypeVideosWithInfo
+        .map { it.video }
+        .filter { playlistMode || (it.isAudio == video.isAudio && java.io.File(it.path).parent == folder) }
+    if (!playerPreferences.shouldBuildAutomaticQueue(video.isAudio) || playlistVideos.size <= 1) {
       MediaUtils.playFile(video, context, "media_library")
       return
     }
 
-    val playlistVideos = mediaTypeVideosWithInfo.map { it.video }
     val index = playlistVideos.indexOfFirst { it.path == video.path }.coerceAtLeast(0)
     lastPlayRequestIndex.intValue = index
 
@@ -339,7 +344,7 @@ fun MediaLibraryContent(forceAudio: Boolean = false) {
     val launchToken = PreparedPlaybackLaunchStore.stage(
       items = queueItems,
       currentIndex = index,
-      isExplicitQueue = true,
+      isExplicitQueue = playlistMode,
     )
 
     val intent =
@@ -349,7 +354,8 @@ fun MediaLibraryContent(forceAudio: Boolean = false) {
         putExtra("internal_launch", true).also { com.quantummpv.app.ui.player.InternalPlayerLaunch.mark(it) }
         putExtra(PlayerActivity.EXTRA_PREPARED_PLAYBACK_QUEUE, true)
         putExtra(PlayerActivity.EXTRA_PREPARED_PLAYBACK_TOKEN, launchToken)
-        putExtra("playlist_id", ALL_VIDEOS_PLAYLIST_ID)
+        // The id reloads the whole library if the prepared queue is lost, which only playlist mode wants.
+        if (playlistMode) putExtra("playlist_id", ALL_VIDEOS_PLAYLIST_ID)
         putExtra("playlist_index", index)
         putExtra("launch_source", "media_library")
         putExtra("media_library_audio", mediaType == MediaLibraryType.Audio)

@@ -57,6 +57,28 @@ class AutoplayQueueTest {
   }
 
   @Test
+  fun queueingMidFolderKeepsThePlayingIndexAndPlaysTheAdditionNext() {
+    val added = PlaybackItem(stableId = "added", originalUri = "file:///added.mkv")
+    for (shuffled in listOf(false, true)) {
+      val queued =
+        PlaybackQueueReducer.replace(PlaybackQueueState(shuffleEnabled = shuffled), items, 5, isExplicitQueue = false, isM3u = false)
+      val state = PlaybackQueueReducer.append(queued, listOf(added))!!
+
+      assertEquals(5, state.currentIndex)
+      assertEquals(items.take(6).map { it.stableId } + "added", state.items.map { it.stableId })
+      assertEquals("added", PlaybackQueueReducer.next(state)!!.currentItem!!.stableId)
+      assertEquals("5", PlaybackQueueReducer.previous(state)!!.currentItem!!.stableId)
+    }
+  }
+
+  @Test
+  fun skipControlsLeaveItAloneButAChosenOrSingleItemQueueKeepsThem() {
+    assertTrue(queue(explicit = false).isAutoplayOnly)
+    assertFalse(queue(explicit = true).isAutoplayOnly)
+    assertFalse(PlaybackQueueState(items = items.take(1), currentIndex = 0).isAutoplayOnly)
+  }
+
+  @Test
   fun titlesStillComeFromTheQueueOnceItHoldsSeveralFiles() {
     assertTrue(queue(explicit = false).namesItsItems)
     assertFalse(PlaybackQueueState(items = items.take(1), currentIndex = 0).namesItsItems)
