@@ -1,4 +1,11 @@
 # Changelog
+## Unreleased
+
+### Changes
+
+- **Autoplay no longer depends on playlist mode**: with playlist mode off and autoplay on, opening one file now continues through its folder. Turn autoplay off to stop at the end of the file.
+- **Predictive back in the player**, and D-pad focus for subtitle actions on TV.
+
 ## 2.0.0
 
 ### Highlights

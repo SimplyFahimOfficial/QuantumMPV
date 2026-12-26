@@ -77,7 +77,7 @@ fun AudioTracksSheet(
       tracks.partition { track -> track.external != true }
     }
 
-  PlayerSheet(onDismissRequest) {
+  PlayerSheet(onDismissRequest, requestInitialFocus = false) {
     Column(modifier) {
       AddTrackRow(
         stringResource(R.string.player_sheets_add_ext_audio),

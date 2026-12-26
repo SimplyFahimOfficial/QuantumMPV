@@ -45,7 +45,7 @@ class ScreenUnlockPlaybackControllerTest {
   }
 
   @Test
-  fun pausedPlaybackCountsAsPlayingWhenPauseIsFromScreenOff() {
+  fun unpausedPlaybackAtScreenOffIsResumedEvenIfNotReportedAsPlayingBefore() {
     val controller = ScreenUnlockPlaybackController()
     controller.onScreenTurnedOff(
       autoplayAfterScreenUnlockEnabled = true,
