@@ -75,20 +75,32 @@
    ]
   },
   "S04": {
-   "commits": [],
-   "groups": [],
+   "commits": [
+    "3bfdbf237"
+   ],
+   "groups": [
+    "WG-07-network-servers",
+    "WG-14-security-updates",
+    "WG-15-ai-misc",
+    "WG-16-resources-i18n"
+   ],
    "where": [
-    "#264 body"
+    "#264 body",
+    "master"
    ]
   },
   "S05": {
    "commits": [
+    "3bfdbf237",
     "850e13bbb",
     "8998cb0b6",
     "d7321d83a"
    ],
    "groups": [
+    "WG-07-network-servers",
     "WG-14-security-updates",
+    "WG-15-ai-misc",
+    "WG-16-resources-i18n",
     "WG-17-build-deps"
    ],
    "where": [
@@ -99,11 +111,15 @@
   "S06": {
    "commits": [
     "2ac5c54f3",
+    "3bfdbf237",
     "850e13bbb",
     "8998cb0b6"
    ],
    "groups": [
+    "WG-07-network-servers",
     "WG-14-security-updates",
+    "WG-15-ai-misc",
+    "WG-16-resources-i18n",
     "WG-17-build-deps"
    ],
    "where": [
@@ -124,7 +140,7 @@
   },
   "S09": {
    "commits": [
-    "dd9237640"
+    "b418a273c"
    ],
    "groups": [
     "WG-02-player-core",

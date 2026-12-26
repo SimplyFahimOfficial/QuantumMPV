@@ -24,7 +24,7 @@ Generated from `data/` by `tools/upstream_sync.py report`. Plan only: nothing he
 | decided-keep (approved ledger decision: keep QuantumMPV's version) | 6 |
 | done | 233 |
 | excluded | 276 |
-| qmpv-only | 437 |
+| qmpv-only | 438 |
 
 ## Consolidated sequence
 
@@ -41,13 +41,13 @@ The first plan proposed 10 new PRs. This one puts work into the 10 existing draf
 | WG-13-media-tools | distributed | - | 224 | 12172 | - | split by audit scope: S22 clip export to #271, S35/S36 image previews and Media Info to #272, S55 editor to #275 |
 | WG-02-player-core | #265 | - | 186 | 62621 | 3 | PR-03 owns playback lifecycle, queue and native-event ordering |
 | WG-03-player-controls-ui | #271 | - | 96 | 36723 | 2 | the audit assigns 11 of its 12 checkpoints (gestures, layout, live settings, subtitles) to PR-09 |
-| WG-07-network-servers | #269 | - | 78 | 22963 | 2 | PR-07 owns SMB, LAN discovery and Xtream streaming |
+| WG-07-network-servers | #269 | - | 78 | 22977 | 2 | PR-07 owns SMB, LAN discovery and Xtream streaming |
 | WG-06-library-thumbnails | #267 | - | 143 | 36531 | 6 | PR-05 owns folder identity, metadata batching and file operations |
-| WG-14-security-updates | #264 | security | 24 | 7254 | 0 | PR-02 is the reference design for Secure Folder and the update flow; crash and debug-log files go to #275 |
+| WG-14-security-updates | #264 | security | 24 | 7232 | 0 | PR-02 is the reference design for Secure Folder and the update flow; crash and debug-log files go to #275 |
 | WG-12-tv-remote | #272 + G2 (gated) | ipc-listener | 14 | 3406 | 0 | only the D-pad and settings focus part; pairing listener and documents provider stay gated |
 | WG-10-theme-ui-kit | #274 | - | 72 | 15349 | 1 | the audit assigns 10 of its 13 checkpoints (navigation, themes, shared components) to PR-13; it is imported by other groups, so #274 merges before them |
 | WG-09-settings-prefs | distributed | - | 97 | 32825 | - | preference keys travel with the feature that reads them |
-| WG-15-ai-misc | R3 | - | 46 | 8988 | - | utility hub imported by eight groups; lives in R3. #276 keeps S57-S62 (distribution, profile, AI check, SkipDB, Compose performance) |
+| WG-15-ai-misc | R3 | - | 46 | 8991 | - | utility hub imported by eight groups; lives in R3. #276 keeps S57-S62 (distribution, profile, AI check, SkipDB, Compose performance) |
 | WG-16-resources-i18n | R2 | - | 29 | 417 | - | - |
 
 | Group | Audit checkpoint owners | Host |
@@ -115,7 +115,7 @@ Constraints: new PRs first, in id order (every draft carries a v1.1.9 repin that
 | PR | State | Commits | Unique | Shared | Files | Room v | Migrations | Subset of | Closer | Farther | Own-design files |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | #264 | blocked | 0 | 0 | 0 | 0 | 28 | - | #265, #266, #267, #268, #269, #270, #271, #272, #273, #274, #275, #276 | 0 | 0 | 0 |
-| #265 | dirty | 7 | 2 | 5 | 25 | 27 | - | - | 5 | 3 | 14 |
+| #265 | clean | 8 | 4 | 4 | 31 | 28 | - | - | 6 | 4 | 9 |
 | #266 | behind | 9 | 9 | 0 | 28 | 27 | - | - | 0 | 15 | 12 |
 | #267 | behind | 8 | 8 | 0 | 21 | 27 | - | - | 1 | 9 | 11 |
 | #268 | behind | 5 | 5 | 0 | 11 | 27 | - | - | 0 | 3 | 8 |
