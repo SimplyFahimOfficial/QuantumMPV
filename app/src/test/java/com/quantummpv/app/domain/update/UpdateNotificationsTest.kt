@@ -32,6 +32,12 @@ class UpdateNotificationsTest {
 
     assertNotEquals(foregroundId, UpdateNotifications.RESULT_NOTIFICATION_ID)
     assertEquals(1, shadowOf(manager).size())
+    // A progress notification posted without a foreground service is removed by the worker itself.
+    UpdateNotifications.updateProgress(context, 100)
+    assertEquals(2, shadowOf(manager).size())
+    UpdateNotifications.cancelProgress(context)
+    assertEquals(1, shadowOf(manager).size())
+
     UpdateNotifications.cancel(context)
     assertEquals(0, shadowOf(manager).size())
   }
