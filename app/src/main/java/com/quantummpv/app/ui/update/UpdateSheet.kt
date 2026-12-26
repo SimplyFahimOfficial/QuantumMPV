@@ -61,6 +61,7 @@ import java.util.TimeZone
 fun UpdateSheet(
   release: Release,
   isDownloading: Boolean,
+  error: String? = null,
   progress: Float,
   isInstallReady: Boolean,
   currentVersion: String,
@@ -128,6 +129,12 @@ fun UpdateSheet(
 
       if (isDownloading) {
         DownloadProgressSection(progress = progress)
+      } else if (error != null) {
+        Text(
+          text = "${stringResource(R.string.update_download_failed_title)}: $error",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.error,
+        )
       }
 
       Row(
