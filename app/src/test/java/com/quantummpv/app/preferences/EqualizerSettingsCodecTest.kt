@@ -25,6 +25,7 @@ class EqualizerSettingsCodecTest {
       listOf(-15, 15, 0, 0, 0),
       EqualizerSettingsCodec.decodeBands("-99,99,bad"),
     )
+    assertEquals(listOf(1, 0, 3, 0, 0), EqualizerSettingsCodec.decodeBands("1,bad,3"))
     assertEquals(5, EqualizerSettingsCodec.decodeBands(null).size)
   }
 

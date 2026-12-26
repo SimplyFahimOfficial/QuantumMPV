@@ -26,9 +26,10 @@ object EqualizerSettingsCodec {
     csv: String?,
     fallback: List<Int> = List(BAND_COUNT) { 0 },
   ): List<Int> {
-    val parsed = csv.orEmpty().split(',').mapNotNull { it.trim().toIntOrNull() }
+    // A bad entry keeps its slot, so the bands after it do not shift down.
+    val parsed = csv.orEmpty().split(',').map { it.trim().toIntOrNull() }
     return List(BAND_COUNT) { index ->
-      parsed.getOrElse(index) { fallback.getOrElse(index) { 0 } }.coerceIn(EQ_MIN_DB, EQ_MAX_DB)
+      (parsed.getOrNull(index) ?: fallback.getOrElse(index) { 0 }).coerceIn(EQ_MIN_DB, EQ_MAX_DB)
     }
   }
 

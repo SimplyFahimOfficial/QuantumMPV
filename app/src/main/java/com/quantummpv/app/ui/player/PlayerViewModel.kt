@@ -1489,8 +1489,7 @@ class PlayerViewModel : ViewModel(),
       filterList.add("pan=[stereo|c0=c1|c1=c0]")
     }
 
-    // 5. AutoEq headphone correction. It has its own switch because the manual equalizer
-    // state is not persisted, while a chosen headphone profile should survive restarts.
+    // 5. AutoEq headphone correction. It has its own switch, separate from the manual equalizer.
     // Keep it last so DRC and normalization see the uncorrected signal.
     val autoEq = autoEqFilter()
     // 5. Equalizer filters (if enabled)
