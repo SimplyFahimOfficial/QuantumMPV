@@ -121,8 +121,12 @@ class MpvMedia3SessionManager(
   private fun availableSessionCommands(): SessionCommands =
     if (publishing) connectedSessionCommands() else SessionCommands.EMPTY
 
+  /**
+   * Grants are fixed per controller, so they must not copy what the queue allows right now. Media3 offers a
+   * controller only what is also in the player's live commands, which change with the queue.
+   */
   private fun availablePlayerCommands(): Player.Commands =
-    if (publishing) player.availableCommands else Player.Commands.EMPTY
+    if (publishing) MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS else Player.Commands.EMPTY
 
   /**
    * Custom commands controllers may invoke. They carry the same non-transport actions the host
