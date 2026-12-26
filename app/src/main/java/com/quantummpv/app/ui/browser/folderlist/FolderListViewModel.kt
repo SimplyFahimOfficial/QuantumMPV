@@ -24,6 +24,7 @@ import com.quantummpv.app.ui.player.PlaybackIdentity
 import com.quantummpv.app.utils.media.MediaLibraryEvents
 import com.quantummpv.app.utils.media.MetadataRetrieval
 import com.quantummpv.app.utils.permission.PermissionUtils.StorageOps
+import com.quantummpv.app.utils.storage.FolderMergePolicy
 import com.quantummpv.app.utils.storage.FolderViewScanner
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -58,7 +59,7 @@ class FolderListViewModel(
   private val browserPreferences: com.quantummpv.app.preferences.BrowserPreferences by inject()
   private val playbackStateRepository: PlaybackStateRepository by inject()
 
-  private val _allVideoFolders = MutableStateFlow<List<VideoFolder>>(emptyList())
+  private val allVideoFolders = MutableStateFlow<List<VideoFolder>>(emptyList())
   private val _videoFolders = MutableStateFlow<List<VideoFolder>>(emptyList())
   val videoFolders: StateFlow<List<VideoFolder>> = _videoFolders.asStateFlow()
 
@@ -197,7 +198,7 @@ class FolderListViewModel(
     }
 
     viewModelScope.launch {
-      combine(_allVideoFolders, blacklistFlow) { folders, blacklist ->
+      combine(allVideoFolders, blacklistFlow) { folders, blacklist ->
         folders.filter { folder ->
           blacklist.none { blacklisted ->
             folder.path.equals(blacklisted, ignoreCase = true) ||
@@ -222,7 +223,7 @@ class FolderListViewModel(
         calculateNewVideoCounts(filteredFolders)
 
         // Save to cache for next app launch (save unfiltered list)
-        saveFoldersToCache(_allVideoFolders.value)
+        saveFoldersToCache(allVideoFolders.value)
       }
     }
   }
@@ -241,7 +242,7 @@ class FolderListViewModel(
           Log.d(TAG, "Loaded ${folders.size} folders from cache instantly")
           hasCachedData = true
           viewModelScope.launch(Dispatchers.IO) {
-            _allVideoFolders.value = folders
+            allVideoFolders.value = folders
             _hasCompletedInitialLoad.value = true
           }
         }
@@ -424,7 +425,7 @@ class FolderListViewModel(
       currentScanJob =
         viewModelScope.launch(Dispatchers.IO) {
           try {
-            _isLoading.value = _allVideoFolders.value.isEmpty()
+            _isLoading.value = allVideoFolders.value.isEmpty()
             _scanStatus.value = "Reading music library..."
             val folders =
               MediaFileRepository.getAllAudioFolders(
@@ -432,7 +433,7 @@ class FolderListViewModel(
                 minimumAudioDurationSeconds = browserPreferences.minimumAudioDurationSeconds.get(),
               )
             ensureActive()
-            _allVideoFolders.value = folders
+            allVideoFolders.value = folders
             _isLoading.value = false
             _hasCompletedInitialLoad.value = true
             published?.complete(Unit)
@@ -440,7 +441,7 @@ class FolderListViewModel(
             throw e
           } catch (e: Exception) {
             Log.e(TAG, "Error loading audio folders", e)
-            _loadFailed.value = _allVideoFolders.value.isEmpty()
+            _loadFailed.value = allVideoFolders.value.isEmpty()
             _hasCompletedInitialLoad.value = true
           } finally {
             if (generation == scanGeneration) {
@@ -457,13 +458,13 @@ class FolderListViewModel(
     currentScanJob =
       viewModelScope.launch(Dispatchers.IO) {
         try {
-          val hasExistingData = _allVideoFolders.value.isNotEmpty()
+          val hasExistingData = allVideoFolders.value.isNotEmpty()
           if (!hasExistingData) {
             _isLoading.value = true
             _scanStatus.value = "Reading media library..."
           }
 
-          val previousFolders = _allVideoFolders.value.associateBy(::folderKey)
+          val previousFolders = allVideoFolders.value.associateBy(::folderKey)
           val mediaStoreFolders =
             MediaFileRepository.getAllVideoFoldersFast(
               context = getApplication(),
@@ -475,14 +476,14 @@ class FolderListViewModel(
             )
           // This is the important latency boundary: never wait for a filesystem walk.
           ensureActive()
-          _allVideoFolders.value = mediaStoreFolders
+          allVideoFolders.value = mediaStoreFolders
           _isLoading.value = false
           _hasCompletedInitialLoad.value = true
           published?.complete(Unit)
 
           val indexedFolders = MediaFileRepository.getIndexedNoMediaFolders().map { it.copy(isHidden = true) }
           var visibleFolders = mergeFolders(mediaStoreFolders, indexedFolders)
-          _allVideoFolders.value = visibleFolders
+          allVideoFolders.value = visibleFolders
           Log.d(TAG, "Published ${mediaStoreFolders.size} MediaStore and ${indexedFolders.size} indexed folders")
 
           if (foldersPreferences.includeNoMediaFolders.get()) {
@@ -497,15 +498,17 @@ class FolderListViewModel(
                 context = getApplication(),
                 forceDiscovery = forceFileSystemCheck,
               ).collect { batch ->
+                if (!FolderMergePolicy.shouldPublish(generation, scanGeneration)) return@collect
                 visibleFolders = mergeFolders(visibleFolders, batch.map { it.copy(isHidden = true) })
-                _allVideoFolders.value = visibleFolders
+                allVideoFolders.value = visibleFolders
                 _scanStatus.value = "Found ${visibleFolders.size} folders"
               }
+            if (!FolderMergePolicy.shouldPublish(generation, scanGeneration)) return@launch
 
             // Replace the old indexed snapshot after the scan, removing deleted/stale folders.
             visibleFolders =
               mergeFolders(mediaStoreFolders, MediaFileRepository.getIndexedNoMediaFolders().map { it.copy(isHidden = true) })
-            _allVideoFolders.value = visibleFolders
+            allVideoFolders.value = visibleFolders
           }
 
           if (visibleFolders.isEmpty()) return@launch
@@ -527,7 +530,7 @@ class FolderListViewModel(
                 folder
               }
             }
-          _allVideoFolders.value = foldersForEnrichment
+          allVideoFolders.value = foldersForEnrichment
 
           val needsDurationEnrichment = needsEnrichment && MetadataRetrieval.isFolderMetadataNeeded(browserPreferences)
           if (!needsDurationEnrichment) return@launch
@@ -545,13 +548,13 @@ class FolderListViewModel(
               },
             )
 
-          _allVideoFolders.value = enrichedFolders
+          allVideoFolders.value = enrichedFolders
         } catch (e: kotlinx.coroutines.CancellationException) {
           Log.d(TAG, "Scan cancelled (new scan started)")
           throw e
         } catch (e: Exception) {
           Log.e(TAG, "Error loading video folders", e)
-          _loadFailed.value = _allVideoFolders.value.isEmpty()
+          _loadFailed.value = allVideoFolders.value.isEmpty()
           _hasCompletedInitialLoad.value = true
         } finally {
           if (generation == scanGeneration) {
@@ -578,9 +581,6 @@ class FolderListViewModel(
       .trimEnd('/')
       .lowercase(Locale.ROOT)
 
-  private fun mergeFolders(vararg groups: List<VideoFolder>): List<VideoFolder> {
-    val merged = linkedMapOf<String, VideoFolder>()
-    groups.forEach { folders -> folders.forEach { folder -> merged[folderKey(folder)] = folder } }
-    return merged.values.sortedBy { it.name.lowercase(Locale.getDefault()) }
-  }
+  private fun mergeFolders(vararg groups: List<VideoFolder>): List<VideoFolder> =
+    FolderMergePolicy.merge(*groups)
 }

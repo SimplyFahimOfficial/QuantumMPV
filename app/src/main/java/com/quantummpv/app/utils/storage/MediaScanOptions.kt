@@ -18,6 +18,9 @@ data class MediaScanOptions(
   val hiddenFolderMarkerNames: Set<String> = setOf(".nomedia"),
   val includeAudio: Boolean = false,
   val minimumAudioDurationSeconds: Int = 0,
+  /** Per-kind video filters applied before folder aggregation; 0 disables the filter. */
+  val minimumVideoDurationSeconds: Int = 0,
+  val minimumVideoSizeBytes: Long = 0,
   /** Pictures and ZIP archives keep their folders in the tree (file browser options, off by default). */
   val includeImages: Boolean = false,
   val includeZipArchives: Boolean = false,
@@ -43,7 +46,8 @@ data class MediaScanOptions(
     get() {
       val markers = normalizedHiddenFolderMarkerNames.sorted().joinToString("") { "${it.length}:$it" }
       return "$SCAN_KEY_PREFIX$includeNoMediaFolders|markers=$markers|" +
-        "includeAudio=$includeAudio|minAudio=$minimumAudioDurationSeconds"
+        "includeAudio=$includeAudio|minAudio=$minimumAudioDurationSeconds|" +
+        "minVideo=$minimumVideoDurationSeconds|minVideoSize=$minimumVideoSizeBytes"
     }
 
   val rootDiscoveryCacheKey: String
@@ -59,6 +63,14 @@ data class MediaScanOptions(
 
   fun includesAudioDuration(durationMs: Long): Boolean =
     minimumAudioDurationSeconds == 0 || durationMs >= minimumAudioDurationSeconds * 1000L
+
+  /**
+   * Unknown durations/sizes (<= 0) are retained until enrichment can measure them, so files are
+   * not hidden by metadata that has not loaded yet.
+   */
+  fun includesVideo(durationMs: Long, sizeBytes: Long): Boolean =
+    (minimumVideoDurationSeconds <= 0 || durationMs <= 0L || durationMs >= minimumVideoDurationSeconds * 1000L) &&
+      (minimumVideoSizeBytes <= 0L || sizeBytes <= 0L || sizeBytes >= minimumVideoSizeBytes)
 }
 
 class NoMediaPathFilter(

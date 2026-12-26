@@ -40,10 +40,18 @@ class VideoMetadataCacheRepository(
     private const val MAINTENANCE_PREFS = "video_metadata_cache"
     private const val LAST_MAINTENANCE_MS = "last_maintenance_ms"
     private const val MAINTENANCE_INTERVAL_MS = 7L * 24L * 60L * 60L * 1000L
+
+    /** Metadata cache revision; bump the epoch below when the probe payload changes. */
+    const val CACHE_REVISION = 2
+
+    // Rows scanned before this revision lack fields added later (e.g. codec/subtitle data) and are
+    // refreshed on next access without changing the size/mtime identity used by the DAO lookup.
+    const val CACHE_REVISION_EPOCH_MS = 1_796_083_200_000L
   }
 
   // A row without a duration came from an incomplete probe (mpvRx 5a5e8186a); probe again instead of trusting it.
-  private fun shouldRefreshCachedMetadata(cached: VideoMetadataEntity): Boolean = cached.duration <= 0L
+  private fun shouldRefreshCachedMetadata(cached: VideoMetadataEntity): Boolean =
+    cached.duration <= 0L || cached.lastScanned < CACHE_REVISION_EPOCH_MS
 
   /**
    * Get metadata from cache or extract using MediaInfo

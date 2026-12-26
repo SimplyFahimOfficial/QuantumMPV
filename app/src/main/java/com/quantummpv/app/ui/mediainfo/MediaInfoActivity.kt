@@ -204,18 +204,12 @@ class MediaInfoActivity : AppCompatActivity() {
       // Load media info
       scope.launch {
         try {
-          val result = MediaInfoOps.getMediaInfo(context, uri, fileName)
+          val result = MediaInfoOps.getMediaInfoReport(context, uri, fileName)
           result
-            .onSuccess { mediaInfoResult ->
-              mediaInfo = mediaInfoResult
-
-              // Also generate text content for sharing/copying
-              val textResult = MediaInfoOps.generateTextOutput(context, uri, fileName)
-              textResult.onSuccess { text ->
-                textContent = text
-                fullMediaInfoText = text
-              }
-
+            .onSuccess { report ->
+              mediaInfo = report.data
+              textContent = report.text
+              fullMediaInfoText = report.text
               isLoading = false
             }.onFailure { e ->
               error = e.message ?: "Failed to load media information"

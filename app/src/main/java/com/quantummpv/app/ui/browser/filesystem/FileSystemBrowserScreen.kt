@@ -240,6 +240,7 @@ fun FileSystemBrowserScreen(path: String? = null) {
   // Copy/Move state
   val folderPickerOpen = rememberSaveable { mutableStateOf(false) }
   val operationType = remember { mutableStateOf<CopyPasteOps.OperationType?>(null) }
+  var pendingTransfer by remember { mutableStateOf<Pair<CopyPasteOps.OperationType, String>?>(null) }
   val progressDialogOpen = rememberSaveable { mutableStateOf(false) }
   val operationProgress by CopyPasteOps.operationProgress.collectAsState()
 
@@ -1115,10 +1116,30 @@ fun FileSystemBrowserScreen(path: String? = null) {
         if (op != null && selectedFolders.any { isTransferIntoItself(File(destinationPath), File(it.path)) }) {
           android.widget.Toast.makeText(context, R.string.file_op_into_itself, android.widget.Toast.LENGTH_SHORT).show()
         } else if (op != null) {
-          // Before launch: a Cancel tapped before the coroutine runs must still count.
-          CopyPasteOps.beginTransfer()
-          coroutineScope.launch {
-            when (op) {
+          pendingTransfer = op to destinationPath
+        }
+      },
+    )
+
+    val confirmation = pendingTransfer
+    TransferConfirmationDialog(
+      summary = confirmation?.let { (op, destinationPath) ->
+        TransferConfirmationPolicy.summarize(
+          videos = selectedVideos,
+          archiveVideos = selectedArchiveFiles,
+          folders = selectedFolders,
+          destinationPath = destinationPath,
+          isMove = op is CopyPasteOps.OperationType.Move,
+        )
+      },
+      onDismiss = { pendingTransfer = null },
+      onConfirm = {
+        val (op, destinationPath) = confirmation ?: return@TransferConfirmationDialog
+        pendingTransfer = null
+        // Before launch: a Cancel tapped before the coroutine runs must still count.
+        CopyPasteOps.beginTransfer()
+        coroutineScope.launch {
+          when (op) {
               is CopyPasteOps.OperationType.Move -> {
                 val needFallback = mutableListOf<FileSystemItem.Folder>()
                 for (folder in selectedFolders) {
@@ -1171,8 +1192,7 @@ fun FileSystemBrowserScreen(path: String? = null) {
                 }
               }
             }
-            CopyPasteOps.finishTransfer()
-          }
+          CopyPasteOps.finishTransfer()
         }
       },
     )
