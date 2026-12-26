@@ -129,7 +129,7 @@
    "textual_apply": "pass"
   }
  },
- "target_ref": "parity/combined-04",
- "target_sha": "966aa8c1599aefd949473f08d3b4f60894110127",
+ "target_ref": "parity/combined-06",
+ "target_sha": "7c784d185250fd181671afd21d5b69a1eee7ec44",
  "upstream_sha": "899ecafb9c79e71b5ea8b26a8e2b92ed7880abeb"
 }
