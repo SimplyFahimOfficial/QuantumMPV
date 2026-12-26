@@ -14,7 +14,8 @@ import kotlin.math.hypot
 import kotlin.math.sqrt
 
 /**
- * Audio spectrum analyzer for mpvRx using [android.media.audiofx.Visualizer].
+ * Audio spectrum analyzer for mpvRx using [android.media.audiofx.Visualizer], or [MpvPcmCapture]
+ * where FongMi's mpv hands over the audio it decodes.
  *
  * Captures live time-domain PCM waveforms and frequency-domain FFT bytes from the output mix / session ID
  * to drive [AudioFeatures] for 60 FPS visualizer rendering.
@@ -25,7 +26,8 @@ import kotlin.math.sqrt
 class AudioSpectrumAnalyzer(
   val features: AudioFeatures,
 ) {
-  private var visualizerManager: VisualizerManager? = null
+  private var captureSource: AudioCaptureSource? = null
+  private var closed = false
   private var lastBeatNanos = 0L
   private var sampleRate = 44100
 
@@ -37,12 +39,13 @@ class AudioSpectrumAnalyzer(
 
   @Synchronized
   fun start(audioSessionId: Int): Result<Unit> {
+    if (closed) return Result.failure(IllegalStateException("The analyzer is closed"))
     stop(resetFeatures = false)
     return runCatching {
       features.markCaptureStarted()
 
-      val manager = VisualizerManager(audioSessionId)
-      manager.start(
+      val source = if (MpvPcmCapture.isSupported) MpvPcmCapture() else VisualizerManager(audioSessionId)
+      source.start(
         onWaveform = { waveBytes ->
           if (waveBytes.isNotEmpty()) {
             processWaveformData(waveBytes)
@@ -56,7 +59,7 @@ class AudioSpectrumAnalyzer(
         // Android reports this callback value in milliHertz, while band cutoffs use Hz.
         onSamplingRate = { rate -> sampleRate = (rate / 1000).coerceAtLeast(8_000) },
       )
-      visualizerManager = manager
+      captureSource = source
     }
   }
 
@@ -258,13 +261,20 @@ class AudioSpectrumAnalyzer(
 
   @Synchronized
   fun stop(resetFeatures: Boolean = true) {
-    visualizerManager?.release()
-    visualizerManager = null
+    captureSource?.release()
+    captureSource = null
     if (resetFeatures) {
       features.reset()
     } else {
       features.active = false
     }
+  }
+
+  /** [stop] for good: a [start] still on its way from another thread fails instead of leaking a capture. */
+  @Synchronized
+  fun close() {
+    closed = true
+    stop(resetFeatures = false)
   }
 }
 
@@ -273,13 +283,13 @@ class AudioSpectrumAnalyzer(
  */
 class VisualizerManager(
   private val sessionId: Int,
-) {
+) : AudioCaptureSource {
   private var visualizer: Visualizer? = null
 
-  fun start(
+  override fun start(
     onWaveform: (ByteArray) -> Unit,
     onFFT: (ByteArray) -> Unit,
-    onSamplingRate: ((Int) -> Unit)? = null,
+    onSamplingRate: ((Int) -> Unit)?,
   ) {
     release()
     val v = Visualizer(sessionId)
@@ -319,7 +329,7 @@ class VisualizerManager(
     }
   }
 
-  fun release() {
+  override fun release() {
     runCatching {
       visualizer?.enabled = false
       visualizer?.release()

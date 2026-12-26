@@ -1133,7 +1133,7 @@
    "master": "implemented",
    "#264": "implemented",
    "#265": "implemented",
-   "#266": "missing",
+   "#266": "implemented",
    "#267": "missing",
    "#268": "missing",
    "#269": "missing",
@@ -1166,7 +1166,10 @@
   "title": "Voice-reactive visualizers with 360\u00b0 rotation",
   "probes": [
    [
-    "VoiceBand|trackball"
+    "VoiceBand|VocalTracker"
+   ],
+   [
+    "trackball"
    ]
   ],
   "evidence": [
@@ -1175,25 +1178,20 @@
    "f0f823d"
   ],
   "subjects": "visualizer",
-  "alt": [
-   [
-    "VoiceBandTracker|TrackballRotation"
-   ]
-  ],
   "tests": [
    [
     "Trackball|VoiceBand"
    ]
   ],
-  "probes_total": 1,
+  "probes_total": 2,
   "valid": true,
-  "state": "missing",
+  "state": "partial",
   "states": {
    "upstream": "implemented",
-   "master": "missing",
+   "master": "partial",
    "#264": "missing",
    "#265": "missing",
-   "#266": "implemented",
+   "#266": "partial",
    "#267": "missing",
    "#268": "missing",
    "#269": "missing",
@@ -1206,9 +1204,9 @@
    "#276": "missing"
   },
   "evidence_detail": {
-   "hits": 0,
+   "hits": 1,
    "alt": false,
-   "tests": false
+   "tests": true
   },
   "corroborated": true,
   "evidence_commits": [
@@ -1222,9 +1220,7 @@
    "68fe8f1"
   ],
   "disposition": "",
-  "pr_cover": [
-   "#266"
-  ],
+  "pr_cover": [],
   "pr_own": []
  },
  {
@@ -2704,7 +2700,7 @@
    "master": "partial",
    "#264": "partial",
    "#265": "partial",
-   "#266": "missing",
+   "#266": "partial",
    "#267": "missing",
    "#268": "missing",
    "#269": "missing",
@@ -2759,7 +2755,7 @@
    "master": "needs-review",
    "#264": "needs-review",
    "#265": "needs-review",
-   "#266": "missing",
+   "#266": "needs-review",
    "#267": "missing",
    "#268": "missing",
    "#269": "missing",
@@ -2828,7 +2824,7 @@
    "master": "partial",
    "#264": "partial",
    "#265": "partial",
-   "#266": "missing",
+   "#266": "partial",
    "#267": "missing",
    "#268": "missing",
    "#269": "missing",
