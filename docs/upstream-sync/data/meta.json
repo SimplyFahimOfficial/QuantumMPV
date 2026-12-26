@@ -3,9 +3,9 @@
   "WG-02-player-core": {
    "build_compatibility": "not-verified",
    "build_risk": "needs groups: WG-06-library-thumbnails, WG-09-settings-prefs, WG-10-theme-ui-kit, WG-13-media-tools, WG-15-ai-misc",
-   "bytes": 1425196,
-   "files": 55,
-   "sha256": "03bb9ece6e7100511a1f001f5529fbf867dc3b49d96baef57c9893149ccadb3b",
+   "bytes": 1420228,
+   "files": 54,
+   "sha256": "ba65f58c80e50012f119481189d0fec346ce5ef430d8ef7ea77d6144f2881f00",
    "textual_apply": "pass"
   },
   "WG-03-player-controls-ui": {
@@ -117,7 +117,7 @@
    "build_risk": "no cross-group imports found (still unbuilt)",
    "bytes": 1184,
    "files": 2,
-   "sha256": "ad607bf05e7164edfc92723da9b136be8516cf70bb6cd24bc68d13ec6fb8798f",
+   "sha256": "02efee6dbe9bb825e6d2735d882d0589f2cde415bffdcb2d893899a1ebeda4ef",
    "textual_apply": "pass"
   },
   "WG-17-build-deps": {
@@ -129,7 +129,7 @@
    "textual_apply": "pass"
   }
  },
- "target_ref": "parity/combined-02",
- "target_sha": "ee3d5e005b21d545c02115ed8a95029fe154abed",
+ "target_ref": "parity/combined-03",
+ "target_sha": "868a05a2a8e76e7929186fb129b65be81d5be247",
  "upstream_sha": "899ecafb9c79e71b5ea8b26a8e2b92ed7880abeb"
 }

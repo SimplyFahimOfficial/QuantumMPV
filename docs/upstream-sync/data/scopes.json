@@ -6,7 +6,7 @@
  "ledger_path": "docs/upstream-sync/scopes/CHECKPOINTS.csv",
  "ledger_rows": 163,
  "pr_checkpoint_commits": {
-  "#265": 6,
+  "#264": 2,
   "#266": 8,
   "#267": 7,
   "#268": 4,
@@ -76,7 +76,8 @@
   },
   "S04": {
    "commits": [
-    "3bfdbf237"
+    "3bfdbf237",
+    "481f87577"
    ],
    "groups": [
     "WG-07-network-servers",
@@ -85,17 +86,19 @@
     "WG-16-resources-i18n"
    ],
    "where": [
+    "#264",
     "#264 body",
     "master"
    ]
   },
   "S05": {
    "commits": [
+    "20a702fd0",
     "3bfdbf237",
+    "481f87577",
+    "520cb6a1e",
     "850e13bbb",
-    "8998cb0b6",
-    "d7321d83a",
-    "ee3d5e005"
+    "8998cb0b6"
    ],
    "groups": [
     "WG-07-network-servers",
@@ -105,17 +108,19 @@
     "WG-17-build-deps"
    ],
    "where": [
+    "#264",
     "#264 body",
     "master"
    ]
   },
   "S06": {
    "commits": [
+    "20a702fd0",
     "2ac5c54f3",
     "3bfdbf237",
-    "850e13bbb",
-    "8998cb0b6",
-    "ee3d5e005"
+    "481f87577",
+    "520cb6a1e",
+    "56409ad07"
    ],
    "groups": [
     "WG-07-network-servers",
@@ -125,6 +130,7 @@
     "WG-17-build-deps"
    ],
    "where": [
+    "#264",
     "master"
    ]
   },
@@ -150,8 +156,8 @@
     "WG-06-library-thumbnails"
    ],
    "where": [
-    "#265",
-    "#265 body"
+    "#265 body",
+    "master"
    ]
   },
   "S10": {
