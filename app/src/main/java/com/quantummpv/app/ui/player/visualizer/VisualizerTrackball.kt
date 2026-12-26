@@ -81,7 +81,7 @@ internal class VisualizerTrackball {
   fun advance(dtSeconds: Float, reducedMotion: Boolean = false) {
     val dt = dtSeconds.coerceIn(0f, 0.1f)
     if (dt <= 0f) return
-    val decay = exp(-dt * VELOCITY_DECAY_PER_SECOND)
+    val decay = exp(-dt * if (held) HELD_DECAY_PER_SECOND else VELOCITY_DECAY_PER_SECOND)
     if (reducedMotion) {
       velocityYaw = 0f
       velocityPitch = 0f
@@ -164,6 +164,7 @@ internal class VisualizerTrackball {
     const val DRAG_GAIN = 2.4f
     const val MAX_VELOCITY = 12f
     const val VELOCITY_DECAY_PER_SECOND = 3.2f
+    const val HELD_DECAY_PER_SECOND = 12f
     const val HOVER_TILT = 0.08f
     const val HOVER_FOLLOW_PER_SECOND = 8f
   }

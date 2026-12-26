@@ -86,6 +86,14 @@ internal class GalaxyVisualizerView(
         return true
       }
 
+      MotionEvent.ACTION_POINTER_UP -> {
+        val stays = if (event.actionIndex == 0) 1 else 0
+        previousX = event.getX(stays)
+        previousY = event.getY(stays)
+        previousEventTimeMillis = event.eventTime
+        return true
+      }
+
       MotionEvent.ACTION_UP -> {
         previousEventTimeMillis = 0L
         galaxyRenderer.releaseTouch()

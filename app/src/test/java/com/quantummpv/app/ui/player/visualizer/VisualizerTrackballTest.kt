@@ -52,6 +52,16 @@ class VisualizerTrackballTest {
   }
 
   @Test
+  fun restingBeforeLiftingDoesNotFling() {
+    val trackball = VisualizerTrackball()
+    trackball.drag(0.05f, 0f, 1f / 60f, false)
+    val velocity = trackball.velocityMagnitude()
+    repeat(18) { trackball.advance(1f / 60f, false) }
+    trackball.release()
+    assertTrue(trackball.velocityMagnitude() < velocity * 0.05f)
+  }
+
+  @Test
   fun reducedMotionStopsInertiaAndHoverTilt() {
     val normal = VisualizerTrackball()
     val reduced = VisualizerTrackball()

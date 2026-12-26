@@ -94,6 +94,11 @@ internal class BlobVisualizerView(
           previousEventTimeMillis = 0L
           blobRenderer.releaseTouch()
           performClick()
+        } else if (pointerCount == 2) {
+          val stays = if (event.actionIndex == 0) 1 else 0
+          previousX = event.getX(stays)
+          previousY = event.getY(stays)
+          previousEventTimeMillis = event.eventTime
         }
         return true
       }
