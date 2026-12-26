@@ -98,10 +98,12 @@ fun PlayerSheet(
   surfaceColor: Color? = null,
   isSwipeActive: Boolean = false,
   swipeOffset: Float = 0f,
+  /** False when the content moves TV focus to its own item, which this request would override. */
+  requestInitialFocus: Boolean = true,
   content: @Composable () -> Unit,
 ) {
   val scope = rememberCoroutineScope()
-  val sheetInitialFocus = rememberTvInitialFocusRequester()
+  val sheetInitialFocus = rememberTvInitialFocusRequester(enabled = requestInitialFocus)
   val density = LocalDensity.current
   val latestOnDismissRequest by rememberUpdatedState(onDismissRequest)
   val configuration = LocalConfiguration.current

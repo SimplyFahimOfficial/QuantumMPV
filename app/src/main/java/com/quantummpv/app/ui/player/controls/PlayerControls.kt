@@ -1121,7 +1121,7 @@ fun PlayerControls(
                     com.quantummpv.app.ui.player.RepeatMode.OFF -> "Repeat: Off"
                     com.quantummpv.app.ui.player.RepeatMode.ONE -> "Repeat: Current file"
                     com.quantummpv.app.ui.player.RepeatMode.ALL -> {
-                      if (playlistMode && playlistItems.isNotEmpty()) {
+                      if (viewModel.hasPlaylistSupport() && playlistItems.isNotEmpty()) {
                         "Repeat: All playlist"
                       } else {
                         "Repeat: Current file"
@@ -1135,7 +1135,7 @@ fun PlayerControls(
                 val enabled = (currentPlayerUpdate as PlayerUpdates.Shuffle).enabled
                 val text =
                   if (enabled) {
-                    if (playlistMode && playlistItems.isNotEmpty()) {
+                    if (viewModel.hasPlaylistSupport() && playlistItems.isNotEmpty()) {
                       "Shuffle: On"
                     } else {
                       "Shuffle: Not available"
