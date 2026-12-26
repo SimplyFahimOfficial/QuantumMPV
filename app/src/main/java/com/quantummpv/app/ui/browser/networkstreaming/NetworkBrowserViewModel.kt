@@ -230,7 +230,8 @@ class NetworkBrowserViewModel(
     val launchToken = PreparedPlaybackLaunchStore.stage(
       items = queueItems,
       currentIndex = playlistIndex,
-      isExplicitQueue = true,
+      // With playlist mode off the folder is queued for autoplay only.
+      isExplicitQueue = playerPreferences.playlistMode.get(),
     )
     val uri = Uri.parse(queueItems[playlistIndex].originalUri)
 

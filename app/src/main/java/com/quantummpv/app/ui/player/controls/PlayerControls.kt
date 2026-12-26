@@ -411,7 +411,7 @@ fun PlayerControls(
   if (useAudioPlayer) {
     val rawMediaTitle by PlaybackSession.propString["media-title"].collectAsState()
     val queuedTitle =
-      playbackQueue.currentItem?.title?.takeIf { playbackQueue.isExplicitQueue && it.isNotBlank() }
+      playbackQueue.currentItem?.title?.takeIf { playbackQueue.namesItsItems && it.isNotBlank() }
     val mediaTitle =
       remember(queuedTitle, rawMediaTitle, activity) {
         queuedTitle
@@ -495,7 +495,7 @@ fun PlayerControls(
   val currentZoom by viewModel.videoZoom.collectAsState()
   val rawMediaTitle by PlaybackSession.propString["media-title"].collectAsState()
   val queuedTitle =
-    playbackQueue.currentItem?.title?.takeIf { playbackQueue.isExplicitQueue && it.isNotBlank() }
+    playbackQueue.currentItem?.title?.takeIf { playbackQueue.namesItsItems && it.isNotBlank() }
   val defaultMediaTitle =
     remember(queuedTitle, rawMediaTitle, playerActivity) {
       queuedTitle
