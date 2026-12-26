@@ -335,7 +335,7 @@ fun SubtitlesSheet(
     )
   }
 
-  PlayerSheet(onDismissRequest) {
+  PlayerSheet(onDismissRequest, requestInitialFocus = false) {
     Column(modifier) {
       AddTrackRow(
         stringResource(R.string.player_sheets_add_ext_sub),
