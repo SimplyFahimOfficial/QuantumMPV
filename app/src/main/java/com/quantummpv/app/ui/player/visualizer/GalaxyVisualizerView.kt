@@ -101,21 +101,21 @@ internal class GalaxyVisualizerView(
         parent?.requestDisallowInterceptTouchEvent(false)
         return true
       }
+    }
+    return super.onTouchEvent(event)
+  }
 
-      MotionEvent.ACTION_HOVER_MOVE -> {
+  override fun onHoverEvent(event: MotionEvent): Boolean {
+    when (event.actionMasked) {
+      MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE ->
         galaxyRenderer.hover(
           event.x / width.coerceAtLeast(1) * 2f - 1f,
           event.y / height.coerceAtLeast(1) * 2f - 1f,
         )
-        return true
-      }
-
-      MotionEvent.ACTION_HOVER_EXIT -> {
-        galaxyRenderer.hover(0f, 0f)
-        return true
-      }
+      MotionEvent.ACTION_HOVER_EXIT -> galaxyRenderer.hover(0f, 0f)
+      else -> return super.onHoverEvent(event)
     }
-    return super.onTouchEvent(event)
+    return true
   }
 
   override fun performClick(): Boolean {

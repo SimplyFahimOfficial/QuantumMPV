@@ -276,35 +276,17 @@ class PlayerViewModel : ViewModel(),
   val postProcessingPreset: StateFlow<PostProcessingPreset> = _postProcessingPreset.asStateFlow()
   private val _postProcessingParams = MutableStateFlow(PostProcessingParams())
   val postProcessingParams: StateFlow<PostProcessingParams> = _postProcessingParams.asStateFlow()
-  private val _effectivePostProcessingPreset = MutableStateFlow(PostProcessingPreset.None)
-  val effectivePostProcessingPreset: StateFlow<PostProcessingPreset> =
-    _effectivePostProcessingPreset.asStateFlow()
-
-  private fun persistPostProcessing() {
-    playerPreferences.postProcessingState.set(
-      PostProcessingCodec.encode(_postProcessingPreset.value, _postProcessingParams.value),
-    )
-  }
-
-  fun refreshPostProcessingConfigOwnership() {
-    val owned = MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.POST_PROCESSING)
-    _effectivePostProcessingPreset.value = if (owned) PostProcessingPreset.None else _postProcessingPreset.value
-  }
 
   fun setPostProcessingPreset(preset: PostProcessingPreset) {
     _postProcessingPreset.value = preset
-    persistPostProcessing()
-    refreshPostProcessingConfigOwnership()
   }
 
   fun updatePostProcessingParams(params: PostProcessingParams) {
     _postProcessingParams.value = params
-    persistPostProcessing()
   }
 
   fun resetPostProcessingParams() {
     _postProcessingParams.value = PostProcessingParams()
-    persistPostProcessing()
   }
 
   private val _onlineSubtitleSearchResults = MutableStateFlow<List<OnlineSubtitle>>(emptyList())
@@ -1861,11 +1843,6 @@ val isBrightnessSliderShown = MutableStateFlow(false)
 
   init {
     syncAmbientParamsForStyle(_ambientStyle.value)
-    PostProcessingCodec.decode(playerPreferences.postProcessingState.get()).let { (preset, params) ->
-      _postProcessingPreset.value = preset
-      _postProcessingParams.value = params
-      refreshPostProcessingConfigOwnership()
-    }
   }
 
   @Volatile private var lastAmbientScaleX = -1.0

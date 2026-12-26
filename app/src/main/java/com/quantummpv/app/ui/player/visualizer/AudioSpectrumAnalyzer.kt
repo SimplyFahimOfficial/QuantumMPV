@@ -14,7 +14,8 @@ import kotlin.math.hypot
 import kotlin.math.sqrt
 
 /**
- * Audio spectrum analyzer for mpvRx using [android.media.audiofx.Visualizer].
+ * Audio spectrum analyzer for mpvRx using [android.media.audiofx.Visualizer], or [MpvPcmCapture]
+ * where FongMi's mpv hands over the audio it decodes.
  *
  * Captures live time-domain PCM waveforms and frequency-domain FFT bytes from the output mix / session ID
  * to drive [AudioFeatures] for 60 FPS visualizer rendering.
@@ -25,7 +26,8 @@ import kotlin.math.sqrt
 class AudioSpectrumAnalyzer(
   val features: AudioFeatures,
 ) {
-  private var visualizerManager: VisualizerManager? = null
+  private var captureSource: AudioCaptureSource? = null
+  private var closed = false
   private var lastBeatNanos = 0L
   private var sampleRate = 44100
 
@@ -37,12 +39,13 @@ class AudioSpectrumAnalyzer(
 
   @Synchronized
   fun start(audioSessionId: Int): Result<Unit> {
+    if (closed) return Result.failure(IllegalStateException("The analyzer is closed"))
     stop(resetFeatures = false)
     return runCatching {
       features.markCaptureStarted()
 
-      val manager = VisualizerManager(audioSessionId)
-      manager.start(
+      val source = if (MpvPcmCapture.isSupported) MpvPcmCapture() else VisualizerManager(audioSessionId)
+      source.start(
         onWaveform = { waveBytes ->
           if (waveBytes.isNotEmpty()) {
             processWaveformData(waveBytes)
@@ -56,15 +59,13 @@ class AudioSpectrumAnalyzer(
         // Android reports this callback value in milliHertz, while band cutoffs use Hz.
         onSamplingRate = { rate -> sampleRate = (rate / 1000).coerceAtLeast(8_000) },
       )
-      visualizerManager = manager
+      captureSource = source
     }
   }
 
   private val prevSpectrum = FloatArray(512)
   private var peakEnergyTracker = 0.25f
   private var avgFluxTracker = 0.05f
-  private var voiceState = VoiceAnalyzer.State.IDLE
-  private var lastFftNanos = 0L
 
   /**
    * Processes live time-domain waveform byte arrays.
@@ -214,15 +215,6 @@ class AudioSpectrumAnalyzer(
     features.spectrum = spectrumData
     features.logSpectrum = logSpectrumData
 
-    val fftNow = System.nanoTime()
-    val dtSeconds =
-      if (lastFftNanos == 0L) 1f / 60f else ((fftNow - lastFftNanos) / 1_000_000_000.0).toFloat().coerceIn(0.001f, 0.25f)
-    lastFftNanos = fftNow
-    voiceState = VoiceAnalyzer.update(voiceState, logSpectrumData, sampleRate.toFloat(), dtSeconds)
-    features.voiceLevel = voiceState.voiceLevel
-    features.voiceActive = voiceState.voiceActive
-    features.voiceRatio = voiceState.voiceRatio
-
     val subBass = if (subBassCount > 0) (subBassSum / subBassCount * agcScale * 1.5f).coerceIn(0f, 1f) else 0f
     val bass = if (bassCount > 0) (bassSum / bassCount * agcScale * 1.4f).coerceIn(0f, 1f) else 0f
     val lowMid = if (lowMidCount > 0) (lowMidSum / lowMidCount * agcScale * 1.3f).coerceIn(0f, 1f) else 0f
@@ -267,49 +259,22 @@ class AudioSpectrumAnalyzer(
     features.markCaptureReceived()
   }
 
-  /**
-   * Feeds decoded PCM (mono normalized samples) from the FongMi audio callback through the same
-   * feature pipeline used by the system Visualizer capture.
-   */
-  fun processPcmFrame(samples: FloatArray, sampleRateHz: Int) {
-    if (samples.isEmpty()) return
-    if (sampleRateHz > 0) sampleRate = sampleRateHz
-    val count = samples.size.coerceAtMost(512)
-    var sumSq = 0f
-    val waveform = FloatArray(count)
-    val tau = (2.0 * Math.PI).toFloat()
-    for (i in 0 until count) {
-      val sample = samples[samples.size - count + i].coerceIn(-1f, 1f)
-      val window = 0.5f * (1f - kotlin.math.cos(tau * i / (count - 1).coerceAtLeast(1)))
-      waveform[i] = sample
-      val windowed = sample * window
-      sumSq += windowed * windowed
-    }
-    val rms = sqrt(sumSq / count)
-    val rmsBoosted = (rms / (peakEnergyTracker * 0.5f + 0.05f)).coerceIn(0f, 1f)
-    features.waveform = waveform
-    val currentFftEnergy = features.energy
-    features.energy = if (currentFftEnergy > 0.01f) {
-      (currentFftEnergy * ENERGY_FFT_WEIGHT + rmsBoosted * ENERGY_WAVEFORM_WEIGHT).coerceIn(0f, 1f)
-    } else {
-      rmsBoosted
-    }
-    features.active = true
-    features.markCaptureReceived()
-    processFftData(PcmSpectrum.fftBytes(samples))
-  }
-
   @Synchronized
   fun stop(resetFeatures: Boolean = true) {
-    visualizerManager?.release()
-    visualizerManager = null
-    voiceState = VoiceAnalyzer.State.IDLE
-    lastFftNanos = 0L
+    captureSource?.release()
+    captureSource = null
     if (resetFeatures) {
       features.reset()
     } else {
       features.active = false
     }
+  }
+
+  /** [stop] for good: a [start] still on its way from another thread fails instead of leaking a capture. */
+  @Synchronized
+  fun close() {
+    closed = true
+    stop(resetFeatures = false)
   }
 }
 
@@ -318,13 +283,13 @@ class AudioSpectrumAnalyzer(
  */
 class VisualizerManager(
   private val sessionId: Int,
-) {
+) : AudioCaptureSource {
   private var visualizer: Visualizer? = null
 
-  fun start(
+  override fun start(
     onWaveform: (ByteArray) -> Unit,
     onFFT: (ByteArray) -> Unit,
-    onSamplingRate: ((Int) -> Unit)? = null,
+    onSamplingRate: ((Int) -> Unit)?,
   ) {
     release()
     val v = Visualizer(sessionId)
@@ -364,7 +329,7 @@ class VisualizerManager(
     }
   }
 
-  fun release() {
+  override fun release() {
     runCatching {
       visualizer?.enabled = false
       visualizer?.release()

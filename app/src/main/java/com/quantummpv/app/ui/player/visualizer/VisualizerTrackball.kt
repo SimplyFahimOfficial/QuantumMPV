@@ -42,6 +42,7 @@ internal class VisualizerTrackball {
   private var hoverY = 0f
   private var hoverAppliedX = 0f
   private var hoverAppliedY = 0f
+  private var held = false
 
   /** Drag in normalized viewport coordinates (positive x right, positive y down). */
   fun drag(dxNormalized: Float, dyNormalized: Float, dtSeconds: Float, reducedMotion: Boolean) {
@@ -51,6 +52,7 @@ internal class VisualizerTrackball {
     val pitch = dyNormalized * DRAG_GAIN / dt
     velocityYaw = yaw.coerceIn(-MAX_VELOCITY, MAX_VELOCITY)
     velocityPitch = pitch.coerceIn(-MAX_VELOCITY, MAX_VELOCITY)
+    held = true
     applyRotation(dxNormalized * DRAG_GAIN, dyNormalized * DRAG_GAIN)
   }
 
@@ -60,8 +62,9 @@ internal class VisualizerTrackball {
     hoverY = if (yNormalized.isFinite()) yNormalized.coerceIn(-1f, 1f) else 0f
   }
 
+  /** Lets the velocity left from the drag carry on as inertia. */
   fun release() {
-    // Velocity captured during the drag carries on as inertia until advance() decays it.
+    held = false
   }
 
   fun reset() {
@@ -72,6 +75,7 @@ internal class VisualizerTrackball {
     hoverY = 0f
     hoverAppliedX = 0f
     hoverAppliedY = 0f
+    held = false
   }
 
   fun advance(dtSeconds: Float, reducedMotion: Boolean = false) {
@@ -85,8 +89,8 @@ internal class VisualizerTrackball {
       hoverAppliedY = 0f
       return
     }
-    if (abs(velocityYaw) > 1e-3f || abs(velocityPitch) > 1e-3f) {
-      applyRotation(velocityYaw * dt * DRAG_GAIN, velocityPitch * dt * DRAG_GAIN)
+    if (!held && (abs(velocityYaw) > 1e-3f || abs(velocityPitch) > 1e-3f)) {
+      applyRotation(velocityYaw * dt, velocityPitch * dt)
     }
     velocityYaw *= decay
     velocityPitch *= decay

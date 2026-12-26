@@ -249,7 +249,6 @@ class PlayerActivity :
    * Preferences for player settings.
    */
   private val playerPreferences: PlayerPreferences by inject()
-  private var externalDisplayManager: ExternalDisplayManager? = null
 
   /**
    * Preferences for audio settings.
@@ -1827,8 +1826,6 @@ class PlayerActivity :
       )
 
     runCatching {
-      externalDisplayManager?.release()
-      externalDisplayManager = null
       mediaLoadJob?.cancel()
       cancelPlaybackLoadRecovery()
       if (::castPlaybackController.isInitialized) castPlaybackController.release()
@@ -2334,22 +2331,6 @@ class PlayerActivity :
     }
   }
 
-  fun setExternalDisplayProjectionEnabled(enabled: Boolean) {
-    externalDisplayManager?.enabled = enabled && !isTelevision
-  }
-
-  private fun onExternalDisplayStateChanged(active: Boolean) {
-    if (active) {
-      player.releaseSurface()
-      window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-    } else {
-      if (!isFinishing && !isDestroyed && !player.isExiting) {
-        player.rebindCurrentSurface()
-        if (!isDeviceScreenOffOrLocked()) setupWindowFlags()
-      }
-    }
-  }
-
   private fun setupWindowFlags() {
     pipHelper.updatePictureInPictureParams()
     val isAudio = viewModel.isAudioOnly.value || isKnownAudioLaunch(intent) || isCurrentMediaKnownAudio()
@@ -2803,16 +2784,6 @@ class PlayerActivity :
     runCatching { PlaybackSession.setThumbnailJavaVM(applicationContext) }
     mpvInitialized = true
     Log.d(TAG, "MPV initialized")
-
-    externalDisplayManager =
-      if (isTelevision) {
-        null
-      } else {
-        ExternalDisplayManager(this) { active -> onExternalDisplayStateChanged(active) }.also {
-          it.enabled = playerPreferences.externalDisplayProjection.get()
-          it.start()
-        }
-      }
 
     // Add observer after initialization
     PlaybackSession.addObserver(playerObserver)

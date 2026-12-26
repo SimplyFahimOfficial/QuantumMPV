@@ -103,19 +103,21 @@ internal class BlobVisualizerView(
         blobRenderer.hover(0f, 0f)
         return true
       }
-      MotionEvent.ACTION_HOVER_MOVE -> {
+    }
+    return super.onTouchEvent(event)
+  }
+
+  override fun onHoverEvent(event: MotionEvent): Boolean {
+    when (event.actionMasked) {
+      MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE ->
         blobRenderer.hover(
           event.x / width.coerceAtLeast(1) * 2f - 1f,
           event.y / height.coerceAtLeast(1) * 2f - 1f,
         )
-        return true
-      }
-      MotionEvent.ACTION_HOVER_EXIT -> {
-        blobRenderer.hover(0f, 0f)
-        return true
-      }
+      MotionEvent.ACTION_HOVER_EXIT -> blobRenderer.hover(0f, 0f)
+      else -> return super.onHoverEvent(event)
     }
-    return super.onTouchEvent(event)
+    return true
   }
 
   override fun performClick(): Boolean {

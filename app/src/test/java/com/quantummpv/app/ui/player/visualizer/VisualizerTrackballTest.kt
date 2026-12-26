@@ -39,10 +39,26 @@ class VisualizerTrackballTest {
   }
 
   @Test
+  fun heldBallStaysWithTheFingerAndReleasedBallCoasts() {
+    val trackball = VisualizerTrackball()
+    trackball.drag(0.05f, 0f, 1f / 60f, false)
+    val dragged = trackball.orientation.angleRadians()
+    trackball.advance(1f / 60f, false)
+    assertEquals(dragged, trackball.orientation.angleRadians(), 1e-4f)
+    val velocity = trackball.velocityMagnitude()
+    trackball.release()
+    trackball.advance(1f / 60f, false)
+    assertEquals(dragged + velocity / 60f, trackball.orientation.angleRadians(), 1e-3f)
+  }
+
+  @Test
   fun reducedMotionStopsInertiaAndHoverTilt() {
     val normal = VisualizerTrackball()
     val reduced = VisualizerTrackball()
-    for (t in listOf(normal, reduced)) t.drag(0.05f, 0.02f, 1f / 60f, true)
+    for (t in listOf(normal, reduced)) {
+      t.drag(0.05f, 0.02f, 1f / 60f, true)
+      t.release()
+    }
     normal.hover(1f, -1f)
     reduced.hover(1f, -1f)
     val normalAngleBefore = normal.orientation.angleRadians()

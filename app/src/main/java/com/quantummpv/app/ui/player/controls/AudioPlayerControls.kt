@@ -167,8 +167,8 @@ import com.quantummpv.app.ui.player.visualizer.AudioFeatures
 import com.quantummpv.app.ui.player.visualizer.AudioSpectrumAnalyzer
 import com.quantummpv.app.ui.player.visualizer.BlobOverlay
 import com.quantummpv.app.ui.player.visualizer.CuboidOverlay
-import com.quantummpv.app.ui.player.visualizer.FongMiPcmCapture
 import com.quantummpv.app.ui.player.visualizer.GalaxyOverlay
+import com.quantummpv.app.ui.player.visualizer.MpvPcmCapture
 import com.quantummpv.app.ui.player.visualizer.ParticleOverlay
 import com.quantummpv.app.ui.player.visualizer.VisualizerPalette
 import com.quantummpv.app.ui.player.visualizer.rememberAudioVisualizerFeatures
@@ -504,8 +504,8 @@ private fun AudioSpectrumCaptureEffect(
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
   val analyzerActive = remember(features) { AtomicBoolean(false) }
-  val pcmCapture = remember(features) { FongMiPcmCapture(features) }
-  val pcmSupported = remember(pcmCapture) { runCatching { pcmCapture.isSupported() }.getOrDefault(false) }
+  // FongMi's mpv hands its decoded audio to the visualizers, which then need no microphone access.
+  val readsMpvAudio = MpvPcmCapture.isSupported
   var hasRecordPermission by remember {
     mutableStateOf(
       ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
@@ -523,7 +523,7 @@ private fun AudioSpectrumCaptureEffect(
   LaunchedEffect(visualizerOn) {
     hasRecordPermission =
       ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-    if (visualizerOn && !visualizerWasOn && !hasRecordPermission && !pcmSupported) {
+    if (visualizerOn && !visualizerWasOn && !hasRecordPermission && !readsMpvAudio) {
       recordPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
     visualizerWasOn = visualizerOn
@@ -540,26 +540,15 @@ private fun AudioSpectrumCaptureEffect(
     }
   }
 
-  DisposableEffect(enabled, hasRecordPermission, features, visible, pcmSupported, pcmCapture) {
-    // Decoded PCM from mpv is preferred when the FongMi native build supports it: it needs no
-    // RECORD_AUDIO consent and follows the active playback exactly. System Visualizer capture
-    // remains the consent-based fallback.
-    val usePcm = enabled && visible && pcmSupported
-    val analyzer =
-      if (enabled && hasRecordPermission && visible && !pcmSupported) AudioSpectrumAnalyzer(features) else null
+  DisposableEffect(enabled, hasRecordPermission, features, visible) {
+    val canCapture = readsMpvAudio || hasRecordPermission
+    val analyzer = if (enabled && canCapture && visible) AudioSpectrumAnalyzer(features) else null
     val job =
       scope.launch(Dispatchers.Default) {
-        while (isActive && (analyzer != null || usePcm)) {
-          if (usePcm) {
-            val captureFresh = features.active && features.hasRecentCapture(1_500_000_000L)
-            if (!analyzerActive.get() || !captureFresh) {
-              analyzerActive.set(pcmCapture.start() || analyzerActive.get())
-            }
-          } else if (analyzer != null) {
-            val captureFresh = features.active && features.hasRecentCapture(1_500_000_000L)
-            if (!analyzerActive.get() || !captureFresh) {
-              analyzerActive.set(analyzer.start(0).isSuccess)
-            }
+        while (isActive && analyzer != null) {
+          val captureFresh = features.active && features.hasRecentCapture(1_500_000_000L)
+          if (!analyzerActive.get() || !captureFresh) {
+            analyzerActive.set(analyzer.start(0).isSuccess)
           }
           kotlinx.coroutines.delay(if (analyzerActive.get()) 1_500L else 400L)
         }
@@ -567,8 +556,7 @@ private fun AudioSpectrumCaptureEffect(
     onDispose {
       job.cancel()
       analyzerActive.set(false)
-      pcmCapture.stop()
-      analyzer?.stop(resetFeatures = false)
+      analyzer?.close()
     }
   }
 }

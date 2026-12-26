@@ -42,13 +42,6 @@ class AudioFeatures {
 
   @Volatile var volumeScale: Float = 1f
 
-  /** Smoothed speech-band level and activity from [VoiceAnalyzer]. */
-  @Volatile var voiceLevel: Float = 0f
-
-  @Volatile var voiceActive: Boolean = false
-
-  @Volatile var voiceRatio: Float = 0f
-
   /**
    * Raw magnitude spectrum (512 bins, normalized 0..1).
    * Updated atomically by swapping the array reference.
@@ -148,9 +141,6 @@ class AudioFeatures {
     active = false
     lastCaptureNanos = 0L
     volumeScale = 1f
-    voiceLevel = 0f
-    voiceActive = false
-    voiceRatio = 0f
     spectrum = FloatArray(512)
     logSpectrum = FloatArray(64)
     waveform = FloatArray(512)

@@ -76,35 +76,3 @@ class FxAmbientShaderBuilderTest {
     assertEquals(3, ambientSampleRange(AmbientStyle.Mirror).start)
   }
 }
-
-class PostProcessingCodecTest {
-  @Test
-  fun roundTripsPresetAndEveryNumericParameter() {
-    val original = PostProcessingParams().let { p ->
-      p.javaClass.declaredFields.filter { it.type == java.lang.Float.TYPE }.fold(p) { acc, f ->
-        f.isAccessible = true
-        f.setFloat(acc, 0.25f + (f.name.hashCode() and 0x3F) / 64f)
-        acc
-      }
-    }
-    val encoded = PostProcessingCodec.encode(PostProcessingPreset.Cinematic, original)
-    val (preset, decoded) = PostProcessingCodec.decode(encoded)
-    assertEquals(PostProcessingPreset.Cinematic, preset)
-    for (field in original.javaClass.declaredFields) {
-      if (field.type != java.lang.Float.TYPE) continue
-      field.isAccessible = true
-      assertEquals("field ${field.name}", field.getFloat(original), field.getFloat(decoded), 1e-5f)
-    }
-  }
-
-  @Test
-  fun unknownEntriesAndNonFiniteValuesFallBackToDefaults() {
-    val (preset, params) = PostProcessingCodec.decode("preset=NoSuch;unknown=5;naturalLuma=NaN;sharpenAmount=0.7")
-    assertEquals(PostProcessingPreset.None, preset)
-    assertEquals(PostProcessingParams().naturalLuma, params.naturalLuma, 0f)
-    assertEquals(0.7f, params.sharpenAmount, 0f)
-    val (defaultPreset, defaultParams) = PostProcessingCodec.decode("")
-    assertEquals(PostProcessingPreset.None, defaultPreset)
-    assertEquals(PostProcessingParams(), defaultParams)
-  }
-}
