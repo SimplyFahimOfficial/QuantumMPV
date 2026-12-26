@@ -1956,6 +1956,7 @@ class PlayerActivity :
   private fun syncPlaylistFromSession(queueState: PlaybackQueueState = PlaybackSession.queue.value) {
     val queueItems = queueState.items
     playlist = queueItems.map { item -> Uri.parse(item.originalUri) }
+    autoplayOnlyPlaylist = playlist.takeUnless { queueState.isExplicitQueue }
     playlistWindowOffset = 0
     playlistTotalCount = playlist.size
     networkPlaylistPaths = queueItems.map { item -> item.networkSource?.relativePath.orEmpty() }
@@ -2582,6 +2583,7 @@ class PlayerActivity :
 
     val queueState = PlaybackSession.queue.value
     playlist = queueState.items.map { item -> Uri.parse(item.originalUri) }
+    autoplayOnlyPlaylist = playlist.takeUnless { queueState.isExplicitQueue }
     playlistIndex = queueState.currentIndex.coerceAtLeast(0)
     playlistWindowOffset = 0
     playlistTotalCount = playlist.size
@@ -2681,6 +2683,7 @@ class PlayerActivity :
     playlistEntity = null
     isM3uPlaylist = launch.isM3u
     playlist = launch.items.map { item -> Uri.parse(item.originalUri) }
+    autoplayOnlyPlaylist = playlist.takeUnless { launch.isExplicitQueue }
     playlistIndex = requestedIndex
     playlistWindowOffset = 0
     playlistTotalCount = playlist.size
@@ -4010,7 +4013,7 @@ class PlayerActivity :
 
   private fun getPreferredCurrentTitle(): String =
     PlaybackSession.queue.value.currentItem?.title?.takeIf {
-      PlaybackSession.queue.value.isExplicitQueue && it.isNotBlank()
+      PlaybackSession.queue.value.namesItsItems && it.isNotBlank()
     }
       ?: getPlaylistItemByIndex(playlistIndex)?.fileName?.takeIf { it.isNotBlank() }
       ?: networkPlaylistTitles.getOrNull(playlistIndex)?.takeIf { it.isNotBlank() }
@@ -4306,12 +4309,18 @@ class PlayerActivity :
     if (fileName.isNotBlank()) saveVideoPlaybackState(fileName, immediate = true)
 
     val repeatMode = viewModel.repeatMode.value
-    if (repeatMode == RepeatMode.ONE) {
+    // Repeat All has no playlist to repeat when the queue only serves autoplay, so it repeats the file.
+    val repeatsAutoplayItem =
+      repeatMode == RepeatMode.ALL &&
+        !PlaybackSession.queue.value.isExplicitQueue &&
+        (playlist.isNotEmpty() || !playerPreferences.playlistMode.get())
+    if (repeatMode == RepeatMode.ONE || repeatsAutoplayItem) {
       restartCurrentAtEof()
       return
     }
 
-    val isAudio = viewModel.isAudioOnly.value || isKnownAudioLaunch(intent) || isCurrentMediaKnownAudio()
+    // The item that just ended decides, not the file the session was launched with: a queue can mix both.
+    val isAudio = viewModel.isAudioOnly.value || isCurrentMediaKnownAudio()
     val autoplay = if (isAudio) playerPreferences.autoplayNextAudio.get() else playerPreferences.autoplayNextVideo.get()
     val repeatAll = repeatMode == RepeatMode.ALL
 
@@ -6128,10 +6137,7 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
         !item.isDefinitelyAudioOnly()
       ) {
         PlaybackResumePolicy.initialPositionSeconds(
-          lastPositionSeconds = resolvePlaybackState(item.stableId, legacyMediaIdentifier)?.lastPosition,
-          savePositionOnQuit = restoreSavedPosition,
-          resumeMode = resumeMode,
-          audioOnly = item.isDefinitelyAudioOnly(),
+          resolvePlaybackState(item.stableId, legacyMediaIdentifier)?.lastPosition,
         )
       } else {
         null
@@ -7913,7 +7919,7 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
    */
   fun getTitleForControls(): String {
     PlaybackSession.queue.value.currentItem?.title?.takeIf {
-      PlaybackSession.queue.value.isExplicitQueue && it.isNotBlank()
+      PlaybackSession.queue.value.namesItsItems && it.isNotBlank()
     }?.let { return it }
 
     getExplicitIntentTitle()?.let { return it }
@@ -8209,6 +8215,13 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
     return saved.originalUri == uri || saved.stableId == getMediaIdentifierFromUri(this, "")
   }
 
+  /**
+   * The playlist that exists only so autoplay has a next file (playlist mode off). It is published as a
+   * queue the user did not choose, which keeps next/previous, shuffle and repeat-all off it. Held by
+   * identity: assigning any other list to [playlist] ends it.
+   */
+  private var autoplayOnlyPlaylist: List<Uri>? = null
+
   private fun publishPlaylistToSession() {
     if (!ownsPlaybackSession()) return
     val existingQueueItems = PlaybackSession.queue.value.items
@@ -8269,7 +8282,7 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
     PlaybackSession.replaceQueue(
       items = items,
       currentIndex = playlistIndex,
-      isExplicitQueue = true,
+      isExplicitQueue = playlist !== autoplayOnlyPlaylist,
       isM3u = isM3uPlaylist,
     )
     PlaybackSession.setRepeatMode(viewModel.repeatMode.value)
@@ -8569,6 +8582,7 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
         playlistItems = emptyList()
         isM3uPlaylist = false
         playlist = siblingFiles.map { it.toUri() }
+        autoplayOnlyPlaylist = playlist.takeUnless { playerPreferences.playlistMode.get() }
         // The temporary one-item queue already synced index-aligned metadata for the launched
         // file; clearing it stops its title/artwork from leaking onto the folder's first entry.
         networkPlaylistPaths = emptyList()

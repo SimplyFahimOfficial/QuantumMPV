@@ -1186,7 +1186,7 @@ class MediaPlaybackService :
     val queueState = PlaybackSession.queue.value
     val autoplay = if (notificationIsAudio) playerPreferences.autoplayNextAudio.get() else playerPreferences.autoplayNextVideo.get()
     when {
-      queueState.repeatMode == RepeatMode.ONE -> {
+      queueState.repeatsCurrentItem -> {
         PlaybackSession.command("seek", "0", "absolute")
         PlaybackSession.setPropertyBoolean("pause", false)
       }
