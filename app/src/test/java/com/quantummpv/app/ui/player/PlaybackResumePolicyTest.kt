@@ -19,28 +19,9 @@ class PlaybackResumePolicyTest {
   }
 
   @Test
-  fun fastLoadStartAppliesOnlyToAlwaysResumeOfVideo() {
-    assertEquals(
-      42.0,
-      PlaybackResumePolicy.initialPositionSeconds(42, savePositionOnQuit = true, ResumePlaybackMode.Always, audioOnly = false),
-    )
-    assertNull(
-      PlaybackResumePolicy.initialPositionSeconds(3, savePositionOnQuit = true, ResumePlaybackMode.Always, audioOnly = false),
-    )
-    assertNull(
-      PlaybackResumePolicy.initialPositionSeconds(42, savePositionOnQuit = false, ResumePlaybackMode.Always, audioOnly = false),
-    )
-    assertNull(
-      PlaybackResumePolicy.initialPositionSeconds(42, savePositionOnQuit = true, ResumePlaybackMode.Ask, audioOnly = false),
-    )
-    assertNull(
-      PlaybackResumePolicy.initialPositionSeconds(42, savePositionOnQuit = true, ResumePlaybackMode.Never, audioOnly = false),
-    )
-    assertNull(
-      PlaybackResumePolicy.initialPositionSeconds(42, savePositionOnQuit = true, ResumePlaybackMode.Always, audioOnly = true),
-    )
-    assertNull(
-      PlaybackResumePolicy.initialPositionSeconds(null, savePositionOnQuit = true, ResumePlaybackMode.Always, audioOnly = false),
-    )
+  fun fastLoadStartNeedsAPositionPastTheThreshold() {
+    assertEquals(42.0, PlaybackResumePolicy.initialPositionSeconds(42))
+    assertNull(PlaybackResumePolicy.initialPositionSeconds(3))
+    assertNull(PlaybackResumePolicy.initialPositionSeconds(null))
   }
 }

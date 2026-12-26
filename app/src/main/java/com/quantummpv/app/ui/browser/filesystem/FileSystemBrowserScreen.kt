@@ -864,8 +864,8 @@ fun FileSystemBrowserScreen(path: String? = null) {
                         .map { it.path }
                     backstack.navigateTo(com.quantummpv.app.ui.imageviewer.ImageViewerScreen(images, images.indexOf(video.path)))
                   } else {
-                    // Build a queue when navigation controls or autoplay need sibling items.
-                    if (playerPreferences.shouldBuildAutomaticQueue(video.isAudio)) {
+                    // If playlist mode is enabled, play all videos in current folder starting from clicked one
+                    if (playlistMode) {
                       val allVideos = videos
                       val startIndex = allVideos.indexOfFirst { it.id == video.id }
                       if (startIndex >= 0) {

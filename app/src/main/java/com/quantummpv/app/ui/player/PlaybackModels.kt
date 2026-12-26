@@ -174,6 +174,18 @@ data class PlaybackQueueState(
 
   val hasItems: Boolean
     get() = items.isNotEmpty()
+
+  /** Whether titles come from the queue: after it advances, the launch intent names the previous file. */
+  val namesItsItems: Boolean
+    get() = isExplicitQueue || items.size > 1
+
+  /** Shuffle reorders only a queue the user chose; one built for autoplay plays in order. */
+  val shuffles: Boolean
+    get() = shuffleEnabled && isExplicitQueue
+
+  /** True when the current item starts over at its end instead of the queue moving on. */
+  val repeatsCurrentItem: Boolean
+    get() = repeatMode == RepeatMode.ONE || (repeatMode == RepeatMode.ALL && !isExplicitQueue)
 }
 
 internal object PlaybackQueueReducer {
@@ -299,7 +311,7 @@ internal object PlaybackQueueReducer {
     }
 
     val nextIndex = peekIndex(prepared, forward) ?: return null
-    return if (prepared.shuffleEnabled) {
+    return if (prepared.shuffles) {
       prepared.copy(
         currentIndex = prepared.shuffleOrder[nextIndex],
         shufflePosition = nextIndex,
@@ -320,7 +332,7 @@ internal object PlaybackQueueReducer {
       previous
     }
     val nextIndex = peekIndex(prepared, forward) ?: return null
-    val itemIndex = if (prepared.shuffleEnabled) prepared.shuffleOrder[nextIndex] else nextIndex
+    val itemIndex = if (prepared.shuffles) prepared.shuffleOrder[nextIndex] else nextIndex
     return prepared.items.getOrNull(itemIndex)
   }
 
@@ -328,8 +340,8 @@ internal object PlaybackQueueReducer {
     state: PlaybackQueueState,
     forward: Boolean,
   ): Int? {
-    val position = if (state.shuffleEnabled) state.shufflePosition else state.currentIndex
-    val lastIndex = if (state.shuffleEnabled) state.shuffleOrder.lastIndex else state.items.lastIndex
+    val position = if (state.shuffles) state.shufflePosition else state.currentIndex
+    val lastIndex = if (state.shuffles) state.shuffleOrder.lastIndex else state.items.lastIndex
     if (position !in 0..lastIndex) return null
 
     return if (forward) {

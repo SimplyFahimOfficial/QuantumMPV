@@ -192,7 +192,7 @@ private fun MiniPlayerContent(
 
   val isPlaying = paused == false
   val title =
-    queueState.currentItem?.title?.takeIf { queueState.isExplicitQueue && it.isNotBlank() }
+    queueState.currentItem?.title?.takeIf { queueState.namesItsItems && it.isNotBlank() }
       ?: rawMediaTitle?.takeIf { it.isNotBlank() }
       ?: currentItem?.title?.takeIf { it.isNotBlank() }
       ?: "Media Track"
