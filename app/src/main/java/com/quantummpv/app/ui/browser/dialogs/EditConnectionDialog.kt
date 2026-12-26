@@ -55,6 +55,8 @@ fun EditConnectionSheet(
   onDismiss: () -> Unit,
   onSave: (NetworkConnection, Boolean) -> Unit,
   modifier: Modifier = Modifier,
+  isSaving: Boolean = false,
+  errorMessage: String? = null,
 ) {
   if (!isOpen) return
 
@@ -341,12 +343,19 @@ fun EditConnectionSheet(
               .stringResource(com.quantummpv.app.R.string.ui_clear_saved_password),
           )
         }
+        if (errorMessage != null) {
+          Text(
+            text = errorMessage,
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodySmall,
+          )
+        }
       }
     },
     confirmButton = {
       Button(
         onClick = handleSave,
-        enabled = host.isNotBlank() && (isAnonymous || username.isNotBlank()),
+        enabled = !isSaving && host.isNotBlank() && (isAnonymous || username.isNotBlank()),
       ) {
         Text(
           text =
