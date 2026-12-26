@@ -64,6 +64,8 @@ object MediaUtils {
     context: Context,
     startIndex: Int = 0,
     launchSource: String = "playlist",
+    /** False when the queue only serves autoplay (playlist mode off). */
+    isExplicitQueue: Boolean = true,
   ) {
     if (videos.isEmpty()) return
     val selectedIndex = startIndex.coerceIn(videos.indices)
@@ -85,7 +87,7 @@ object MediaUtils {
       PreparedPlaybackLaunchStore.stage(
         items = queueItems,
         currentIndex = selectedIndex,
-        isExplicitQueue = true,
+        isExplicitQueue = isExplicitQueue,
       )
     val selected = videos[selectedIndex]
     val intent =

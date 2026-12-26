@@ -175,9 +175,13 @@ data class PlaybackQueueState(
   val hasItems: Boolean
     get() = items.isNotEmpty()
 
+  /** Several files queued only so autoplay has a next one; skip and shuffle controls leave it alone. */
+  val isAutoplayOnly: Boolean
+    get() = !isExplicitQueue && items.size > 1
+
   /** Whether titles come from the queue: after it advances, the launch intent names the previous file. */
   val namesItsItems: Boolean
-    get() = isExplicitQueue || items.size > 1
+    get() = isExplicitQueue || isAutoplayOnly
 
   /** Shuffle reorders only a queue the user chose; one built for autoplay plays in order. */
   val shuffles: Boolean
@@ -365,12 +369,18 @@ internal object PlaybackQueueReducer {
     playNext: Boolean,
   ): PlaybackQueueState? {
     if (additions.isEmpty() || queued.currentIndex !in queued.items.indices) return null
-    // Queueing onto an autoplay-only queue starts the user's own queue from the current item, not the whole folder.
+    // Queueing onto an autoplay-only queue drops the files still to come, so the addition plays next. Files already
+    // passed stay, which keeps the playing item's index: the player reads an index change as a new track.
     val previous =
       if (queued.isExplicitQueue) {
         queued
       } else {
-        queued.copy(items = listOf(queued.items[queued.currentIndex]), currentIndex = 0, shuffleOrder = emptyList())
+        val passed = queued.items.take(queued.currentIndex + 1)
+        queued.copy(
+          items = passed,
+          shuffleOrder = if (queued.shuffleEnabled) passed.indices.toList() else emptyList(),
+          shufflePosition = if (queued.shuffleEnabled) queued.currentIndex else -1,
+        )
       }
 
     if (!previous.shuffleEnabled) {

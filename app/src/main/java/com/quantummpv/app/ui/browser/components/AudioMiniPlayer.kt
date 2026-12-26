@@ -60,6 +60,7 @@ fun AudioMiniPlayer(modifier: Modifier = Modifier) {
   val isServiceRunning = MediaPlaybackService.isForegroundActive()
   val context = LocalContext.current
   val sessionState by PlaybackSession.state.collectAsStateWithLifecycle()
+  val queueState by PlaybackSession.queue.collectAsStateWithLifecycle()
   val paused by PlaybackSession.propBoolean["pause"].collectAsStateWithLifecycle()
   val rawMediaTitle by PlaybackSession.propString["media-title"].collectAsStateWithLifecycle()
   val duration by PlaybackSession.propInt["duration"].collectAsStateWithLifecycle()
@@ -215,12 +216,13 @@ fun AudioMiniPlayer(modifier: Modifier = Modifier) {
             ),
           )
         },
+        enabled = !queueState.isAutoplayOnly,
         modifier = Modifier.size(36.dp),
       ) {
         Icon(
           imageVector = Icons.RoundedFilled.SkipNext,
           contentDescription = null,
-          tint = MaterialTheme.colorScheme.onSurface,
+          tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (queueState.isAutoplayOnly) 0.38f else 1f),
           modifier = Modifier.size(24.dp),
         )
       }
