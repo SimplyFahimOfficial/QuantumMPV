@@ -12,19 +12,19 @@ Generated from `data/` by `tools/upstream_sync.py report`. Plan only: nothing he
 
 | Class | Files |
 |---|---|
-| clean-patch (3-way merge is clean; patch bundle available) | 86 |
+| clean-patch (3-way merge is clean; patch bundle available) | 84 |
 | clean-needs-other-group (clean merge, but imports or resources from another group) | 9 |
-| new-file-copy (file does not exist in QuantumMPV; package-normalized copy) | 425 |
-| new-file-needs-other-group (new file that depends on another group's files) | 84 |
-| adapt-small (conflict with at most 2 hunks and at most 60 changed lines) | 133 |
-| adapt-large (conflict with at most 8 hunks and at most 400 changed lines) | 194 |
+| new-file-copy (file does not exist in QuantumMPV; package-normalized copy) | 423 |
+| new-file-needs-other-group (new file that depends on another group's files) | 83 |
+| adapt-small (conflict with at most 2 hunks and at most 60 changed lines) | 134 |
+| adapt-large (conflict with at most 8 hunks and at most 400 changed lines) | 196 |
 | architectural (unresolved symbols or a large conflict; QuantumMPV's design differs) | 197 |
 | binary-review (binary (native library, archive); needs provenance review) | 5 |
 | decision (upstream deleted it or QuantumMPV removed it; no approved ledger decision yet) | 104 |
 | decided-keep (approved ledger decision: keep QuantumMPV's version) | 6 |
-| done | 233 |
+| done | 235 |
 | excluded | 276 |
-| qmpv-only | 445 |
+| qmpv-only | 447 |
 
 ## Consolidated sequence
 
@@ -36,13 +36,13 @@ The first plan proposed 10 new PRs. This one puts work into the 10 existing draf
 | WG-17-build-deps | R1 | - | 8 | 2367 | - | - |
 | WG-11-ytdlp-torrent-flavors | #273 + G1 (gated) | binaries | 47 | 6390 | 1 | only the torrent staging part; flavors and bundled Python stay gated |
 | WG-08-database-snapshots-stats | #271 | migration | 57 | 18024 | 2 | PR-09 already adds the snapshot table and its migration; keep all Room changes in it |
-| WG-05-visualizer | #266 | - | 34 | 2856 | 6 | PR-04 owns visualizer input, trackball rotation and voice-band tracking |
+| WG-05-visualizer | #266 | - | 33 | 2492 | 0 | PR-04 owns visualizer input, trackball rotation and decoded-audio capture |
 | WG-04-music-lyrics | #270 | - | 77 | 24615 | 1 | PR-08 owns lyrics timing, parsing and provider policy |
 | WG-13-media-tools | distributed | - | 224 | 12172 | - | split by audit scope: S22 clip export to #271, S35/S36 image previews and Media Info to #272, S55 editor to #275 |
-| WG-02-player-core | #265 | - | 186 | 62660 | 0 | PR-03 owns playback lifecycle, queue and native-event ordering |
-| WG-03-player-controls-ui | #271 | - | 96 | 36721 | 2 | the audit assigns 11 of its 12 checkpoints (gestures, layout, live settings, subtitles) to PR-09 |
+| WG-02-player-core | #265 | - | 185 | 62572 | 6 | PR-03 owns playback lifecycle, queue and native-event ordering |
+| WG-03-player-controls-ui | #271 | - | 96 | 36713 | 2 | the audit assigns 11 of its 12 checkpoints (gestures, layout, live settings, subtitles) to PR-09 |
 | WG-07-network-servers | #269 | - | 78 | 22979 | 2 | PR-07 owns SMB, LAN discovery and Xtream streaming |
-| WG-06-library-thumbnails | #267 | - | 143 | 36547 | 6 | PR-05 owns folder identity, metadata batching and file operations |
+| WG-06-library-thumbnails | #267 | - | 143 | 36546 | 6 | PR-05 owns folder identity, metadata batching and file operations |
 | WG-14-security-updates | #264 | security | 24 | 7251 | 7 | PR-02 is the reference design for Secure Folder and the update flow; crash and debug-log files go to #275 |
 | WG-12-tv-remote | #272 + G2 (gated) | ipc-listener | 14 | 3406 | 0 | only the D-pad and settings focus part; pairing listener and documents provider stay gated |
 | WG-10-theme-ui-kit | #274 | - | 72 | 15349 | 1 | the audit assigns 10 of its 13 checkpoints (navigation, themes, shared components) to PR-13; it is imported by other groups, so #274 merges before them |
@@ -99,23 +99,24 @@ Host cross-check against the audit ledger: every host owns at least one checkpoi
 6. #266
 7. #268
 8. #269
-9. **one integration train**: #267, #270, #271, #274 (they import each other, so no single-PR order compiles; land them on one integration branch or first move the shared symbols into the earliest PR)
-10. #272
-11. #273
-12. #275
-13. #276
+9. #274
+10. #267
+11. #270
+12. #271
+13. #272
+14. #273
+15. #275
+16. #276
 
 Constraints: new PRs first, in id order (every draft carries a v1.1.9 repin that conflicts with R1; strings and shared utilities are imported by most features); the owner of the shared commits before the PRs that repeat them; plus the audit's own prerequisite table and 6 hard import edges (3+ files; 1-2 file edges are soft and are fixed by moving the symbol), for example: #271 needs #274 (WG-03 imports WG-10, 8 files); #271 needs #270 (WG-03 imports WG-04, 5 files); #267 needs #265 (WG-06 imports WG-02, 4 files); #267 needs #274 (WG-06 imports WG-10, 4 files); #270 needs #265 (WG-04 imports WG-02, 3 files); #270 needs #274 (WG-04 imports WG-10, 3 files).
-
-Cycle breakers (move the imported symbols, then the train shrinks): WG-03 importing WG-04 (5 files) leaves a longest train of 3; WG-04 importing WG-10 (3 files) leaves a longest train of 3; WG-06 importing WG-10 (4 files) leaves a longest train of 3.
 
 ## Existing draft PRs
 
 | PR | State | Commits | Unique | Shared | Files | Room v | Migrations | Subset of | Closer | Farther | Own-design files |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | #264 | unknown | 11 | 11 | 0 | 52 | 28 | - | - | 0 | 0 | 27 |
-| #265 | blocked | 0 | 0 | 0 | 0 | 28 | - | #264, #266, #267, #268, #269, #270, #271, #272, #273, #274, #275, #276 | 0 | 0 | 0 |
-| #266 | behind | 9 | 9 | 0 | 28 | 27 | - | - | 0 | 13 | 12 |
+| #265 | unknown | 18 | 14 | 4 | 52 | 28 | - | - | 0 | 0 | 23 |
+| #266 | blocked | 0 | 0 | 0 | 0 | 28 | - | #264, #265, #267, #268, #269, #270, #271, #272, #273, #274, #275, #276 | 0 | 0 | 0 |
 | #267 | behind | 8 | 8 | 0 | 21 | 27 | - | - | 1 | 8 | 11 |
 | #268 | behind | 5 | 5 | 0 | 11 | 27 | - | - | 0 | 2 | 8 |
 | #269 | behind | 11 | 11 | 0 | 19 | 27 | - | - | 0 | 3 | 14 |
@@ -131,8 +132,8 @@ These drafts are QuantumMPV-original designs, not ports; `closes` is 0 for every
 
 ### Redundancy and duplicates
 
-- PRs with no commit of their own: #265. PRs whose files are all inside another PR's files: #265 in #264, #266, #267, #268, #269, #270, #271, #272, #273, #274, #275, #276.
-- 5 commits are identical (same patch-id) in #271, #272, #273, #274, #275, #276: "PR-03: decouple autoplay queue and serialize native events"; "PR-03: extract player orientation policy"; "PR-03: extract player orientation policy with tests"; "PR-03: repin mpvlib v1.1.9 and enable player predictive ba"; "PR-03: wire predictive back and TV focus in player sheets". Merging the owner (#271) first lets the others drop them on rebase; never cherry-pick them twice. None of the PRs is redundant, but #272, #273, #274, #275, #276 each carry 5 commits that exist only to stack on #271.
+- PRs with no commit of their own: #266. PRs whose files are all inside another PR's files: #266 in #264, #265, #267, #268, #269, #270, #271, #272, #273, #274, #275, #276.
+- 5 commits are identical (same patch-id) in #265, #271, #272, #273, #274, #275, #276: "PR-03: decouple autoplay queue and serialize native events"; "PR-03: extract player orientation policy"; "PR-03: extract player orientation policy with tests"; "PR-03: repin mpvlib v1.1.9 and enable player predictive ba"; "PR-03: wire predictive back and TV focus in player sheets". Merging the owner (#265) first lets the others drop them on rebase; never cherry-pick them twice. None of the PRs is redundant, but #271, #272, #273, #274, #275, #276 each carry 5 commits that exist only to stack on #265.
 - Open Dependabot Gradle PRs own routine bumps, so R1 must not duplicate them: #260 build(deps): bump gradle-wrapper from 9.8.2 to 9.9.4; #259 build(deps): bump the kotlin-toolchain group across 1 direct; #251 build(deps): bump io.netty:netty-codec from 4.2.19.Final to ; #249 build(deps): bump ch.qos.logback:logback-core from 1.6.6 to ; #246 build(deps): bump com.squareup.wire:wire-runtime from 6.4.5 .
 
 ### Migration ordering

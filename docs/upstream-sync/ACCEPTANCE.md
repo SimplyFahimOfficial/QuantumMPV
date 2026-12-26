@@ -81,7 +81,7 @@ Auto:
 
 1. Parity gate: no file of this group is in a pending class (clean-patch, clean-needs-other-group, new-file-copy, new-file-needs-other-group, adapt-small, adapt-large, architectural, needs-other-group, binary-review, decision) when `files --target HEAD` runs.
 2. Decision gate: every `decision` file has an approved keep/exclude ledger entry; every gated feature has an approved ledger entry.
-3. Feature `F330-visualizer-voice`: `VoiceBand|trackball` OR alternative `VoiceBandTracker|TrackballRotation` with test `Trackball|VoiceBand`; or an approved ledger decision.
+3. Feature `F330-visualizer-voice`: `VoiceBand|VocalTracker` AND `trackball`; or an approved ledger decision.
 
 Commands (CI):
 

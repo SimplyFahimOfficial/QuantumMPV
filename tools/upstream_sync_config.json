@@ -676,7 +676,10 @@
    "title": "Voice-reactive visualizers with 360° rotation",
    "probes": [
     [
-     "VoiceBand|trackball"
+     "VoiceBand|VocalTracker"
+    ],
+    [
+     "trackball"
     ]
    ],
    "evidence": [
@@ -685,11 +688,6 @@
     "f0f823d"
    ],
    "subjects": "visualizer",
-   "alt": [
-    [
-     "VoiceBandTracker|TrackballRotation"
-    ]
-   ],
    "tests": [
     [
      "Trackball|VoiceBand"
@@ -1986,7 +1984,7 @@
    },
    "WG-05-visualizer": {
     "pr": 266,
-    "why": "PR-04 owns visualizer input, trackball rotation and voice-band tracking"
+    "why": "PR-04 owns visualizer input, trackball rotation and decoded-audio capture"
    },
    "WG-06-library-thumbnails": {
     "pr": 267,

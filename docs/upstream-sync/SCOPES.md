@@ -6,12 +6,12 @@ Statuses are evidence classes, not completion. The tool marks no checkpoint done
 
 | Status | Checkpoints | Meaning |
 |---|---|---|
-| draft-touches | 56 | the owning draft changes files of the tracker's work group; nothing names the checkpoint |
-| draft-named | 35 | a commit or PR body of the owning draft names the scope; unverified |
-| open | 24 | no evidence on master or the owning draft |
+| draft-touches | 55 | the owning draft changes files of the tracker's work group; nothing names the checkpoint |
+| draft-named | 33 | a commit or PR body of the owning draft names the scope; unverified |
+| open | 30 | no evidence on master or the owning draft |
 | feature-on-master | 16 | the tracker feature exists on master (probes, or alternative plus tests); checkpoint-level behavior is not verified |
 | merged-recheck | 12 | owning PR (#263) merged and the scope is named on master; recheck against its acceptance gate and the two confirmed defects |
-| feature-in-draft | 10 | the tracker feature is in a better state on the owning draft head than on master; checkpoint-level behavior is not verified |
+| feature-in-draft | 7 | the tracker feature is in a better state on the owning draft head than on master; checkpoint-level behavior is not verified |
 | superseded-target | 3 | the v3.4.0 target replaces what the plan specifies |
 | gated | 3 | needs an approved ledger decision or security review first |
 | no-draft | 3 | the plan's owning PR does not exist yet (PR-11) |
@@ -23,8 +23,8 @@ Statuses are evidence classes, not completion. The tool marks no checkpoint done
 |---|---|---|---|
 | PR-01 | #263 | 12 | merged-recheck 12 |
 | PR-02 | #264 | 9 | draft-named 9 |
-| PR-03 | #265 | 12 | draft-named 6, open 3, superseded-target 3 |
-| PR-04 | #266 | 10 | draft-named 2, draft-touches 4, feature-in-draft 3, feature-on-master 1 |
+| PR-03 | #265 | 12 | draft-named 6, draft-touches 3, superseded-target 3 |
+| PR-04 | #266 | 10 | feature-on-master 1, open 9 |
 | PR-05 | #267 | 18 | draft-named 3, draft-touches 13, feature-on-master 1, open 1 |
 | PR-06 | #268 | 10 | draft-named 2, draft-touches 3, open 5 |
 | PR-07 | #269 | 14 | draft-named 6, draft-touches 3, feature-on-master 4, open 1 |
@@ -54,18 +54,18 @@ Statuses are evidence classes, not completion. The tool marks no checkpoint done
 | S11 | PR-06 | 3 | WG-02-player-core, WG-04-music-lyrics | draft-touches 1, open 2 |
 | S12 | PR-03 | 3 | F340-mpvlib-1.1.11.1 | superseded-target 3 |
 | S13 | PR-07 | 3 | F330-smb-sftp-stability, WG-07-network-servers | draft-named 3 |
-| S14 | PR-04 | 3 | F330-visualizer-voice | feature-in-draft 3 |
+| S14 | PR-04 | 3 | F330-visualizer-voice | open 3 |
 | S15 | PR-01 | 3 | WG-07-network-servers | merged-recheck 3 |
-| S16 | PR-04 | 3 | F300-ambient-modes, F311-motion-interpolation, WG-02-player-core | draft-named 2, feature-on-master 1 |
-| S17 | PR-03 | 3 | WG-02-player-core | open 3 |
+| S16 | PR-04 | 3 | F300-ambient-modes, F311-motion-interpolation, WG-02-player-core | feature-on-master 1, open 2 |
+| S17 | PR-03 | 3 | WG-02-player-core | draft-touches 3 |
 | S18 | PR-09 | 3 | WG-03-player-controls-ui | draft-touches 3 |
 | S19 | PR-09 | 3 | WG-03-player-controls-ui | draft-touches 3 |
 | S20 | PR-09 | 2 | F311-live-player-settings | feature-on-master 2 |
 | S21 | PR-09 | 3 | F300-subtitle-gestures, WG-03-player-controls-ui | draft-touches 2, open 1 |
 | S22 | PR-09 | 3 | WG-13-media-tools | open 3 |
 | S23 | PR-09 | 3 | F300-snapshots | feature-in-draft 3 |
-| S24 | PR-04 | 2 | WG-02-player-core | draft-touches 2 |
-| S25 | PR-04 | 2 | WG-02-player-core | draft-touches 2 |
+| S24 | PR-04 | 2 | WG-02-player-core | open 2 |
+| S25 | PR-04 | 2 | WG-02-player-core | open 2 |
 | S26 | PR-06 | 3 | F320-sleep-timer-end-of-song, WG-04-music-lyrics | open 3 |
 | S27 | PR-06 | 2 | WG-02-player-core | draft-touches 2 |
 | S28 | PR-08 | 3 | F340-lyrics-ttml-gaps, WG-04-music-lyrics | draft-named 3 |
@@ -104,4 +104,4 @@ Statuses are evidence classes, not completion. The tool marks no checkpoint done
 | S61 | PR-03 | 3 | WG-02-player-core | draft-named 3 |
 | S62 | PR-15 | 2 | WG-15-ai-misc | draft-touches 2 |
 
-Per-checkpoint evidence: `data/checkpoints.csv`. Scope ids named in commit subjects or PR bodies: S01, S02, S03, S04, S05, S06, S07, S09, S10, S12, S13, S15, S16, S23, S28, S37, S42, S48, S55, S61. Draft PRs carry 96 commits titled `PR-NN:`.
+Per-checkpoint evidence: `data/checkpoints.csv`. Scope ids named in commit subjects or PR bodies: S01, S02, S03, S04, S05, S06, S07, S09, S10, S12, S13, S15, S16, S23, S28, S37, S42, S48, S55, S61. Draft PRs carry 94 commits titled `PR-NN:`.
