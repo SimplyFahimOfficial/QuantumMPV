@@ -381,11 +381,11 @@ class MediaPlaybackService :
       }
 
       override fun onSkipToNextRequested() {
-        playNextFromSession()
+        if (PlaybackSession.canSkipNext()) playNextFromSession()
       }
 
       override fun onSkipToPreviousRequested() {
-        playPreviousFromSession()
+        if (PlaybackSession.canSkipPrevious()) playPreviousFromSession()
       }
 
       override fun onSeekToItemRequested(index: Int) {
@@ -615,7 +615,7 @@ class MediaPlaybackService :
     intent?.let {
       when (it.action) {
         ACTION_NOTIFICATION_PREVIOUS -> {
-          playPreviousFromSession()
+          if (PlaybackSession.canSkipPrevious()) playPreviousFromSession()
           if (foregroundReady) return START_NOT_STICKY
         }
         ACTION_NOTIFICATION_PLAY_PAUSE -> {
@@ -623,7 +623,7 @@ class MediaPlaybackService :
           if (foregroundReady) return START_NOT_STICKY
         }
         ACTION_NOTIFICATION_NEXT -> {
-          playNextFromSession()
+          if (PlaybackSession.canSkipNext()) playNextFromSession()
           if (foregroundReady) return START_NOT_STICKY
         }
         ACTION_NOTIFICATION_FAVORITE -> {
@@ -1307,10 +1307,10 @@ class MediaPlaybackService :
         paused,
         thumbnail,
         buildContentIntent(),
-        hasPrevious = PlaybackSession.hasPrevious(),
-        hasNext = PlaybackSession.hasNext(),
+        hasPrevious = PlaybackSession.canSkipPrevious(),
+        hasNext = PlaybackSession.canSkipNext(),
         favorite = isCurrentFavorite,
-        shuffle = PlaybackSession.queue.value.takeIf { it.currentItem?.audiobook == null }?.shuffleEnabled,
+        shuffle = PlaybackSession.queue.value.takeIf { it.currentItem?.audiobook == null && !it.isAutoplayOnly }?.shuffleEnabled,
       ),
     )
     if (!notificationsEnabled()) {

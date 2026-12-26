@@ -538,12 +538,13 @@ private fun MiniPlayerContent(
               ),
             )
           },
+          enabled = !queueState.isAutoplayOnly,
           modifier = Modifier.size(48.dp),
         ) {
           Icon(
             imageVector = Icons.RoundedFilled.SkipNext,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurface,
+            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (queueState.isAutoplayOnly) 0.38f else 1f),
             modifier = Modifier.size(24.dp),
           )
         }
