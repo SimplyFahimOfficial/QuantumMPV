@@ -654,39 +654,169 @@
   "file_subset_of": []
  },
  "266": {
-  "touched": 0,
-  "stale-base": 0,
+  "touched": 28,
+  "stale-base": 12,
   "closes": 0,
   "closer": 0,
   "farther": 0,
-  "no-upstream-counterpart": 0,
-  "groups": {},
-  "touched_files": [],
+  "no-upstream-counterpart": 16,
+  "groups": {
+   "WG-06-library-thumbnails": 1,
+   "WG-02-player-core": 1,
+   "WG-03-player-controls-ui": 1,
+   "WG-05-visualizer": 9
+  },
+  "touched_files": [
+   "app/src/main/java/com/quantummpv/app/ui/browser/states/PermissionDeniedState.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/FongMiMpv.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/controls/AudioPlayerControls.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/visualizer/AudioCaptureSource.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/visualizer/AudioSpectrumAnalyzer.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/visualizer/BlobComposable.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/visualizer/BlobRenderer.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/visualizer/BlobVisualizerView.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/visualizer/GalaxyRenderer.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/visualizer/GalaxyVisualizerView.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/visualizer/MpvPcmCapture.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/visualizer/ParticleVisualizerView.kt",
+   "app/src/main/java/com/quantummpv/app/ui/player/visualizer/VisualizerTrackball.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/visualizer/MpvPcmCaptureTest.kt",
+   "app/src/test/java/com/quantummpv/app/ui/player/visualizer/VisualizerTrackballTest.kt",
+   "docs/upstream-sync/ACCEPTANCE.md",
+   "docs/upstream-sync/PARITY_TRACKER.md",
+   "docs/upstream-sync/REMAINING_PLAN.md",
+   "docs/upstream-sync/SCOPES.md",
+   "docs/upstream-sync/data/checkpoints.csv",
+   "docs/upstream-sync/data/decision_proposals.csv",
+   "docs/upstream-sync/data/features.json",
+   "docs/upstream-sync/data/files.csv",
+   "docs/upstream-sync/data/meta.json",
+   "docs/upstream-sync/data/prs.json",
+   "docs/upstream-sync/data/refs.json",
+   "docs/upstream-sync/data/scopes.json",
+   "tools/upstream_sync_config.json"
+  ],
   "db_files": [],
   "migrations": [],
-  "files": [],
-  "commits": 0,
+  "files": [
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/browser/states/PermissionDeniedState.kt",
+    "group": "WG-06-library-thumbnails",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 708,
+    "delta_pr": 708,
+    "kind": "stale-base"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/FongMiMpv.kt",
+    "group": "WG-02-player-core",
+    "master": "done",
+    "pr": "done",
+    "delta_master": 0,
+    "delta_pr": 0,
+    "kind": "stale-base"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/controls/AudioPlayerControls.kt",
+    "group": "WG-03-player-controls-ui",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 5363,
+    "delta_pr": 5363,
+    "kind": "stale-base"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/visualizer/AudioCaptureSource.kt",
+    "group": "WG-05-visualizer",
+    "master": "done",
+    "pr": "done",
+    "delta_master": 0,
+    "delta_pr": 0,
+    "kind": "stale-base"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/visualizer/AudioSpectrumAnalyzer.kt",
+    "group": "WG-05-visualizer",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 139,
+    "delta_pr": 139,
+    "kind": "stale-base"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/visualizer/BlobComposable.kt",
+    "group": "WG-05-visualizer",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 13,
+    "delta_pr": 13,
+    "kind": "stale-base"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/visualizer/BlobRenderer.kt",
+    "group": "WG-05-visualizer",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 187,
+    "delta_pr": 187,
+    "kind": "stale-base"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/visualizer/BlobVisualizerView.kt",
+    "group": "WG-05-visualizer",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 126,
+    "delta_pr": 126,
+    "kind": "stale-base"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/visualizer/GalaxyRenderer.kt",
+    "group": "WG-05-visualizer",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 86,
+    "delta_pr": 86,
+    "kind": "stale-base"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/visualizer/GalaxyVisualizerView.kt",
+    "group": "WG-05-visualizer",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 51,
+    "delta_pr": 51,
+    "kind": "stale-base"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/visualizer/MpvPcmCapture.kt",
+    "group": "WG-05-visualizer",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 12,
+    "delta_pr": 12,
+    "kind": "stale-base"
+   },
+   {
+    "path": "app/src/main/java/com/quantummpv/app/ui/player/visualizer/ParticleVisualizerView.kt",
+    "group": "WG-05-visualizer",
+    "master": "conflict",
+    "pr": "conflict",
+    "delta_master": 65,
+    "delta_pr": 65,
+    "kind": "stale-base"
+   }
+  ],
+  "commits": 14,
   "room_version": 28,
   "title": "PR-04: visualizer trackball and decoded-audio capture",
   "draft": false,
-  "mergeable_state": "blocked",
-  "head": "966aa8c1",
+  "mergeable_state": "unknown",
+  "head": "b2173b37",
   "commits_shared_with_other_prs": 0,
-  "unique_commits": 0,
-  "file_subset_of": [
-   264,
-   265,
-   267,
-   268,
-   269,
-   270,
-   271,
-   272,
-   273,
-   274,
-   275,
-   276
-  ]
+  "unique_commits": 14,
+  "file_subset_of": []
  },
  "267": {
   "touched": 21,
@@ -831,70 +961,39 @@
   "file_subset_of": []
  },
  "268": {
-  "touched": 11,
-  "stale-base": 1,
+  "touched": 0,
+  "stale-base": 0,
   "closes": 0,
   "closer": 0,
-  "farther": 2,
-  "no-upstream-counterpart": 8,
-  "groups": {
-   "WG-09-settings-prefs": 1,
-   "WG-02-player-core": 1,
-   "WG-03-player-controls-ui": 1
-  },
-  "touched_files": [
-   "app/src/main/java/com/quantummpv/app/preferences/AudioPreferences.kt",
-   "app/src/main/java/com/quantummpv/app/preferences/EqualizerSettingsCodec.kt",
-   "app/src/main/java/com/quantummpv/app/ui/player/BookmarkIdentity.kt",
-   "app/src/main/java/com/quantummpv/app/ui/player/ChapterSeekPolicy.kt",
-   "app/src/main/java/com/quantummpv/app/ui/player/PlaybackBookmarkRepository.kt",
-   "app/src/main/java/com/quantummpv/app/ui/player/PlayerViewModel.kt",
-   "app/src/main/java/com/quantummpv/app/ui/player/controls/PlayerControls.kt",
-   "app/src/test/java/com/quantummpv/app/preferences/EqualizerSettingsCodecTest.kt",
-   "app/src/test/java/com/quantummpv/app/ui/player/BookmarkIdentityTest.kt",
-   "app/src/test/java/com/quantummpv/app/ui/player/ChapterSeekPolicyTest.kt",
-   "app/src/test/java/com/quantummpv/app/ui/player/PlaybackBookmarkRepositoryTest.kt"
-  ],
+  "farther": 0,
+  "no-upstream-counterpart": 0,
+  "groups": {},
+  "touched_files": [],
   "db_files": [],
   "migrations": [],
-  "files": [
-   {
-    "path": "app/src/main/java/com/quantummpv/app/preferences/AudioPreferences.kt",
-    "group": "WG-09-settings-prefs",
-    "master": "conflict",
-    "pr": "conflict",
-    "delta_master": 165,
-    "delta_pr": 171,
-    "kind": "farther"
-   },
-   {
-    "path": "app/src/main/java/com/quantummpv/app/ui/player/PlayerViewModel.kt",
-    "group": "WG-02-player-core",
-    "master": "conflict",
-    "pr": "conflict",
-    "delta_master": 6695,
-    "delta_pr": 6704,
-    "kind": "farther"
-   },
-   {
-    "path": "app/src/main/java/com/quantummpv/app/ui/player/controls/PlayerControls.kt",
-    "group": "WG-03-player-controls-ui",
-    "master": "conflict",
-    "pr": "conflict",
-    "delta_master": 4867,
-    "delta_pr": 4876,
-    "kind": "stale-base"
-   }
-  ],
-  "commits": 5,
-  "room_version": 27,
+  "files": [],
+  "commits": 0,
+  "room_version": 28,
   "title": "PR-06 implementation (work in progress)",
   "draft": true,
-  "mergeable_state": "behind",
-  "head": "b0c12e8d",
+  "mergeable_state": "blocked",
+  "head": "7c784d18",
   "commits_shared_with_other_prs": 0,
-  "unique_commits": 5,
-  "file_subset_of": []
+  "unique_commits": 0,
+  "file_subset_of": [
+   264,
+   265,
+   266,
+   267,
+   269,
+   270,
+   271,
+   272,
+   273,
+   274,
+   275,
+   276
+  ]
  },
  "269": {
   "touched": 19,
@@ -1033,10 +1132,10 @@
  },
  "271": {
   "touched": 38,
-  "stale-base": 13,
+  "stale-base": 14,
   "closes": 0,
   "closer": 0,
-  "farther": 2,
+  "farther": 1,
   "no-upstream-counterpart": 23,
   "groups": {
    "WG-08-database-snapshots-stats": 2,
@@ -1215,9 +1314,9 @@
     "group": "WG-02-player-core",
     "master": "conflict",
     "pr": "conflict",
-    "delta_master": 6695,
+    "delta_master": 6704,
     "delta_pr": 6722,
-    "kind": "farther"
+    "kind": "stale-base"
    },
    {
     "path": "app/src/main/java/com/quantummpv/app/ui/player/controls/GestureHandler.kt",
@@ -1868,10 +1967,10 @@
  },
  "276": {
   "touched": 28,
-  "stale-base": 9,
+  "stale-base": 10,
   "closes": 0,
   "closer": 0,
-  "farther": 4,
+  "farther": 3,
   "no-upstream-counterpart": 15,
   "groups": {
    "WG-17-build-deps": 1,
@@ -2022,9 +2121,9 @@
     "group": "WG-02-player-core",
     "master": "conflict",
     "pr": "conflict",
-    "delta_master": 6695,
+    "delta_master": 6704,
     "delta_pr": 6702,
-    "kind": "farther"
+    "kind": "stale-base"
    },
    {
     "path": "app/src/main/java/com/quantummpv/app/ui/player/SkipMarkerResolver.kt",
