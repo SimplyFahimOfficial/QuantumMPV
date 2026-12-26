@@ -1428,8 +1428,9 @@ class PlayerViewModel : ViewModel(),
     val state = equalizerState.value
 
     // 1. Hardware Android AudioFx (Equalizer & LoudnessEnhancer matching AFinity)
+    // The sheet is locked while mpv.conf owns af, so a restored equalizer must stay off there.
     audioEqualizerManager.updateState(
-      enabled = state.isEnabled,
+      enabled = state.isEnabled && !MpvConfigOverridePolicy.isOwnedByMpvConf("af"),
       bandGains = state.bandGains,
       volumeBoostDb = state.volumeBoostDb,
     )
