@@ -147,6 +147,10 @@ object UpdateNotifications {
     notifySafely(context, notification, RESULT_NOTIFICATION_ID)
   }
 
+  fun cancelProgress(context: Context) {
+    NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
+  }
+
   fun cancel(context: Context) {
     NotificationManagerCompat.from(context).run {
       cancel(NOTIFICATION_ID)
@@ -192,7 +196,11 @@ object UpdateScheduler {
   fun cancelDownload(context: Context) {
     WorkManager.getInstance(context).cancelUniqueWork(WORK_DOWNLOAD)
     UpdateDownloadStore.get(context).update {
-      if (it.status == DownloadStatus.DOWNLOADING) it.copy(status = DownloadStatus.PAUSED) else it
+      when (it.status) {
+        DownloadStatus.DOWNLOADING -> it.copy(status = DownloadStatus.PAUSED)
+        DownloadStatus.FAILED -> it.copy(status = DownloadStatus.IDLE, error = null)
+        else -> it
+      }
     }
     UpdateNotifications.cancel(context)
   }
@@ -221,7 +229,15 @@ class UpdateDownloadWorker(
   override suspend fun getForegroundInfo(): ForegroundInfo =
     UpdateNotifications.foregroundInfo(applicationContext, UpdateDownloadStore.get(applicationContext).snapshot().progressPercent)
 
-  override suspend fun doWork(): Result {
+  override suspend fun doWork(): Result =
+    try {
+      download()
+    } finally {
+      // WorkManager only removes it when the foreground service started; Android 12+ may have refused that.
+      UpdateNotifications.cancelProgress(applicationContext)
+    }
+
+  private suspend fun download(): Result {
     val context = applicationContext
     val store = UpdateDownloadStore.get(context)
     val release = store.pendingRelease() ?: return Result.failure()
@@ -293,8 +309,6 @@ class UpdateDownloadWorker(
     release.assets.firstOrNull { it.name.endsWith(".apk", ignoreCase = true) }?.size ?: 0L
 }
 
-private const val KEY_AUTO_DOWNLOADED = "app_update_auto_downloaded_tag"
-
 class UpdateCheckWorker(
   appContext: Context,
   params: WorkerParameters,
@@ -313,13 +327,9 @@ class UpdateCheckWorker(
     return try {
       val manager = UpdateManager(context)
       val release = manager.checkForUpdate(channel = AppUpdateChannel.PREVIEW, forceShow = false)
-      // One automatic download per build: a cancelled, dismissed or rejected one is not fetched again.
-      if (release != null && release.tagName != prefs.getString(KEY_AUTO_DOWNLOADED, null) && manager.getApkFile(release) == null) {
-        prefs
-          .edit()
-          .putLong("app_update_last_checked_at", System.currentTimeMillis())
-          .putString(KEY_AUTO_DOWNLOADED, release.tagName)
-          .apply()
+      // A build that was already queued, downloaded, paused, cancelled or rejected is left alone.
+      if (release != null && release.tagName != store.pendingRelease()?.tagName && manager.getApkFile(release) == null) {
+        prefs.edit().putLong("app_update_last_checked_at", System.currentTimeMillis()).apply()
         UpdateScheduler.enqueueDownload(context, release, NetworkType.UNMETERED)
       }
       Result.success()
