@@ -116,19 +116,20 @@ import javax.crypto.SecretKey
 
 private const val SECURE_FOLDER_BIOMETRIC_KEYSTORE = "AndroidKeyStore"
 private const val SECURE_FOLDER_BIOMETRIC_KEY_ALIAS = "mpvrx.secure-folder-biometric.v1"
+private const val SECURE_FOLDER_RECOVERY_KEY_ALIAS = "quantummpv.secure-folder-recovery.v1"
 private const val SECURE_FOLDER_BIOMETRIC_TRANSFORMATION = "AES/GCM/NoPadding"
 private val SECURE_FOLDER_BIOMETRIC_CHALLENGE = byteArrayOf(0x6d, 0x70, 0x76, 0x72, 0x78)
 
 @Synchronized
-private fun getOrCreateSecretKey(): SecretKey {
+private fun getOrCreateSecretKey(alias: String = SECURE_FOLDER_BIOMETRIC_KEY_ALIAS): SecretKey {
   val keyStore = KeyStore.getInstance(SECURE_FOLDER_BIOMETRIC_KEYSTORE).apply { load(null) }
-  (keyStore.getKey(SECURE_FOLDER_BIOMETRIC_KEY_ALIAS, null) as? SecretKey)?.let { return it }
+  (keyStore.getKey(alias, null) as? SecretKey)?.let { return it }
 
   val keyGenerator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, SECURE_FOLDER_BIOMETRIC_KEYSTORE)
   val keySpecBuilder =
     KeyGenParameterSpec
       .Builder(
-        SECURE_FOLDER_BIOMETRIC_KEY_ALIAS,
+        alias,
         KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
       ).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
       .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
@@ -194,16 +195,24 @@ internal fun screenLockProven(): Boolean =
     }
   }.isSuccess
 
-private fun buildBiometricCipherOrNull(): Cipher? {
-  fun build(): Cipher =
-    Cipher.getInstance(SECURE_FOLDER_BIOMETRIC_TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey()) }
-  return runCatching { build() }
-    .recoverCatching {
-      // An invalidated key, or the CBC key an older recovery prompt stored under this alias. It protects no data.
-      KeyStore.getInstance(SECURE_FOLDER_BIOMETRIC_KEYSTORE).apply { load(null) }.deleteEntry(SECURE_FOLDER_BIOMETRIC_KEY_ALIAS)
-      build()
-    }.getOrNull()
-}
+private fun buildBiometricCipherOrNull(): Cipher? =
+  runCatching {
+    Cipher.getInstance(SECURE_FOLDER_BIOMETRIC_TRANSFORMATION).apply {
+      init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
+    }
+  }.getOrNull()
+
+/**
+ * A cipher for the recovery prompt (Android 11+), from its own key made anew each time: an older or invalidated key
+ * may only accept a biometric, and recovery must also accept the screen lock.
+ */
+private fun buildRecoveryCipherOrNull(): Cipher? =
+  runCatching {
+    KeyStore.getInstance(SECURE_FOLDER_BIOMETRIC_KEYSTORE).apply { load(null) }.deleteEntry(SECURE_FOLDER_RECOVERY_KEY_ALIAS)
+    Cipher.getInstance(SECURE_FOLDER_BIOMETRIC_TRANSFORMATION).apply {
+      init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey(SECURE_FOLDER_RECOVERY_KEY_ALIAS))
+    }
+  }.getOrNull()
 
 /** Preset security question resource IDs — no free-text question, only the answer is typed. */
 val SECURITY_QUESTION_PRESET_RES_IDS =
@@ -367,7 +376,7 @@ data object SecureFolderGateScreen : Screen {
         return
       }
       val fragmentActivity = context as? FragmentActivity ?: return
-      val cipher = buildBiometricCipherOrNull()
+      val cipher = buildRecoveryCipherOrNull()
       if (cipher == null) {
         Toast.makeText(context, R.string.secure_folder_screen_lock_failed, Toast.LENGTH_SHORT).show()
         return

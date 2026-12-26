@@ -107,6 +107,7 @@ class UpdateViewModel(
     prefs.edit().putBoolean("auto_update", enabled).apply()
     _isAutoUpdateEnabled.value = enabled
     UpdateScheduler.syncScheduledChecks(app, enabled, _updateChannel.value)
+    if (!enabled && !_isDownloading.value) UpdateScheduler.cancelDownload(app)
     if (enabled) {
       checkForUpdate(manual = false)
     }
@@ -219,6 +220,8 @@ class UpdateViewModel(
         val release = updateManager.checkForUpdate(channel = _updateChannel.value, forceShow = manual)
         markChecked()
         if (release != null) {
+          // A failure recorded for another build is not this one's.
+          if (release.tagName != downloadStore.snapshot().tagName) _downloadError.value = null
           val existingFile = updateManager.getApkFile(release)
           if (existingFile != null &&
             updateManager.validateApkForInstall(release, existingFile) is UpdatePreflightResult.Allowed
@@ -313,17 +316,16 @@ class UpdateViewModel(
     // A pending install check must not reopen the sheet or launch the installer after Cancel.
     installCheckJob?.cancel()
     installCheckJob = null
-    if (_isDownloading.value) {
-      // Cancel the transfer but keep its partial file so a later retry resumes.
-      UpdateScheduler.cancelDownload(app)
-    } else {
-      updateManager.clearCache()
-    }
+    // A running transfer keeps its partial file so a later retry resumes.
+    if (!_isDownloading.value) updateManager.clearCache()
+    // Also removes a download still waiting for Wi-Fi, and the ready notification.
+    UpdateScheduler.cancelDownload(app)
     _updateState.value = UpdateState.Idle
   }
 
   fun ignoreVersion(version: String) {
     updateManager.ignoreVersion(version, _updateChannel.value)
+    UpdateScheduler.cancelDownload(app)
     _updateState.value = UpdateState.Idle
   }
 }
