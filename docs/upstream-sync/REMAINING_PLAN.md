@@ -43,7 +43,7 @@ The first plan proposed 10 new PRs. This one puts work into the 10 existing draf
 | WG-03-player-controls-ui | #271 | - | 96 | 36723 | 2 | the audit assigns 11 of its 12 checkpoints (gestures, layout, live settings, subtitles) to PR-09 |
 | WG-07-network-servers | #269 | - | 78 | 22977 | 2 | PR-07 owns SMB, LAN discovery and Xtream streaming |
 | WG-06-library-thumbnails | #267 | - | 143 | 36531 | 6 | PR-05 owns folder identity, metadata batching and file operations |
-| WG-14-security-updates | #264 | security | 24 | 7232 | 0 | PR-02 is the reference design for Secure Folder and the update flow; crash and debug-log files go to #275 |
+| WG-14-security-updates | #264 | security | 24 | 7251 | 0 | PR-02 is the reference design for Secure Folder and the update flow; crash and debug-log files go to #275 |
 | WG-12-tv-remote | #272 + G2 (gated) | ipc-listener | 14 | 3406 | 0 | only the D-pad and settings focus part; pairing listener and documents provider stay gated |
 | WG-10-theme-ui-kit | #274 | - | 72 | 15349 | 1 | the audit assigns 10 of its 13 checkpoints (navigation, themes, shared components) to PR-13; it is imported by other groups, so #274 merges before them |
 | WG-09-settings-prefs | distributed | - | 97 | 32825 | - | preference keys travel with the feature that reads them |
