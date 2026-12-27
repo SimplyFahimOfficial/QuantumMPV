@@ -579,7 +579,9 @@ object ZipArchiveMedia {
         .getOrNull()
         ?.let(::normalizeArchiveSource) ?: return null
     val entryPath =
-      normalizeEntryPath(encodedLocation.substring(separator + 1))?.takeIf(String::isNotEmpty) ?: return null
+      // QuantumMPV 2.x saved history entries as "|/entry".
+      normalizeEntryPath(encodedLocation.substring(separator + 1).removePrefix("/"))?.takeIf(String::isNotEmpty)
+        ?: return null
     return PlaybackLocation(archivePath, entryPath)
   }
 

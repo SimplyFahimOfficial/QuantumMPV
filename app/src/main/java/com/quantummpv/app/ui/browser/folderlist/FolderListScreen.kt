@@ -478,7 +478,8 @@ object FolderListScreen : Screen {
             }
             val dir = java.io.File(folder.path)
             if (dir.exists()) {
-              if (dir.deleteRecursively()) {
+              // Unlike deleteRecursively, this never empties a folder behind a symbolic link.
+              if (com.quantummpv.app.utils.storage.FolderDeletion.deleteAll(dir).complete) {
                 deleted++
               } else {
                 failed++

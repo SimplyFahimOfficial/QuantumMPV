@@ -3771,6 +3771,11 @@
   <string name="navidrome_connecting">Connecting…</string>
   <string name="navidrome_connect_failed">Failed to connect to Navidrome server</string>
   <string name="quick_download_title">Quick download</string>
+  <string name="quick_download_best">Best available</string>
+  <string name="quick_download_1080">Up to 1080p</string>
+  <string name="quick_download_720">Up to 720p</string>
+  <string name="quick_download_480">Up to 480p</string>
+  <string name="quick_download_audio">Audio only</string>
   <string name="pref_library_insights_title">Library insights</string>
   <string name="pref_library_insights_summary">Watch history, library health and playback diagnostics</string>
   <string name="library_insights_heading">Library insights</string>

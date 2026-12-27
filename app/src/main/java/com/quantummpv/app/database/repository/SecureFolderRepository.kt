@@ -564,6 +564,16 @@ class SecureFolderRepository(
 
   suspend fun getAll(): List<SecureMediaEntity> = dao.getAll()
 
+  /** Drops rows whose private copy is gone, e.g. after the app was killed during a restore or delete. */
+  suspend fun reconcile() =
+    withContext(Dispatchers.IO) {
+      val orphaned = dao.getAll().filterNot { File(it.secureFilePath).exists() }.map { it.id }
+      if (orphaned.isNotEmpty()) {
+        orphaned.chunked(500).forEach { dao.deleteByIds(it) }
+        MediaLibraryEvents.notifyChanged()
+      }
+    }
+
   suspend fun getByIds(ids: List<Long>): List<SecureMediaEntity> = dao.getByIds(ids)
 
   // ============================================================================

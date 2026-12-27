@@ -236,6 +236,12 @@ class App :
     startIdleMpvCoreReaper()
     startWidgetUpdates()
     startWatchStatsTracking()
+    applicationScope.launch(Dispatchers.IO) {
+      delay(2_000L)
+      runCatching { getKoin().get<com.quantummpv.app.database.repository.SecureFolderRepository>().reconcile() }
+        .onFailure { Log.w(TAG, "Secure folder reconciliation failed", it) }
+    }
+
     // Jellyfin tokens must be known before a stream from history is opened.
     applicationScope.launch(Dispatchers.IO) {
       runCatching { getKoin().get<com.quantummpv.app.repository.JellyfinRepository>().allServers.collect {} }

@@ -608,7 +608,8 @@ class FileSystemBrowserViewModel(
           }
 
           if (deleteAll) {
-            if (dir.deleteRecursively()) {
+            // Unlike deleteRecursively, this never empties a folder behind a symbolic link.
+            if (com.quantummpv.app.utils.storage.FolderDeletion.deleteAll(dir).complete) {
               storageChanged = true
               successCount++
               confirmItemChanges(request, listOf(folder.path))
