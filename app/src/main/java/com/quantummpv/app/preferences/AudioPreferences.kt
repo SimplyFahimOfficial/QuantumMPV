@@ -35,7 +35,7 @@ class AudioPreferences(
   // eq5: upstream stores a different 7-band shape under audio_equalizer_* (D014).
   val equalizerEnabled = preferenceStore.getBoolean("audio_eq5_enabled", false)
   val equalizerPreset = preferenceStore.getEnum("audio_eq5_preset", EqualizerPreset.FLAT)
-  val equalizerBands = preferenceStore.getString("audio_eq5_bands", "0,0,0,0,0")
+  val equalizerBands = preferenceStore.getString("audio_eq5_bands", "")
   val equalizerVolumeBoost = preferenceStore.getInt("audio_eq5_volume_boost", 0)
 
   // Mix with other apps instead of taking audio focus (mpvRx fd7e000ff). Off by default.

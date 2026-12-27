@@ -308,8 +308,9 @@ def render(c: dict, out_dir: Path) -> None:
                   ", ".join(prs[n]["migrations"]) or "-", ", ".join("#" + str(x) for x in prs[n]["file_subset_of"]) or "-", prs[n]["closer"], prs[n]["farther"], prs[n]["no-upstream-counterpart"]] for n in pr_nums]),
           "\nThese drafts are QuantumMPV-original designs, not ports; `closes` is 0 for every PR. `Farther` is expected when a PR adds QuantumMPV-only logic to a file upstream also changed. "
           "Files master changed after a PR forked are `stale-base` and not compared.\n\n### Redundancy and duplicates\n\n"]
-    red = [n for n in pr_nums if prs[n]["unique_commits"] == 0]
-    sub = [(n, prs[n]["file_subset_of"]) for n in pr_nums if prs[n]["file_subset_of"]]
+    own = [n for n in pr_nums if prs[n]["commits"]]  # a PR used as --master-ref has none past it
+    red = [n for n in own if prs[n]["unique_commits"] == 0]
+    sub = [(n, prs[n]["file_subset_of"]) for n in own if prs[n]["file_subset_of"]]
     shared = [n for n in pr_nums if prs[n]["commits_shared_with_other_prs"]]
     p.append(f"- PRs with no commit of their own: {', '.join('#' + n for n in red) or 'none'}. PRs whose files are all inside another PR's files: " + ("; ".join(f"#{n} in " + ", ".join("#" + str(x) for x in v) for n, v in sub) or "none") + ".\n")
     if shared:
