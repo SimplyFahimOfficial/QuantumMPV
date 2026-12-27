@@ -49,11 +49,6 @@
 
     <!-- Lets pickers check for a system document picker first; many TVs (Fire TV) ship none. -->
     <queries>
-        <!-- Lets the Support screen detect installed UPI apps (no permission needed). -->
-        <intent>
-            <action android:name="android.intent.action.VIEW" />
-            <data android:scheme="upi" />
-        </intent>
         <intent>
             <action android:name="android.intent.action.OPEN_DOCUMENT" />
             <data android:mimeType="*/*" />
@@ -71,17 +66,7 @@
         </intent>
     </queries>
 
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
-
-    <!-- Lets the Support My Work screen detect installed UPI apps (no permission needed). -->
-    <queries>
-        <intent>
-            <action android:name="android.intent.action.VIEW" />
-            <data android:scheme="upi" />
-        </intent>
-    </queries>
 
     <application
         android:name=".App"
@@ -142,7 +127,7 @@
 
         <meta-data
             android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
-            android:value="com.quantummpv.app.ui.cast.QuantumMPVCastOptionsProvider" />
+            android:value="com.quantummpv.app.ui.cast.MpvRxCastOptionsProvider" />
 
         <receiver
             android:name="androidx.mediarouter.media.MediaTransferReceiver"
@@ -184,6 +169,19 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity-alias
+            android:name=".TvLauncherActivity"
+            android:targetActivity=".MainActivity"
+            android:banner="@drawable/tv_banner"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
 
 

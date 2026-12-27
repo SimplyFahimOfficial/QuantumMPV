@@ -1079,6 +1079,7 @@ internal val OPEN_SOURCE_LIBRARIES =
     ),
   ).filter { library ->
     when (library.name) {
+      "Google Cast" -> BuildConfig.ENABLE_CAST
       "libtorrent4j" -> BuildConfig.ENABLE_TORRENT
       "Python", "yt-dlp" -> BuildConfig.ENABLE_YTDLP
       else -> true

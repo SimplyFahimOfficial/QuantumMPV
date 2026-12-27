@@ -30,15 +30,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import java.net.InetAddress
 
-data class CastMediaSnapshot(
-  val source: Uri,
-  val title: String,
-  val mimeType: String?,
-  val durationMs: Long,
-  val positionMs: Long,
-  val isPlaying: Boolean,
-)
-
 /**
  * Hands the player's media to a Cast receiver and takes it back: loads it when a session starts, pauses the local
  * copy, and resumes it near the receiver's position when the session ends. Showing and controlling the receiver is

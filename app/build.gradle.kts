@@ -62,6 +62,8 @@ fun nativeProperty(flavor: String, key: String): String =
 val bundleWithoutAbiSplits = project.findProperty("bundleWithoutAbiSplits") == "true"
 val universalOnlyDistributions = setOf("noVulkan", "fongmi", "playstore", "fdroid")
 val fongMiDistributions = setOf("fongmi", "playstore")
+// Google Cast needs Play Services, which F-Droid builds must not link.
+val castDistributions = setOf("standard", "noVulkan", "fongmi", "playstore")
 // Google Play and F-Droid forbid downloaded executable code (yt-dlp) and bundled torrent binaries.
 val sideloadDistributions = setOf("standard", "noVulkan", "fongmi")
 // AGP cannot build an app bundle while ABI splits produce multiple APKs (issuetracker 402800800).
@@ -205,6 +207,7 @@ android {
       // renderer switch and Android Surface layout options, properties and commands.
       buildConfigField("boolean", "MPV_SUPPORTS_FONGMI_EXTENSIONS", usesFongMi)
 
+      buildConfigField("boolean", "ENABLE_CAST", (name in castDistributions).toString())
       val enableYtdlp = name in sideloadDistributions
       buildConfigField("boolean", "ENABLE_YTDLP", enableYtdlp.toString())
       buildConfigField("boolean", "ENABLE_TORRENT", enableYtdlp.toString())
@@ -226,6 +229,17 @@ android {
         assets.directories.add("src/ytdlp/assets")
         jniLibs.directories.add("src/ytdlp/jniLibs")
       }
+    }
+    castDistributions.forEach { flavor ->
+      getByName(flavor).apply {
+        kotlin.directories.add("src/cast/java")
+        res.directories.add("src/cast/res")
+      }
+    }
+    // F-Droid shares the Play Store's yt-dlp and torrent stubs; its Cast stubs are in src/fdroid.
+    getByName("fdroid").apply {
+      kotlin.directories.add("src/playstore/java")
+      res.directories.add("src/playstore/res")
     }
   }
 
@@ -459,8 +473,7 @@ dependencies {
   implementation(libs.truetype.parser)
   implementation(libs.fsaf)
   implementation(libs.mediainfo.lib)
-  // Google Cast needs Play Services, which F-Droid builds must not link.
-  listOf("standard", "noVulkan", "fongmi", "playstore").forEach { "${it}Implementation"(libs.google.cast.framework) }
+  castDistributions.forEach { "${it}Implementation"(libs.google.cast.framework) }
   implementation(libs.kyant.backdrop)
   implementation(libs.kyant.shapes)
   implementation(libs.androidx.compose.material)

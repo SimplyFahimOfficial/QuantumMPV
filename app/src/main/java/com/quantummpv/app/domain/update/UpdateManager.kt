@@ -205,7 +205,8 @@ class UpdateManager(
     return when (variant) {
       "fongmi" -> isFongMi
       "no-vulkan" -> isNoVulkan
-      "standard" -> !isFongMi && !isNoVulkan
+      // The F-Droid APK is published beside these but must never replace a standard install.
+      "standard" -> !isFongMi && !isNoVulkan && !hasAssetToken("fdroid")
       else -> false
     }
   }

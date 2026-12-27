@@ -9,6 +9,7 @@
 
 package com.quantummpv.app.preferences
 
+import com.quantummpv.app.BuildConfig
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import com.quantummpv.app.R
@@ -62,15 +63,16 @@ enum class PlayerButton(
 
 /**
  * A list of all buttons that the user can choose from in the customization menu.
- * Excludes NONE (placeholder) and constant buttons (BACK_ARROW, VIDEO_TITLE), and motion
- * interpolation on builds whose mpvlib variant does not include it.
+ * Excludes NONE (placeholder) and constant buttons (BACK_ARROW, VIDEO_TITLE), and buttons whose
+ * feature this build does not include (motion interpolation, Cast).
  */
 val allPlayerButtons =
   PlayerButton.values().filter {
     it != PlayerButton.NONE &&
       it != PlayerButton.BACK_ARROW &&
       it != PlayerButton.VIDEO_TITLE &&
-      (it != PlayerButton.MOTION_INTERPOLATION || MotionInterpolation.isBuildSupported)
+      (it != PlayerButton.MOTION_INTERPOLATION || MotionInterpolation.isBuildSupported) &&
+      (it != PlayerButton.CAST || BuildConfig.ENABLE_CAST)
   }
 
 /**
