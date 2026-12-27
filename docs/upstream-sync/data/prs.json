@@ -974,10 +974,10 @@
   "files": [],
   "commits": 0,
   "room_version": 28,
-  "title": "PR-06 implementation (work in progress)",
+  "title": "PR-06: remember the equalizer across restarts",
   "draft": true,
   "mergeable_state": "blocked",
-  "head": "7c784d18",
+  "head": "59d9f1ea",
   "commits_shared_with_other_prs": 0,
   "unique_commits": 0,
   "file_subset_of": [
@@ -1314,7 +1314,7 @@
     "group": "WG-02-player-core",
     "master": "conflict",
     "pr": "conflict",
-    "delta_master": 6704,
+    "delta_master": 6693,
     "delta_pr": 6722,
     "kind": "stale-base"
    },
@@ -2121,7 +2121,7 @@
     "group": "WG-02-player-core",
     "master": "conflict",
     "pr": "conflict",
-    "delta_master": 6704,
+    "delta_master": 6693,
     "delta_pr": 6702,
     "kind": "stale-base"
    },
