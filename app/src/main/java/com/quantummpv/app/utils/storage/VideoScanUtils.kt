@@ -17,16 +17,22 @@ import android.os.Environment
 import android.os.storage.StorageManager
 import android.os.storage.StorageVolume
 import android.provider.MediaStore
-import android.util.Log
 import com.quantummpv.app.database.repository.VideoMetadataCacheRepository
 import com.quantummpv.app.domain.media.model.Video
-import com.quantummpv.app.utils.FormatUtils
+import com.quantummpv.app.utils.logging.Log
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import java.io.File
 import java.util.Locale
+import kotlin.math.log10
+import kotlin.math.pow
 
 /**
  * Video Scanning Utilities
@@ -34,7 +40,37 @@ import java.util.Locale
  */
 object VideoScanUtils : KoinComponent {
   private const val TAG = "VideoScanUtils"
+  private const val FILESYSTEM_LISTING_BATCH = 6
   private val metadataCache: VideoMetadataCacheRepository by inject()
+
+  /**
+   * Android indexes a video's container rotation in MediaColumns.ORIENTATION from API 29.
+   * Querying the legacy "rotation" name there drops the angle and launches quarter-turned videos
+   * in their encoded orientation until mpv corrects it. Retain the legacy name on older providers;
+   * the query below still retries without optional geometry when the column is unsupported.
+   */
+  private val videoRotationColumn =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) MediaStore.MediaColumns.ORIENTATION else "rotation"
+
+  /**
+   * Direct children only. The old `LIKE 'folder/%'` returned the whole subtree, so opening a storage
+   * root marshalled every media row in the library across Binder just to discard all but a few.
+   * The NOT LIKE pattern needs at least one more '/' after the folder than a direct child path has,
+   * so it only drops nested rows; the Kotlin direct-child check still runs on every returned row.
+   */
+  private const val DIRECT_CHILD_SELECTION = "LOWER(%1\$s) LIKE ? AND LOWER(%1\$s) NOT LIKE ?"
+
+  private fun directChildSelectionArgs(folderKey: String): Array<String> = arrayOf("$folderKey/%", "$folderKey/%/%")
+
+  private class FolderListings(
+    val paths: Map<String, String>,
+  ) {
+    val videos = paths.mapValues { linkedMapOf<String, Video>() }
+    private val singleKey = paths.keys.singleOrNull()
+    val selectionArgs = singleKey?.let(::directChildSelectionArgs)
+
+    fun selection(column: String): String? = singleKey?.let { DIRECT_CHILD_SELECTION.format(column) }
+  }
 
   // Extensions where MediaStore duration is unreliable (returns 0)
   private val MEDIASTORE_DURATION_UNRELIABLE = setOf("ts", "mts", "m2ts")
@@ -48,83 +84,127 @@ object VideoScanUtils : KoinComponent {
     folderPath: String,
     options: MediaScanOptions = MediaScanOptions(),
     forceFileSystemCheck: Boolean = false,
+    deferFileMetadata: Boolean = false,
+  ): List<Video> = getVideosInFolders(context, listOf(folderPath), options, forceFileSystemCheck, deferFileMetadata)
+
+  /** One MediaStore pass for a library listing, rather than a provider query for each bucket. */
+  internal suspend fun getVideosInFolders(
+    context: Context,
+    folderPaths: Collection<String>,
+    options: MediaScanOptions,
+    forceFileSystemCheck: Boolean = false,
+    deferFileMetadata: Boolean = false,
   ): List<Video> =
     withContext(Dispatchers.IO) {
-      val normalizedFolderPath = normalizeStoragePath(folderPath) ?: return@withContext emptyList()
-      val videosMap = mutableMapOf<String, Video>()
-      val noMediaPathFilter = NoMediaPathFilter(options)
-      val folder = File(normalizedFolderPath)
-
-      if (noMediaPathFilter.shouldExcludeDirectory(folder)) {
-        return@withContext emptyList()
-      }
-
-      // Try MediaStore first (fast)
-      scanVideosFromMediaStore(context, normalizedFolderPath, videosMap, noMediaPathFilter)
-      if (options.includeAudio) {
-        scanAudioFromMediaStore(context, normalizedFolderPath, videosMap, noMediaPathFilter, options)
-      }
-
-      // MediaStore returns 0 duration for .ts/.mts/.m2ts — fix those entries now
-      val zeroTsKeys =
-        videosMap.keys.filter { key ->
-          val v = videosMap[key] ?: return@filter false
-          v.duration <= 0L && v.path.substringAfterLast('.').lowercase() in MEDIASTORE_DURATION_UNRELIABLE
-        }
-      for (key in zeroTsKeys) {
-        val v = videosMap[key] ?: continue
-        try {
-          val file = File(v.path)
-          if (!file.exists()) continue
-          val meta = metadataCache.getOrExtractMetadata(file, v.uri, v.displayName)
-          if (meta != null && meta.durationMs > 0L) {
-            videosMap[key] =
-              v.copy(
-                duration = meta.durationMs,
-                durationFormatted = formatDuration(meta.durationMs),
-              )
+      val noMediaPathFilter = options.pathFilter
+      val paths =
+        buildMap {
+          for (rawPath in folderPaths) {
+            currentCoroutineContext().ensureActive()
+            val path = normalizeStoragePath(rawPath) ?: continue
+            val key = storagePathKey(path) ?: continue
+            if (!noMediaPathFilter.shouldExcludeDirectory(File(path))) putIfAbsent(key, path)
           }
-        } catch (_: Exception) {
+        }
+      if (paths.isEmpty()) return@withContext emptyList()
+      val listings = FolderListings(paths)
+      val keyResolver = MediaPathKeyResolver()
+      val folderResolver = MediaFolderResolver(noMediaPathFilter)
+      scanVideosFromMediaStore(context, listings, options, folderResolver, keyResolver)
+      if (options.includeAudio) {
+        scanAudioFromMediaStore(context, listings, options, folderResolver, keyResolver)
+      }
+      val singleFolder = paths.entries.singleOrNull()
+      for (video in UnindexedVideoDiscovery.videos(options, singleFolder?.value)) {
+        val folderKey = singleFolder?.key ?: storagePathKey(video.bucketId) ?: continue
+        val videos = listings.videos[folderKey] ?: continue
+        val key = keyResolver.key(video.path) ?: continue
+        videos.putIfAbsent(key, video)
+      }
+
+      for (videos in listings.videos.values) fixTransportStreamDurations(videos)
+
+      if (!com.quantummpv.app.BuildConfig.SCOPED_STORAGE_ONLY) {
+        // A refresh also verifies directories that MediaStore already knows about.
+        val fallback =
+          paths.entries.filter { (key, _) ->
+            val mediaStoreRows = listings.videos.getValue(key).size
+            shouldRunFilesystemVideoCheck(forceFileSystemCheck, mediaStoreRows)
+          }
+
+        suspend fun listFallback(
+          entry: Map.Entry<String, String>,
+          resolver: MediaPathKeyResolver,
+        ) {
+          currentCoroutineContext().ensureActive()
+          scanVideosFromFileSystem(
+            File(entry.value),
+            listings.videos.getValue(entry.key),
+            options,
+            noMediaPathFilter,
+            resolver,
+            deferFileMetadata,
+          )
+        }
+
+        val listingOnly =
+          deferFileMetadata && options.minimumVideoDurationSeconds == 0 && options.minimumAudioDurationSeconds == 0
+        if (listingOnly && fallback.size > 1) {
+          // Hidden folders can all miss MediaStore. Overlap FUSE reads without flooding the device.
+          for (batch in fallback.chunked(FILESYSTEM_LISTING_BATCH)) {
+            coroutineScope { batch.map { entry -> async { listFallback(entry, MediaPathKeyResolver()) } }.awaitAll() }
+          }
+        } else {
+          for (entry in fallback) listFallback(entry, keyResolver)
         }
       }
 
-      // Always verify direct filesystem contents. MediaStore can contain some files while
-      // missing newly copied/downloaded files, so a non-empty result is not proof the folder is
-      // complete.
-      if (
-        folder.exists() &&
-        folder.canRead()
-      ) {
-        scanVideosFromFileSystem(context, folder, videosMap, options, noMediaPathFilter)
+      listings.videos.values.flatMap { videos ->
+        currentCoroutineContext().ensureActive()
+        videos.values.filter(options::includesVideo).sortedBy { it.displayName.lowercase(Locale.getDefault()) }
       }
-
-      videosMap.values.sortedBy { it.displayName.lowercase(Locale.getDefault()) }
     }
+
+  private suspend fun fixTransportStreamDurations(videos: MutableMap<String, Video>) {
+    for ((key, video) in videos) {
+      if (video.duration > 0L ||
+        video.path.substringAfterLast('.').lowercase() !in MEDIASTORE_DURATION_UNRELIABLE
+      ) {
+        continue
+      }
+      currentCoroutineContext().ensureActive()
+      try {
+        val file = File(video.path)
+        if (!com.quantummpv.app.BuildConfig.SCOPED_STORAGE_ONLY && !file.exists()) continue
+        val metadata =
+          if (com.quantummpv.app.BuildConfig.SCOPED_STORAGE_ONLY) {
+            metadataCache.getOrExtractContentMetadata(video)
+          } else {
+            metadataCache.getOrExtractMetadata(file, video.uri, video.displayName)
+          }
+        if (metadata != null && metadata.durationMs > 0L) {
+          videos[key] =
+            video.copy(duration = metadata.durationMs, durationFormatted = formatDuration(metadata.durationMs))
+        }
+      } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+      } catch (error: Exception) {
+        Log.w(TAG, "Could not read transport-stream duration for ${video.path}", error)
+      }
+    }
+  }
 
   /**
-   * The [limit] most recently added videos MediaStore knows, read from an index sorted by date added,
-   * so a small shelf never scans the whole library (mpvRx 037fc1ab). Hidden folders stay hidden.
+   * Scan videos from MediaStore
    */
-  suspend fun getRecentlyAddedVideos(
+  private suspend fun scanVideosFromMediaStore(
     context: Context,
-    limit: Int,
+    listings: FolderListings,
     options: MediaScanOptions,
-  ): List<Video> =
-    withContext(Dispatchers.IO) {
-      val videosMap = LinkedHashMap<String, Video>()
-      scanVideosFromMediaStore(context, null, videosMap, NoMediaPathFilter(options), limit)
-      videosMap.values.toList()
-    }
-
-  /** Scan videos from MediaStore: one folder's direct children, or the newest [limit] of the whole index. */
-  private fun scanVideosFromMediaStore(
-    context: Context,
-    folderPath: String?,
-    videosMap: MutableMap<String, Video>,
-    noMediaPathFilter: NoMediaPathFilter,
-    limit: Int = Int.MAX_VALUE,
+    folderResolver: MediaFolderResolver,
+    keyResolver: MediaPathKeyResolver,
   ) {
-    val projection =
+    val baseProjection =
       arrayOf(
         MediaStore.Video.Media._ID,
         MediaStore.Video.Media.DISPLAY_NAME,
@@ -137,101 +217,114 @@ object VideoScanUtils : KoinComponent {
         MediaStore.Video.Media.WIDTH,
         MediaStore.Video.Media.HEIGHT,
       )
-
-    // A null folder reads the whole index, newest first, until [limit] videos are found.
-    val normalizedFolderPath = folderPath?.let { normalizeStoragePath(it) ?: return }
-    val normalizedFolderKey = normalizedFolderPath?.let { storagePathKey(it) ?: return }
-    val selection = normalizedFolderKey?.let { "LOWER(${MediaStore.Video.Media.DATA}) LIKE ?" }
-    val selectionArgs = normalizedFolderKey?.let { arrayOf("$it/%") }
-    val sortOrder =
-      if (normalizedFolderPath == null) "${MediaStore.Video.Media.DATE_ADDED} DESC, ${MediaStore.Video.Media._ID} DESC" else "${MediaStore.Video.Media.DISPLAY_NAME} ASC"
+    val projectionWithRotation = baseProjection + videoRotationColumn
 
     try {
-      context.contentResolver
-        .query(
+      fun queryVideos(projection: Array<String>) =
+        context.contentResolver.query(
           MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
           projection,
-          selection,
-          selectionArgs,
-          sortOrder,
-        )?.use { cursor ->
-          val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
-          val nameColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME)
-          val dataColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DATA)
-          val sizeColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.SIZE)
-          val durationColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
-          val dateModifiedColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DATE_MODIFIED)
-          val dateAddedColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DATE_ADDED)
-          val mimeTypeColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.MIME_TYPE)
-          val widthColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.WIDTH)
-          val heightColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.HEIGHT)
-
-          while (videosMap.size < limit && cursor.moveToNext()) {
-            val path = cursor.getString(dataColumn) ?: continue
-            val file = File(path)
-            val normalizedPath = normalizeStoragePath(path) ?: continue
-
-            // Only direct children
-            if (normalizedFolderPath != null && !areEquivalentStoragePaths(file.parent, normalizedFolderPath)) continue
-            val bucketPath = normalizedFolderPath ?: normalizeStoragePath(file.parent ?: continue) ?: continue
-            if (!file.exists()) continue
-            if (!FileTypeUtils.isVideoFile(file)) continue
-            if (noMediaPathFilter.shouldExcludeDirectory(file.parentFile)) continue
-
-            val id = cursor.getLong(idColumn)
-            val displayName = cursor.getString(nameColumn)
-            val title = file.nameWithoutExtension
-            val size = cursor.getLong(sizeColumn)
-            val duration = cursor.getLong(durationColumn)
-            val dateModified = cursor.getLong(dateModifiedColumn)
-            val dateAdded = cursor.getLong(dateAddedColumn)
-            val mimeType = cursor.getString(mimeTypeColumn) ?: "video/*"
-            val width = cursor.getInt(widthColumn)
-            val height = cursor.getInt(heightColumn)
-
-            val uri =
-              Uri.withAppendedPath(
-                MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
-                id.toString(),
-              )
-
-            val videoKey = mediaPathKey(normalizedPath) ?: normalizedPath
-            videosMap[videoKey] =
-              Video(
-                id = id,
-                title = title,
-                displayName = displayName,
-                path = normalizedPath,
-                uri = uri,
-                duration = duration,
-                durationFormatted = formatDuration(duration),
-                size = size,
-                sizeFormatted = FormatUtils.formatFileSize(size),
-                dateModified = dateModified,
-                dateAdded = dateAdded,
-                mimeType = mimeType,
-                bucketId = bucketPath,
-                bucketDisplayName = leafStorageName(bucketPath),
-                width = width,
-                height = height,
-                fps = 0f,
-                resolution = formatResolution(width, height),
-                hasEmbeddedSubtitles = false,
-                subtitleCodec = "",
-              )
-          }
+          listings.selection(MediaStore.Video.Media.DATA),
+          listings.selectionArgs,
+          "${MediaStore.Video.Media.DISPLAY_NAME} ASC",
+        )
+      val cursor =
+        try {
+          queryVideos(projectionWithRotation)
+        } catch (error: RuntimeException) {
+          // Providers reject the optional rotation column with IllegalArgumentException (strict
+          // projection) or SQLiteException (no such column). Retry without it so the entire folder
+          // scan is not discarded.
+          if (error !is IllegalArgumentException && error !is android.database.sqlite.SQLiteException) throw error
+          queryVideos(baseProjection)
         }
+      cursor?.use { cursor ->
+        val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
+        val nameColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME)
+        val dataColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DATA)
+        val sizeColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.SIZE)
+        val durationColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
+        val dateModifiedColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DATE_MODIFIED)
+        val dateAddedColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DATE_ADDED)
+        val mimeTypeColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.MIME_TYPE)
+        val widthColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.WIDTH)
+        val heightColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.HEIGHT)
+        val rotationColumn = cursor.getColumnIndex(videoRotationColumn)
+        val existenceCache = FolderListingExistenceCache()
+
+        while (cursor.moveToNext()) {
+          currentCoroutineContext().ensureActive()
+          val path = cursor.getString(dataColumn)?.takeIf { it.isNotBlank() } ?: continue
+          val file = File(path)
+
+          if (!FileTypeUtils.isVideoFile(file) || (!options.includeDotFolders && file.name.startsWith('.'))) continue
+          val folder = folderResolver.resolve(file.parent) ?: continue
+          val normalizedFolderPath = listings.paths[folder.key] ?: continue
+          if (folder.excluded) continue
+          if (!com.quantummpv.app.BuildConfig.SCOPED_STORAGE_ONLY && !existenceCache.exists(file)) continue
+          val normalizedPath = normalizeStoragePath(path) ?: continue
+
+          val id = cursor.getLong(idColumn)
+          val displayName = cursor.getString(nameColumn)?.takeIf { it.isNotBlank() } ?: file.name
+          val title = file.nameWithoutExtension
+          val size = cursor.getLong(sizeColumn)
+          val duration = cursor.getLong(durationColumn)
+          val dateModified = cursor.getLong(dateModifiedColumn)
+          val dateAdded = cursor.getLong(dateAddedColumn)
+          val mimeType = cursor.getString(mimeTypeColumn) ?: "video/*"
+          val width = cursor.getInt(widthColumn)
+          val height = cursor.getInt(heightColumn)
+          val rawRotation =
+            if (rotationColumn >= 0 && !cursor.isNull(rotationColumn)) cursor.getInt(rotationColumn) else 0
+          val normalizedRotation = ((rawRotation % 360) + 360) % 360
+          val rotation = if (normalizedRotation % 90 == 0) normalizedRotation else 0
+
+          val uri =
+            Uri.withAppendedPath(
+              MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+              id.toString(),
+            )
+
+          val videoKey = keyResolver.key(normalizedPath) ?: normalizedPath
+          listings.videos.getValue(folder.key)[videoKey] =
+            Video(
+              id = id,
+              title = title,
+              displayName = displayName,
+              path = normalizedPath,
+              uri = uri,
+              duration = duration,
+              durationFormatted = formatDuration(duration),
+              size = size,
+              sizeFormatted = formatFileSize(size),
+              dateModified = dateModified,
+              dateAdded = dateAdded,
+              mimeType = mimeType,
+              bucketId = normalizedFolderPath,
+              bucketDisplayName = leafStorageName(normalizedFolderPath),
+              width = width,
+              height = height,
+              rotation = rotation,
+              fps = 0f,
+              resolution = formatResolution(width, height),
+              hasEmbeddedSubtitles = false,
+              subtitleCodec = "",
+            )
+        }
+      }
+    } catch (error: kotlinx.coroutines.CancellationException) {
+      throw error
     } catch (e: Exception) {
       Log.e(TAG, "MediaStore video scan error", e)
     }
   }
 
-  private fun scanAudioFromMediaStore(
+  private suspend fun scanAudioFromMediaStore(
     context: Context,
-    folderPath: String,
-    videosMap: MutableMap<String, Video>,
-    noMediaPathFilter: NoMediaPathFilter,
+    listings: FolderListings,
     options: MediaScanOptions,
+    folderResolver: MediaFolderResolver,
+    keyResolver: MediaPathKeyResolver,
   ) {
     val projection =
       arrayOf(
@@ -245,17 +338,13 @@ object VideoScanUtils : KoinComponent {
         MediaStore.Audio.Media.DATE_ADDED,
         MediaStore.Audio.Media.MIME_TYPE,
       )
-    val normalizedFolderPath = normalizeStoragePath(folderPath) ?: return
-    val normalizedFolderKey = storagePathKey(normalizedFolderPath) ?: return
-    val selection = "LOWER(${MediaStore.Audio.Media.DATA}) LIKE ?"
-
     try {
       context.contentResolver
         .query(
           MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
           projection,
-          selection,
-          arrayOf("$normalizedFolderKey/%"),
+          listings.selection(MediaStore.Audio.Media.DATA),
+          listings.selectionArgs,
           "${MediaStore.Audio.Media.DISPLAY_NAME} ASC",
         )?.use { cursor ->
           val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
@@ -267,13 +356,15 @@ object VideoScanUtils : KoinComponent {
           val modifiedColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_MODIFIED)
           val addedColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
           val mimeColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.MIME_TYPE)
-
           while (cursor.moveToNext()) {
-            val path = cursor.getString(dataColumn)
+            currentCoroutineContext().ensureActive()
+            val path = cursor.getString(dataColumn)?.takeIf { it.isNotBlank() } ?: continue
             val file = File(path)
-            if (!areEquivalentStoragePaths(file.parent, normalizedFolderPath)) continue
-            if (!file.exists() || noMediaPathFilter.shouldExcludeDirectory(file.parentFile)) continue
-            if (!FileTypeUtils.isAudioFile(file)) continue
+            if (!FileTypeUtils.isAudioFile(file) || (!options.includeDotFolders && file.name.startsWith('.'))) continue
+            val folder = folderResolver.resolve(file.parent) ?: continue
+            val normalizedFolderPath = listings.paths[folder.key] ?: continue
+            if (folder.excluded) continue
+            if (!com.quantummpv.app.BuildConfig.SCOPED_STORAGE_ONLY && !file.isFile) continue
             val duration = cursor.getLong(durationColumn)
             if (!options.includesAudioDuration(duration)) continue
             val normalizedPath = normalizeStoragePath(path) ?: continue
@@ -282,7 +373,7 @@ object VideoScanUtils : KoinComponent {
             val title = cursor.getString(titleColumn)?.takeIf { it.isNotBlank() } ?: file.nameWithoutExtension
             val size = cursor.getLong(sizeColumn)
             val uri = Uri.withAppendedPath(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id.toString())
-            videosMap[mediaPathKey(normalizedPath) ?: normalizedPath] =
+            listings.videos.getValue(folder.key)[keyResolver.key(normalizedPath) ?: normalizedPath] =
               Video(
                 id = id,
                 title = title,
@@ -292,7 +383,7 @@ object VideoScanUtils : KoinComponent {
                 duration = duration,
                 durationFormatted = formatDuration(duration),
                 size = size,
-                sizeFormatted = FormatUtils.formatFileSize(size),
+                sizeFormatted = formatFileSize(size),
                 dateModified = cursor.getLong(modifiedColumn),
                 dateAdded = cursor.getLong(addedColumn),
                 mimeType =
@@ -307,6 +398,8 @@ object VideoScanUtils : KoinComponent {
               )
           }
         }
+    } catch (error: kotlinx.coroutines.CancellationException) {
+      throw error
     } catch (e: Exception) {
       Log.e(TAG, "MediaStore audio scan error", e)
     }
@@ -316,51 +409,56 @@ object VideoScanUtils : KoinComponent {
    * Scan videos from filesystem (fallback)
    */
   private suspend fun scanVideosFromFileSystem(
-    context: Context,
     folder: File,
     videosMap: MutableMap<String, Video>,
     options: MediaScanOptions,
     noMediaPathFilter: NoMediaPathFilter,
+    keyResolver: MediaPathKeyResolver,
+    deferFileMetadata: Boolean,
   ) {
     try {
       val files = folder.listFiles() ?: return
       val filesToProcess = mutableListOf<File>()
+      val fileStats = HashMap<File, FileEntryStat>()
 
       for (file in files) {
-        if (!file.isFile) continue
+        currentCoroutineContext().ensureActive()
+        if (!FileTypeUtils.isSupportedMediaFile(file, options)) continue
+        val stat = readFileEntryStat(file) ?: continue
+        if (!stat.isFile) continue
         if (FileFilterUtils.shouldSkipFile(file, options, noMediaPathFilter)) continue
 
-        if (!FileTypeUtils.isSupportedMediaFile(file, options)) continue
-
         val path = normalizeStoragePath(file.absolutePath) ?: continue
-        val videoKey = mediaPathKey(path) ?: path
+        val videoKey = keyResolver.key(path) ?: path
         if (videosMap.containsKey(videoKey)) continue
 
         filesToProcess.add(file)
+        fileStats[file] = stat
       }
 
       if (filesToProcess.isEmpty()) return
 
       val metadataMap =
         metadataCache.getOrExtractMetadataBatch(
-          filesToProcess.map { file ->
-            Triple(file, Uri.fromFile(file), file.name)
-          },
+          filesToProcess
+            .filter { !deferFileMetadata || options.filtersDuration(FileTypeUtils.isAudioFile(it)) }
+            .map { file -> Triple(file, Uri.fromFile(file), file.name) },
         )
 
       for (file in filesToProcess) {
+        currentCoroutineContext().ensureActive()
         try {
           val path = normalizeStoragePath(file.absolutePath) ?: continue
-          val videoKey = mediaPathKey(path) ?: path
+          val videoKey = keyResolver.key(path) ?: path
           val uri = Uri.fromFile(file)
           val displayName = file.name
           val title = file.nameWithoutExtension
-          val fileSize = file.length()
-          val dateModified = file.lastModified() / 1000
+          val stat = fileStats.getValue(file)
+          val fileSize = stat.size
+          val dateModified = stat.lastModifiedMs / 1000
           val cachedMetadata = metadataMap[path]
           val isAudio = FileTypeUtils.isAudioFile(file)
           val duration = cachedMetadata?.durationMs ?: 0L
-          if (isAudio && !options.includesAudioDuration(duration)) continue
           val resolvedSize = cachedMetadata?.sizeBytes?.takeIf { it > 0 } ?: fileSize
           val mimeType = FileTypeUtils.getMimeTypeFromExtension(file.extension.lowercase())
 
@@ -374,7 +472,7 @@ object VideoScanUtils : KoinComponent {
               duration = duration,
               durationFormatted = formatDuration(duration),
               size = resolvedSize,
-              sizeFormatted = FormatUtils.formatFileSize(resolvedSize),
+              sizeFormatted = formatFileSize(resolvedSize),
               dateModified = dateModified,
               dateAdded = dateModified,
               mimeType = mimeType,
@@ -388,18 +486,22 @@ object VideoScanUtils : KoinComponent {
               subtitleCodec = cachedMetadata?.subtitleCodec ?: "",
               isAudio = isAudio,
             )
+        } catch (error: kotlinx.coroutines.CancellationException) {
+          throw error
         } catch (e: Exception) {
           Log.w(TAG, "Error processing file: ${file.absolutePath}", e)
         }
       }
+    } catch (error: kotlinx.coroutines.CancellationException) {
+      throw error
     } catch (e: Exception) {
       Log.e(TAG, "Filesystem video scan error", e)
     }
   }
 
-  // Formatting utilities
+  // Formatting utilities, shared with MediaFileRepository and MediaLibraryCache
 
-  private fun formatDuration(durationMs: Long): String {
+  internal fun formatDuration(durationMs: Long): String {
     if (durationMs <= 0) return "0s"
 
     val seconds = durationMs / 1000
@@ -414,23 +516,83 @@ object VideoScanUtils : KoinComponent {
     }
   }
 
-  private fun formatResolution(
+  internal fun formatFileSize(bytes: Long): String {
+    if (bytes <= 0) return "0 B"
+    val units = arrayOf("B", "KB", "MB", "GB", "TB")
+    val digitGroups = (log10(bytes.toDouble()) / log10(1024.0)).toInt().coerceIn(0, units.lastIndex)
+    return String.format(
+      Locale.getDefault(),
+      "%.1f %s",
+      bytes / 1024.0.pow(digitGroups.toDouble()),
+      units[digitGroups],
+    )
+  }
+
+  fun formatResolution(
     width: Int,
     height: Int,
   ): String {
     if (width <= 0 || height <= 0) return "--"
 
+    val longSide = maxOf(width, height)
+
+    // Scanline count, which is what the "p" suffix actually names. Height carries it,
+    // except for a tall frame, which is a landscape recording rotated for portrait
+    // playback and therefore keeps the class on its width instead. Frames that are only
+    // 4:3-ish (1440×1080, 960×1080) are not tall: they are anamorphic 1080 and still
+    // carry a full 1080 lines, which minOf/maxOf would otherwise report as the width.
+    val isRotatedPortrait = height > width && height.toLong() * 10 >= width.toLong() * 13
+    val scanlines = if (isRotatedPortrait) width else height
+
     return when {
-      width >= 7680 || height >= 4320 -> "4320p"
-      width >= 3840 || height >= 2160 -> "2160p"
-      width >= 2560 || height >= 1440 -> "1440p"
-      width >= 1920 || height >= 1080 -> "1080p"
-      width >= 1280 || height >= 720 -> "720p"
-      width >= 854 || height >= 480 -> "480p"
-      width >= 640 || height >= 360 -> "360p"
-      width >= 426 || height >= 240 -> "240p"
-      else -> "${height}p"
+      // 8K / 4320p class
+      longSide >= 7680 || scanlines >= 4320 -> "4320p"
+
+      // 4K / 2160p class
+      // Includes cinematic 4K such as 3840×1600
+      longSide >= 3840 || scanlines >= 2160 -> "2160p"
+
+      // QHD / 1440p class
+      // Includes ultrawide 3440×1440
+      scanlines >= 1440 -> "1440p"
+
+      // FHD / 1080p class
+      // A frame that still carries a full 1080 scanlines is 1080p however narrow it
+      // is. Anamorphic, 4:3 broadcast and pillarboxed frames (1440×1080, 1152×1080,
+      // 1280×1080) have a long side below 1920, so requiring the long side to reach
+      // 1920 demoted them to 720p.
+      scanlines >= 1000 -> "1080p"
+
+      // Cinematic letterboxing crops scanlines away instead of squeezing them
+      // (1920×800, 1920×816, 2560×600), so the long side has to decide here.
+      longSide >= 1920 && scanlines >= 750 -> "1080p"
+
+      // HD / 720p class
+      // Includes 1280×544, 1280×576, etc.
+      longSide >= 1280 && scanlines >= 500 -> "720p"
+
+      // 480p class
+      longSide >= 854 || scanlines >= 480 -> "480p"
+
+      // 360p class
+      longSide >= 640 || scanlines >= 360 -> "360p"
+
+      // 240p class
+      longSide >= 426 || scanlines >= 240 -> "240p"
+
+      // 144p / everything below 240p
+      else -> "144p"
     }
+  }
+
+  fun formatResolutionWithFps(
+    width: Int,
+    height: Int,
+    fps: Float,
+  ): String {
+    val resolution = formatResolution(width, height)
+    if (resolution == "--" || !fps.isFinite() || fps <= 0f) return resolution
+    return "$resolution@${fps.toInt()}"
   }
 }
 
@@ -439,6 +601,10 @@ object VideoScanUtils : KoinComponent {
  * Handles file type detection
  */
 object FileTypeUtils {
+  /** System document pickers also need disc-image MIME types outside the video MIME family. */
+  fun videoPickerMimeTypes(): Array<String> =
+    arrayOf("video/*", "application/x-iso9660-image", "application/x-cd-image")
+
   // Video file extensions
   val VIDEO_EXTENSIONS =
     setOf(
@@ -460,6 +626,7 @@ object FileTypeUtils {
       "mts",
       "m2ts",
       "vob",
+      "iso",
       "divx",
       "xvid",
       "f4v",
@@ -472,6 +639,7 @@ object FileTypeUtils {
     setOf(
       "mp3",
       "m4a",
+      "m4b",
       "aac",
       "flac",
       "ogg",
@@ -511,21 +679,43 @@ object FileTypeUtils {
       "midi",
     )
 
+  val IMAGE_EXTENSIONS =
+    setOf(
+      "jpg",
+      "jpeg",
+      "png",
+      "webp",
+      "gif",
+      "bmp",
+      "heic",
+      "heif",
+      "avif",
+    )
+
   /**
    * Checks if a file is a video based on extension
    */
   fun isVideoFile(file: File): Boolean {
-    val extension = file.extension.lowercase(Locale.getDefault())
+    val extension = file.extension.lowercase(Locale.ROOT)
     return VIDEO_EXTENSIONS.contains(extension)
   }
 
   fun isAudioFile(file: File): Boolean = file.extension.lowercase(Locale.getDefault()) in AUDIO_EXTENSIONS
 
+  fun isNetworkStreamUri(path: String): Boolean =
+    path.startsWith("http://", ignoreCase = true) ||
+      path.startsWith("https://", ignoreCase = true) ||
+      path.startsWith("rtmp://", ignoreCase = true) ||
+      path.startsWith("rtsp://", ignoreCase = true)
+
   fun stripExtension(title: String): String {
     val dotIndex = title.lastIndexOf('.')
     if (dotIndex <= 0) return title
     val ext = title.substring(dotIndex + 1).lowercase(Locale.getDefault())
-    return if (ext in AUDIO_EXTENSIONS || ext in VIDEO_EXTENSIONS || (ext.length in 2..5 && ext.none { it.isWhitespace() })) {
+    return if (ext in AUDIO_EXTENSIONS ||
+      ext in VIDEO_EXTENSIONS ||
+      (ext.length in 2..5 && ext.none { it.isWhitespace() })
+    ) {
       title.substring(0, dotIndex)
     } else {
       title
@@ -564,6 +754,7 @@ object FileTypeUtils {
       "3gp" -> "video/3gpp"
       "3g2" -> "video/3gpp2"
       "mpg", "mpeg" -> "video/mpeg"
+      "iso" -> "application/x-iso9660-image"
       "mp1", "mp2", "mp3", "mpa" -> "audio/mpeg"
       "m4a", "aac" -> "audio/mp4"
       "flac" -> "audio/flac"
@@ -645,19 +836,19 @@ object FileFilterUtils {
     options: MediaScanOptions = MediaScanOptions(),
     noMediaPathFilter: NoMediaPathFilter = NoMediaPathFilter(options),
   ): Boolean {
-    if (isAndroidDataAccessiblePath(folder)) {
-      // Allow navigation/scanning into Android/data so app-specific video folders
-      // can appear in both the folder list and filesystem browser.
-      return folder.name.startsWith(".") && !options.includeNoMediaFolders
-    }
-
     if (noMediaPathFilter.shouldExcludeDirectory(folder)) {
       return true
     }
 
+    if (isAndroidDataAccessiblePath(folder)) {
+      // Allow navigation/scanning into Android/data so app-specific video folders
+      // can appear in both the folder list and filesystem browser.
+      return folder.name.startsWith(".") && !options.includeDotFolders
+    }
+
     val name = folder.name.lowercase()
     val isHidden = name.startsWith(".")
-    return (isHidden && !options.includeNoMediaFolders) || SKIP_FOLDERS.contains(name)
+    return (isHidden && !options.includeDotFolders) || SKIP_FOLDERS.contains(name)
   }
 
   /**
@@ -668,7 +859,7 @@ object FileFilterUtils {
     options: MediaScanOptions = MediaScanOptions(),
     noMediaPathFilter: NoMediaPathFilter = NoMediaPathFilter(options),
   ): Boolean {
-    if (file.name.startsWith(".")) {
+    if (file.name.startsWith(".") && !options.includeDotFolders) {
       return true
     }
 
@@ -684,8 +875,7 @@ object StorageVolumeUtils {
   private const val TAG = "StorageVolumeUtils"
 
   /**
-   * Gets all mounted storage volumes, one per [volumeKey]. A volume listed twice would be scanned twice and give
-   * the pickers two rows with one list key, which crashes a LazyColumn (mpvRx dd068066d, issue #931).
+   * Gets all mounted storage volumes
    */
   fun getAllStorageVolumes(context: Context): List<StorageVolume> =
     try {
@@ -694,14 +884,11 @@ object StorageVolumeUtils {
         .filter { volume ->
           volume.state == Environment.MEDIA_MOUNTED ||
             (getVolumePath(volume)?.let { path -> File(path).exists() } == true)
-        }.distinctBy { volumeKey(it) }
+        }.distinctBy { getVolumePath(it) ?: it.uuid ?: it.toString() }
     } catch (e: Exception) {
       Log.e(TAG, "Error getting storage volumes", e)
       emptyList()
     }
-
-  /** Identity of a volume: its path, or its description when the path is unknown. */
-  fun volumeKey(volume: StorageVolume): String = getVolumePath(volume) ?: volume.toString()
 
   /**
    * Gets non-primary (external) storage volumes (SD cards, USB OTG)

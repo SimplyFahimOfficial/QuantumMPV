@@ -11,18 +11,33 @@ package com.quantummpv.app.preferences
 
 import com.quantummpv.app.BuildConfig
 import com.quantummpv.app.preferences.preference.PreferenceStore
-import com.quantummpv.app.preferences.preference.getEnum
-import com.quantummpv.app.ui.player.NotificationStyle
 
 class AdvancedPreferences(
   preferenceStore: PreferenceStore,
 ) {
+  companion object {
+    const val AUTO_BACKUP_ENABLED_KEY = "auto_backup_enabled"
+
+    // Kept only to ignore backups created by the short-lived separate-folder implementation.
+    const val AUTO_BACKUP_FOLDER_URI_KEY = "auto_backup_folder_uri"
+
+    /**
+     * Stable key for "no user scripts at all". Exposed so callers on the open path can compare
+     * against it and skip the preference reads plus the libmpv lock entirely instead of building
+     * an identical string on every Activity creation.
+     */
+    const val USER_SCRIPTS_DISABLED = "disabled"
+  }
+
   val mpvConfStorageUri = preferenceStore.getString("mpv_conf_storage_location_uri")
   val mpvConf = preferenceStore.getString("mpv.conf")
   val inputConf = preferenceStore.getString("input.conf")
   val mpvConfOverrides = preferenceStore.getStringSet("mpv_conf_overrides", emptySet())
 
   val verboseLogging = preferenceStore.getBoolean("verbose_logging", BuildConfig.BUILD_TYPE != "release")
+  val debugLogSizeMb = preferenceStore.getInt("debug_log_size_mb", 3)
+
+  val autoBackupEnabled = preferenceStore.getBoolean(AUTO_BACKUP_ENABLED_KEY, false)
 
   val enabledStatisticsPage = preferenceStore.getInt("enabled_stats_page", 0)
 
@@ -31,10 +46,28 @@ class AdvancedPreferences(
   val enableLuaScripts = preferenceStore.getBoolean("enable_lua_scripts", false)
   val selectedLuaScripts = preferenceStore.getStringSet("selected_lua_scripts", emptySet())
 
+  /**
+   * Identity of the user-script configuration. Returns [USER_SCRIPTS_DISABLED] — a constant,
+   * with no set copy, sort or StringBuilder — when Lua scripts are switched off, because that is
+   * the state on the common video-open path and the key is then compared on every Activity
+   * creation.
+   */
+  fun userScriptsConfigurationKey(): String {
+    if (!enableLuaScripts.get()) return USER_SCRIPTS_DISABLED
+    return buildString {
+      val location = mpvConfStorageUri.get()
+      append(location.length).append(':').append(location)
+      selectedLuaScripts.get().sorted().forEach { script ->
+        append('|').append(script.length).append(':').append(script)
+      }
+    }
+  }
+
   val enableP2pStreaming = preferenceStore.getBoolean("enable_p2p_streaming", true)
 
-  val enableHlsProxy = preferenceStore.getBoolean("enable_hls_proxy", true)
-
-  /** Notification style for the playback service (Media vs Progress-centric on Android 16+). */
-  val notificationStyle = preferenceStore.getEnum("notification_style", NotificationStyle.Media)
+  init {
+    // Playback always uses the media notification, which needs no notification permission.
+    val legacyNotificationStyle = preferenceStore.getString("notification_style")
+    if (legacyNotificationStyle.isSet()) legacyNotificationStyle.delete()
+  }
 }

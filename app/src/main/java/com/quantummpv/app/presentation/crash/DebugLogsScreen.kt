@@ -12,7 +12,6 @@ package com.quantummpv.app.presentation.crash
 import android.content.Context
 import android.content.Intent
 import android.os.Process
-import android.util.Log
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -39,7 +38,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
@@ -55,27 +53,45 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import androidx.documentfile.provider.DocumentFile
+import com.quantummpv.app.R
+import com.quantummpv.app.preferences.AdvancedPreferences
+import com.quantummpv.app.preferences.preference.collectAsState
+import com.quantummpv.app.ui.browser.fab.FabPlacement
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
 import com.quantummpv.app.utils.clipboard.SafeClipboard
+import com.quantummpv.app.utils.logging.Log
+import com.quantummpv.app.utils.media.findChildIgnoreCase
+import com.quantummpv.app.utils.media.listTreeFilesSafely
+import com.quantummpv.app.utils.media.openPersistedTreeDocument
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.koin.compose.koinInject
 import java.io.File
 import com.quantummpv.app.presentation.components.AppDropdownMenu as DropdownMenu
 import com.quantummpv.app.presentation.components.AppDropdownMenuItem as DropdownMenuItem
+import com.quantummpv.app.presentation.components.AppTextField as OutlinedTextField
+import com.quantummpv.app.ui.components.AppToast as Toast
 
-private const val DEBUG_LOG_POLL_INTERVAL_MS = 1_500L
+private const val DEBUG_LOG_REFRESH_MS = 500L
 private const val DEBUG_LOG_TAG = "MpvRxDebugLogs"
+private const val DEBUG_LOG_FILE_PREFIX = "mpvrx-debug-"
+private const val DEBUG_LOG_KEEP = 5
+private const val SHARE_DIR_NAME = "shared_logs"
+
+private const val CONFIG_LOG_DIR_NAME = "logs"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -83,47 +99,29 @@ internal fun DebugLogsScreen(onNavigateBack: () -> Unit) {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
   val listState = rememberLazyListState()
+  val preferences = koinInject<AdvancedPreferences>()
+  val logSizeMb by preferences.debugLogSizeMb.collectAsState()
 
   var query by remember { mutableStateOf("") }
   var selectedLevels by remember { mutableStateOf(DebugLogLevel.entries.toSet()) }
-  var liveEntries by remember { mutableStateOf<List<DebugLogEntry>>(emptyList()) }
+  var liveEntries by remember { mutableStateOf(AppLogBuffer.snapshot()) }
   var pausedEntries by remember { mutableStateOf<List<DebugLogEntry>?>(null) }
-  var expandedEntryIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+  var expandedEntryIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
   var isPaused by remember { mutableStateOf(false) }
   var autoScrollEnabled by remember { mutableStateOf(true) }
   var menuExpanded by remember { mutableStateOf(false) }
-  var clearedAt by remember { mutableStateOf(0L) }
-  var readError by remember { mutableStateOf<String?>(null) }
-  var hasLoadedOnce by remember { mutableStateOf(false) }
-  var readSource by remember { mutableStateOf("") }
 
-  // Generate one guaranteed app-side event before the first read. Besides being useful context,
-  // this makes it obvious when a vendor is preventing the app from reading its own logcat.
   LaunchedEffect(Unit) {
     Log.i(DEBUG_LOG_TAG, "Debug log viewer opened for pid=${Process.myPid()}")
   }
 
-  // Keep collecting while the UI is paused. Pause freezes the visible snapshot, not collection,
-  // so resuming catches up immediately instead of losing everything emitted while paused.
-  LaunchedEffect(clearedAt) {
-    while (isActive) {
-      val result = withContext(Dispatchers.IO) { runCatching { DebugLogReader.readSnapshot() } }
-      result
-        .onSuccess { snapshot ->
-          val nextEntries = snapshot.entries.filter { it.timeMillis >= clearedAt }
-          // Some Android/vendor builds occasionally return an empty snapshot for one poll. Keep
-          // the last good snapshot instead of making the entire screen flash to an empty state.
-          if (nextEntries.isNotEmpty() || liveEntries.isEmpty()) {
-            liveEntries = nextEntries
-          }
-          readSource = snapshot.source
-          readError = null
-          hasLoadedOnce = true
-        }.onFailure { error ->
-          readError = error.message ?: "Unable to read app logs"
-          hasLoadedOnce = true
-        }
-      delay(DEBUG_LOG_POLL_INTERVAL_MS)
+  // The buffer is filled as lines are logged, so nothing here can come back empty or stale. Pause
+  // freezes the visible snapshot, not collection, so resuming shows everything logged meanwhile.
+  // The wait after each read caps list rebuilds while mpv or a scan logs heavily.
+  LaunchedEffect(Unit) {
+    AppLogBuffer.revision.collect {
+      liveEntries = withContext(Dispatchers.Default) { AppLogBuffer.snapshot() }
+      delay(DEBUG_LOG_REFRESH_MS)
     }
   }
 
@@ -137,10 +135,12 @@ internal fun DebugLogsScreen(onNavigateBack: () -> Unit) {
       val needle = query.trim()
       sourceEntries.filter { entry ->
         entry.level in selectedLevels &&
-          (needle.isEmpty() ||
-            entry.level.label.contains(needle, ignoreCase = true) ||
-            entry.tag.contains(needle, ignoreCase = true) ||
-            entry.message.contains(needle, ignoreCase = true))
+          (
+            needle.isEmpty() ||
+              entry.level.label.contains(needle, ignoreCase = true) ||
+              entry.tag.contains(needle, ignoreCase = true) ||
+              entry.message.contains(needle, ignoreCase = true)
+          )
       }
     }
 
@@ -165,10 +165,11 @@ internal fun DebugLogsScreen(onNavigateBack: () -> Unit) {
     }
   }
 
-  fun visibleText(includeDeviceInfo: Boolean = false): String =
+  fun allCapturedText(includeDeviceInfo: Boolean = false): String =
     buildDebugLogText(
-      entries = filteredEntries,
+      entries = AppLogBuffer.snapshot(),
       includeDeviceInfo = includeDeviceInfo,
+      maxBytes = logSizeMb.coerceIn(1, 10) * 1024 * 1024,
     )
 
   fun togglePause() {
@@ -181,16 +182,16 @@ internal fun DebugLogsScreen(onNavigateBack: () -> Unit) {
     }
   }
 
-  fun clearVisibleHistory() {
-    clearedAt = System.currentTimeMillis()
+  fun clearCapturedLogs() {
+    AppLogBuffer.clear()
     liveEntries = emptyList()
     pausedEntries = if (isPaused) emptyList() else null
     expandedEntryIds = emptySet()
     autoScrollEnabled = true
-    readError = null
   }
 
   Scaffold(
+    contentWindowInsets = FabPlacement.scaffoldInsets(),
     topBar = {
       TopAppBar(
         title = {
@@ -203,7 +204,7 @@ internal fun DebugLogsScreen(onNavigateBack: () -> Unit) {
             Text(
               text =
                 buildString {
-                  append(if (isPaused) "Paused" else if (readError != null) "Retrying" else "Live")
+                  append(if (isPaused) "Paused" else "Live")
                   append(" • ")
                   if (filteredEntries.size == sourceEntries.size) {
                     append(sourceEntries.size)
@@ -213,7 +214,6 @@ internal fun DebugLogsScreen(onNavigateBack: () -> Unit) {
                     append(" of ")
                     append(sourceEntries.size)
                   }
-                  if (readSource == "pid-fallback") append(" • compatibility mode")
                 },
               style = MaterialTheme.typography.labelMedium,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -242,44 +242,80 @@ internal fun DebugLogsScreen(onNavigateBack: () -> Unit) {
               expanded = menuExpanded,
               onDismissRequest = { menuExpanded = false },
             ) {
-              DropdownMenuItem(index = 0, itemCount = 4,
-                text = { Text("Share visible logs") },
+              DropdownMenuItem(
+                text = { Text("Share Logs File") },
+                index = 0,
+                itemCount = 4,
                 leadingIcon = { Icon(Icons.RoundedFilled.Share, contentDescription = null) },
-                enabled = filteredEntries.isNotEmpty(),
+                enabled = liveEntries.isNotEmpty(),
                 onClick = {
                   menuExpanded = false
-                  shareDebugLogs(context, visibleText(includeDeviceInfo = true))
+                  val text = allCapturedText(includeDeviceInfo = true)
+                  scope.launch {
+                    val file =
+                      withContext(Dispatchers.IO) {
+                        createDebugLogsShareFile(context, text)
+                      }
+                    if (file != null) {
+                      shareDebugLogsFile(context, file, chooserTitle = "Share logs file")
+                    } else {
+                      Toast.makeText(context, "Could not prepare logs file", Toast.LENGTH_LONG).show()
+                    }
+                  }
                 },
               )
-              DropdownMenuItem(index = 1, itemCount = 4,
-                text = { Text("Export visible logs") },
+              DropdownMenuItem(
+                text = { Text(stringResource(R.string.debug_logs_save_to_config)) },
+                index = 1,
+                itemCount = 4,
                 leadingIcon = { Icon(Icons.RoundedFilled.Download, contentDescription = null) },
-                enabled = filteredEntries.isNotEmpty(),
+                enabled = liveEntries.isNotEmpty(),
                 onClick = {
                   menuExpanded = false
-                  exportDebugLogs(context, visibleText(includeDeviceInfo = true))
+                  val text = allCapturedText(includeDeviceInfo = true)
+                  scope.launch {
+                    val configUri = preferences.mpvConfStorageUri.get()
+                    if (configUri.isBlank()) {
+                      Toast.makeText(context, R.string.debug_logs_config_required, Toast.LENGTH_LONG).show()
+                      return@launch
+                    }
+                    val saved = withContext(Dispatchers.IO) { saveDebugLogsToConfigDir(context, configUri, text) }
+                    val message =
+                      if (saved != null) {
+                        context.getString(R.string.debug_logs_config_saved, "$CONFIG_LOG_DIR_NAME/${saved.name}")
+                      } else {
+                        context.getString(R.string.debug_logs_config_save_failed)
+                      }
+                    withContext(Dispatchers.Main) {
+                      Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                    }
+                  }
                 },
               )
-              DropdownMenuItem(index = 2, itemCount = 4,
-                text = { Text("Copy visible logs") },
+              DropdownMenuItem(
+                text = { Text("Copy All Logs") },
+                index = 2,
+                itemCount = 4,
                 leadingIcon = { Icon(Icons.RoundedFilled.ContentCopy, contentDescription = null) },
-                enabled = filteredEntries.isNotEmpty(),
+                enabled = liveEntries.isNotEmpty(),
                 onClick = {
                   menuExpanded = false
                   SafeClipboard.copyPlainText(
                     context = context,
                     label = "mpvrx_debug_logs",
-                    text = visibleText(),
+                    text = allCapturedText(),
                   )
                 },
               )
-              DropdownMenuItem(index = 3, itemCount = 4,
+              DropdownMenuItem(
                 text = { Text("Clear captured logs") },
+                index = 3,
+                itemCount = 4,
                 leadingIcon = { Icon(Icons.RoundedFilled.Clear, contentDescription = null) },
                 enabled = sourceEntries.isNotEmpty(),
                 onClick = {
                   menuExpanded = false
-                  clearVisibleHistory()
+                  clearCapturedLogs()
                 },
               )
             }
@@ -288,7 +324,10 @@ internal fun DebugLogsScreen(onNavigateBack: () -> Unit) {
       )
     },
     floatingActionButton = {
-      AnimatedVisibility(visible = showJumpToLatest) {
+      AnimatedVisibility(
+        visible = showJumpToLatest,
+        modifier = FabPlacement.scaffoldButton(),
+      ) {
         SmallFloatingActionButton(
           onClick = {
             autoScrollEnabled = true
@@ -365,42 +404,18 @@ internal fun DebugLogsScreen(onNavigateBack: () -> Unit) {
           }
         }
 
-        AnimatedVisibility(visible = readError != null && sourceEntries.isNotEmpty()) {
-          Surface(
-            modifier =
-              Modifier
-                .fillMaxWidth()
-                .padding(top = 8.dp),
-            shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.errorContainer,
-          ) {
-            Text(
-              text = "Logcat temporarily unavailable. Showing the last captured logs and retrying automatically.",
-              modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onErrorContainer,
-            )
-          }
-        }
-
         when {
-          !hasLoadedOnce && sourceEntries.isEmpty() -> {
-            DebugLogMessageState(
-              title = "Loading logs…",
-              message = "Reading the current mpvRx process logcat.",
-            )
-          }
-          readError != null && sourceEntries.isEmpty() -> {
-            DebugLogMessageState(
-              title = "Unable to read logs",
-              message = "Android did not return the app logcat. mpvRx will keep retrying automatically.\n\n${readError.orEmpty()}",
-              isError = true,
-            )
-          }
           filteredEntries.isEmpty() -> {
             val hasActiveFilter = query.isNotBlank() || selectedLevels.size != DebugLogLevel.entries.size
             DebugLogMessageState(
-              title = if (hasActiveFilter) "No matching logs" else if (isPaused) "Logs paused" else "Waiting for logs…",
+              title =
+                if (hasActiveFilter) {
+                  "No matching logs"
+                } else if (isPaused) {
+                  "Logs paused"
+                } else {
+                  "Waiting for logs…"
+                },
               message =
                 if (hasActiveFilter) {
                   "Try clearing the search or enabling more log levels."
@@ -455,7 +470,6 @@ internal fun DebugLogsScreen(onNavigateBack: () -> Unit) {
 private fun DebugLogMessageState(
   title: String,
   message: String,
-  isError: Boolean = false,
 ) {
   Box(
     modifier = Modifier.fillMaxSize(),
@@ -469,7 +483,7 @@ private fun DebugLogMessageState(
       Text(
         text = title,
         style = MaterialTheme.typography.titleMedium,
-        color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+        color = MaterialTheme.colorScheme.onSurface,
       )
       Text(
         text = message,
@@ -494,6 +508,7 @@ private fun DebugLogEntryCard(
       Modifier
         .fillMaxWidth()
         .animateContentSize()
+        .clip(RoundedCornerShape(18.dp))
         .combinedClickable(
           onClick = onToggleExpanded,
           onLongClick = onCopy,
@@ -538,17 +553,9 @@ private fun DebugLogEntryCard(
         overflow = TextOverflow.Ellipsis,
       )
 
-      if (expanded && entry.pid != null) {
+      if (expanded) {
         Text(
-          text = buildString {
-            append("pid ")
-            append(entry.pid)
-            entry.tid?.let {
-              append(" • tid ")
-              append(it)
-            }
-            append(" • long-press to copy")
-          },
+          text = "pid ${entry.pid} • tid ${entry.tid} • long-press to copy",
           style = MaterialTheme.typography.labelSmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -589,78 +596,51 @@ private fun debugLogLevelColor(level: DebugLogLevel) =
     DebugLogLevel.Error -> MaterialTheme.colorScheme.error
   }
 
-private fun formatDebugLogEntry(entry: DebugLogEntry): String =
-  buildString {
-    append(entry.timestamp)
-    entry.pid?.let { pid ->
-      append(' ')
-      append(pid)
-      entry.tid?.let { tid ->
-        append('/')
-        append(tid)
-      }
-    }
-    append(' ')
-    append(entry.level.code)
-    append('/')
-    append(entry.tag.ifBlank { "unknown" })
-    append(": ")
-    append(entry.message)
-  }
+private fun formatDebugLogEntry(entry: DebugLogEntry): String = entry.toLogLine()
 
 private fun buildDebugLogText(
   entries: List<DebugLogEntry>,
   includeDeviceInfo: Boolean,
+  maxBytes: Int,
 ): String {
   if (entries.isEmpty()) return ""
-  return buildString {
+  val prefix =
     if (includeDeviceInfo) {
-      appendLine(CrashActivity.collectDeviceInfo())
-      appendLine()
-      appendLine("Logcat:")
+      "${CrashActivity.collectDeviceInfo()}\n\nApp log:\n"
+    } else {
+      ""
     }
-    entries.forEach { entry -> appendLine(formatDebugLogEntry(entry)) }
-  }.trimEnd()
+  val logBudget = (maxBytes - prefix.toByteArray(Charsets.UTF_8).size).coerceAtLeast(0)
+  return (prefix + AppLogBuffer.text(entries, logBudget)).trimEnd()
 }
 
-private fun shareDebugLogs(
+private fun createDebugLogsShareFile(
   context: Context,
   text: String,
-) {
-  if (text.isBlank()) return
-  val byteCount = text.toByteArray(Charsets.UTF_8).size
-  if (byteCount > 256 * 1024) {
-    exportDebugLogs(context, text, chooserTitle = "Share debug logs")
-    return
-  }
+): File? {
+  if (text.isBlank()) return null
 
-  context.startActivity(
-    Intent.createChooser(
-      Intent(Intent.ACTION_SEND).apply {
-        type = "text/plain"
-        putExtra(Intent.EXTRA_TEXT, text)
-      },
-      "Share debug logs",
-    ),
-  )
+  return runCatching {
+    val shareDirectory = File(context.cacheDir, SHARE_DIR_NAME).apply { mkdirs() }
+    val file = File(shareDirectory, "$DEBUG_LOG_FILE_PREFIX${System.currentTimeMillis()}.txt")
+    file.writeText(text)
+
+    shareDirectory
+      .listFiles { candidate -> candidate.isFile && candidate.name.startsWith(DEBUG_LOG_FILE_PREFIX) }
+      ?.sortedByDescending(File::lastModified)
+      ?.drop(DEBUG_LOG_KEEP)
+      ?.forEach { candidate -> candidate.delete() }
+
+    file
+  }.getOrNull()
 }
 
-private fun exportDebugLogs(
+private fun shareDebugLogsFile(
   context: Context,
-  text: String,
-  chooserTitle: String = "Export debug logs",
+  file: File,
+  chooserTitle: String = "Share logs file",
 ) {
-  if (text.isBlank()) return
-
-  val exportDirectory = File(context.cacheDir, "shared_logs").apply { mkdirs() }
-  val file = File(exportDirectory, "mpvrx-debug-${System.currentTimeMillis()}.txt")
-  file.writeText(text)
-
-  exportDirectory
-    .listFiles { candidate -> candidate.isFile && candidate.name.startsWith("mpvrx-debug-") }
-    ?.sortedByDescending(File::lastModified)
-    ?.drop(5)
-    ?.forEach { candidate -> candidate.delete() }
+  if (!file.isFile) return
 
   val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
   context.startActivity(
@@ -674,4 +654,47 @@ private fun exportDebugLogs(
       chooserTitle,
     ),
   )
+}
+
+/**
+ * Writes the log text to a `logs` subfolder of the user-selected configuration folder.
+ * Returns the written file, or null when the text was blank or could not be written.
+ */
+private fun saveDebugLogsToConfigDir(
+  context: Context,
+  configUri: String,
+  text: String,
+): DocumentFile? {
+  if (text.isBlank()) return null
+
+  return runCatching {
+    val root =
+      openPersistedTreeDocument(context, configUri, requireWrite = true)
+        ?: error("Configuration folder is not writable")
+    val logDirectory =
+      root.findChildIgnoreCase(CONFIG_LOG_DIR_NAME) ?: root.createDirectory(CONFIG_LOG_DIR_NAME)
+        ?: error("Could not create configuration logs folder")
+    check(logDirectory.isDirectory && logDirectory.canWrite()) { "Configuration logs folder is not writable" }
+    val file =
+      logDirectory.createFile("text/plain", "$DEBUG_LOG_FILE_PREFIX${System.currentTimeMillis()}.txt")
+        ?: error("Could not create debug log file")
+    try {
+      val output =
+        context.contentResolver.openOutputStream(file.uri, "wt")
+          ?: error("Could not open debug log file")
+      output.bufferedWriter(Charsets.UTF_8).use { it.write(text) }
+    } catch (error: Exception) {
+      val _ = runCatching { file.delete() }
+      throw error
+    }
+
+    listTreeFilesSafely(logDirectory)
+      .filter { candidate -> candidate.isFile && candidate.name?.startsWith(DEBUG_LOG_FILE_PREFIX) == true }
+      .sortedByDescending { it.name }
+      .drop(DEBUG_LOG_KEEP)
+      .forEach { candidate -> val _ = runCatching { candidate.delete() } }
+
+    file
+  }.onFailure { error -> Log.w(DEBUG_LOG_TAG, "Could not save debug logs to selected configuration folder", error) }
+    .getOrNull()
 }

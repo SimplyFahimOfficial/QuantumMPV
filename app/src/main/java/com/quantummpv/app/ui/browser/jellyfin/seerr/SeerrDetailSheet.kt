@@ -9,7 +9,6 @@
 
 package com.quantummpv.app.ui.browser.jellyfin.seerr
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -32,7 +31,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -45,14 +43,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SheetState
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -76,11 +69,18 @@ import com.quantummpv.app.domain.seerr.MediaStatus
 import com.quantummpv.app.domain.seerr.MediaType
 import com.quantummpv.app.domain.seerr.RequestStatus
 import com.quantummpv.app.domain.seerr.SearchResultItem
+import com.quantummpv.app.presentation.components.AppComboBox
 import com.quantummpv.app.presentation.components.RemoteImage
+import com.quantummpv.app.presentation.components.ResponsiveBottomSheet
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
-import com.quantummpv.app.presentation.components.AppDropdownMenu as DropdownMenu
-import com.quantummpv.app.presentation.components.AppDropdownMenuItem as DropdownMenuItem
+import com.quantummpv.app.ui.player.controls.components.rememberTvInitialFocusRequester
+import com.quantummpv.app.ui.player.controls.components.tvFocusGroup
+import com.quantummpv.app.ui.player.controls.components.tvFocusHighlight
+import com.quantummpv.app.ui.player.controls.components.tvInitialFocus
+import com.quantummpv.app.ui.tv.tvScrollWhenFocusCannotMove
+import com.quantummpv.app.presentation.components.AppAlertDialog as AlertDialog
+import com.quantummpv.app.presentation.components.AppDialogTextButton as TextButton
 
 data class ResolutionOption(
   val label: String,
@@ -108,17 +108,15 @@ fun SeerrDetailSheet(
   onDeleteRequest: ((requestId: Int) -> Unit)? = null,
   onDeleteMedia: ((mediaId: Int) -> Unit)? = null,
   onOpenJellyfinItem: ((jellyfinId: String) -> Unit)? = null,
-  sheetState: SheetState =
-    rememberBottomSheetState(
-      initialValue = SheetValue.Hidden,
-      enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-    ),
 ) {
   if (searchItem == null && details == null) return
+  val scrollState = rememberScrollState()
+  val initialFocus = rememberTvInitialFocusRequester(enabled = !isLoading, requestKey = details?.id ?: searchItem?.id)
 
-  val mediaType = details?.let {
-    if (it.numberOfSeason != null || it.seasons != null) MediaType.TV else MediaType.MOVIE
-  } ?: searchItem?.getMediaType() ?: MediaType.MOVIE
+  val mediaType =
+    details?.let {
+      if (it.numberOfSeason != null || it.seasons != null) MediaType.TV else MediaType.MOVIE
+    } ?: searchItem?.getMediaType() ?: MediaType.MOVIE
 
   val title = details?.getDisplayTitle() ?: searchItem?.getDisplayTitle() ?: "Details"
   val overview = details?.overview ?: searchItem?.overview ?: ""
@@ -129,117 +127,135 @@ fun SeerrDetailSheet(
   val runtime = details?.runtime
 
   val mediaInfo = details?.mediaInfo ?: searchItem?.mediaInfo
-  val mediaStatus = details?.getDisplayStatus() ?: searchItem?.getDisplayStatus() ?: MediaStatus.fromValue(mediaInfo?.status ?: MediaStatus.UNKNOWN.value)
+  val mediaStatus =
+    details?.getDisplayStatus() ?: searchItem?.getDisplayStatus()
+      ?: MediaStatus.fromValue(mediaInfo?.status ?: MediaStatus.UNKNOWN.value)
   val jellyfinId = mediaInfo?.getJellyfinItemId()
   val isAvailableInJellyfin = mediaStatus == MediaStatus.AVAILABLE && !jellyfinId.isNullOrBlank()
 
   val seasons = details?.seasons?.filter { (it.seasonNumber ?: 0) > 0 } ?: emptyList()
-  val seasonStatusMap = remember(details?.mediaInfo, searchItem?.mediaInfo) {
-    val info = details?.mediaInfo ?: searchItem?.mediaInfo
-    info?.seasons?.associate { (it.seasonNumber ?: -1) to MediaStatus.fromValue(it.status) } ?: emptyMap()
-  }
-  val unrequestedSeasons = remember(seasons, seasonStatusMap) {
-    seasons.mapNotNull { it.seasonNumber }.filter { num ->
-      val st = seasonStatusMap[num] ?: MediaStatus.UNKNOWN
-      st == MediaStatus.UNKNOWN || st == MediaStatus.DELETED
+  val seasonStatusMap =
+    remember(details?.mediaInfo, searchItem?.mediaInfo) {
+      val info = details?.mediaInfo ?: searchItem?.mediaInfo
+      info?.seasons?.associate { (it.seasonNumber ?: -1) to MediaStatus.fromValue(it.status) } ?: emptyMap()
     }
-  }
-  val selectedSeasons = remember(unrequestedSeasons) {
-    mutableStateListOf<Int>().apply {
-      addAll(unrequestedSeasons)
+  val unrequestedSeasons =
+    remember(seasons, seasonStatusMap) {
+      seasons.mapNotNull { it.seasonNumber }.filter { num ->
+        val st = seasonStatusMap[num] ?: MediaStatus.UNKNOWN
+        st == MediaStatus.UNKNOWN || st == MediaStatus.DELETED
+      }
     }
-  }
+  val selectedSeasons =
+    remember(unrequestedSeasons) {
+      mutableStateListOf<Int>().apply {
+        addAll(unrequestedSeasons)
+      }
+    }
 
   val isTv = mediaType == MediaType.TV
-  val resolutionOptions = remember(isTv, radarrServers, sonarrServers) {
-    val options = mutableListOf<ResolutionOption>()
-    if (isTv) {
-      sonarrServers.forEach { server ->
-        server.profiles.forEach { profile ->
-          val label = buildString {
-            append(profile.name ?: "Default")
-            if (server.is4k == true) append(" (4K)")
-            else if (sonarrServers.size > 1) append(" (${server.name})")
+  val resolutionOptions =
+    remember(isTv, radarrServers, sonarrServers) {
+      val options = mutableListOf<ResolutionOption>()
+      if (isTv) {
+        sonarrServers.forEach { server ->
+          server.profiles.forEach { profile ->
+            val label =
+              buildString {
+                append(profile.name ?: "Default")
+                if (server.is4k == true) {
+                  append(" (4K)")
+                } else if (sonarrServers.size > 1) {
+                  append(" (${server.name})")
+                }
+              }
+            options.add(
+              ResolutionOption(
+                label = label,
+                is4k = server.is4k == true,
+                serverId = server.id,
+                profileId = profile.id,
+                rootFolder = server.activeDirectory,
+              ),
+            )
           }
-          options.add(
-            ResolutionOption(
-              label = label,
-              is4k = server.is4k == true,
-              serverId = server.id,
-              profileId = profile.id,
-              rootFolder = server.activeDirectory,
-            ),
-          )
+        }
+      } else {
+        radarrServers.forEach { server ->
+          server.profiles.forEach { profile ->
+            val label =
+              buildString {
+                append(profile.name ?: "Default")
+                if (server.is4k == true) {
+                  append(" (4K)")
+                } else if (radarrServers.size > 1) {
+                  append(" (${server.name})")
+                }
+              }
+            options.add(
+              ResolutionOption(
+                label = label,
+                is4k = server.is4k == true,
+                serverId = server.id,
+                profileId = profile.id,
+                rootFolder = server.activeDirectory,
+              ),
+            )
+          }
         }
       }
-    } else {
-      radarrServers.forEach { server ->
-        server.profiles.forEach { profile ->
-          val label = buildString {
-            append(profile.name ?: "Default")
-            if (server.is4k == true) append(" (4K)")
-            else if (radarrServers.size > 1) append(" (${server.name})")
-          }
-          options.add(
-            ResolutionOption(
-              label = label,
-              is4k = server.is4k == true,
-              serverId = server.id,
-              profileId = profile.id,
-              rootFolder = server.activeDirectory,
-            ),
-          )
-        }
-      }
-    }
 
-    if (options.isEmpty()) {
-      options.add(
-        ResolutionOption(
-          label = "Standard (1080p)",
-          is4k = false,
-          serverId = null,
-          profileId = null,
-          rootFolder = null,
-        ),
-      )
-      options.add(
-        ResolutionOption(
-          label = "4K Ultra HD",
-          is4k = true,
-          serverId = null,
-          profileId = null,
-          rootFolder = null,
-        ),
-      )
+      if (options.isEmpty()) {
+        options.add(
+          ResolutionOption(
+            label = "Standard (1080p)",
+            is4k = false,
+            serverId = null,
+            profileId = null,
+            rootFolder = null,
+          ),
+        )
+        options.add(
+          ResolutionOption(
+            label = "4K Ultra HD",
+            is4k = true,
+            serverId = null,
+            profileId = null,
+            rootFolder = null,
+          ),
+        )
+      }
+      options
     }
-    options
-  }
 
   var selectedResolution by remember(resolutionOptions) {
     mutableStateOf(
       resolutionOptions.firstOrNull { !it.is4k } ?: resolutionOptions.first(),
     )
   }
-  var isResolutionDropdownExpanded by remember { mutableStateOf(false) }
-  var isOverviewExpanded by remember { mutableStateOf(false) }
+  var isOverviewExpanded by remember(details?.id, searchItem?.id) { mutableStateOf(false) }
+  var canExpandOverview by remember(details?.id, searchItem?.id) { mutableStateOf(false) }
 
-  ModalBottomSheet(
+  ResponsiveBottomSheet(
     onDismissRequest = onDismiss,
-    sheetState = sheetState,
     containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-    dragHandle = null,
+    showDragHandle = false,
   ) {
     Column(
-      modifier = Modifier
-        .fillMaxWidth()
-        .verticalScroll(rememberScrollState()),
+      modifier =
+        Modifier
+          .fillMaxWidth()
+          .tvInitialFocus(initialFocus)
+          .tvFocusGroup()
+          .tvScrollWhenFocusCannotMove(scrollState)
+          .verticalScroll(scrollState),
     ) {
       // Top Backdrop Header
       Box(
-        modifier = Modifier
-          .fillMaxWidth()
-          .height(220.dp),
+        modifier =
+          Modifier
+            .fillMaxWidth()
+            .height(220.dp),
       ) {
         if (!backdropUrl.isNullOrBlank()) {
           RemoteImage(
@@ -250,36 +266,41 @@ fun SeerrDetailSheet(
           )
         } else {
           Box(
-            modifier = Modifier
-              .fillMaxSize()
-              .background(MaterialTheme.colorScheme.surfaceVariant),
+            modifier =
+              Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.surfaceVariant),
           )
         }
 
         // Gradient Scrim
         Box(
-          modifier = Modifier
-            .fillMaxSize()
-            .background(
-              Brush.verticalGradient(
-                colors = listOf(
-                  Color.Black.copy(alpha = 0.3f),
-                  Color.Transparent,
-                  MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.9f),
-                  MaterialTheme.colorScheme.surfaceContainerLow,
+          modifier =
+            Modifier
+              .fillMaxSize()
+              .background(
+                Brush.verticalGradient(
+                  colors =
+                    listOf(
+                      Color.Black.copy(alpha = 0.3f),
+                      Color.Transparent,
+                      MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.9f),
+                      MaterialTheme.colorScheme.surfaceContainerLow,
+                    ),
                 ),
               ),
-            ),
         )
 
         // Close button top-right
         IconButton(
           onClick = onDismiss,
           colors = IconButtonDefaults.iconButtonColors(containerColor = Color.Black.copy(alpha = 0.5f)),
-          modifier = Modifier
-            .align(Alignment.TopEnd)
-            .padding(12.dp)
-            .size(36.dp),
+          modifier =
+            Modifier
+              .align(Alignment.TopEnd)
+              .padding(12.dp)
+              .size(36.dp)
+              .tvFocusHighlight(CircleShape, clipToShape = false),
         ) {
           Icon(
             Icons.RoundedFilled.Close,
@@ -291,9 +312,10 @@ fun SeerrDetailSheet(
 
         // Poster + Title + Metadata Row on bottom
         Row(
-          modifier = Modifier
-            .align(Alignment.BottomStart)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+          modifier =
+            Modifier
+              .align(Alignment.BottomStart)
+              .padding(horizontal = 16.dp, vertical = 8.dp),
           verticalAlignment = Alignment.Bottom,
           horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -301,9 +323,10 @@ fun SeerrDetailSheet(
             Card(
               shape = RoundedCornerShape(12.dp),
               elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
-              modifier = Modifier
-                .width(90.dp)
-                .aspectRatio(2f / 3f),
+              modifier =
+                Modifier
+                  .width(90.dp)
+                  .aspectRatio(2f / 3f),
             ) {
               RemoteImage(
                 url = posterUrl,
@@ -315,9 +338,10 @@ fun SeerrDetailSheet(
           }
 
           Column(
-            modifier = Modifier
-              .weight(1f)
-              .padding(bottom = 2.dp),
+            modifier =
+              Modifier
+                .weight(1f)
+                .padding(bottom = 2.dp),
           ) {
             Text(
               text = title,
@@ -387,7 +411,14 @@ fun SeerrDetailSheet(
                 )
               }
 
-              val displayStatus = if (mediaStatus != MediaStatus.UNKNOWN) mediaStatus else searchItem?.getDisplayStatus()
+              val displayStatus =
+                if (mediaStatus !=
+                  MediaStatus.UNKNOWN
+                ) {
+                  mediaStatus
+                } else {
+                  searchItem?.getDisplayStatus()
+                }
               if (displayStatus != null && displayStatus != MediaStatus.UNKNOWN) {
                 SeerrStatusChip(status = displayStatus)
               }
@@ -400,10 +431,11 @@ fun SeerrDetailSheet(
       val genres = details?.genres ?: emptyList()
       if (genres.isNotEmpty()) {
         Row(
-          modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .horizontalScroll(rememberScrollState())
+              .padding(horizontal = 16.dp, vertical = 8.dp),
           horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
           genres.forEach { genre ->
@@ -425,21 +457,28 @@ fun SeerrDetailSheet(
 
       // Action Buttons Row (Play / Request / Status / Admin Approve)
       Column(
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(horizontal = 16.dp, vertical = 10.dp),
+        modifier =
+          Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         // 1. Play in Jellyfin (if available and ID present)
         if (isAvailableInJellyfin && !jellyfinId.isNullOrBlank() && onOpenJellyfinItem != null) {
           Button(
             onClick = { onOpenJellyfinItem(jellyfinId) },
-            colors = ButtonDefaults.buttonColors(
-              containerColor = MaterialTheme.colorScheme.primary,
-              contentColor = MaterialTheme.colorScheme.onPrimary,
-            ),
+            colors =
+              ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+              ),
             shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth().height(48.dp),
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .height(
+                  48.dp,
+                ).tvFocusHighlight(RoundedCornerShape(12.dp), clipToShape = false),
           ) {
             Icon(
               Icons.RoundedFilled.PlayArrow,
@@ -462,12 +501,18 @@ fun SeerrDetailSheet(
               Button(
                 onClick = {},
                 enabled = false,
-                colors = ButtonDefaults.buttonColors(
-                  disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                  disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                ),
+                colors =
+                  ButtonDefaults.buttonColors(
+                    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                  ),
                 shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth().height(48.dp),
+                modifier =
+                  Modifier
+                    .fillMaxWidth()
+                    .height(
+                      48.dp,
+                    ).tvFocusHighlight(RoundedCornerShape(12.dp), clipToShape = false),
               ) {
                 Icon(Icons.RoundedFilled.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
@@ -484,12 +529,18 @@ fun SeerrDetailSheet(
             Button(
               onClick = {},
               enabled = false,
-              colors = ButtonDefaults.buttonColors(
-                disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-              ),
+              colors =
+                ButtonDefaults.buttonColors(
+                  disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                  disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                ),
               shape = RoundedCornerShape(12.dp),
-              modifier = Modifier.fillMaxWidth().height(48.dp),
+              modifier =
+                Modifier
+                  .fillMaxWidth()
+                  .height(
+                    48.dp,
+                  ).tvFocusHighlight(RoundedCornerShape(12.dp), clipToShape = false),
             ) {
               Icon(Icons.RoundedFilled.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
               Spacer(modifier = Modifier.width(8.dp))
@@ -505,12 +556,18 @@ fun SeerrDetailSheet(
             Button(
               onClick = {},
               enabled = false,
-              colors = ButtonDefaults.buttonColors(
-                disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-              ),
+              colors =
+                ButtonDefaults.buttonColors(
+                  disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                  disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                ),
               shape = RoundedCornerShape(12.dp),
-              modifier = Modifier.fillMaxWidth().height(48.dp),
+              modifier =
+                Modifier
+                  .fillMaxWidth()
+                  .height(
+                    48.dp,
+                  ).tvFocusHighlight(RoundedCornerShape(12.dp), clipToShape = false),
             ) {
               Icon(Icons.RoundedFilled.History, contentDescription = null, modifier = Modifier.size(18.dp))
               Spacer(modifier = Modifier.width(8.dp))
@@ -544,12 +601,18 @@ fun SeerrDetailSheet(
                 )
               },
               enabled = !isRequesting && (mediaType != MediaType.TV || selectedSeasons.isNotEmpty()),
-              colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-              ),
+              colors =
+                ButtonDefaults.buttonColors(
+                  containerColor = MaterialTheme.colorScheme.primary,
+                  contentColor = MaterialTheme.colorScheme.onPrimary,
+                ),
               shape = RoundedCornerShape(12.dp),
-              modifier = Modifier.fillMaxWidth().height(48.dp),
+              modifier =
+                Modifier
+                  .fillMaxWidth()
+                  .height(
+                    48.dp,
+                  ).tvFocusHighlight(RoundedCornerShape(12.dp), clipToShape = false),
             ) {
               if (isRequesting) {
                 CircularProgressIndicator(
@@ -567,15 +630,16 @@ fun SeerrDetailSheet(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                  text = if (mediaType == MediaType.TV) {
-                    if (unrequestedSeasons.size < seasons.size && unrequestedSeasons.isNotEmpty()) {
-                      "Request Remaining (${selectedSeasons.size})"
+                  text =
+                    if (mediaType == MediaType.TV) {
+                      if (unrequestedSeasons.size < seasons.size && unrequestedSeasons.isNotEmpty()) {
+                        "Request Remaining (${selectedSeasons.size})"
+                      } else {
+                        stringResource(R.string.seerr_request_tv)
+                      }
                     } else {
-                      stringResource(R.string.seerr_request_tv)
-                    }
-                  } else {
-                    stringResource(R.string.seerr_request_movie)
-                  },
+                      stringResource(R.string.seerr_request_movie)
+                    },
                   fontWeight = FontWeight.Bold,
                 )
               }
@@ -584,7 +648,13 @@ fun SeerrDetailSheet(
         }
 
         // TV Show Season Selection (Only when unrequested / partially available and not already processing/pending/available)
-        if (mediaType == MediaType.TV && seasons.isNotEmpty() && unrequestedSeasons.isNotEmpty() && mediaStatus != MediaStatus.AVAILABLE && mediaStatus != MediaStatus.PROCESSING && mediaStatus != MediaStatus.PENDING) {
+        if (mediaType == MediaType.TV &&
+          seasons.isNotEmpty() &&
+          unrequestedSeasons.isNotEmpty() &&
+          mediaStatus != MediaStatus.AVAILABLE &&
+          mediaStatus != MediaStatus.PROCESSING &&
+          mediaStatus != MediaStatus.PENDING
+        ) {
           Spacer(modifier = Modifier.height(4.dp))
           Row(
             modifier = Modifier.fillMaxWidth(),
@@ -605,27 +675,28 @@ fun SeerrDetailSheet(
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.SemiBold,
-                modifier = Modifier
-                  .clip(RoundedCornerShape(6.dp))
-                  .clickable {
-                    if (selectedSeasons.size == unrequestedSeasons.size) {
-                      selectedSeasons.clear()
-                    } else {
-                      selectedSeasons.clear()
-                      selectedSeasons.addAll(unrequestedSeasons)
-                    }
-                  }
-                  .padding(horizontal = 6.dp, vertical = 3.dp),
+                modifier =
+                  Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable {
+                      if (selectedSeasons.size == unrequestedSeasons.size) {
+                        selectedSeasons.clear()
+                      } else {
+                        selectedSeasons.clear()
+                        selectedSeasons.addAll(unrequestedSeasons)
+                      }
+                    }.padding(horizontal = 6.dp, vertical = 3.dp),
               )
             }
           }
 
           // Season Chips
           Row(
-            modifier = Modifier
-              .fillMaxWidth()
-              .horizontalScroll(rememberScrollState())
-              .padding(vertical = 4.dp),
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
           ) {
             seasons.forEach { season ->
@@ -634,14 +705,16 @@ fun SeerrDetailSheet(
               val seasonStatus = seasonStatusMap[seasonNum] ?: MediaStatus.UNKNOWN
               val isSelected = selectedSeasons.contains(seasonNum)
 
-              val label = when {
-                seasonStatus == MediaStatus.AVAILABLE -> "S$seasonNum (Available)"
-                seasonStatus == MediaStatus.PROCESSING -> "S$seasonNum (Processing)"
-                seasonStatus == MediaStatus.PENDING -> "S$seasonNum (Pending)"
-                else -> "Season $seasonNum"
-              }
+              val label =
+                when {
+                  seasonStatus == MediaStatus.AVAILABLE -> "S$seasonNum (Available)"
+                  seasonStatus == MediaStatus.PROCESSING -> "S$seasonNum (Processing)"
+                  seasonStatus == MediaStatus.PENDING -> "S$seasonNum (Pending)"
+                  else -> "Season $seasonNum"
+                }
 
               FilterChip(
+                modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp), clipToShape = false),
                 selected = isSelected,
                 onClick = {
                   if (!isRequested) {
@@ -657,12 +730,13 @@ fun SeerrDetailSheet(
                   Text(label)
                 },
                 shape = RoundedCornerShape(10.dp),
-                colors = FilterChipDefaults.filterChipColors(
-                  selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                  selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                  disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                  disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                ),
+                colors =
+                  FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                  ),
               )
             }
           }
@@ -678,12 +752,13 @@ fun SeerrDetailSheet(
           ) {
             Button(
               onClick = { onApprove(pendingRequest.id) },
-              colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-              ),
+              colors =
+                ButtonDefaults.buttonColors(
+                  containerColor = MaterialTheme.colorScheme.primary,
+                  contentColor = MaterialTheme.colorScheme.onPrimary,
+                ),
               shape = RoundedCornerShape(10.dp),
-              modifier = Modifier.weight(1f),
+              modifier = Modifier.weight(1f).tvFocusHighlight(RoundedCornerShape(10.dp), clipToShape = false),
             ) {
               Icon(Icons.RoundedFilled.Check, contentDescription = null, modifier = Modifier.size(16.dp))
               Spacer(modifier = Modifier.width(6.dp))
@@ -693,7 +768,7 @@ fun SeerrDetailSheet(
             OutlinedButton(
               onClick = { onDecline(pendingRequest.id) },
               shape = RoundedCornerShape(10.dp),
-              modifier = Modifier.weight(1f),
+              modifier = Modifier.weight(1f).tvFocusHighlight(RoundedCornerShape(10.dp), clipToShape = false),
             ) {
               Icon(Icons.RoundedFilled.Close, contentDescription = null, modifier = Modifier.size(16.dp))
               Spacer(modifier = Modifier.width(6.dp))
@@ -710,7 +785,12 @@ fun SeerrDetailSheet(
             onClick = { showDeleteDialog = true },
             colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
             shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth().height(44.dp),
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .height(
+                  44.dp,
+                ).tvFocusHighlight(RoundedCornerShape(12.dp), clipToShape = false),
           ) {
             Icon(Icons.RoundedFilled.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(6.dp))
@@ -724,20 +804,25 @@ fun SeerrDetailSheet(
               text = { Text("Are you sure you want to delete and cancel the request for \"$title\"?") },
               confirmButton = {
                 Button(
+                  modifier = Modifier.tvFocusHighlight(CircleShape, clipToShape = false),
                   onClick = {
                     showDeleteDialog = false
                     onDeleteRequest(activeRequest.id)
                   },
-                  colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError,
-                  ),
+                  colors =
+                    ButtonDefaults.buttonColors(
+                      containerColor = MaterialTheme.colorScheme.error,
+                      contentColor = MaterialTheme.colorScheme.onError,
+                    ),
                 ) {
                   Text("Delete")
                 }
               },
               dismissButton = {
-                TextButton(onClick = { showDeleteDialog = false }) {
+                TextButton(modifier = Modifier.tvFocusHighlight(CircleShape, clipToShape = false), onClick = {
+                  showDeleteDialog =
+                    false
+                }) {
                   Text("Cancel")
                 }
               },
@@ -751,9 +836,10 @@ fun SeerrDetailSheet(
       // Overview Section
       if (overview.isNotBlank()) {
         Column(
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 16.dp, vertical = 6.dp),
         ) {
           Text(
             text = "Overview",
@@ -768,17 +854,26 @@ fun SeerrDetailSheet(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = if (isOverviewExpanded) Int.MAX_VALUE else 3,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.clickable { isOverviewExpanded = !isOverviewExpanded },
+            onTextLayout = { textLayoutResult ->
+              if (!isOverviewExpanded) {
+                canExpandOverview = textLayoutResult.hasVisualOverflow
+              }
+            },
+            modifier =
+              Modifier
+                .tvFocusHighlight(MaterialTheme.shapes.medium, clipToShape = false)
+                .clickable(enabled = canExpandOverview) { isOverviewExpanded = !isOverviewExpanded },
           )
-          if (overview.length > 150) {
+          if (canExpandOverview) {
             Text(
               text = if (isOverviewExpanded) "Show less" else "Read more",
               style = MaterialTheme.typography.labelSmall,
               fontWeight = FontWeight.Bold,
               color = MaterialTheme.colorScheme.primary,
-              modifier = Modifier
-                .clickable { isOverviewExpanded = !isOverviewExpanded }
-                .padding(top = 2.dp),
+              modifier =
+                Modifier
+                  .clickable { isOverviewExpanded = !isOverviewExpanded }
+                  .padding(top = 2.dp),
             )
           }
         }
@@ -788,9 +883,10 @@ fun SeerrDetailSheet(
       val cast = details?.credits?.cast ?: emptyList()
       if (cast.isNotEmpty()) {
         Column(
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 8.dp),
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .padding(vertical = 8.dp),
         ) {
           Text(
             text = "Cast",
@@ -813,19 +909,22 @@ fun SeerrDetailSheet(
                 val profileUrl = member.getProfileUrl()
                 if (!profileUrl.isNullOrBlank()) {
                   RemoteImage(
+                    maxDimensionPx = 512,
                     url = profileUrl,
                     contentDescription = member.name,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                      .size(54.dp)
-                      .clip(CircleShape),
+                    modifier =
+                      Modifier
+                        .size(54.dp)
+                        .clip(CircleShape),
                   )
                 } else {
                   Box(
-                    modifier = Modifier
-                      .size(54.dp)
-                      .clip(CircleShape)
-                      .background(MaterialTheme.colorScheme.surfaceVariant),
+                    modifier =
+                      Modifier
+                        .size(54.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
                     contentAlignment = Alignment.Center,
                   ) {
                     Text(
@@ -864,9 +963,10 @@ fun SeerrDetailSheet(
 
       if (isLoading) {
         Box(
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(16.dp),
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .padding(16.dp),
           contentAlignment = Alignment.Center,
         ) {
           CircularProgressIndicator(modifier = Modifier.size(24.dp))
@@ -886,92 +986,18 @@ private fun ResolutionProfileDropdown(
   isLoading: Boolean,
   modifier: Modifier = Modifier,
 ) {
-  var expanded by remember { mutableStateOf(false) }
-
-  Column(
+  AppComboBox(
+    options = resolutionOptions,
+    selected = selectedResolution,
+    onSelect = onSelectResolution,
+    optionLabel = { it.label },
+    label = "Resolution Profile",
+    leadingIcon =
+      if (isLoading) {
+        { CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp) }
+      } else {
+        null
+      },
     modifier = modifier.fillMaxWidth(),
-    verticalArrangement = Arrangement.spacedBy(6.dp),
-  ) {
-    Text(
-      text = "Resolution Profile",
-      style = MaterialTheme.typography.labelLarge,
-      fontWeight = FontWeight.SemiBold,
-      color = MaterialTheme.colorScheme.onSurface,
-    )
-
-    Box(modifier = Modifier.fillMaxWidth()) {
-      Surface(
-        onClick = { expanded = true },
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-        modifier = Modifier.fillMaxWidth(),
-      ) {
-        Row(
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
-            if (isLoading) {
-              CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-            }
-            Text(
-              text = selectedResolution.label,
-              style = MaterialTheme.typography.bodyMedium,
-              fontWeight = FontWeight.SemiBold,
-              color = MaterialTheme.colorScheme.onSurface,
-            )
-          }
-          Icon(
-            Icons.RoundedFilled.ArrowDropDown,
-            contentDescription = "Select Resolution",
-            modifier = Modifier.size(20.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
-      }
-
-      DropdownMenu(
-        expanded = expanded,
-        onDismissRequest = { expanded = false },
-      ) {
-        resolutionOptions.forEachIndexed { index, option ->
-          val isSelected = option == selectedResolution
-          DropdownMenuItem(index = index, itemCount = resolutionOptions.size,
-            text = {
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                Text(
-                  text = option.label,
-                  fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                  color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                )
-                if (isSelected) {
-                  Icon(
-                    Icons.RoundedFilled.Check,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp),
-                  )
-                }
-              }
-            },
-            onClick = {
-              onSelectResolution(option)
-              expanded = false
-            },
-          )
-        }
-      }
-    }
-  }
+  )
 }

@@ -39,13 +39,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,10 +62,14 @@ import androidx.compose.ui.unit.sp
 import com.quantummpv.app.database.entities.NetworkStreamEntryEntity
 import com.quantummpv.app.domain.torrent.formatTorrentBytes
 import com.quantummpv.app.presentation.components.RemoteImage
+import com.quantummpv.app.presentation.components.ResponsiveBottomSheet
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
+import com.quantummpv.app.ui.torrent.TorrentDownloadButton
+import com.quantummpv.app.utils.clipboard.SafeClipboard
 import com.quantummpv.app.utils.media.MediaInfoParser
 import com.quantummpv.app.utils.media.MediaUtils
+import com.quantummpv.app.presentation.components.AppTextField as OutlinedTextField
 
 /**
  * Cinematic Media Details Modal Bottom Sheet (Material 3 Expressive).
@@ -89,13 +89,9 @@ fun TorrentDetailSheet(
 ) {
   if (group == null) return
 
-  val sheetState =
-    rememberBottomSheetState(
-      initialValue = SheetValue.Hidden,
-      enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-    )
   val context = LocalContext.current
-  var isOverviewExpanded by remember { mutableStateOf(false) }
+  var isOverviewExpanded by remember(group.id) { mutableStateOf(false) }
+  var canExpandOverview by remember(group.id) { mutableStateOf(false) }
   var searchQuery by remember { mutableStateOf("") }
   var isSearchOpen by remember { mutableStateOf(false) }
   var sortDescending by remember { mutableStateOf(false) }
@@ -132,11 +128,10 @@ fun TorrentDetailSheet(
       base.firstOrNull { it.fileIndex !in viewedFileIndices } ?: base.firstOrNull()
     }
 
-  ModalBottomSheet(
+  ResponsiveBottomSheet(
     onDismissRequest = onDismiss,
-    sheetState = sheetState,
     containerColor = MaterialTheme.colorScheme.surface,
-    dragHandle = null,
+    showDragHandle = false,
     modifier = modifier,
   ) {
     val listState = rememberLazyListState()
@@ -409,8 +404,7 @@ fun TorrentDetailSheet(
             // Copy Magnet Action
             FilledTonalIconButton(
               onClick = {
-                com.quantummpv.app.utils.clipboard.SafeClipboard
-                  .copyPlainText(context, "Magnet URI", group.canonicalSourceUri)
+                SafeClipboard.copyPlainText(context, "Magnet URI", group.canonicalSourceUri)
               },
               modifier = Modifier.size(48.dp),
               shape = RoundedCornerShape(14.dp),
@@ -444,6 +438,18 @@ fun TorrentDetailSheet(
               )
             }
           }
+          group.files.singleOrNull()?.let { file ->
+            TorrentDownloadButton(
+              source = file.canonicalSourceUri,
+              fileIndex = file.fileIndex,
+              fileName = file.fileName,
+              fileSize = file.fileSize,
+              title = group.title,
+              posterUrl = posterUrl,
+              modifier = Modifier.fillMaxWidth(),
+              showLabel = true,
+            )
+          }
 
           // Play from beginning button if resume available
           if (viewedFileIndices.isNotEmpty() && group.files.size > 1) {
@@ -476,7 +482,7 @@ fun TorrentDetailSheet(
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp, vertical = 8.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .clickable { isOverviewExpanded = !isOverviewExpanded },
+                .clickable(enabled = canExpandOverview) { isOverviewExpanded = !isOverviewExpanded },
           ) {
             Text(
               text = "Storyline",
@@ -491,14 +497,21 @@ fun TorrentDetailSheet(
               color = MaterialTheme.colorScheme.onSurfaceVariant,
               maxLines = if (isOverviewExpanded) Int.MAX_VALUE else 3,
               overflow = TextOverflow.Ellipsis,
+              onTextLayout = { textLayoutResult ->
+                if (!isOverviewExpanded) {
+                  canExpandOverview = textLayoutResult.hasVisualOverflow
+                }
+              },
             )
-            Text(
-              text = if (isOverviewExpanded) "Show less" else "Read more",
-              style = MaterialTheme.typography.labelSmall,
-              fontWeight = FontWeight.Bold,
-              color = MaterialTheme.colorScheme.primary,
-              modifier = Modifier.padding(top = 4.dp),
-            )
+            if (canExpandOverview) {
+              Text(
+                text = if (isOverviewExpanded) "Show less" else "Read more",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(top = 4.dp),
+              )
+            }
           }
         }
       }
@@ -532,14 +545,26 @@ fun TorrentDetailSheet(
                   Icon(
                     imageVector = Icons.RoundedFilled.Search,
                     contentDescription = "Search files",
-                    tint = if (isSearchOpen || searchQuery.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint =
+                      if (isSearchOpen ||
+                        searchQuery.isNotBlank()
+                      ) {
+                        MaterialTheme.colorScheme.primary
+                      } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                      },
                   )
                 }
                 IconButton(onClick = { sortDescending = !sortDescending }) {
                   Icon(
                     imageVector = Icons.RoundedFilled.SwapVert,
                     contentDescription = "Sort",
-                    tint = if (sortDescending) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint =
+                      if (sortDescending) {
+                        MaterialTheme.colorScheme.primary
+                      } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                      },
                   )
                 }
               }
@@ -611,7 +636,12 @@ fun TorrentDetailSheet(
             shape = RoundedCornerShape(14.dp),
             colors =
               CardDefaults.cardColors(
-                containerColor = if (isViewed) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerHigh,
+                containerColor =
+                  if (isViewed) {
+                    MaterialTheme.colorScheme.surfaceContainerLow
+                  } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                  },
               ),
           ) {
             Row(
@@ -622,7 +652,12 @@ fun TorrentDetailSheet(
               // Episode Index / Play Box
               Surface(
                 shape = RoundedCornerShape(10.dp),
-                color = if (isViewed) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.primaryContainer,
+                color =
+                  if (isViewed) {
+                    MaterialTheme.colorScheme.surfaceContainerHighest
+                  } else {
+                    MaterialTheme.colorScheme.primaryContainer
+                  },
                 modifier = Modifier.size(44.dp),
               ) {
                 Box(contentAlignment = Alignment.Center) {
@@ -651,7 +686,12 @@ fun TorrentDetailSheet(
                   text = displayLabel,
                   style = MaterialTheme.typography.bodyMedium,
                   fontWeight = if (isViewed) FontWeight.Normal else FontWeight.SemiBold,
-                  color = if (isViewed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                  color =
+                    if (isViewed) {
+                      MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                      MaterialTheme.colorScheme.onSurface
+                    },
                   maxLines = 2,
                   overflow = TextOverflow.Ellipsis,
                 )
@@ -675,6 +715,17 @@ fun TorrentDetailSheet(
                   contentDescription = "Play",
                   modifier = Modifier.size(20.dp),
                   tint = MaterialTheme.colorScheme.primary,
+                )
+              }
+
+              if (group.files.size > 1) {
+                TorrentDownloadButton(
+                  source = file.canonicalSourceUri,
+                  fileIndex = file.fileIndex,
+                  fileName = file.fileName,
+                  fileSize = file.fileSize,
+                  title = group.title,
+                  posterUrl = posterUrl,
                 )
               }
 

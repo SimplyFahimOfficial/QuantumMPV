@@ -9,10 +9,9 @@
 
 package com.quantummpv.app.ui.update
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,196 +19,198 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.mikepenz.markdown.m3.Markdown
 import com.quantummpv.app.R
 import com.quantummpv.app.domain.update.Release
-import com.quantummpv.app.ui.icons.Icon
+import com.quantummpv.app.presentation.components.ResponsiveBottomSheet
 import com.quantummpv.app.ui.icons.Icons
-import com.quantummpv.app.utils.FormatUtils
+import com.quantummpv.app.ui.tv.tvScrollWhenFocusCannotMove
+import com.mikepenz.markdown.m3.Markdown
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
 
 /**
- * Bottom sheet shown when a new release is available or downloaded. Release notes arrive as
- * GitHub-flavoured Markdown and are rendered by the Material 3 Markdown library.
+ * One sheet owns the complete update flow, including progress, errors and installation.
+ * Its composition and sheet state survive update checks and download completion.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UpdateSheet(
-  release: Release,
-  isDownloading: Boolean,
-  error: String? = null,
-  progress: Float,
-  isInstallReady: Boolean,
+  state: UpdateUiState,
   currentVersion: String,
   onDismiss: () -> Unit,
-  onAction: () -> Unit,
+  onDownload: () -> Unit,
+  onCancelDownload: () -> Unit,
+  onInstall: () -> Unit,
   onIgnore: () -> Unit,
+  onRetryCheck: () -> Unit,
 ) {
-  val sheetState =
-    rememberBottomSheetState(
-      initialValue = SheetValue.Hidden,
-      enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-    )
-  val latestVersion =
-    release.previewBuildNumber?.let { buildNumber ->
-      stringResource(R.string.update_beta_build_format, buildNumber)
-    } ?: release.tagName.removePrefix("v")
-  val downloadSize = release.assets.find { it.name.endsWith(".apk") }?.size ?: 0L
+  val release = state.release
+  val asset = state.asset
+  val busy = state.isDownloading || state.isInstalling
+  val latestVersion = release?.let { releaseVersion(it) }
 
-  ModalBottomSheet(
-    onDismissRequest = { if (!isDownloading) onDismiss() },
-    sheetState = sheetState,
+  ResponsiveBottomSheet(
+    onDismissRequest = onDismiss,
+    dismissEnabled = !busy,
+    title =
+      stringResource(
+        when {
+          state.readyToInstall -> R.string.update_ready_to_install
+          latestVersion.isNullOrBlank() -> R.string.pref_section_updates
+          release.isCiBuild -> R.string.update_beta_available
+          else -> R.string.update_available
+        },
+      ),
+    subtitle = latestVersion?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.update_version_format, it) },
+    leadingIcon = if (state.readyToInstall) Icons.RoundedFilled.SystemUpdate else Icons.RoundedFilled.NewReleases,
   ) {
+    val notesScroll = rememberScrollState()
     Column(
       modifier =
         Modifier
           .fillMaxWidth()
           .navigationBarsPadding()
-          .padding(horizontal = 24.dp),
+          .padding(horizontal = 16.dp)
+          // TV: Up/Down scroll the release notes once focus has nowhere else to go.
+          .tvScrollWhenFocusCannotMove(notesScroll),
     ) {
-      SheetHeader(
-        isInstallReady = isInstallReady,
-        latestVersion = latestVersion,
-      )
-
-      Spacer(modifier = Modifier.height(16.dp))
-
       Column(
-        modifier =
-          Modifier
-            .weight(1f, fill = false)
-            .verticalScroll(rememberScrollState()),
+        modifier = Modifier.weight(1f, fill = false).verticalScroll(notesScroll),
       ) {
-        VersionTransitionRow(currentVersion = currentVersion, latestVersion = latestVersion)
-        Spacer(modifier = Modifier.height(8.dp))
-        ReleaseMetaRow(publishedAt = release.publishedAt, sizeBytes = downloadSize)
-
-        HorizontalDivider(
-          modifier = Modifier.padding(vertical = 16.dp),
-          color = MaterialTheme.colorScheme.outlineVariant,
-        )
-
-        Text(
-          text = stringResource(R.string.update_whats_new),
-          style = MaterialTheme.typography.titleMedium,
-          fontWeight = FontWeight.SemiBold,
-          color = MaterialTheme.colorScheme.onSurface,
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Markdown(
-          content = release.body.ifBlank { stringResource(R.string.update_no_release_notes) },
-          modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(modifier = Modifier.height(16.dp))
-      }
-
-      if (isDownloading) {
-        DownloadProgressSection(progress = progress)
-      } else if (error != null) {
-        Text(
-          text = "${stringResource(R.string.update_download_failed_title)}: $error",
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.error,
-        )
-      }
-
-      Row(
-        modifier =
-          Modifier
-            .fillMaxWidth()
-            .padding(vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        if (!isDownloading && !isInstallReady) {
-          TextButton(onClick = onIgnore) {
-            Text(stringResource(R.string.ui_ignore))
+        Spacer(Modifier.height(12.dp))
+        if (state.checking) {
+          Row(
+            modifier = Modifier.padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+            Text(stringResource(R.string.ui_check_for_updates_now), style = MaterialTheme.typography.bodySmall)
           }
         }
-        Spacer(modifier = Modifier.weight(1f))
-        // Also shown while downloading: an offline download waits for a connection, and this is the way out.
-        TextButton(onClick = onDismiss) {
-          Text(stringResource(R.string.generic_cancel))
+        if (state.checkError) {
+          Text(stringResource(R.string.update_check_failed), color = MaterialTheme.colorScheme.error)
+          TextButton(onClick = onRetryCheck, enabled = !state.isDownloading) {
+            Text(stringResource(R.string.ui_retry))
+          }
         }
-        if (!isDownloading) {
-          Button(onClick = onAction) {
+        if (state.noUpdate) {
+          Text(stringResource(R.string.ui_already_using_latest_version))
+        }
+
+        if (release != null && asset != null) {
+          Spacer(Modifier.height(8.dp))
+          VersionTransitionRow(currentVersion, releaseVersion(release))
+          if (release.isCiRollback) {
             Text(
-              if (isInstallReady) {
-                stringResource(R.string.ui_install)
-              } else {
-                stringResource(R.string.ui_download)
-              },
+              stringResource(R.string.update_ci_rollback_warning),
+              modifier = Modifier.padding(top = 8.dp),
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              style = MaterialTheme.typography.bodyMedium,
             )
           }
+          Spacer(Modifier.height(8.dp))
+          ReleaseMetaRow(
+            publishedAt = release.publishedAt,
+            sizeBytes = asset.size,
+          )
+          Spacer(Modifier.height(8.dp))
+          MetaItem(stringResource(R.string.update_package), asset.variantLabel)
+          HorizontalDivider(Modifier.padding(vertical = 16.dp))
+          Text(
+            stringResource(R.string.update_whats_new),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+          )
+          Spacer(Modifier.height(8.dp))
+          Markdown(
+            content = release.body.ifBlank { stringResource(R.string.update_no_release_notes) },
+            modifier = Modifier.fillMaxWidth(),
+          )
+          Spacer(Modifier.height(16.dp))
+        }
+      }
+
+      if (state.downloadError) {
+        Text(stringResource(R.string.update_download_failed), color = MaterialTheme.colorScheme.error)
+      }
+      if (state.installError) {
+        Text(stringResource(R.string.update_install_failed), color = MaterialTheme.colorScheme.error)
+      }
+      if (state.installPermissionRequired) {
+        Text(stringResource(R.string.update_install_permission), style = MaterialTheme.typography.bodySmall)
+      }
+      if (state.awaitingApproval) {
+        Text(stringResource(R.string.update_approval_required), style = MaterialTheme.typography.bodySmall)
+      }
+      if (state.isInstalling) {
+        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        Text(stringResource(R.string.update_installing), style = MaterialTheme.typography.bodySmall)
+      }
+      if (state.queued) {
+        Text(stringResource(R.string.update_download_waiting), style = MaterialTheme.typography.bodySmall)
+      }
+      if (state.isDownloading) DownloadProgressSection(if (state.queued) -1f else state.progress)
+      if (state.selecting) {
+        Text(stringResource(R.string.update_checking_download), style = MaterialTheme.typography.bodySmall)
+      }
+      FlowRow(
+        modifier = Modifier.align(Alignment.End).padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        if (state.isDownloading) {
+          TextButton(onClick = onCancelDownload) { Text(stringResource(R.string.generic_cancel)) }
+        }
+        if (!busy && !state.readyToInstall && release != null) {
+          TextButton(onClick = onIgnore, enabled = !state.selecting) { Text(stringResource(R.string.ui_ignore)) }
+        }
+        if (!busy) {
+          TextButton(onClick = onDismiss) { Text(stringResource(R.string.generic_cancel)) }
+          if (release != null && asset != null) {
+            Button(
+              onClick = if (state.readyToInstall) onInstall else onDownload,
+              enabled = !state.selecting && !state.checking,
+            ) {
+              Text(
+                stringResource(
+                  when {
+                    state.awaitingApproval -> R.string.update_confirm_install
+                    state.readyToInstall -> R.string.ui_install
+                    state.downloadError -> R.string.ui_retry
+                    else -> R.string.update_download_and_install
+                  },
+                ),
+              )
+            }
+          }
         }
       }
     }
   }
 }
 
-@Composable
-private fun SheetHeader(
-  isInstallReady: Boolean,
-  latestVersion: String,
-) {
-  Row(verticalAlignment = Alignment.CenterVertically) {
-    Box(
-      modifier =
-        Modifier
-          .size(44.dp)
-          .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
-      contentAlignment = Alignment.Center,
-    ) {
-      Icon(
-        imageVector =
-          if (isInstallReady) Icons.RoundedFilled.SystemUpdate else Icons.RoundedFilled.NewReleases,
-        contentDescription = null,
-        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-        modifier = Modifier.size(24.dp),
-      )
-    }
-    Spacer(modifier = Modifier.width(12.dp))
-    Column {
-      Text(
-        text =
-          stringResource(
-            if (isInstallReady) R.string.update_ready_to_install else R.string.update_available,
-          ),
-        style = MaterialTheme.typography.titleLarge,
-        color = MaterialTheme.colorScheme.onSurface,
-      )
-      Text(
-        text = stringResource(R.string.update_version_format, latestVersion),
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.primary,
-      )
-    }
-  }
-}
+private fun releaseVersion(release: Release): String =
+  if (release.isCiBuild) release.name.removePrefix("mpvRx ") else release.tagName.removePrefix("v")
 
 @Composable
 private fun VersionTransitionRow(
@@ -271,7 +272,7 @@ private fun ReleaseMetaRow(
     MetaItem(label = stringResource(R.string.update_release_date), value = formatDate(publishedAt))
     MetaItem(
       label = stringResource(R.string.update_size),
-      value = FormatUtils.formatFileSize(sizeBytes, stringResource(R.string.update_unknown_size)),
+      value = formatFileSize(sizeBytes, stringResource(R.string.update_unknown_size)),
     )
   }
 }
@@ -307,22 +308,39 @@ private fun DownloadProgressSection(progress: Float) {
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
-      Text(
-        text = stringResource(R.string.update_progress_percent, progress.toInt()),
-        style = MaterialTheme.typography.bodySmall,
+      if (progress >= 0f) {
+        Text(
+          text = stringResource(R.string.update_progress_percent, progress.toInt().coerceIn(0, 100)),
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.primary,
+        )
+      }
+    }
+    Spacer(modifier = Modifier.height(8.dp))
+    if (progress < 0f) {
+      LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+    } else {
+      LinearProgressIndicator(
+        progress = { (progress / 100f).coerceIn(0f, 1f) },
+        modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.primary,
+        trackColor = MaterialTheme.colorScheme.surfaceVariant,
       )
     }
     Spacer(modifier = Modifier.height(8.dp))
-    LinearProgressIndicator(
-      progress = { if (progress >= 0) progress / 100f else 0f },
-      modifier = Modifier.fillMaxWidth(),
-      color = MaterialTheme.colorScheme.primary,
-      trackColor = MaterialTheme.colorScheme.surfaceVariant,
-    )
-    Spacer(modifier = Modifier.height(8.dp))
   }
 }
+
+private fun formatFileSize(
+  size: Long,
+  unknownLabel: String,
+): String =
+  if (size <= 0) {
+    unknownLabel
+  } else {
+    com.quantummpv.app.utils.storage.VideoScanUtils
+      .formatFileSize(size)
+  }
 
 private fun formatDate(dateString: String): String {
   return try {

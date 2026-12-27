@@ -45,6 +45,9 @@ data class NavidromeSong(
   val coverArtId: String? = null,
   val suffix: String? = null,
   val isFavorite: Boolean = false,
+  val contentType: String? = null,
+  val samplingRate: Int? = null,
+  val bitDepth: Int? = null,
 )
 
 @Serializable
@@ -83,7 +86,9 @@ data class NavidromePlaylist(
   val songs: List<NavidromeSong> = emptyList(),
 )
 
-enum class NavidromeMusicTab(val title: String) {
+enum class NavidromeMusicTab(
+  val title: String,
+) {
   HOME("Home"),
   TRACKS("Tracks"),
   ALBUMS("Albums"),

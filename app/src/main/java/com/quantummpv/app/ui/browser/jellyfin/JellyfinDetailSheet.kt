@@ -9,10 +9,16 @@
 
 package com.quantummpv.app.ui.browser.jellyfin
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import android.text.format.DateUtils
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -20,41 +26,37 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SheetState
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,14 +65,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -78,18 +85,31 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.quantummpv.app.R
 import com.quantummpv.app.data.jellyfin.JellyfinClient
 import com.quantummpv.app.domain.jellyfin.JellyfinItem
+import com.quantummpv.app.domain.jellyfin.JellyfinPerson
 import com.quantummpv.app.domain.jellyfin.JellyfinServer
+import com.quantummpv.app.presentation.components.AppComboBoxChip
 import com.quantummpv.app.presentation.components.RemoteImage
+import com.quantummpv.app.presentation.components.ResponsiveBottomSheet
 import com.quantummpv.app.ui.browser.music.SharedMusicDetailHeader
 import com.quantummpv.app.ui.browser.music.SharedMusicTrackListItem
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
 import com.quantummpv.app.ui.player.PlaybackSession
+import com.quantummpv.app.ui.player.controls.components.MediaFormatBadges
+import com.quantummpv.app.ui.player.controls.components.rememberTvInitialFocusRequester
+import com.quantummpv.app.ui.player.controls.components.tvFocusGroup
+import com.quantummpv.app.ui.player.controls.components.tvFocusHighlight
+import com.quantummpv.app.ui.player.controls.components.tvInitialFocus
+import com.quantummpv.app.ui.tv.tvScrollWhenFocusCannotMove
+import java.util.Locale
 import kotlin.math.roundToInt
+import com.quantummpv.app.presentation.components.AppAlertDialog as AlertDialog
+import com.quantummpv.app.presentation.components.AppDialogTextButton as TextButton
 import com.quantummpv.app.presentation.components.AppDropdownMenu as DropdownMenu
 import com.quantummpv.app.presentation.components.AppDropdownMenuItem as DropdownMenuItem
+import com.quantummpv.app.ui.components.AppToast as Toast
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun JellyfinDetailSheet(
   item: JellyfinItem?,
@@ -106,62 +126,79 @@ fun JellyfinDetailSheet(
   onToggleFavorite: (JellyfinItem) -> Unit,
   onTogglePlayed: (JellyfinItem) -> Unit,
   onItemClick: (JellyfinItem) -> Unit,
+  onPersonClick: ((JellyfinPerson) -> Unit)? = null,
   onDeleteItem: ((JellyfinItem) -> Unit)? = null,
-  onPersonClick: ((com.quantummpv.app.domain.jellyfin.JellyfinPerson) -> Unit)? = null,
   onDownload: ((JellyfinItem) -> Unit)? = null,
+  onCancelDownload: ((JellyfinItem) -> Unit)? = null,
   onDownloadSeason: (() -> Unit)? = null,
   onDownloadSeries: (() -> Unit)? = null,
   downloadedItemIds: Set<String> = emptySet(),
   activeDownloadItemIds: Set<String> = emptySet(),
-  sheetState: SheetState =
-    rememberBottomSheetState(
-      initialValue = SheetValue.Hidden,
-      enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-    ),
+  downloadProgressMap: Map<String, Float> = emptyMap(),
+  seriesProgress: Float = 0f,
+  isSeriesDownloading: Boolean = false,
 ) {
   if (item == null) return
+  val scrollState = rememberScrollState()
+  val initialFocus = rememberTvInitialFocusRequester(enabled = !isLoading, requestKey = item.id)
 
-  if (item.type == "MusicArtist" || item.type == "MusicAlbum" || item.type == "Album" || item.type == "Playlist" || item.type == "Artist" || item.type == "AlbumArtist") {
+  if (item.type == "MusicArtist" ||
+    item.type == "MusicAlbum" ||
+    item.type == "Album" ||
+    item.type == "Playlist" ||
+    item.type == "Artist" ||
+    item.type == "AlbumArtist"
+  ) {
     val queueState by PlaybackSession.queue.collectAsStateWithLifecycle()
     val currentSessionItem = queueState.currentItem
 
-    ModalBottomSheet(
+    ResponsiveBottomSheet(
       onDismissRequest = onDismiss,
-      sheetState = sheetState,
-      containerColor = MaterialTheme.colorScheme.surface,
+      containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
       contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
       Column(
-        modifier = Modifier
-          .fillMaxWidth()
-          .verticalScroll(rememberScrollState())
-          .padding(horizontal = 16.dp, vertical = 12.dp),
+        modifier =
+          Modifier
+            .fillMaxWidth()
+            .tvInitialFocus(initialFocus)
+            .tvFocusGroup()
+            .tvScrollWhenFocusCannotMove(scrollState)
+            .verticalScroll(scrollState)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
       ) {
         // Header Row (Avatar / Artwork + Title + Play Button)
-        val imageUrl = remember(server.serverUrl, item.id, item.primaryImageTag, server.accessToken) {
-          JellyfinClient.getImageUrl(
-            serverUrl = server.serverUrl,
-            itemId = item.id,
-            imageTag = item.primaryImageTag,
-            maxWidth = 300,
-            token = server.accessToken,
-          )
-        }
+        val imageUrl =
+          remember(server.serverUrl, item.id, item.primaryImageTag, server.accessToken) {
+            JellyfinClient.getImageUrl(
+              serverUrl = server.serverUrl,
+              itemId = item.id,
+              imageTag = item.primaryImageTag,
+              maxWidth = 300,
+              token = server.accessToken,
+            )
+          }
         val isArtist = item.type == "MusicArtist" || item.type == "Artist" || item.type == "AlbumArtist"
         val subtitle = if (isArtist) null else (item.seriesName ?: item.overview)?.takeIf { it.isNotBlank() }
-        val itemCountText = if (isArtist) null else "${episodes.size} ${if (item.type == "Playlist") "Items" else "Tracks"}"
+        val totalSec =
+          item.durationSeconds.takeIf { it > 0 }
+            ?: episodes.sumOf { it.durationSeconds }.takeIf { it > 0 }
+        val durationFormatted = totalSec?.let { DateUtils.formatElapsedTime(it) }
+        val countText = if (isArtist) null else "${episodes.size} ${if (item.type == "Playlist") "Items" else "Tracks"}"
+        val itemCountText = listOfNotNull(countText, durationFormatted).joinToString(" • ").takeIf { it.isNotBlank() }
 
         SharedMusicDetailHeader(
           title = item.name,
           subtitle = subtitle,
           itemCountText = itemCountText,
           artworkUrl = if (!item.primaryImageTag.isNullOrBlank()) imageUrl else null,
-          fallbackIcon = when {
-            isArtist -> Icons.RoundedFilled.Person
-            item.type == "Playlist" -> Icons.RoundedFilled.QueueMusic
-            else -> Icons.RoundedFilled.Audiotrack
-          },
+          fallbackIcon =
+            when {
+              isArtist -> Icons.RoundedFilled.Person
+              item.type == "Playlist" -> Icons.RoundedFilled.QueueMusic
+              else -> Icons.RoundedFilled.Audiotrack
+            },
           isCircular = isArtist,
           onPlayAll = if (episodes.isNotEmpty()) ({ onPlay(episodes.first(), false) }) else null,
           playButtonText = if (isArtist) "Play All" else "Play",
@@ -171,17 +208,21 @@ fun JellyfinDetailSheet(
           GhostDetailSections()
         } else {
           // Albums section for Artist Sheet
-          if ((item.type == "MusicArtist" || item.type == "Artist" || item.type == "AlbumArtist") && seasons.isNotEmpty()) {
+          if ((item.type == "MusicArtist" || item.type == "Artist" || item.type == "AlbumArtist") &&
+            seasons.isNotEmpty()
+          ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
               Text(
-                text = "Albums",
+                text = stringResource(R.string.ui_albums),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
               )
+              // Scrolls to the sheet edges while the first album stays aligned with the title.
               LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(horizontal = 0.dp),
+                modifier = Modifier.bleedHorizontally(16.dp).tvFocusGroup(),
+                horizontalArrangement = Arrangement.spacedBy(JellyfinSpacing.RowItemGap),
+                contentPadding = PaddingValues(horizontal = 16.dp),
               ) {
                 items(seasons, key = { it.id }) { album ->
                   JellyfinMusicCard(
@@ -199,30 +240,41 @@ fun JellyfinDetailSheet(
           if (episodes.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
               Text(
-                text = if (item.type == "MusicArtist" || item.type == "Artist" || item.type == "AlbumArtist") "Songs" else "Tracks",
+                text =
+                  if (item.type == "MusicArtist" ||
+                    item.type == "Artist" ||
+                    item.type == "AlbumArtist"
+                  ) {
+                    "Songs"
+                  } else {
+                    "Tracks"
+                  },
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
               )
               episodes.forEach { track ->
-                val trackImageUrl = remember(server.serverUrl, track.id, track.primaryImageTag, server.accessToken) {
-                  JellyfinClient.getImageUrl(
-                    serverUrl = server.serverUrl,
-                    itemId = track.id,
-                    imageTag = track.primaryImageTag,
-                    maxWidth = 200,
-                    token = server.accessToken,
-                  )
-                }
-
-                val isTrackPlaying = remember(currentSessionItem, track.id) {
-                  if (currentSessionItem == null || track.id.isBlank()) false
-                  else {
-                    val orig = currentSessionItem.originalUri
-                    val play = currentSessionItem.playableUri
-                    orig.contains(track.id, ignoreCase = true) || play.contains(track.id, ignoreCase = true)
+                val trackImageUrl =
+                  remember(server.serverUrl, track.id, track.primaryImageTag, server.accessToken) {
+                    JellyfinClient.getImageUrl(
+                      serverUrl = server.serverUrl,
+                      itemId = track.id,
+                      imageTag = track.primaryImageTag,
+                      maxWidth = 200,
+                      token = server.accessToken,
+                    )
                   }
-                }
+
+                val isTrackPlaying =
+                  remember(currentSessionItem, track.id) {
+                    if (currentSessionItem == null || track.id.isBlank()) {
+                      false
+                    } else {
+                      val orig = currentSessionItem.originalUri
+                      val play = currentSessionItem.playableUri
+                      orig.contains(track.id, ignoreCase = true) || play.contains(track.id, ignoreCase = true)
+                    }
+                  }
                 val trackSubtitle = track.seriesName ?: track.overview ?: ""
 
                 SharedMusicTrackListItem(
@@ -242,29 +294,31 @@ fun JellyfinDetailSheet(
     return
   }
 
-  var isOverviewExpanded by remember { mutableStateOf(false) }
+  var isOverviewExpanded by remember(item.id) { mutableStateOf(false) }
+  var canExpandOverview by remember(item.id) { mutableStateOf(false) }
   val context = LocalContext.current
 
-  ModalBottomSheet(
+  ResponsiveBottomSheet(
     onDismissRequest = onDismiss,
-    sheetState = sheetState,
-    containerColor = MaterialTheme.colorScheme.surface,
+    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     contentColor = MaterialTheme.colorScheme.onSurface,
-    dragHandle = null,
-    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+    showDragHandle = false,
   ) {
     Column(
       modifier =
         Modifier
           .fillMaxWidth()
-          .verticalScroll(rememberScrollState()),
+          .tvInitialFocus(initialFocus)
+          .tvFocusGroup()
+          .tvScrollWhenFocusCannotMove(scrollState)
+          .verticalScroll(scrollState),
     ) {
       // Backdrop Header with Poster
       Box(
         modifier =
           Modifier
             .fillMaxWidth()
-            .height(240.dp),
+            .height(if (LocalConfiguration.current.screenWidthDp >= 600) 360.dp else 300.dp),
       ) {
         val backdropUrl =
           remember(server.serverUrl, item.id, item.backdropImageTag, item.primaryImageTag, server.accessToken) {
@@ -303,8 +357,8 @@ fun JellyfinDetailSheet(
                 Brush.verticalGradient(
                   0.0f to Color.Black.copy(alpha = 0.4f),
                   0.4f to Color.Transparent,
-                  0.8f to MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
-                  1.0f to MaterialTheme.colorScheme.surface,
+                  0.8f to MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.85f),
+                  1.0f to MaterialTheme.colorScheme.surfaceContainerLow,
                 ),
               ),
         )
@@ -320,7 +374,8 @@ fun JellyfinDetailSheet(
           modifier =
             Modifier
               .align(Alignment.TopEnd)
-              .padding(16.dp),
+              .padding(16.dp)
+              .tvFocusHighlight(CircleShape),
         ) {
           Icon(
             imageVector = Icons.RoundedFilled.Close,
@@ -350,12 +405,12 @@ fun JellyfinDetailSheet(
           horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
           Card(
-            shape = RoundedCornerShape(8.dp),
+            shape = MaterialTheme.shapes.large,
             elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
             modifier =
               Modifier
-                .size(width = 86.dp, height = 126.dp)
-                .clip(RoundedCornerShape(8.dp)),
+                .size(width = 108.dp, height = 162.dp)
+                .clip(MaterialTheme.shapes.large),
           ) {
             RemoteImage(
               url = posterUrl,
@@ -366,30 +421,30 @@ fun JellyfinDetailSheet(
           }
 
           Column(
-            modifier = Modifier.padding(bottom = 4.dp),
+            modifier = Modifier.weight(1f).padding(bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
           ) {
             // Type Pill
             Surface(
-              shape = RoundedCornerShape(6.dp),
+              shape = CircleShape,
               color = MaterialTheme.colorScheme.primaryContainer,
             ) {
               Text(
                 text =
                   when {
-                    item.isSeries -> "TV SERIES"
-                    item.type == "Movie" -> "MOVIE"
+                    item.isSeries -> stringResource(R.string.jellyfin_series)
+                    item.type == "Movie" -> stringResource(R.string.jellyfin_movie)
                     else -> item.type.uppercase()
                   },
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.sp),
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
               )
             }
 
             Text(
               text = item.name,
-              style = MaterialTheme.typography.titleLarge,
+              style = MaterialTheme.typography.headlineSmall,
               fontWeight = FontWeight.ExtraBold,
               maxLines = 2,
               overflow = TextOverflow.Ellipsis,
@@ -402,7 +457,7 @@ fun JellyfinDetailSheet(
         modifier =
           Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
       ) {
         // Tagline
@@ -415,10 +470,10 @@ fun JellyfinDetailSheet(
         }
 
         // Metadata Badges Row
-        Row(
+        FlowRow(
           modifier = Modifier.fillMaxWidth(),
-          verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
           // Community Rating
           item.communityRating?.let { rating ->
@@ -517,17 +572,34 @@ fun JellyfinDetailSheet(
           }
 
           // Quality Badge (4K / HDR)
-          item.qualityBadge?.let { badge ->
+          val detailQualityBadges = remember(item.videoResolution, item.videoHdrType) { item.qualityFormatBadges() }
+          if (detailQualityBadges.isNotEmpty()) {
             Surface(
               shape = RoundedCornerShape(6.dp),
               color = MaterialTheme.colorScheme.primaryContainer,
             ) {
-              Text(
-                text = badge,
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
+              MediaFormatBadges(
+                badges = detailQualityBadges,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                foreground = MaterialTheme.colorScheme.onPrimaryContainer,
+                background = MaterialTheme.colorScheme.primaryContainer,
+                logoHeight = 16.dp,
+                badgeSpacing = 6.dp,
               )
+            }
+          } else {
+            item.qualityBadge?.let { badge ->
+              Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+              ) {
+                Text(
+                  text = badge,
+                  style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                  color = MaterialTheme.colorScheme.onPrimaryContainer,
+                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+              }
             }
           }
         }
@@ -562,216 +634,327 @@ fun JellyfinDetailSheet(
           modifier = Modifier.fillMaxWidth(),
           verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-          // Play / Resume Button
-          Button(
-            onClick = { onPlay(item, false) },
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(vertical = 12.dp),
-          ) {
-            Icon(
-              imageVector = Icons.RoundedFilled.PlayArrow,
-              contentDescription = null,
-              modifier = Modifier.size(20.dp),
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-              text =
-                when {
-                  item.progressPercent > 0.05f -> "Resume"
-                  item.isSeries -> "Watch S1:E1"
-                  else -> "Play Movie"
-                },
-              fontWeight = FontWeight.Bold,
-              style = MaterialTheme.typography.labelLarge,
-            )
+          // Compute playback state for Series, Episode, or Movie
+          val inProgressEpisode =
+            remember(episodes) {
+              episodes
+                .filter { it.progressPercent > 0.05f }
+                .maxWithOrNull(
+                  compareBy<JellyfinItem> { it.lastPlayedDate ?: "" }
+                    .thenBy { it.parentIndexNumber ?: 1 }
+                    .thenBy { it.indexNumber ?: 1 },
+                )
+            }
+          val nextUnplayedEpisode = remember(episodes) { episodes.firstOrNull { !it.isPlayed } }
+          val isAllEpisodesPlayed = remember(episodes) { episodes.isNotEmpty() && episodes.all { it.isPlayed } }
+
+          val targetItem: JellyfinItem
+          val playLabel: String
+          val isResumeMode: Boolean
+          val isRestartSeriesMode: Boolean
+
+          if (item.isSeries) {
+            when {
+              inProgressEpisode != null -> {
+                targetItem = inProgressEpisode
+                val s = inProgressEpisode.parentIndexNumber ?: 1
+                val e = inProgressEpisode.indexNumber ?: 1
+                playLabel = "Resume S$s:E$e"
+                isResumeMode = true
+                isRestartSeriesMode = false
+              }
+              nextUnplayedEpisode != null -> {
+                targetItem = nextUnplayedEpisode
+                val s = nextUnplayedEpisode.parentIndexNumber ?: 1
+                val e = nextUnplayedEpisode.indexNumber ?: 1
+                playLabel = "Watch S$s:E$e"
+                isResumeMode = false
+                isRestartSeriesMode = false
+              }
+              isAllEpisodesPlayed || item.isPlayed -> {
+                targetItem = episodes.firstOrNull() ?: item
+                playLabel = "Restart Series"
+                isResumeMode = false
+                isRestartSeriesMode = true
+              }
+              else -> {
+                targetItem = episodes.firstOrNull() ?: item
+                val s = targetItem.parentIndexNumber ?: 1
+                val e = targetItem.indexNumber ?: 1
+                playLabel = "Watch S$s:E$e"
+                isResumeMode = false
+                isRestartSeriesMode = false
+              }
+            }
+          } else {
+            targetItem = item
+            isRestartSeriesMode = false
+            when {
+              item.progressPercent > 0.05f -> {
+                playLabel = "Resume"
+                isResumeMode = true
+              }
+              item.isPlayed -> {
+                playLabel = "Watch Again"
+                isResumeMode = false
+              }
+              item.type == "Episode" -> {
+                val s = item.parentIndexNumber ?: 1
+                val e = item.indexNumber ?: 1
+                playLabel = "Watch S$s:E$e"
+                isResumeMode = false
+              }
+              else -> {
+                playLabel = "Play Movie"
+                isResumeMode = false
+              }
+            }
           }
 
+          // Play / Resume Row
           Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
           ) {
-          // Trailer Button for Movies & Series
-          if (item.type == "Movie" || item.isSeries || item.type == "Series") {
-            FilledTonalIconButton(
-              onClick = {
-                val rawUrl = item.remoteTrailerUrl?.takeIf { it.isNotBlank() }
-                val trailerUrl = if (!rawUrl.isNullOrBlank()) {
-                  if (rawUrl.startsWith("http://") || rawUrl.startsWith("https://")) rawUrl
-                  else "https://www.youtube.com/watch?v=$rawUrl"
-                } else {
-                  "https://www.youtube.com/results?search_query=${java.net.URLEncoder.encode("${item.name} trailer", "UTF-8")}"
-                }
-                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(trailerUrl)).apply {
-                  addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                runCatching { context.startActivity(intent) }
-              },
-              shape = RoundedCornerShape(14.dp),
-              modifier = Modifier.size(48.dp),
+            Button(
+              onClick = { onPlay(targetItem, isRestartSeriesMode) },
+              shape = CircleShape,
+              colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+              modifier = Modifier.weight(1f).heightIn(min = 56.dp).tvFocusHighlight(CircleShape),
+              contentPadding = PaddingValues(vertical = 12.dp),
             ) {
               Icon(
-                imageVector = Icons.RoundedFilled.Movie,
-                contentDescription = "Trailer",
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(22.dp),
+                imageVector = if (isRestartSeriesMode) Icons.RoundedFilled.Refresh else Icons.RoundedFilled.PlayArrow,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
               )
+              Spacer(modifier = Modifier.width(8.dp))
+              Text(
+                text = playLabel,
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.labelLarge,
+              )
+            }
+
+            // Play from Beginning icon button if in progress
+            if (isResumeMode) {
+              FilledTonalIconButton(
+                onClick = { onPlay(targetItem, true) },
+                shape = CircleShape,
+                modifier = Modifier.size(52.dp).tvFocusHighlight(CircleShape),
+              ) {
+                Icon(
+                  imageVector = Icons.RoundedFilled.Refresh,
+                  contentDescription = "Play from Beginning",
+                  tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                  modifier = Modifier.size(22.dp),
+                )
+              }
             }
           }
 
-          // Download Button (movie: direct; series: season / all-seasons menu)
-          if (onDownload != null && (item.type == "Movie" || item.isSeries)) {
-            var isDownloadMenuOpen by remember { mutableStateOf(false) }
-            val isItemDownloaded = item.id in downloadedItemIds
-            val isItemDownloading = item.id in activeDownloadItemIds
-            Box {
+          FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            // Trailer Button for Movies & Series
+            if (item.type == "Movie" || item.isSeries || item.type == "Series") {
               FilledTonalIconButton(
                 onClick = {
-                  when {
-                    item.isSeries -> isDownloadMenuOpen = true
-                    isItemDownloaded || isItemDownloading -> {}
-                    else -> onDownload(item)
+                  val rawUrl = item.remoteTrailerUrl?.takeIf { it.isNotBlank() }
+                  val trailerUrl =
+                    if (!rawUrl.isNullOrBlank()) {
+                      if (rawUrl.startsWith("http://") || rawUrl.startsWith("https://")) {
+                        rawUrl
+                      } else {
+                        "https://www.youtube.com/watch?v=$rawUrl"
+                      }
+                    } else {
+                      "https://www.youtube.com/results?search_query=${java.net.URLEncoder.encode(
+                        "${item.name} trailer",
+                        "UTF-8",
+                      )}"
+                    }
+                  val intent =
+                    Intent(Intent.ACTION_VIEW, Uri.parse(trailerUrl)).apply {
+                      addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                  try {
+                    context.startActivity(intent)
+                  } catch (_: ActivityNotFoundException) {
+                    Toast.makeText(context, R.string.jellyfin_open_trailer_error, Toast.LENGTH_LONG).show()
                   }
                 },
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.size(48.dp),
+                shape = CircleShape,
+                modifier = Modifier.size(52.dp).tvFocusHighlight(CircleShape),
               ) {
-                when {
-                  isItemDownloading ->
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                  isItemDownloaded ->
-                    Icon(
-                      imageVector = Icons.RoundedFilled.CheckCircle,
-                      contentDescription = stringResource(R.string.downloads_downloaded),
-                      tint = MaterialTheme.colorScheme.primary,
-                      modifier = Modifier.size(22.dp),
-                    )
-                  else ->
-                    Icon(
-                      imageVector = Icons.RoundedFilled.Download,
-                      contentDescription = stringResource(R.string.downloads_download),
-                      tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                      modifier = Modifier.size(22.dp),
-                    )
-                }
-              }
-
-              DropdownMenu(
-                expanded = isDownloadMenuOpen,
-                onDismissRequest = { isDownloadMenuOpen = false },
-              ) {
-                DropdownMenuItem(index = 0, itemCount = 2,
-                  text = { Text(stringResource(R.string.downloads_download_season)) },
-                  onClick = {
-                    isDownloadMenuOpen = false
-                    onDownloadSeason?.invoke()
-                  },
-                )
-                DropdownMenuItem(index = 1, itemCount = 2,
-                  text = { Text(stringResource(R.string.downloads_download_series)) },
-                  onClick = {
-                    isDownloadMenuOpen = false
-                    onDownloadSeries?.invoke()
-                  },
+                Icon(
+                  imageVector = Icons.RoundedFilled.Movie,
+                  contentDescription = stringResource(R.string.jellyfin_trailer),
+                  tint = MaterialTheme.colorScheme.primary,
+                  modifier = Modifier.size(22.dp),
                 )
               }
             }
-          }
 
-          // Favorite Toggle Button
-          FilledTonalIconButton(
-            onClick = { onToggleFavorite(item) },
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.size(48.dp),
-          ) {
-            Icon(
-              imageVector = if (item.isFavorite) Icons.RoundedFilled.Favorite else Icons.RoundedFilled.FavoriteBorder,
-              contentDescription = "Favorite",
-              tint = MaterialTheme.colorScheme.onSecondaryContainer,
-              modifier = Modifier.size(22.dp),
-            )
-          }
+            // Download Button (movie: direct; series: season / all-seasons menu)
+            if (onDownload != null && (item.type == "Movie" || item.isSeries)) {
+              var isDownloadMenuOpen by remember { mutableStateOf(false) }
+              val isItemDownloaded = item.id in downloadedItemIds
+              val isItemDownloading = if (item.isSeries) isSeriesDownloading else item.id in activeDownloadItemIds
+              val currentProgress = if (item.isSeries) seriesProgress else (downloadProgressMap[item.id] ?: 0f)
+              Box {
+                FilledTonalIconButton(
+                  onClick = {
+                    when {
+                      item.isSeries -> isDownloadMenuOpen = true
+                      isItemDownloading -> onCancelDownload?.invoke(item)
+                      isItemDownloaded -> {}
+                      else -> onDownload(item)
+                    }
+                  },
+                  shape = CircleShape,
+                  modifier = Modifier.size(52.dp).tvFocusHighlight(CircleShape),
+                ) {
+                  when {
+                    isItemDownloading ->
+                      HotstarDownloadProgressCircle(
+                        progress = currentProgress,
+                        modifier = Modifier.size(24.dp),
+                        strokeWidth = 2.5.dp,
+                      )
+                    isItemDownloaded ->
+                      Icon(
+                        imageVector = Icons.RoundedFilled.CheckCircle,
+                        contentDescription = stringResource(R.string.downloads_downloaded),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp),
+                      )
+                    else ->
+                      Icon(
+                        imageVector = Icons.RoundedFilled.Download,
+                        contentDescription = stringResource(R.string.downloads_download),
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(22.dp),
+                      )
+                  }
+                }
 
-          // Mark Watched Toggle Button
-          FilledTonalIconButton(
-            onClick = { onTogglePlayed(item) },
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.size(48.dp),
-          ) {
-            Icon(
-              imageVector = if (item.isPlayed) Icons.RoundedFilled.Check else Icons.RoundedFilled.Visibility,
-              contentDescription = "Watched",
-              tint = MaterialTheme.colorScheme.onSecondaryContainer,
-              modifier = Modifier.size(22.dp),
-            )
-          }
+                DropdownMenu(
+                  expanded = isDownloadMenuOpen,
+                  onDismissRequest = { isDownloadMenuOpen = false },
+                ) {
+                  DropdownMenuItem(
+                    modifier = Modifier.tvFocusHighlight(MaterialTheme.shapes.medium, clipToShape = false),
+                    text = { Text(stringResource(R.string.downloads_download_season)) },
+                    index = 0,
+                    itemCount = 2,
+                    onClick = {
+                      isDownloadMenuOpen = false
+                      onDownloadSeason?.invoke()
+                    },
+                  )
+                  DropdownMenuItem(
+                    modifier = Modifier.tvFocusHighlight(MaterialTheme.shapes.medium, clipToShape = false),
+                    text = { Text(stringResource(R.string.downloads_download_series)) },
+                    index = 1,
+                    itemCount = 2,
+                    onClick = {
+                      isDownloadMenuOpen = false
+                      onDownloadSeries?.invoke()
+                    },
+                  )
+                }
+              }
+            }
 
-          // Delete Media Button (Allowed if user/item has deletion permissions)
-          if (onDeleteItem != null && item.canDelete) {
-            var showDeleteDialog by remember { mutableStateOf(false) }
+            // Favorite Toggle Button
             FilledTonalIconButton(
-              onClick = { showDeleteDialog = true },
-              shape = RoundedCornerShape(14.dp),
-              colors = IconButtonDefaults.filledTonalIconButtonColors(
-                containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f),
-                contentColor = MaterialTheme.colorScheme.error,
-              ),
-              modifier = Modifier.size(48.dp),
+              onClick = { onToggleFavorite(item) },
+              shape = CircleShape,
+              modifier = Modifier.size(52.dp).tvFocusHighlight(CircleShape),
             ) {
               Icon(
-                imageVector = Icons.RoundedFilled.Delete,
-                contentDescription = "Delete Item",
-                tint = MaterialTheme.colorScheme.error,
+                imageVector = if (item.isFavorite) Icons.RoundedFilled.Favorite else Icons.RoundedFilled.FavoriteBorder,
+                contentDescription = "Favorite",
+                tint = MaterialTheme.colorScheme.onSecondaryContainer,
                 modifier = Modifier.size(22.dp),
               )
             }
 
-            if (showDeleteDialog) {
-              AlertDialog(
-                onDismissRequest = { showDeleteDialog = false },
-                title = { Text("Delete ${if (item.isSeries) "Series" else "Item"}?") },
-                text = { Text("Are you sure you want to delete \"${item.name}\" from your Jellyfin server? This will permanently delete the media files.") },
-                confirmButton = {
-                  Button(
-                    onClick = {
-                      showDeleteDialog = false
-                      onDeleteItem(item)
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                      containerColor = MaterialTheme.colorScheme.error,
-                      contentColor = MaterialTheme.colorScheme.onError,
-                    ),
-                  ) {
-                    Text("Delete")
-                  }
-                },
-                dismissButton = {
-                  TextButton(onClick = { showDeleteDialog = false }) {
-                    Text("Cancel")
-                  }
-                },
+            // Mark Watched Toggle Button
+            FilledTonalIconButton(
+              onClick = { onTogglePlayed(item) },
+              shape = CircleShape,
+              modifier = Modifier.size(52.dp).tvFocusHighlight(CircleShape),
+            ) {
+              Icon(
+                imageVector = if (item.isPlayed) Icons.RoundedFilled.Check else Icons.RoundedFilled.Visibility,
+                contentDescription = "Watched",
+                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.size(22.dp),
               )
             }
-          }
-          }
-        }
 
-        // Restart from Beginning option if in progress
-        if (item.progressPercent > 0.05f) {
-          OutlinedButton(
-            onClick = { onPlay(item, true) },
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth(),
-          ) {
-            Icon(
-              imageVector = Icons.RoundedFilled.Refresh,
-              contentDescription = null,
-              modifier = Modifier.size(16.dp),
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text("Play from Beginning", style = MaterialTheme.typography.labelMedium)
+            // Delete Media Button (Allowed if user/item has deletion permissions)
+            if (onDeleteItem != null && item.canDelete) {
+              var showDeleteDialog by remember { mutableStateOf(false) }
+              FilledTonalIconButton(
+                onClick = { showDeleteDialog = true },
+                shape = CircleShape,
+                colors =
+                  IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f),
+                    contentColor = MaterialTheme.colorScheme.error,
+                  ),
+                modifier = Modifier.size(52.dp).tvFocusHighlight(CircleShape),
+              ) {
+                Icon(
+                  imageVector = Icons.RoundedFilled.Delete,
+                  contentDescription = "Delete Item",
+                  tint = MaterialTheme.colorScheme.error,
+                  modifier = Modifier.size(22.dp),
+                )
+              }
+
+              if (showDeleteDialog) {
+                AlertDialog(
+                  onDismissRequest = { showDeleteDialog = false },
+                  title = { Text("Delete ${if (item.isSeries) "Series" else "Item"}?") },
+                  text = {
+                    Text(
+                      "Are you sure you want to delete \"${item.name}\" from your Jellyfin server? This will permanently delete the media files.",
+                    )
+                  },
+                  confirmButton = {
+                    Button(
+                      modifier = Modifier.tvFocusHighlight(CircleShape, clipToShape = false),
+                      onClick = {
+                        showDeleteDialog = false
+                        onDeleteItem(item)
+                      },
+                      colors =
+                        ButtonDefaults.buttonColors(
+                          containerColor = MaterialTheme.colorScheme.error,
+                          contentColor = MaterialTheme.colorScheme.onError,
+                        ),
+                    ) {
+                      Text("Delete")
+                    }
+                  },
+                  dismissButton = {
+                    TextButton(modifier = Modifier.tvFocusHighlight(CircleShape, clipToShape = false), onClick = {
+                      showDeleteDialog =
+                        false
+                    }) {
+                      Text("Cancel")
+                    }
+                  },
+                )
+              }
+            }
           }
         }
 
@@ -783,7 +966,8 @@ fun JellyfinDetailSheet(
               Modifier
                 .fillMaxWidth()
                 .animateContentSize()
-                .clickable { isOverviewExpanded = !isOverviewExpanded },
+                .tvFocusHighlight(MaterialTheme.shapes.medium, clipToShape = false)
+                .clickable(enabled = canExpandOverview) { isOverviewExpanded = !isOverviewExpanded },
             verticalArrangement = Arrangement.spacedBy(4.dp),
           ) {
             Text(
@@ -798,132 +982,192 @@ fun JellyfinDetailSheet(
               color = MaterialTheme.colorScheme.onSurfaceVariant,
               maxLines = if (isOverviewExpanded) Int.MAX_VALUE else 3,
               overflow = TextOverflow.Ellipsis,
+              onTextLayout = { textLayoutResult ->
+                if (!isOverviewExpanded) {
+                  canExpandOverview = textLayoutResult.hasVisualOverflow
+                }
+              },
             )
-            Text(
-              text = if (isOverviewExpanded) "Show less" else "Read more",
-              style = MaterialTheme.typography.labelSmall,
-              color = MaterialTheme.colorScheme.primary,
-              fontWeight = FontWeight.SemiBold,
-            )
+            if (canExpandOverview) {
+              Text(
+                text = if (isOverviewExpanded) "Show less" else "Read more",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.SemiBold,
+              )
+            }
           }
         }
 
-        // TV Shows: Seasons and Episodes Browser
+        // TV Shows: Seasons and Episodes Browser (surfaced right below Storyline)
         if (item.isSeries && seasons.isNotEmpty()) {
-          Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-          ) {
-            Text(
-              text = "Episodes",
-              style = MaterialTheme.typography.titleMedium,
-              fontWeight = FontWeight.Bold,
-              color = MaterialTheme.colorScheme.onSurface,
-            )
-
-            // Seasons Dropdown Menu
-            val sortedSeasons = remember(seasons) {
+          val sortedSeasons =
+            remember(seasons) {
               seasons.sortedWith(
                 compareBy<JellyfinItem> { it.indexNumber ?: Int.MAX_VALUE }
-                  .thenBy { it.name }
+                  .thenBy { it.name },
               )
             }
-            val selectedSeason = remember(sortedSeasons, selectedSeasonId) {
+          val selectedSeason =
+            remember(sortedSeasons, selectedSeasonId) {
               sortedSeasons.find { it.id == selectedSeasonId } ?: sortedSeasons.firstOrNull()
             }
-            var isSeasonDropdownExpanded by remember { mutableStateOf(false) }
-            val arrowRotation by animateFloatAsState(
-              targetValue = if (isSeasonDropdownExpanded) 180f else 0f,
-              label = "season_arrow_rotation",
-            )
+          val watchedEpisodesCount = remember(episodes) { episodes.count { it.isPlayed } }
 
-            Box(modifier = Modifier.wrapContentSize()) {
-              Surface(
-                onClick = { isSeasonDropdownExpanded = !isSeasonDropdownExpanded },
-                shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                border = BorderStroke(
-                  width = 1.dp,
-                  color = if (isSeasonDropdownExpanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-                ),
+          Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f),
               ) {
-                Row(
-                  modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                  Text(
-                    text = selectedSeason?.name ?: "Select Season",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                  )
-                  Icon(
-                    imageVector = Icons.RoundedFilled.ArrowDropDown,
-                    contentDescription = "Select Season",
-                    tint = if (isSeasonDropdownExpanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp).rotate(arrowRotation),
-                  )
+                Text(
+                  text = "Episodes",
+                  style = MaterialTheme.typography.titleMedium,
+                  fontWeight = FontWeight.Bold,
+                  color = MaterialTheme.colorScheme.onSurface,
+                  modifier = Modifier.semantics { heading() },
+                )
+                if (!isEpisodesLoading && episodes.isNotEmpty()) {
+                  Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                  ) {
+                    Text(
+                      text =
+                        if (watchedEpisodesCount > 0) {
+                          "$watchedEpisodesCount/${episodes.size} watched"
+                        } else {
+                          "${episodes.size}"
+                        },
+                      style = MaterialTheme.typography.labelSmall,
+                      fontWeight = FontWeight.Bold,
+                      color = MaterialTheme.colorScheme.primary,
+                      modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                  }
                 }
               }
 
-              DropdownMenu(
-                expanded = isSeasonDropdownExpanded,
-                onDismissRequest = { isSeasonDropdownExpanded = false },
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-                modifier = Modifier.widthIn(min = 180.dp),
+              if (sortedSeasons.size == 1 && selectedSeason != null) {
+                Surface(
+                  shape = CircleShape,
+                  color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ) {
+                  Text(
+                    text = selectedSeason.name,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                  )
+                }
+              } else if (sortedSeasons.size > 4) {
+                AppComboBoxChip(
+                  options = sortedSeasons,
+                  selected = selectedSeason,
+                  onSelect = { season -> onSelectSeason(season.id) },
+                  optionLabel = { it.name },
+                  valueText = selectedSeason?.name ?: "Select Season",
+                  contentDescription = "Select Season",
+                  optionSupportingText = { season ->
+                    season.childCount?.takeIf { it > 0 }?.let { "$it ep" }
+                  },
+                )
+              }
+            }
+
+            if (sortedSeasons.size > 1) {
+              LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                modifier = Modifier.bleedHorizontally(16.dp).tvFocusGroup().fillMaxWidth(),
               ) {
-                sortedSeasons.forEach { season ->
-                  val isSelected = season.id == selectedSeasonId
+                items(sortedSeasons, key = { it.id }) { season ->
+                  val isSelectedSeason = season.id == selectedSeason?.id
+                  val epCountSuffix =
+                    season.childCount
+                      ?.takeIf { it > 0 }
+                      ?.let { " · $it" }
+                      .orEmpty()
                   Surface(
-                    onClick = {
-                      isSeasonDropdownExpanded = false
-                      onSelectSeason(season.id)
-                    },
-                    shape = RoundedCornerShape(8.dp),
-                    color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f) else Color.Transparent,
-                    modifier = Modifier
-                      .fillMaxWidth()
-                      .padding(horizontal = 6.dp, vertical = 2.dp),
+                    onClick = { onSelectSeason(season.id) },
+                    shape = CircleShape,
+                    color =
+                      if (isSelectedSeason) {
+                        MaterialTheme.colorScheme.primaryContainer
+                      } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                      },
+                    contentColor =
+                      if (isSelectedSeason) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                      } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                      },
+                    border =
+                      BorderStroke(
+                        width = 1.dp,
+                        color =
+                          if (isSelectedSeason) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
+                          } else {
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+                          },
+                      ),
+                    modifier = Modifier.height(34.dp).tvFocusHighlight(CircleShape),
                   ) {
                     Row(
-                      modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                      modifier = Modifier.padding(horizontal = 12.dp),
                       verticalAlignment = Alignment.CenterVertically,
-                      horizontalArrangement = Arrangement.SpaceBetween,
+                      horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                      Text(
-                        text = season.name,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                      )
-                      if (season.childCount != null && season.childCount > 0) {
-                        Text(
-                          text = "${season.childCount} ep",
-                          style = MaterialTheme.typography.labelSmall,
-                          color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                      if (season.isPlayed) {
+                        Icon(
+                          imageVector = Icons.RoundedFilled.Check,
+                          contentDescription = null,
+                          modifier = Modifier.size(14.dp),
+                          tint =
+                            if (isSelectedSeason) {
+                              MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                              MaterialTheme.colorScheme.primary
+                            },
                         )
                       }
+                      Text(
+                        text = "${season.name}$epCountSuffix",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (isSelectedSeason) FontWeight.Bold else FontWeight.SemiBold,
+                        maxLines = 1,
+                      )
                     }
                   }
                 }
               }
             }
 
-            // Episode List
+            // Connected Episode List
             if (isEpisodesLoading) {
               GhostEpisodeRows()
             } else {
               Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
               ) {
-                episodes.forEach { episode ->
+                episodes.forEachIndexed { index, episode ->
                   JellyfinEpisodeCard(
                     item = episode,
                     server = server,
+                    index = index,
+                    itemCount = episodes.size,
                     onPlay = { onPlay(episode, false) },
                     downloadState =
                       when {
@@ -932,7 +1176,10 @@ fun JellyfinDetailSheet(
                         episode.id in activeDownloadItemIds -> EpisodeDownloadState.ACTIVE
                         else -> EpisodeDownloadState.NOT_DOWNLOADED
                       },
+                    downloadProgress = downloadProgressMap[episode.id],
                     onDownload = { onDownload?.invoke(episode) },
+                    onCancelDownload = { onCancelDownload?.invoke(episode) },
+                    onTogglePlayed = { onTogglePlayed(episode) },
                   )
                 }
               }
@@ -940,70 +1187,206 @@ fun JellyfinDetailSheet(
           }
         }
 
-        // Media Stream Technical Specs Box
-        if (item.videoCodec != null || item.audioCodec != null) {
-          Card(
-            shape = RoundedCornerShape(14.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+        // Directors, Writers, Producers
+        val directors = remember(item.people) { item.directors }
+        val writers = remember(item.people) { item.writers }
+        val producers = remember(item.people) { item.producers }
+
+        if (directors.isNotEmpty() || writers.isNotEmpty() || producers.isNotEmpty()) {
+          Column(
             modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
           ) {
-            Column(
-              modifier = Modifier.padding(14.dp),
-              verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-              Text(
-                text = "Technical Details",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
+            if (directors.isNotEmpty()) {
+              JellyfinCreditsRow(
+                label = if (directors.size > 1) "Directors: " else "Director: ",
+                people = directors,
+                onPersonClick = onPersonClick,
               )
+            }
 
+            if (writers.isNotEmpty()) {
+              JellyfinCreditsRow(
+                label = if (writers.size > 1) "Writers: " else "Writer: ",
+                people = writers,
+                onPersonClick = onPersonClick,
+              )
+            }
+
+            if (producers.isNotEmpty()) {
+              JellyfinCreditsRow(
+                label = if (producers.size > 1) "Producers: " else "Producer: ",
+                people = producers,
+                onPersonClick = onPersonClick,
+              )
+            }
+          }
+        }
+
+        // Cast Section
+        val cast = remember(item.people) { item.actors }
+        if (cast.isNotEmpty()) {
+          Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Text(
+              text = stringResource(R.string.jellyfin_cast),
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.colorScheme.onSurface,
+            )
+
+            LazyRow(
+              horizontalArrangement = Arrangement.spacedBy(14.dp),
+              contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+              modifier = Modifier.bleedHorizontally(16.dp).tvFocusGroup().fillMaxWidth(),
+            ) {
+              items(cast, key = { "${it.id}|${it.role ?: ""}" }) { person ->
+                Column(
+                  horizontalAlignment = Alignment.CenterHorizontally,
+                  modifier =
+                    Modifier
+                      .width(72.dp)
+                      .clip(RoundedCornerShape(12.dp))
+                      .tvFocusHighlight(RoundedCornerShape(12.dp), clipToShape = false)
+                      .clickable(enabled = onPersonClick != null) { onPersonClick?.invoke(person) }
+                      .padding(vertical = 4.dp),
+                  verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                  val personImageUrl =
+                    remember(person.id, person.primaryImageTag, server.serverUrl, server.accessToken) {
+                      JellyfinClient.getImageUrl(
+                        serverUrl = server.serverUrl,
+                        itemId = person.id,
+                        imageTag = person.primaryImageTag,
+                        maxWidth = 200,
+                        token = server.accessToken,
+                      )
+                    }
+
+                  if (!person.primaryImageTag.isNullOrBlank()) {
+                    RemoteImage(
+                      maxDimensionPx = 512,
+                      url = personImageUrl,
+                      contentDescription = person.name,
+                      contentScale = ContentScale.Crop,
+                      modifier =
+                        Modifier
+                          .size(56.dp)
+                          .clip(CircleShape),
+                    )
+                  } else {
+                    Box(
+                      modifier =
+                        Modifier
+                          .size(56.dp)
+                          .clip(CircleShape)
+                          .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                      contentAlignment = Alignment.Center,
+                    ) {
+                      Text(
+                        text = person.name.take(1).uppercase(),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      )
+                    }
+                  }
+
+                  Text(
+                    text = person.name,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                  )
+
+                  person.role?.takeIf { it.isNotBlank() }?.let { role ->
+                    Text(
+                      text = role,
+                      style = MaterialTheme.typography.labelSmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                      textAlign = TextAlign.Center,
+                    )
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        val technicalDetails =
+          listOf(
+            R.string.media_info_tab_video to item.videoCodec,
+            R.string.ui_resolution to item.videoResolution,
+            R.string.media_info_tab_audio to item.audioCodec,
+            R.string.media_info_stat_channels to item.audioChannels,
+            R.string.ytdlp_container to item.container?.uppercase(Locale.ROOT),
+          ).mapNotNull { (label, value) ->
+            value?.trim()?.takeIf(String::isNotEmpty)?.let { label to it }
+          }
+        if (technicalDetails.isNotEmpty()) {
+          val technicalBadges =
+            remember(
+              item.container,
+              item.videoResolution,
+              item.videoCodec,
+              item.videoHdrType,
+              item.audioCodec,
+              item.audioCodecProfile,
+              item.audioChannels,
+            ) {
+              item.technicalFormatBadges()
+            }
+          Column(modifier = Modifier.fillMaxWidth()) {
+            Text(
+              text = stringResource(R.string.jellyfin_technical_details),
+              modifier = Modifier.padding(bottom = 8.dp).semantics { heading() },
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.SemiBold,
+              color = MaterialTheme.colorScheme.onSurface,
+            )
+            if (technicalBadges.isNotEmpty()) {
+              MediaFormatBadges(
+                badges = technicalBadges,
+                modifier = Modifier.padding(bottom = 8.dp),
+                foreground = MaterialTheme.colorScheme.onSurface,
+                background = MaterialTheme.colorScheme.surfaceContainerLow,
+                logoHeight = 18.dp,
+                rowSpacing = 6.dp,
+              )
+            }
+            technicalDetails.forEachIndexed { index, (label, value) ->
+              if (index > 0) {
+                HorizontalDivider(
+                  color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                )
+              }
               Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.Top,
               ) {
-                item.videoCodec?.let {
-                  Column {
-                    Text(
-                      text = "Video",
-                      style = MaterialTheme.typography.labelSmall,
-                      color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                      text = "$it ${item.videoResolution ?: ""}",
-                      style = MaterialTheme.typography.bodySmall,
-                      fontWeight = FontWeight.SemiBold,
-                    )
-                  }
-                }
-
-                item.audioCodec?.let {
-                  Column {
-                    Text(
-                      text = "Audio",
-                      style = MaterialTheme.typography.labelSmall,
-                      color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                      text = "$it ${item.audioChannels ?: ""}",
-                      style = MaterialTheme.typography.bodySmall,
-                      fontWeight = FontWeight.SemiBold,
-                    )
-                  }
-                }
-
-                item.container?.let {
-                  Column {
-                    Text(
-                      text = "Container",
-                      style = MaterialTheme.typography.labelSmall,
-                      color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                      text = it.uppercase(),
-                      style = MaterialTheme.typography.bodySmall,
-                      fontWeight = FontWeight.SemiBold,
-                    )
-                  }
+                Text(
+                  text = stringResource(label),
+                  modifier = Modifier.weight(1f),
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                SelectionContainer(modifier = Modifier.weight(1.5f)) {
+                  Text(
+                    text = value,
+                    modifier = Modifier.fillMaxWidth(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.End,
+                  )
                 }
               }
             }
@@ -1011,41 +1394,22 @@ fun JellyfinDetailSheet(
         }
 
         // More Like This / Similar Titles
-        val credits = remember(item.people) { item.people.distinctBy { it.id } }
-        if (credits.isNotEmpty() && onPersonClick != null) {
-          Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-              text = stringResource(R.string.jellyfin_cast_and_crew),
-              style = MaterialTheme.typography.titleMedium,
-              fontWeight = FontWeight.Bold,
-              color = MaterialTheme.colorScheme.onSurface,
-            )
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              items(credits, key = { it.id }) { person ->
-                androidx.compose.material3.AssistChip(
-                  onClick = { onPersonClick(person) },
-                  label = { Text(listOfNotNull(person.name, person.role?.takeIf { it.isNotBlank() } ?: person.type).joinToString(" · "), maxLines = 1) },
-                )
-              }
-            }
-          }
-        }
-
         if (similarItems.isNotEmpty()) {
           Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp),
           ) {
             Text(
-              text = "More Like This",
+              text = stringResource(R.string.jellyfin_more_like_this),
               style = MaterialTheme.typography.titleMedium,
               fontWeight = FontWeight.Bold,
               color = MaterialTheme.colorScheme.onSurface,
             )
 
             LazyRow(
-              horizontalArrangement = Arrangement.spacedBy(12.dp),
-              contentPadding = PaddingValues(bottom = 8.dp),
+              modifier = Modifier.bleedHorizontally(16.dp).tvFocusGroup(),
+              horizontalArrangement = Arrangement.spacedBy(JellyfinSpacing.RowItemGap),
+              contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 8.dp),
             ) {
               items(similarItems, key = { it.id }) { similarItem ->
                 JellyfinPosterCard(
@@ -1066,15 +1430,69 @@ fun JellyfinDetailSheet(
 }
 
 /** Pulsing placeholder block used while sheet sections stream in. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun JellyfinCreditsRow(
+  label: String,
+  people: List<JellyfinPerson>,
+  onPersonClick: ((JellyfinPerson) -> Unit)?,
+) {
+  // Wrap long credit lists onto new lines instead of squeezing the last names into a vertical column.
+  FlowRow(
+    modifier = Modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.spacedBy(4.dp),
+    verticalArrangement = Arrangement.spacedBy(2.dp),
+    itemVerticalAlignment = Alignment.CenterVertically,
+  ) {
+    Text(
+      text = label,
+      style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+      color = MaterialTheme.colorScheme.onSurface,
+    )
+    people.forEachIndexed { index, person ->
+      Text(
+        text = person.name + if (index < people.lastIndex) "," else "",
+        style = MaterialTheme.typography.bodyMedium,
+        color =
+          if (onPersonClick != null) {
+            MaterialTheme.colorScheme.primary
+          } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+          },
+        maxLines = 1,
+        softWrap = false,
+        modifier =
+          Modifier.tvFocusHighlight(MaterialTheme.shapes.small, clipToShape = false).clickable(
+            enabled = onPersonClick != null,
+          ) {
+            onPersonClick?.invoke(person)
+          },
+      )
+    }
+  }
+}
+
 @Composable
 private fun GhostBlock(modifier: Modifier = Modifier) {
-  val alpha = com.quantummpv.app.ui.theme.AppMotion.pulseAlpha(label = "ghost_pulse", minAlpha = 0.35f, maxAlpha = 0.8f, durationMillis = 650)
+  val transition = rememberInfiniteTransition(label = "ghost_pulse")
+  val pulseAlpha by transition.animateFloat(
+    initialValue = 0.35f,
+    targetValue = 0.8f,
+    animationSpec =
+      infiniteRepeatable(
+        animation = tween(durationMillis = 650),
+        repeatMode = RepeatMode.Reverse,
+      ),
+    label = "ghost_alpha",
+  )
+  val color = MaterialTheme.colorScheme.surfaceContainerHigh
+  // Read the pulse while drawing so each block redraws without recomposing.
   Box(
     modifier =
-      modifier.background(
-        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = alpha),
-        RoundedCornerShape(10.dp),
-      ),
+      modifier.drawWithCache {
+        val outline = RoundedCornerShape(10.dp).createOutline(size, layoutDirection, this)
+        onDrawBehind { drawOutline(outline, color.copy(alpha = pulseAlpha)) }
+      },
   )
 }
 
@@ -1083,21 +1501,27 @@ private fun GhostBlock(modifier: Modifier = Modifier) {
 private fun GhostEpisodeRows(count: Int = 4) {
   Column(
     modifier = Modifier.fillMaxWidth(),
-    verticalArrangement = Arrangement.spacedBy(10.dp),
+    verticalArrangement = Arrangement.spacedBy(4.dp),
   ) {
     repeat(count) {
-      Row(
+      Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
       ) {
-        GhostBlock(Modifier.width(128.dp).height(72.dp))
-        Column(
-          modifier = Modifier.weight(1f),
-          verticalArrangement = Arrangement.spacedBy(8.dp),
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 9.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-          GhostBlock(Modifier.fillMaxWidth(0.72f).height(14.dp))
-          GhostBlock(Modifier.fillMaxWidth(0.45f).height(12.dp))
+          GhostBlock(Modifier.width(112.dp).height(63.dp))
+          Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            GhostBlock(Modifier.fillMaxWidth(0.68f).height(14.dp))
+            GhostBlock(Modifier.fillMaxWidth(0.42f).height(11.dp))
+          }
         }
       }
     }

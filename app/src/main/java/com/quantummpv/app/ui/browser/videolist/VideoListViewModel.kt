@@ -10,37 +10,48 @@
 package com.quantummpv.app.ui.browser.videolist
 
 import android.app.Application
-import android.util.Log
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.quantummpv.app.database.entities.PlaybackStateEntity
+import com.quantummpv.app.domain.archive.ZipArchiveMedia
 import com.quantummpv.app.domain.media.model.Video
 import com.quantummpv.app.domain.playbackstate.repository.PlaybackStateRepository
+import com.quantummpv.app.preferences.VideoSortType
 import com.quantummpv.app.repository.MediaFileRepository
 import com.quantummpv.app.ui.browser.base.BaseBrowserViewModel
 import com.quantummpv.app.ui.player.PlaybackIdentity
+import com.quantummpv.app.utils.history.RecentlyPlayedOps
+import com.quantummpv.app.utils.logging.Log
 import com.quantummpv.app.utils.media.MediaLibraryEvents
 import com.quantummpv.app.utils.media.MetadataRetrieval
 import com.quantummpv.app.utils.media.PlaybackStateEvents
+import com.quantummpv.app.utils.media.PlaybackStateOps
+import com.quantummpv.app.utils.media.ScopedHiddenFolderScanner
+import com.quantummpv.app.utils.media.VisibleDirectoryWatcher
 import com.quantummpv.app.utils.storage.FolderViewScanner
+import com.quantummpv.app.utils.storage.MediaIndexing
+import com.quantummpv.app.utils.storage.VideoScanUtils
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import java.io.File
+
+private const val SCOPED_PROBE_BATCH = 6
 
 @Immutable
 data class VideoWithPlaybackInfo(
@@ -49,38 +60,28 @@ data class VideoWithPlaybackInfo(
   val progressPercentage: Float? = null, // 0.0 to 1.0
   val isOldAndUnplayed: Boolean = false, // true while the NEW badge is eligible
   val isWatched: Boolean = false, // true once the configured watched threshold is reached
-  // Display title with the downloader id split off; null until built off the main thread.
-  val cleanTitle: com.quantummpv.app.utils.media.CleanTitle? = null,
-  // Remaining time ("3:20") for an in-progress video, preformatted for the Resume label.
-  val remainingFormatted: String? = null,
 )
 
+// Match PlayerActivity: MediaStore items with a real path use local identity; SAF documents
+// retain their URI identity. Legacy alternatives remain readable after earlier queue launches.
 internal fun videoPlaybackIdentifiers(video: Video): Set<String> =
-  linkedSetOf(
-    PlaybackIdentity.forLocalPath(video.path),
-    PlaybackIdentity.forUri(video.uri.toString()),
-    PlaybackIdentity.forUri(video.path),
-    PlaybackIdentity.forUri("file://${video.path}"),
-  )
-
-/**
- * How much of the video was played, or null without a known length. A ZIP entry is never probed, so its length comes
- * from the saved position plus the time left (mpvRx 3912b3a5).
- */
-internal fun playedFraction(
-  durationMs: Long,
-  state: PlaybackStateEntity,
-): Float? {
-  // A state saved without a known length records no time left; it says nothing about how much was played.
-  val totalSeconds =
-    when {
-      durationMs > 0 -> durationMs / 1000L
-      state.timeRemaining > 0 -> state.lastPosition.toLong() + state.timeRemaining.toLong()
-      else -> 0L
-    }
-  if (totalSeconds <= 0L) return null
-  return ((totalSeconds - state.timeRemaining.toLong()).toFloat() / totalSeconds.toFloat()).coerceIn(0f, 1f)
-}
+  if (com.quantummpv.app.BuildConfig.SCOPED_STORAGE_ONLY &&
+    video.uri.scheme == "content" &&
+    (video.uri.authority != android.provider.MediaStore.AUTHORITY || !video.path.startsWith('/'))
+  ) {
+    linkedSetOf(
+      PlaybackIdentity.forUri(video.uri.toString()),
+      PlaybackIdentity.forUri(video.path),
+      PlaybackIdentity.forLocalPath(video.path),
+    )
+  } else {
+    linkedSetOf(
+      PlaybackIdentity.forLocalPath(video.path),
+      PlaybackIdentity.forUri(video.uri.toString()),
+      PlaybackIdentity.forUri(video.path),
+      PlaybackIdentity.forUri("file://${video.path}"),
+    )
+  }
 
 internal fun buildVideoWithPlaybackInfo(
   video: Video,
@@ -89,35 +90,49 @@ internal fun buildVideoWithPlaybackInfo(
   newLabelDays: Int,
   watchedThreshold: Int,
 ): VideoWithPlaybackInfo {
-  val progressValue = playbackState?.let { playedFraction(video.duration, it) }
+  // ZIP entries have no scanned duration; scoped providers can also omit it. Reuse the player's
+  // saved position + remaining seconds without opening or probing any media in the list.
+  val recordedDuration =
+    if (ZipArchiveMedia.isPlaybackUri(video.path) ||
+      (com.quantummpv.app.BuildConfig.SCOPED_STORAGE_ONLY && video.uri.scheme == "content")
+    ) {
+      playbackState?.let { (it.lastPosition.toLong() + it.timeRemaining.toLong()).takeIf { total -> total > 0L } }
+    } else {
+      null
+    }
+  val durationSeconds = (video.duration / 1000L).takeIf { it > 0L } ?: recordedDuration ?: 0L
+  // Until the background probe finishes, the duration the player recorded is the best label.
+  val displayVideo =
+    if (video.duration <= 0L && durationSeconds > 0L) {
+      video.copy(
+        duration = durationSeconds * 1000L,
+        durationFormatted = VideoScanUtils.formatDuration(durationSeconds * 1000L),
+      )
+    } else {
+      video
+    }
+  val progressValue =
+    if (playbackState != null && durationSeconds > 0L) {
+      val watchedSeconds = durationSeconds - playbackState.timeRemaining.toLong()
+      (watchedSeconds.toFloat() / durationSeconds.toFloat()).coerceIn(0f, 1f)
+    } else {
+      null
+    }
   val isWatched =
-    playbackState?.hasBeenWatched == true ||
-      (watchedThreshold > 0 && progressValue != null && progressValue >= watchedThreshold / 100f)
+    !video.isAudio &&
+      (
+        playbackState?.hasBeenWatched == true ||
+          (watchedThreshold > 0 && progressValue != null && progressValue >= watchedThreshold / 100f)
+      )
   val newLabelWindowMillis = newLabelDays.toLong() * 24L * 60L * 60L * 1000L
   val videoAgeMillis = currentTimeMillis - video.dateModified * 1000L
   val isWithinNewLabelWindow = newLabelDays == 0 || videoAgeMillis <= newLabelWindowMillis
 
-  val visibleProgress = progressValue?.takeIf { it in 0.01f..0.99f }
-  val remainingSeconds = playbackState?.timeRemaining?.toLong()
   return VideoWithPlaybackInfo(
-    video = video,
-    timeRemaining = remainingSeconds,
-    progressPercentage = visibleProgress,
-    cleanTitle =
-      com.quantummpv.app.utils.media.cleanTitle(
-        if (video.isAudio && video.title.isNotBlank()) {
-          video.title
-        } else {
-          com.quantummpv.app.utils.storage.FileTypeUtils.stripExtension(video.displayName)
-        },
-      ),
-    remainingFormatted =
-      if (visibleProgress != null && remainingSeconds != null && remainingSeconds > 0) {
-        android.text.format.DateUtils.formatElapsedTime(remainingSeconds)
-      } else {
-        null
-      },
-    isOldAndUnplayed = !isWatched && isWithinNewLabelWindow,
+    video = displayVideo,
+    timeRemaining = playbackState?.timeRemaining?.toLong(),
+    progressPercentage = progressValue?.takeIf { !video.isAudio && it in 0.01f..0.99f },
+    isOldAndUnplayed = !video.isAudio && !isWatched && (playbackState?.newLabelOverride ?: isWithinNewLabelWindow),
     isWatched = isWatched,
   )
 }
@@ -131,7 +146,6 @@ class VideoListViewModel(
   private val playbackStateRepository: PlaybackStateRepository by inject()
   private val appearancePreferences: com.quantummpv.app.preferences.AppearancePreferences by inject()
   private val browserPreferences: com.quantummpv.app.preferences.BrowserPreferences by inject()
-  private val recentlyPlayedRepository: com.quantummpv.app.domain.recentlyplayed.repository.RecentlyPlayedRepository by inject()
   // Using MediaFileRepository singleton directly
 
   private val _videos = MutableStateFlow<List<Video>>(emptyList())
@@ -147,10 +161,9 @@ class VideoListViewModel(
   private val _videosWereDeletedOrMoved = MutableStateFlow(false)
   val videosWereDeletedOrMoved: StateFlow<Boolean> = _videosWereDeletedOrMoved.asStateFlow()
 
-  // Follows both the listing and history, so the marker appears once the folder has loaded (mpvRx 49b7cb50).
   val lastPlayedInFolderPath: StateFlow<String?> =
-    combine(_videos, recentlyPlayedRepository.observeRecentlyPlayed(limit = 100), ::lastPlayedInFolder)
-      .distinctUntilChanged()
+    RecentlyPlayedOps
+      .observeLastPlayedVideoPath(videos)
       .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
   // Track previous video count to detect if folder became empty
@@ -158,14 +171,45 @@ class VideoListViewModel(
   private var playbackIndexByIdentifier: Map<String, Int> = emptyMap()
 
   private val tag = "VideoListViewModel"
+  private var scopedMetadataJob: Job? = null
+
+  @Volatile private var loadVideosJob: Job? = null
+  private var folderIndexingJob: Job? = null
+  private val liveFolderWatcher = VisibleDirectoryWatcher { MediaLibraryEvents.notifyChanged() }
+
+  fun startWatching() {
+    if (!ZipArchiveMedia.isBrowserPath(bucketId) && !ScopedHiddenFolderScanner.isScopedFolder(bucketId)) {
+      liveFolderWatcher.watch(bucketId)
+    }
+  }
+
+  fun stopWatching() = liveFolderWatcher.stop()
+
+  override fun onCleared() {
+    liveFolderWatcher.stop()
+    super.onCleared()
+  }
+
+  private val cacheKey = "$bucketId|audio=$includeAudio"
 
   init {
-    loadVideos()
+    // Show the last known contents instantly; loadVideos() revalidates in the background.
+    viewModelScope.launch(Dispatchers.IO) {
+      val cached = VideoListCache.load(getApplication(), cacheKey)
+      if (!cached.isNullOrEmpty() && _videos.value.isEmpty()) {
+        previousVideoCount = cached.size
+        _videos.value = cached
+        loadPlaybackInfo(cached)
+        _isLoading.value = false
+      }
+      loadVideos()
+    }
 
     // Listen for global media library changes and refresh this list when they occur
     viewModelScope.launch(Dispatchers.IO) {
       MediaLibraryEvents.changes.collectLatest {
-        loadVideos()
+        // A newly copied file may not be indexed in MediaStore yet.
+        loadVideos(forceFileSystemCheck = true)
       }
     }
 
@@ -178,115 +222,150 @@ class VideoListViewModel(
         }
       }
     }
+    viewModelScope.launch {
+      browserPreferences.videoSortType.changes().drop(1).collectLatest { sortType ->
+        if (sortType == VideoSortType.Duration) probeDeferredMetadataInBackground(_videos.value)
+      }
+    }
   }
 
   override fun refresh() {
     Log.d(tag, "Hard refreshing video list for bucket: $bucketId")
 
+    // Set loading state
     _isLoading.value = true
 
-    viewModelScope.launch(Dispatchers.IO) {
-      MediaFileRepository.clearCache()
-      FolderViewScanner.clearCache()
-      triggerMediaScan()
-      loadVideosInternal(forceFileSystemCheck = true)
+    // Clear cache to force fresh data from filesystem
+    MediaFileRepository.clearCache()
+    FolderViewScanner.clearCache()
+
+    // Lists from MediaStore now, then again once the scanner has caught up with this folder: a
+    // just-finished download used to need several refreshes to show up (#1032).
+    loadVideos(forceFileSystemCheck = true)
+    if (!ZipArchiveMedia.isBrowserPath(bucketId) && !ScopedHiddenFolderScanner.isScopedFolder(bucketId)) {
+      folderIndexingJob?.cancel()
+      folderIndexingJob =
+        viewModelScope.launch(Dispatchers.IO) {
+          val paths = MediaIndexing.playableFilesIn(bucketId)
+          if (paths.isEmpty()) return@launch
+          MediaIndexing.scan(getApplication(), paths)
+          loadVideos(forceFileSystemCheck = true)
+        }
     }
   }
 
   private fun loadVideos(forceFileSystemCheck: Boolean = false) {
-    viewModelScope.launch(Dispatchers.IO) {
-      loadVideosInternal(forceFileSystemCheck)
-    }
-  }
-
-  private suspend fun loadVideosInternal(forceFileSystemCheck: Boolean = false) {
-    try {
-      // First attempt to load videos (basic info from MediaStore)
-      var videoList =
-        MediaFileRepository.getVideosInFolder(
-          getApplication(),
-          bucketId,
-          forceFileSystemCheck = forceFileSystemCheck,
-          includeAudioOverride = if (includeAudio) true else null,
-        )
-      if (includeAudio) {
-        videoList = videoList.filter { it.isAudio }
-      }
-
-      // Enrich with metadata only if chips are enabled
-      if (MetadataRetrieval.isVideoMetadataNeeded(browserPreferences)) {
-        Log.d(tag, "Metadata chips enabled, enriching ${videoList.size} videos")
-        videoList =
-          MetadataRetrieval.enrichVideosIfNeeded(
-            context = getApplication(),
-            videos = videoList,
-            browserPreferences = browserPreferences,
-            metadataCache = metadataCache,
-          )
-      } else {
-        Log.d(tag, "Metadata chips disabled, skipping metadata extraction")
-      }
-
-      // Check if folder became empty after having videos
-      if (previousVideoCount > 0 && videoList.isEmpty()) {
-        _videosWereDeletedOrMoved.value = true
-        Log.d(tag, "Folder became empty (had $previousVideoCount videos before)")
-      } else if (videoList.isNotEmpty()) {
-        // Reset flag if folder now has videos
-        _videosWereDeletedOrMoved.value = false
-      }
-
-      // Update previous count
-      previousVideoCount = videoList.size
-
-      if (videoList.isEmpty()) {
-        Log.d(tag, "No videos found for bucket $bucketId - attempting media rescan")
-        triggerMediaScan()
-        delay(1000)
-        var retryVideoList =
-          MediaFileRepository.getVideosInFolder(
-            getApplication(),
-            bucketId,
-            forceFileSystemCheck = true,
-            includeAudioOverride = if (includeAudio) true else null,
-          )
-        if (includeAudio) {
-          retryVideoList = retryVideoList.filter { it.isAudio }
-        }
-
-        // Enrich retry list if needed
-        if (MetadataRetrieval.isVideoMetadataNeeded(browserPreferences)) {
-          retryVideoList =
-            MetadataRetrieval.enrichVideosIfNeeded(
-              context = getApplication(),
-              videos = retryVideoList,
-              browserPreferences = browserPreferences,
-              metadataCache = metadataCache,
+    // Provider probing must never compete with listing; it restarts once the new list is shown.
+    scopedMetadataJob?.cancel()
+    // A newer request supersedes an unfinished one: bursts of media events used to stack full
+    // MediaStore and filesystem passes for the same folder.
+    loadVideosJob?.cancel()
+    loadVideosJob =
+      viewModelScope.launch(Dispatchers.IO) {
+        try {
+          val scopedFolder = ScopedHiddenFolderScanner.isScopedFolder(bucketId)
+          val archiveFolder = ZipArchiveMedia.isBrowserPath(bucketId)
+          val knownHiddenFolder = !scopedFolder && MediaFileRepository.isIndexedHiddenFolder(bucketId)
+          val deferMetadata = !archiveFolder
+          // First attempt to load videos (basic info from MediaStore)
+          var videoList =
+            MediaFileRepository.getVideosInFolder(
+              getApplication(),
+              bucketId,
+              forceFileSystemCheck = forceFileSystemCheck,
+              includeAudioOverride = if (includeAudio) true else null,
+              deferFileMetadata = deferMetadata,
             )
-        }
+          if (includeAudio) {
+            videoList = videoList.filter { it.isAudio }
+          }
+          var probedPaths = emptySet<String>()
+          if (deferMetadata) {
+            val known = MetadataRetrieval.restoreKnownMetadata(videoList, metadataCache, shown = _videos.value)
+            videoList = withinDurationThresholds(known.videos)
+            probedPaths = known.probedPaths
+          }
 
-        // Update count after retry
-        if (previousVideoCount > 0 && retryVideoList.isEmpty()) {
-          _videosWereDeletedOrMoved.value = true
-        } else if (retryVideoList.isNotEmpty()) {
-          _videosWereDeletedOrMoved.value = false
-        }
-        previousVideoCount = retryVideoList.size
+          // ZIP entries need basic metadata even when optional metadata chips are disabled.
+          if (archiveFolder) {
+            Log.d(tag, "Enriching ${videoList.size} videos with metadata")
+            videoList =
+              MetadataRetrieval.enrichVideosIfNeeded(
+                context = getApplication(),
+                videos = videoList,
+                browserPreferences = browserPreferences,
+                metadataCache = metadataCache,
+              )
+          } else {
+            Log.d(tag, "Metadata extraction not required")
+          }
 
-        _videos.value = retryVideoList
-        loadPlaybackInfo(retryVideoList)
-      } else {
-        _videos.value = videoList
-        loadPlaybackInfo(videoList)
+          // Check if folder became empty after having videos
+          if (previousVideoCount > 0 && videoList.isEmpty()) {
+            _videosWereDeletedOrMoved.value = true
+            Log.d(tag, "Folder became empty (had $previousVideoCount videos before)")
+          } else if (videoList.isNotEmpty()) {
+            // Reset flag if folder now has videos
+            _videosWereDeletedOrMoved.value = false
+          }
+
+          // Update previous count
+          previousVideoCount = videoList.size
+
+          if (videoList.isEmpty() && !archiveFolder && !scopedFolder && !knownHiddenFolder) {
+            Log.d(tag, "No videos found for bucket $bucketId - attempting media rescan")
+            MediaIndexing.scan(getApplication(), MediaIndexing.playableFilesIn(bucketId), timeoutMs = 3_000L)
+            var retryVideoList =
+              MediaFileRepository.getVideosInFolder(
+                getApplication(),
+                bucketId,
+                forceFileSystemCheck = true,
+                includeAudioOverride = if (includeAudio) true else null,
+                deferFileMetadata = true,
+              )
+            if (includeAudio) {
+              retryVideoList = retryVideoList.filter { it.isAudio }
+            }
+
+            val retryKnown =
+              MetadataRetrieval.restoreKnownMetadata(retryVideoList, metadataCache, shown = _videos.value)
+            retryVideoList = withinDurationThresholds(retryKnown.videos)
+
+            // Update count after retry
+            if (previousVideoCount > 0 && retryVideoList.isEmpty()) {
+              _videosWereDeletedOrMoved.value = true
+            } else if (retryVideoList.isNotEmpty()) {
+              _videosWereDeletedOrMoved.value = false
+            }
+            previousVideoCount = retryVideoList.size
+
+            _videos.value = retryVideoList
+            _isLoading.value = false
+            loadPlaybackInfo(retryVideoList)
+            VideoListCache.save(getApplication(), cacheKey, retryVideoList)
+            probeDeferredMetadataInBackground(retryVideoList, retryKnown.probedPaths)
+          } else {
+            if (_videos.value != videoList) {
+              _videos.value = videoList
+              _isLoading.value = false
+              loadPlaybackInfo(videoList)
+            }
+            VideoListCache.save(getApplication(), cacheKey, videoList)
+            if (deferMetadata) probeDeferredMetadataInBackground(videoList, probedPaths)
+          }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+          // Superseded by a newer load (or the screen closed): keep the visible list.
+          throw e
+        } catch (e: Exception) {
+          Log.e(tag, "Error loading videos for bucket $bucketId", e)
+          _videos.value = emptyList()
+          _videosWithPlaybackInfo.value = emptyList()
+        } finally {
+          // A superseded load leaves the flag to the load that replaced it.
+          if (isActive) _isLoading.value = false
+        }
       }
-    } catch (e: Exception) {
-      Log.e(tag, "Error loading videos for bucket $bucketId", e)
-      _videos.value = emptyList()
-      _videosWithPlaybackInfo.value = emptyList()
-    } finally {
-      _isLoading.value = false
   }
-}
 
   /**
    * Set flag indicating videos were deleted or moved
@@ -295,19 +374,70 @@ class VideoListViewModel(
     _videosWereDeletedOrMoved.value = true
   }
 
+  private fun isSameDocumentVersion(
+    first: Video,
+    second: Video,
+  ): Boolean = first.size == second.size && first.dateModified == second.dateModified
+
   /**
-   * PlayerActivity persists new playback rows with PlaybackIdentity.forUri(...). Older app
-   * versions used the display filename. Read the v2 key first and retain legacy fallbacks so
-   * existing histories continue to work without a destructive database migration.
+   * Files listed without a duration (filesystem, hidden and granted ones) pass the minimum-duration
+   * filter until a duration is known. Applies it again once cached or probed metadata supplies one.
    */
-  private suspend fun findPlaybackState(video: Video): PlaybackStateEntity? {
-    for (identifier in videoPlaybackIdentifiers(video)) {
-      playbackStateRepository.getVideoDataByTitle(identifier)?.let { return it }
-    }
-    return null
+  private fun withinDurationThresholds(videos: List<Video>): List<Video> {
+    if (ZipArchiveMedia.isBrowserPath(bucketId)) return videos
+    val options = MediaFileRepository.currentScanOptions(includeAudioOverride = if (includeAudio) true else null)
+    if (!options.filtersDuration(isAudio = false) && !options.filtersDuration(isAudio = true)) return videos
+    return videos.filter { options.includesMedia(it.size, it.duration, it.isAudio) }
   }
 
-  private fun canonicalPlaybackIdentifier(video: Video): String = PlaybackIdentity.forLocalPath(video.path)
+  /**
+   * Play Store documents and standard hidden files carry no metadata in the listing, so each file is
+   * probed here. This runs only after the list is already visible, one file at a time, publishing in
+   * small batches. [probedPaths] already have a complete cached probe.
+   */
+  private fun probeDeferredMetadataInBackground(
+    videos: List<Video>,
+    probedPaths: Set<String> = emptySet(),
+  ) {
+    scopedMetadataJob?.cancel()
+    val needsDuration = browserPreferences.videoSortType.get() == VideoSortType.Duration
+    if (!needsDuration && !MetadataRetrieval.isVideoMetadataNeeded(browserPreferences)) {
+      return
+    }
+    val pending = MetadataRetrieval.pendingMetadata(videos, browserPreferences, probedPaths, needsDuration)
+    if (pending.isEmpty()) return
+    scopedMetadataJob =
+      viewModelScope.launch(Dispatchers.IO) {
+        val probed = HashMap<String, Video>()
+        pending.forEachIndexed { index, video ->
+          ensureActive()
+          val includeCodec =
+            browserPreferences.showCodecSupportIndicator.get() && !video.isAudio && video.videoCodec.isBlank()
+          val metadata =
+            if (video.uri.scheme == "content") {
+              metadataCache.getOrExtractContentMetadata(video, includeCodec)
+            } else {
+              metadataCache.getOrExtractMetadata(File(video.path), video.uri, video.displayName, includeCodec)
+            }
+          metadata?.let { probed[video.path] = MetadataRetrieval.withMetadata(video, it) }
+          if (probed.isNotEmpty() && ((index + 1) % SCOPED_PROBE_BATCH == 0 || index == pending.lastIndex)) {
+            val current = _videos.value
+            val updated =
+              withinDurationThresholds(
+                current.map { item ->
+                  probed[item.path]?.takeIf { isSameDocumentVersion(it, item) } ?: item
+                },
+              )
+            probed.clear()
+            if (updated != current) {
+              _videos.value = updated
+              loadPlaybackInfo(updated)
+            }
+          }
+        }
+        VideoListCache.save(getApplication(), cacheKey, _videos.value)
+      }
+  }
 
   private suspend fun loadPlaybackInfo(videos: List<Video>) {
     val playbackByIdentifier = playbackStateRepository.getAllPlaybackStates().associateBy { it.mediaTitle }
@@ -368,6 +498,7 @@ class VideoListViewModel(
     video: Video,
     watched: Boolean,
   ) {
+    if (video.isAudio) return
     _videosWithPlaybackInfo.update { videos ->
       videos.map { item ->
         if (item.video.path == video.path) {
@@ -384,101 +515,12 @@ class VideoListViewModel(
     }
 
     viewModelScope.launch(Dispatchers.IO) {
-      val durationSeconds = (video.duration / 1000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-      val canonicalIdentifier = canonicalPlaybackIdentifier(video)
       runCatching {
-        val existing = findPlaybackState(video)
-        playbackStateRepository.upsert(
-          (existing ?: emptyPlaybackState(video, durationSeconds)).copy(
-            mediaTitle = canonicalIdentifier,
-            lastPosition = 0,
-            timeRemaining = if (watched) 0 else durationSeconds,
-            hasBeenWatched = watched,
-          ),
-        )
-        PlaybackStateEvents.notifyChanged(canonicalIdentifier)
+        PlaybackStateOps.setWatched(video, watched)
       }.onFailure { error ->
         Log.e(tag, "Failed to update watched state for ${video.displayName}", error)
         loadPlaybackInfo(_videos.value)
       }
-    }
-  }
-
-  private fun emptyPlaybackState(
-    video: Video,
-    durationSeconds: Int,
-  ): PlaybackStateEntity =
-    PlaybackStateEntity(
-      mediaTitle = canonicalPlaybackIdentifier(video),
-      lastPosition = 0,
-      playbackSpeed = 1.0,
-      sid = -1,
-      secondarySid = -1,
-      subDelay = 0,
-      subSpeed = 1.0,
-      aid = -1,
-      audioDelay = 0,
-      timeRemaining = durationSeconds,
-      hasBeenWatched = false,
-    )
-
-  private fun triggerMediaScan() {
-    try {
-      // Trigger a targeted media scan for the specific folder
-      val folder = File(bucketId)
-
-      if (folder.exists() && folder.isDirectory) {
-        // Scan all video files in the folder
-        val videoFiles =
-          folder.listFiles { file ->
-            file.isFile &&
-              file.extension.lowercase() in
-              listOf(
-                "mp4",
-                "mkv",
-                "avi",
-                "mov",
-                "wmv",
-                "flv",
-                "webm",
-                "m4v",
-                "3gp",
-                "mpg",
-                "mpeg",
-                "ts",
-                "m2ts",
-              )
-          }
-
-        if (!videoFiles.isNullOrEmpty()) {
-          val filePaths = videoFiles.map { it.absolutePath }.toTypedArray()
-
-          android.media.MediaScannerConnection.scanFile(
-            getApplication(),
-            filePaths,
-            null, // Let MediaScanner detect MIME types
-          ) { path, uri ->
-            Log.d(tag, "Media scan completed for: $path -> $uri")
-          }
-
-          Log.d(tag, "Triggered media scan for ${filePaths.size} files in: $bucketId")
-        } else {
-          Log.d(tag, "No video files found in folder: $bucketId")
-        }
-      } else {
-        // Fallback to scanning external storage root
-        val externalStorage = android.os.Environment.getExternalStorageDirectory()
-        android.media.MediaScannerConnection.scanFile(
-          getApplication(),
-          arrayOf(externalStorage.absolutePath),
-          arrayOf("video/*"),
-        ) { path, uri ->
-          Log.d(tag, "Media scan completed for: $path -> $uri")
-        }
-        Log.d(tag, "Triggered media scan for: ${externalStorage.absolutePath}")
-      }
-    } catch (e: Exception) {
-      Log.e(tag, "Failed to trigger media scan", e)
     }
   }
 
@@ -493,13 +535,4 @@ class VideoListViewModel(
         VideoListViewModel(application, bucketId, includeAudio) as T
     }
   }
-}
-
-/** The most recent history entry in the listed folder, or null before the folder has loaded. */
-internal fun lastPlayedInFolder(
-  videos: List<Video>,
-  history: List<com.quantummpv.app.database.entities.RecentlyPlayedEntity>,
-): String? {
-  val folderPath = videos.firstOrNull()?.path?.let { File(it).parent } ?: return null
-  return history.firstOrNull { File(it.filePath).parent == folderPath }?.filePath
 }

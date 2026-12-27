@@ -33,7 +33,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,8 +48,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -70,10 +67,8 @@ fun TorrentSelectionScreen(
   onBack: () -> Unit,
   onRetry: () -> Unit,
   onSelect: (Int) -> Unit,
-  onConfirmConsent: () -> Unit = {},
 ) {
   when (state) {
-    is TorrentSelectionUiState.AwaitingConsent -> TorrentConsentScreen(state.displayName, onBack, onConfirmConsent)
     TorrentSelectionUiState.Loading -> TorrentLoadingScreen(onBack)
     is TorrentSelectionUiState.Error -> TorrentErrorScreen(state.message, onBack, onRetry)
     is TorrentSelectionUiState.Ready -> TorrentReadyScreen(state, onBack, onSelect)
@@ -260,7 +255,9 @@ private fun TorrentReadyScreen(
               onQueryChange = { searchQuery = it },
               onSearch = {},
               modifier = Modifier.padding(bottom = 4.dp),
-              windowInsets = androidx.compose.foundation.layout.WindowInsets(0.dp),
+              windowInsets =
+                androidx.compose.foundation.layout
+                  .WindowInsets(0.dp),
               placeholder = {
                 Text(
                   stringResource(R.string.ui_search_episodes),
@@ -326,7 +323,17 @@ private fun TorrentReadyScreen(
                 enabled = state.launchingFileIndex == null,
                 launching = state.launchingFileIndex == file.index,
                 viewed = file.index in viewedFileIndices,
-                trailing = { TorrentDownloadButton(state.catalog.source, file, artwork.title.ifBlank { state.catalog.torrentName }) },
+                trailingContent = {
+                  TorrentDownloadButton(
+                    source = state.catalog.source,
+                    fileIndex = file.index,
+                    fileName = file.name,
+                    fileSize = file.size,
+                    title = artwork.title,
+                    posterUrl = artwork.posterUrl,
+                    showLabel = state.catalog.playableFiles.size == 1,
+                  )
+                },
                 onClick = {
                   val updatedViewedFiles = viewedFileIndices + file.index
                   viewedFileIndices = updatedViewedFiles
@@ -497,11 +504,15 @@ private fun TorrentFileRow(
   enabled: Boolean,
   launching: Boolean,
   viewed: Boolean,
-  trailing: @Composable () -> Unit,
+  trailingContent: @Composable () -> Unit,
   onClick: () -> Unit,
 ) {
   val episode = parseEpisode(file.name) ?: parseEpisode(file.path)
-  val extension = file.name.substringAfterLast('.', "").uppercase().take(5)
+  val extension =
+    file.name
+      .substringAfterLast('.', "")
+      .uppercase()
+      .take(5)
 
   Surface(
     modifier =
@@ -587,48 +598,15 @@ private fun TorrentFileRow(
             tint = MaterialTheme.colorScheme.primary,
           )
         }
+        else ->
+          Icon(
+            imageVector = Icons.RoundedFilled.PlayArrow,
+            contentDescription = stringResource(R.string.downloads_play),
+            modifier = Modifier.size(22.dp),
+            tint = MaterialTheme.colorScheme.primary,
+          )
       }
-      trailing()
-    }
-  }
-}
-
-/**
- * Downloads one file of the torrent (mpvRx ef78e6a5): queued and running downloads show progress, a finished one a
- * check, and a failed or cancelled one offers a retry. The Downloads screen lists and manages them like other downloads.
- */
-@Composable
-private fun TorrentDownloadButton(
-  source: String,
-  file: TorrentFileItem,
-  title: String,
-) {
-  val manager = org.koin.compose.koinInject<com.quantummpv.app.domain.download.AppDownloadManager>()
-  val downloads by manager.downloads.collectAsState()
-  val key = remember(source, file.index) { com.quantummpv.app.domain.download.AppDownloadManager.torrentDownloadKey(source, file.index) } ?: return
-  val download = downloads.firstOrNull { it.entity.source == com.quantummpv.app.domain.download.DownloadSources.TORRENT && it.entity.sourceUrl == key }
-  val status = download?.status
-  val active = download?.isActive == true
-  val done = download?.isPlayable == true
-  val retry = status == com.quantummpv.app.domain.download.AppDownloadStatus.FAILED || status == com.quantummpv.app.domain.download.AppDownloadStatus.CANCELLED
-  val label =
-    when {
-      done -> stringResource(R.string.downloads_downloaded)
-      active -> stringResource(R.string.downloads_queued)
-      retry -> stringResource(R.string.downloads_retry)
-      else -> stringResource(R.string.downloads_download)
-    }
-  IconButton(
-    onClick = { if (retry) manager.retry(download.id) else manager.enqueueTorrent(source, file.index, file.path, title) },
-    enabled = !active && !done,
-    modifier = Modifier.semantics { contentDescription = label },
-  ) {
-    val progress = download?.entity?.progress ?: 0
-    when {
-      active && status == com.quantummpv.app.domain.download.AppDownloadStatus.RUNNING && progress > 0 ->
-        CircularProgressIndicator(progress = { progress / 100f }, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-      active -> CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-      else -> Icon(if (done) Icons.RoundedFilled.Check else Icons.RoundedFilled.Download, contentDescription = null, modifier = Modifier.size(22.dp))
+      trailingContent()
     }
   }
 }
@@ -665,57 +643,6 @@ private fun TorrentLoadingScreen(onBack: () -> Unit) {
       Spacer(modifier = Modifier.height(24.dp))
       TextButton(onClick = onBack) {
         Text(stringResource(android.R.string.cancel))
-      }
-    }
-  }
-}
-
-@Composable
-private fun TorrentConsentScreen(
-  displayName: String,
-  onBack: () -> Unit,
-  onConfirm: () -> Unit,
-) {
-  BackHandler { onBack() }
-  Surface(
-    modifier = Modifier.fillMaxSize(),
-    color = MaterialTheme.colorScheme.surface,
-  ) {
-    Column(
-      modifier =
-        Modifier
-          .fillMaxSize()
-          .statusBarsPadding()
-          .padding(24.dp),
-      horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.Center,
-    ) {
-      Text(
-        text = stringResource(R.string.torrent_consent_title),
-        style = MaterialTheme.typography.titleLarge,
-        fontWeight = FontWeight.Bold,
-      )
-      Spacer(modifier = Modifier.height(8.dp))
-      Text(
-        text = displayName,
-        style = MaterialTheme.typography.bodyLarge,
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis,
-      )
-      Spacer(modifier = Modifier.height(16.dp))
-      Text(
-        text = stringResource(R.string.torrent_consent_message),
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
-      Spacer(modifier = Modifier.height(24.dp))
-      Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        TextButton(onClick = onBack) {
-          Text(stringResource(android.R.string.cancel))
-        }
-        TextButton(onClick = onConfirm) {
-          Text(stringResource(R.string.torrent_consent_connect))
-        }
       }
     }
   }
@@ -767,7 +694,7 @@ private fun TorrentErrorScreen(
   }
 }
 
-private fun loadViewedFileIndices(
+internal fun loadViewedFileIndices(
   preferences: SharedPreferences,
   infoHash: String,
 ): Set<Int> =
@@ -777,7 +704,7 @@ private fun loadViewedFileIndices(
     .mapNotNull(String::toIntOrNull)
     .toSet()
 
-private fun saveViewedFileIndices(
+internal fun saveViewedFileIndices(
   preferences: SharedPreferences,
   infoHash: String,
   indices: Set<Int>,

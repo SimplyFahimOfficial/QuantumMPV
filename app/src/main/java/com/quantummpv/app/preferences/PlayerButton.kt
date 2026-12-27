@@ -12,6 +12,7 @@ package com.quantummpv.app.preferences
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import com.quantummpv.app.R
+import com.quantummpv.app.domain.motion.MotionInterpolation
 import com.quantummpv.app.ui.icons.AppIcon
 import com.quantummpv.app.ui.icons.Icons
 
@@ -29,7 +30,7 @@ enum class PlayerButton(
   DECODER(Icons.RoundedFilled.DeveloperBoard),
   HDR_MODE(Icons.RoundedFilled.HdrOff),
   SCREEN_ROTATION(Icons.RoundedFilled.ScreenRotation),
-  FRAME_NAVIGATION(Icons.RoundedFilled.Screenshot),
+  FRAME_NAVIGATION(Icons.RoundedFilled.CameraAlt),
   VIDEO_ZOOM(Icons.RoundedFilled.ZoomIn),
   PICTURE_IN_PICTURE(Icons.RoundedFilled.PictureInPictureAlt),
   CAST(Icons.RoundedFilled.Cast),
@@ -49,24 +50,27 @@ enum class PlayerButton(
   CUSTOM_SKIP(Icons.RoundedFilled.FastForward),
   BACKGROUND_PLAYBACK(Icons.RoundedFilled.Headset),
   AMBIENT_MODE(Icons.RoundedFilled.BlurOff),
+  POST_PROCESSING(Icons.RoundedFilled.PostProcessing), // lens aperture + sparkle
   TIME_NETWORK(Icons.RoundedFilled.AccessTime),
   EQUALIZER(Icons.RoundedFilled.Equalizer),
   SCOPES(Icons.RoundedFilled.Mystery),
-
-  /** Shows the current file in the music player (mpvRx 38333856, 774b9eb7). Not in any default layout. */
-  SWITCH_PLAYER_LAYOUT(Icons.RoundedFilled.QueueMusic),
+  PLAYLIST(Icons.RoundedFilled.PlaylistPlay),
+  MOTION_INTERPOLATION(Icons.RoundedFilled.MotionInterpolation),
+  SWITCH_PLAYER_LAYOUT(Icons.RoundedFilled.ReplaceAudio),
   NONE(Icons.RoundedFilled.Bookmarks),
 }
 
 /**
  * A list of all buttons that the user can choose from in the customization menu.
- * Excludes NONE (placeholder) and constant buttons (BACK_ARROW, VIDEO_TITLE).
+ * Excludes NONE (placeholder) and constant buttons (BACK_ARROW, VIDEO_TITLE), and motion
+ * interpolation on builds whose mpvlib variant does not include it.
  */
 val allPlayerButtons =
   PlayerButton.values().filter {
     it != PlayerButton.NONE &&
       it != PlayerButton.BACK_ARROW &&
-      it != PlayerButton.VIDEO_TITLE
+      it != PlayerButton.VIDEO_TITLE &&
+      (it != PlayerButton.MOTION_INTERPOLATION || MotionInterpolation.isBuildSupported)
   }
 
 /**
@@ -102,9 +106,12 @@ fun getPlayerButtonLabel(button: PlayerButton): String =
     PlayerButton.CUSTOM_SKIP -> stringResource(R.string.btn_label_custom_skip)
     PlayerButton.BACKGROUND_PLAYBACK -> stringResource(R.string.btn_label_background_playback)
     PlayerButton.AMBIENT_MODE -> stringResource(R.string.btn_label_ambient)
+    PlayerButton.POST_PROCESSING -> stringResource(R.string.btn_label_post_processing)
     PlayerButton.TIME_NETWORK -> stringResource(R.string.btn_label_time_network)
     PlayerButton.EQUALIZER -> stringResource(R.string.btn_label_equalizer)
     PlayerButton.SCOPES -> stringResource(R.string.btn_label_scopes)
+    PlayerButton.PLAYLIST -> stringResource(R.string.ui_playlist)
+    PlayerButton.MOTION_INTERPOLATION -> stringResource(R.string.btn_label_motion_interpolation)
     PlayerButton.SWITCH_PLAYER_LAYOUT -> stringResource(R.string.player_switch_to_audio)
     PlayerButton.NONE -> stringResource(R.string.btn_label_none)
   }

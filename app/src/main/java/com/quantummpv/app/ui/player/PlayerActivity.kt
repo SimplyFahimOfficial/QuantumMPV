@@ -9,10 +9,8 @@
 
 package com.quantummpv.app.ui.player
 
-import android.Manifest
 import android.animation.ValueAnimator
 import android.app.KeyguardManager
-import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
@@ -20,7 +18,6 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.ServiceConnection
 import android.content.pm.ActivityInfo
-import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.media.AudioAttributes
@@ -30,36 +27,38 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
-import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
+import android.provider.DocumentsContract
 import android.provider.MediaStore
-import android.provider.Settings
-import android.util.Log
+import android.view.Choreographer
 import android.view.KeyEvent
 import android.view.View
-import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.animation.PathInterpolator
-import android.widget.Toast
 import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedCallback
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
-import androidx.compose.foundation.background
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.ViewCompositionStrategy
-import androidx.constraintlayout.widget.ConstraintLayout
-import androidx.core.app.NotificationManagerCompat
+import androidx.compose.ui.unit.IntSize
 import androidx.core.content.ContextCompat
 import androidx.core.content.pm.PackageInfoCompat
 import androidx.core.net.toUri
@@ -71,7 +70,7 @@ import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import com.github.k1rakishou.fsaf.FileManager
+import androidx.lifecycle.withStarted
 import com.quantummpv.app.R
 import com.quantummpv.app.database.entities.PlaybackStateEntity
 import com.quantummpv.app.database.entities.PlaylistEntity
@@ -79,9 +78,12 @@ import com.quantummpv.app.database.entities.PlaylistItemEntity
 import com.quantummpv.app.database.repository.NetworkStreamEntryRepository
 import com.quantummpv.app.databinding.PlayerLayoutBinding
 import com.quantummpv.app.domain.anime4k.Anime4KManager
-import com.quantummpv.app.domain.jellyfin.JellyfinResourceIdentity
+import com.quantummpv.app.domain.fonts.GoogleFontsRepository
 import com.quantummpv.app.domain.network.NetworkPlaybackUri
 import com.quantummpv.app.domain.playbackstate.repository.PlaybackStateRepository
+import com.quantummpv.app.domain.thumbnail.ThumbnailRepository
+import com.quantummpv.app.domain.thumbnail.getArtwork
+import com.quantummpv.app.domain.thumbnail.isLocalArtworkSource
 import com.quantummpv.app.domain.torrent.TorrentStreamException
 import com.quantummpv.app.domain.torrent.TorrentStreamRequest
 import com.quantummpv.app.domain.torrent.TorrentStreamResult
@@ -96,76 +98,105 @@ import com.quantummpv.app.preferences.AudioChannels
 import com.quantummpv.app.preferences.AudioPreferences
 import com.quantummpv.app.preferences.BrowserPreferences
 import com.quantummpv.app.preferences.DecoderPreferences
-import com.quantummpv.app.preferences.GesturePreferences
+import com.quantummpv.app.preferences.FoldersPreferences
 import com.quantummpv.app.preferences.MpvConfigControlledFeatures
 import com.quantummpv.app.preferences.MpvConfigOverridePolicy
 import com.quantummpv.app.preferences.PlayerPreferences
 import com.quantummpv.app.preferences.SubtitlesPreferences
 import com.quantummpv.app.preferences.VideoSortType
-import com.quantummpv.app.preferences.YtdlPreferences
-import com.quantummpv.app.repository.JellyfinRepository
 import com.quantummpv.app.ui.browser.playlist.ALL_VIDEOS_PLAYLIST_ID
 import com.quantummpv.app.ui.browser.playlist.buildAllVideosPlaylistEntity
 import com.quantummpv.app.ui.browser.playlist.isAllVideosPlaylist
 import com.quantummpv.app.ui.cast.CastMediaSnapshot
 import com.quantummpv.app.ui.cast.CastPlaybackController
-import com.quantummpv.app.ui.player.SubtitleSelectionSource
 import com.quantummpv.app.ui.player.components.VideoAmbientBackground
 import com.quantummpv.app.ui.player.components.rememberVideoAmbientFrame
 import com.quantummpv.app.ui.player.controls.PlayerControls
-import com.quantummpv.app.ui.player.controls.components.PlaybackErrorCard
-import com.quantummpv.app.ui.player.controls.components.PlaybackErrorScrim
-import com.quantummpv.app.ui.player.media3.MpvMedia3SeekDirection
-import com.quantummpv.app.ui.player.media3.MpvMedia3SessionHost
-import com.quantummpv.app.ui.player.media3.MpvMedia3SessionManager
+import com.quantummpv.app.ui.player.controls.PresentationArtwork
+import com.quantummpv.app.ui.player.controls.components.panels.toColorHexString
+import com.quantummpv.app.ui.player.controls.tvScrubStepSeconds
+import com.quantummpv.app.ui.player.ytdlp.YouTubeAuthenticationRecovery
 import com.quantummpv.app.ui.player.ytdlp.YtdlpManager
-import com.quantummpv.app.ui.player.ytdlp.YtdlpOptionsBuilder
+import com.quantummpv.app.ui.remote.RemotePairingPrompt
+import com.quantummpv.app.ui.theme.AppMotion
+import com.quantummpv.app.ui.theme.DarkMode
 import com.quantummpv.app.ui.theme.MpvrxTheme
-import com.quantummpv.app.ui.torrent.TorrentSelectionActivity
-import com.quantummpv.app.ui.utils.startForResultOrToast
+import com.quantummpv.app.ui.torrent.torrentSelectionActivityClass
+import com.quantummpv.app.ui.tv.startForResultOrToast
 import com.quantummpv.app.utils.device.DeviceFormFactor
+import com.quantummpv.app.utils.enableEdgeToEdgeCompat
 import com.quantummpv.app.utils.device.VulkanCapabilities
+import com.quantummpv.app.utils.device.appUiScaleOverrideConfiguration
 import com.quantummpv.app.utils.history.RecentlyPlayedOps
+import com.quantummpv.app.utils.logging.Log
 import com.quantummpv.app.utils.media.HttpUtils
 import com.quantummpv.app.utils.media.JellyfinSessionReporter
 import com.quantummpv.app.utils.media.M3UParseResult
 import com.quantummpv.app.utils.media.M3UParser
 import com.quantummpv.app.utils.media.MediaUtils
+import com.quantummpv.app.utils.media.PlaybackStateEvents
+import com.quantummpv.app.utils.media.ScopedHiddenFolderScanner
 import com.quantummpv.app.utils.media.SharedUrlExtractor
 import com.quantummpv.app.utils.media.SubtitleOps
 import com.quantummpv.app.utils.media.fileExtension
 import com.quantummpv.app.utils.media.listTreeFilesSafely
 import com.quantummpv.app.utils.media.openPersistedTreeDocument
 import com.quantummpv.app.utils.storage.FileTypeUtils
+import com.kyant.backdrop.backdrops.LayerBackdrop
 import `is`.xyz.mpv.MPVLib
 import `is`.xyz.mpv.MPVNode
 import `is`.xyz.mpv.Utils
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import org.koin.android.ext.android.inject
 import java.io.File
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.math.abs
-import kotlin.math.pow
-import kotlin.math.roundToInt
+import com.quantummpv.app.preferences.preference.collectAsState as collectPreferenceAsState
+import com.quantummpv.app.ui.components.AppToast as Toast
 
-private enum class BackgroundPlaybackStartResult {
-  Started,
-  PendingPermission,
-  Blocked,
+/**
+ * Supplies Compose animations started from Activity lifecycle coroutines with a frame clock.
+ *
+ * lifecycleScope has a Main dispatcher but is not a composition scope, so Compose animation
+ * APIs that call withFrameNanos otherwise fail when predictive Back is cancelled.
+ */
+private object PlayerMonotonicFrameClock : MonotonicFrameClock {
+  override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R =
+    suspendCancellableCoroutine { continuation ->
+      val choreographer = Choreographer.getInstance()
+      val callback =
+        Choreographer.FrameCallback { frameTimeNanos ->
+          if (continuation.isActive) {
+            continuation.resumeWith(Result.success(onFrame(frameTimeNanos)))
+          }
+        }
+      choreographer.postFrameCallback(callback)
+      continuation.invokeOnCancellation {
+        choreographer.removeFrameCallback(callback)
+      }
+    }
 }
 
 /**
@@ -176,8 +207,7 @@ private enum class BackgroundPlaybackStartResult {
  * - System UI visibility (immersive mode)
  * - Audio focus management
  * - Picture-in-Picture (PiP) mode
- * - Background playback service
- * - MediaSession for external controls (Android Auto, Bluetooth, etc.)
+ * - Background playback service, whose MediaSession serves external controls (Bluetooth, etc.)
  * - Playback state persistence and restoration
  * - Subtitle and audio track management
  * - Hardware key event handling
@@ -201,6 +231,10 @@ class PlayerActivity :
    */
   private val binding by lazy { PlayerLayoutBinding.inflate(layoutInflater) }
   private val isTelevision by lazy(LazyThreadSafetyMode.NONE) { DeviceFormFactor.isTelevision(this) }
+  private var launchOrientationDecisionId = 0
+  private var launchOrientationName: String? = null
+  private var launchOrientationDecidedAtNs = 0L
+  private var orientationFromPlayback = false
   private val consumedTvRemoteKeys = mutableSetOf<Int>()
 
   /**
@@ -229,8 +263,6 @@ class PlayerActivity :
    * Repository for managing playback state.
    */
   private val playbackStateRepository: PlaybackStateRepository by inject()
-  private val jellyfinRepository: JellyfinRepository by inject()
-  private val playbackStateCoordinator: PlaybackStateCoordinator by inject()
 
   private val torrentStreamingEngine: TorrentStreamingEngine by inject()
 
@@ -249,6 +281,7 @@ class PlayerActivity :
    * Preferences for player settings.
    */
   private val playerPreferences: PlayerPreferences by inject()
+  private val gesturePreferences: com.quantummpv.app.preferences.GesturePreferences by inject()
 
   /**
    * Preferences for audio settings.
@@ -260,8 +293,6 @@ class PlayerActivity :
    */
   private val subtitlesPreferences: SubtitlesPreferences by inject()
 
-  private val ytdlPreferences: YtdlPreferences by inject()
-
   /**
    * Preferences for decoder and renderer settings.
    */
@@ -272,26 +303,21 @@ class PlayerActivity :
    */
   private val advancedPreferences: AdvancedPreferences by inject()
 
-  /**
-   * Gesture preferences, used to advertise the same seek step the double-tap gesture uses.
-   */
-  private val gesturePreferences: GesturePreferences by inject()
-  private val backToExit = com.quantummpv.app.ui.utils.BackToExit()
+  private val mpvConfigCache: MpvConfigCache by inject()
 
   /**
    * Preferences for browser settings.
    */
   private val browserPreferences: BrowserPreferences by inject()
+  private val thumbnailRepository: ThumbnailRepository by inject()
+  private val foldersPreferences: FoldersPreferences by inject()
 
   /**
    * Preferences for appearance settings.
    */
   private val appearancePreferences: AppearancePreferences by inject()
 
-  /**
-   * Manager for file operations.
-   */
-  private val fileManager: FileManager by inject()
+  private val googleFontsRepository: GoogleFontsRepository by inject()
 
   /**
    * Track selector for automatic audio/subtitle selection
@@ -307,12 +333,6 @@ class PlayerActivity :
    */
   val player by lazy { binding.player }
 
-  // Dormant unless the experimental player glass option is on: with it off nothing is added to the layout.
-  internal val glassRenderer by lazy { PlayerGlassRenderer(binding.player, appearancePreferences, decoderPreferences, playerPreferences) }
-
-  // Subtitles and OSD for direct Dolby Vision (FongMi build, off by default). Nothing is added otherwise.
-  private val osdOverlay by lazy { OsdOverlayHost(binding.player) }
-
   override fun currentThumbnailSource(): String? = currentPlayableUri
 
   override fun isCurrentMediaKnownAudio(): Boolean {
@@ -324,13 +344,6 @@ class PlayerActivity :
     if (extension != null) return extension in FileTypeUtils.AUDIO_EXTENSIONS
     return isKnownAudioLaunch(intent)
   }
-
-  /**
-   * Whether the item playing now is declared audio. Unlike [isCurrentMediaKnownAudio] it never falls back
-   * to the launch intent, which describes the file the session started with.
-   */
-  private fun isCurrentItemAudio(): Boolean =
-    PlaybackSession.state.value.currentItem?.declaredMediaKind() == DeclaredPlaybackMediaKind.AUDIO
 
   // ==================== State Management ====================
 
@@ -344,9 +357,6 @@ class PlayerActivity :
    * For network streams, this includes a hash of the URI to ensure uniqueness.
    */
   private var mediaIdentifier = ""
-
-  /** The load whose audio track the restore decided, so the automatic correction leaves it alone. */
-  @Volatile private var manualAudioRestoredGeneration = 0L
   private var legacyMediaIdentifier: String? = null
 
   /**
@@ -365,15 +375,6 @@ class PlayerActivity :
   @Volatile
   private var activeSaveMediaIdentifier: String = ""
 
-  /** Load generation of [activeSaveMediaIdentifier], re-pointed together with it. */
-  @Volatile
-  private var activeSaveGeneration = 0L
-
-  /** Attached while the next file was still opening: nothing is saved until it loads. */
-  @Volatile
-  private var awaitingAttachedLoad = false
-
-  private var pendingBackgroundPlaybackStart = false
   private var lastLockedControlsBackPressAtMs = 0L
 
   /**
@@ -423,6 +424,9 @@ class PlayerActivity :
 
   private var pendingSavedPlaylistSelection: SavedPlaylistSelection? = null
   private var acceptedPreparedPlaybackLaunch: PreparedPlaybackLaunch? = null
+  private var scriptRuntimeRestartPending = false
+  private var coreRecoveryPending = false
+  private var youtubeAuthenticationRecovery: PendingMediaLoadRecovery? = null
 
   /**
    * Playlist ID for tracking play history (optional, only for custom playlists)
@@ -453,49 +457,78 @@ class PlayerActivity :
    */
   private lateinit var pipHelper: MPVPipHelper
   private lateinit var castPlaybackController: CastPlaybackController
+  private var externalDisplayManager: ExternalDisplayManager? = null
 
   private var isReady = false // Single flag: true when video loaded and ready
   private var isUserFinishing = false
+  private var lastExitBackPressAtMs: Long? = null
   private var isBackgroundPlaybackSessionActive = false
   private var reusingPlaybackSessionOnLaunch = false
   private var playbackOwnerToken = 0L
-  private var startedBackgroundForPip = false
   private var wasInPipMode = false
   private var isAmbientPipMode by mutableStateOf(false)
-  private var isVideoAmbientPresentationActive = false
+
+  // The video layout's Liquid Glass samples this album art recording while audio plays there.
+  private var presentationArtworkBackdrop by mutableStateOf<LayerBackdrop?>(null)
+
+  // The layout last applied to the window; a change switches orientation and brightness with it.
+  private var shownAudioLayout: Boolean? = null
+  private val videoHiddenForGeneration = MutableStateFlow<Long?>(null)
   private var handledPipDismissal = false
   private var pendingPipExitResolution = false
   private var pendingBackgroundTransition = false
   private var pendingBackNavigationBackgroundTransition = false
+  private var returnToBrowserAfterMinimize = false
+  private var predictivePlayerSheetDrag: PlayerSheetDrag? = null
+  private var predictivePlayerSheetRestoreJob: Job? = null
+
+  // The controls' opacity when a back gesture started previewing the player leaving; NaN otherwise.
+  private var predictiveBackControlsAlpha = Float.NaN
+
+  // The player shrinks itself into the mini player before finishing; see PlayerSheetTransitions.
+  private var sheetCollapse = SheetCollapse.NONE
+  private var finishAfterSheetCollapse = false
+  private var backPressHandlerInstalled = false
   private var noisyReceiverRegistered = false
-  private var lastVid = -1 // Track video track for background playback optimization
   private var isInBackgroundPlayback = false // Track if we are currently in background playback mode
+
+  // A long press on the background button plays this video in the background once, even with
+  // the switch off, until the player is on screen again.
+  private var backgroundPlaybackOnce = false
   private var screenStateReceiverRegistered = false
   private var mpvInitialized = false // Track MPV initialization state
   private var viewModelHostAttached = false
   private var torrentPickerHandoff = false
-  private var periodicProgressSaveJob: Job? = null
+  private var savePlaybackStateJob: Job? = null // Track ongoing save job
+  private var lastImmediatePlaybackStateSnapshot: PlaybackStateSnapshot? = null
   private var wasPlayingBeforePause = false // Track if video was playing before pause
   private var resumeAfterUnlockJob: Job? = null
   private var rendererAfterUnlockJob: Job? = null
 
-  // LifecycleRegistry can publish STARTED only after onStart returns, which is too late for the
-  // checks onStart itself makes.
+  // On older Android versions, LifecycleRegistry publishes STARTED after onStart returns.
   private var playbackActivityStarted = false
+  private var rendererRecoveryWakeLock: PowerManager.WakeLock? = null
   private var jellyfinSessionReporter: JellyfinSessionReporter? = null
   private var jellyfinProgressJob: Job? = null
   private val screenUnlockPlaybackController = ScreenUnlockPlaybackController()
   private var backgroundServiceSyncJob: Job? = null
-  private var backgroundHandoffJob: Job? = null
   private var deferredFontSyncJob: Job? = null
   private var deferredMpvAssetSyncJob: Job? = null
+  private var mpvAssetPreparationJob: Job? = null
+  private var mpvCorePreparationJob: Deferred<String?>? = null
+  private var playerCreationJob: Job? = null
+  private var playerControlsReady by mutableStateOf(false)
+  private var playerControlsComposed = false
   private var systemBarsAutoHideJob: Job? = null
   private var videoParamRefreshJob: Job? = null
+  private var intentSubtitleJob: Job? = null
   private var subtitleAutoloadJob: Job? = null
   private var mediaLoadJob: Job? = null
   private var playbackLoadRetryJob: Job? = null
   private var playbackLoadWatchdogJob: Job? = null
+
   @Volatile private var pendingMediaLoadRecovery: PendingMediaLoadRecovery? = null
+
   @Volatile private var mediaRequestGeneration = 0L
   private var eofAdvanceJob: Job? = null
 
@@ -503,6 +536,7 @@ class PlayerActivity :
 
   @Volatile private var playWhenFileLoaded = false
   private var pendingVideoParamRefreshRequiresShaderReload = false
+  private var pendingBackgroundThumbnailKey: String? = null
   private var lastBackgroundThumbnailKey: String? = null
   private var lastBackgroundThumbnail: Bitmap? = null
   private var currentPlayableUri: String? = null // Store current URI for notification re-entry
@@ -520,16 +554,6 @@ class PlayerActivity :
    * Tracks whether we're currently bound to the background playback service.
    */
   private var serviceBound = false
-
-  /**
-   * The Media3 session that exposes this Activity's libmpv playback to Android while the Activity
-   * owns the session.
-   *
-   * Created in [setupMediaSession] and released in [releaseMediaSession]. libmpv remains the playback
-   * engine; the session and its adapter only publish transport, metadata, and queue state to system
-   * media controls, Bluetooth buttons, and other MediaController clients.
-   */
-  private var media3Session: MpvMedia3SessionManager? = null
 
   // ==================== Audio Focus ====================
 
@@ -573,7 +597,7 @@ class PlayerActivity :
         when (intent?.action) {
           Intent.ACTION_SCREEN_OFF -> {
             screenUnlockPlaybackController.onScreenTurnedOff(
-              autoplayAfterScreenUnlockEnabled = playerPreferences.autoplayAfterScreenUnlock.get(),
+              autoplayAfterScreenUnlockEnabled = !isTelevision && playerPreferences.autoplayAfterScreenUnlock.get(),
               wasPlayingBeforePause = wasPlayingBeforePause,
               isCurrentlyPaused = viewModel.paused,
               backgroundPlaybackActive = isBackgroundPlaybackEnabled(),
@@ -609,17 +633,26 @@ class PlayerActivity :
             restoreDuckedAudioVolume()
             // Ignore the loss caused by handing off playback to the detached
             // MediaPlaybackService so minimizing into the Mini Player does not pause.
-            val handoff = isFinishing || isDestroyed || MediaPlaybackService.isActivityHandoffInProgress()
+            val handoff =
+              isFinishing ||
+                isDestroyed ||
+                isBackgroundPlaybackSessionActive ||
+                MediaPlaybackService.isActivityHandoffInProgress()
             if (!handoff) {
               // Focus callbacks must not use the ordinary pause action: it abandons focus and can
               // erase the resume intent while Android is still dispatching a transient focus cycle.
               PlaybackSession.setPropertyBoolean("pause", true)
+              abandonAudioFocus()
             }
           }
 
           AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
             holdsAudioFocus = false
-            val handoff = isFinishing || isDestroyed || MediaPlaybackService.isActivityHandoffInProgress()
+            val handoff =
+              isFinishing ||
+                isDestroyed ||
+                isBackgroundPlaybackSessionActive ||
+                MediaPlaybackService.isActivityHandoffInProgress()
             if (!handoff) {
               val wasPlaying = PlaybackSession.getPropertyBoolean("pause") == false
               // Android can dispatch the same transient loss more than once during a call. Once a
@@ -663,60 +696,145 @@ class PlayerActivity :
     intent: Intent,
     requestCode: Int,
     options: Bundle?,
-  ) = startForResultOrToast(intent) { super.startActivityForResult(it, requestCode, options) }
+  ) =
+    startForResultOrToast(intent, requestCode) { target -> super.startActivityForResult(target, requestCode, options) }
 
   override fun onCreate(savedInstanceState: Bundle?) {
-    // Must run before anything reads the launch intent: the player is exported.
-    intent = PlayerIntentSanitizer.sanitize(this, intent)
+    // A fresh launch drops the rotation picked for the previous session; re-entry keeps it.
+    if (savedInstanceState == null && intent.action != MediaPlaybackService.ACTION_OPEN_PLAYER) {
+      PlayerOrientationPolicy.manualOrientation = null
+    }
     applyInitialVideoOrientation(intent)
-    enableEdgeToEdge()
+    if (intent.action == MediaPlaybackService.ACTION_OPEN_PLAYER) {
+      applyLiveSessionOrientation(isAudioHint = intent.getBooleanExtra("is_audio", false))
+    }
+    val initialAudio =
+      isKnownAudioLaunch(intent) ||
+        (intent.action == MediaPlaybackService.ACTION_OPEN_PLAYER && intent.getBooleanExtra("is_audio", false))
+    val initialLightBars = initialAudio && !isAppDarkMode()
+    applyEdgeToEdge(isDarkBars = !initialLightBars, isAudio = initialAudio)
     super.onCreate(savedInstanceState)
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+      applyLegacySystemBars(
+        showStatus = initialAudio,
+        showNavigation = initialAudio,
+        isAudio = initialAudio,
+        lightBars = initialLightBars,
+      )
+    }
+    // Kick the multi-MB asset copy and the user mpv.conf SAF walk off the main thread first, so
+    // they run concurrently with everything below instead of being joined inside setupMPV().
+    startMpvAssetPreparation()
+    // Derive every init option value up front on IO. Only the option writes themselves need the
+    // core, so this overlaps with layout inflation and the Compose trees.
+    player.prepareInitInputs()
+    val animateSheet =
+      intent.action == MediaPlaybackService.ACTION_OPEN_PLAYER &&
+        PlayerSheetTransitions.motion?.destination == PlayerSheetDestination.FULL
+    val launchSource = intent.getStringExtra("launch_source")
+    val isMusicLibraryLaunch =
+      launchSource == "music_library" ||
+        launchSource == "music_play_all" ||
+        launchSource == "music_shuffle"
+    val enterAnimation =
+      when {
+        animateSheet || (launchSource == "mini_player" && PlayerSheetTransitions.reducedMotion) -> 0
+        intent.action == MediaPlaybackService.ACTION_OPEN_PLAYER || isMusicLibraryLaunch -> R.anim.slide_in_up
+        else -> android.R.anim.fade_in
+      }
+
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+      overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, enterAnimation, 0)
+    } else {
+      @Suppress("DEPRECATION")
+      overridePendingTransition(enterAnimation, 0)
+    }
+    if (intent.action == MediaPlaybackService.ACTION_OPEN_PLAYER && player.userScriptsNeedReload()) {
+      currentPlaybackIntentForScriptReload()?.let { playbackIntent ->
+        setIntent(playbackIntent)
+        applyInitialVideoOrientation(playbackIntent)
+      }
+    }
     if (redirectUnselectedTorrentToPicker(intent, finishCurrent = true)) return
     if (!acceptPreparedPlaybackLaunch(intent)) {
       finish()
       return
     }
     playbackOwnerToken = PlaybackActivityOwner.claim()
-    pendingSavedPlaylistSelection = savedInstanceState?.toSavedPlaylistSelection()
+    pendingSavedPlaylistSelection =
+      savedInstanceState
+        ?.takeUnless { intent.getBooleanExtra(EXTRA_SCRIPT_RUNTIME_RESTART, false) }
+        ?.toSavedPlaylistSelection()
+    intent.removeExtra(EXTRA_SCRIPT_RUNTIME_RESTART)
     if (!beginMediaRequest()) {
       finish()
       return
     }
     // Read from the actual launch intent now that it's safe to (see isSecureFolderLaunch kdoc).
     isSecureFolderLaunch = intent.getStringExtra("launch_source") == "secure_folder"
-    applySecureWindowFlag()
+    // Decide whether a live background core is being adopted before native initialization can
+    // change session state, then overlap MPVLib.init() with the remaining Android window setup.
+    releaseDetachedBackgroundPlaybackBeforeFreshLaunch()
+    startMpvCorePreparation()
+    if (isKnownAudioLaunch(intent)) coverVideoForAudioLoad()
     setContentView(binding.root)
-    setupSystemBarsAutoHide()
     setupPipHelper()
 
+    // Let Android create/draw the Surface while assets and libmpv initialize. A blocking join
+    // here serializes those independent jobs, even though preparation itself runs on IO.
+    if (animateSheet) setupPlayerControls(ready = false)
+    setupBackPressHandler()
+    playerCreationJob =
+      lifecycleScope.launch {
+        val initError = awaitMpvCorePreparation()
+        lifecycle.withStarted {
+          if (isFinishing || isDestroyed || !ownsPlaybackSession()) return@withStarted
+          if (initError == null && reusingPlaybackSessionOnLaunch) {
+            MediaPlaybackService.prepareForActivityHandoff()
+          }
+          completePlayerCreation(initError)
+          if (!mpvInitialized || isFinishing) return@withStarted
+          onPlaybackStarted()
+          if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) onPlaybackResumed()
+        }
+      }
+  }
+
+  private fun completePlayerCreation(initError: String?) {
     // A detached background session belongs to PlaybackSession, not to the old Activity.
     // Notification re-entry attaches this new surface to that live core without reloading it.
-    releaseDetachedBackgroundPlaybackBeforeFreshLaunch()
-    val setupResult = setupMPV()
+    val setupResult = setupMPV(initError)
     if (setupResult != null) {
       isUserFinishing = true
-      Toast.makeText(this, getString(R.string.toast_playback_load_failed) + ": " + setupResult, Toast.LENGTH_LONG).show()
+      val title = getString(R.string.toast_playback_load_failed)
+      val message = if (setupResult == title) title else "$title: $setupResult"
+      Toast.makeText(this, message, Toast.LENGTH_LONG).show()
       finish()
       return
     }
+    externalDisplayManager =
+      if (isTelevision) {
+        null
+      } else {
+        ExternalDisplayManager(this) { active ->
+          onExternalDisplayStateChanged(active)
+        }.also {
+          it.enabled = playerPreferences.externalDisplayProjection.get()
+          it.start()
+        }
+      }
     // Construct the Activity-scoped adapter only after the process-wide native core exists;
     // its StateFlow declarations register native properties during ViewModel initialization.
     viewModel.attachHost(this)
     viewModelHostAttached = true
     viewModel.onMpvCoreInitialized()
-    MediaPlaybackService.createNotificationChannel(this)
+    // Insets and system-bar collectors read the ViewModel, which registers native properties.
+    // Install them only after core initialization, including on a fully asynchronous cold open.
+    setupSystemBarsAutoHide()
+    // Audio focus and video transforms must be ready before loadfile can begin. The remaining UI,
+    // media-session and notification plumbing is initialized after the load has been dispatched.
     setupAudio()
-    setupBackPressHandler()
-    setupVideoAmbientBackground()
-    setupPlayerGlass()
-    setupPlayerControls()
     setupVideoTransformObserver()
-    setupDirectOutputVideoRect()
-    setupMotionInterpolationObserver()
-    setupAudioPlayerViewObserver()
-    setupMediaSession()
-    observePlaybackSessionQueue()
-    observeTorrentStreamingState()
     // Note: screenStateReceiver is now registered in onStart() and
     // unregistered in onStop(), matching the noisyReceiver pattern.
     // Previously it was registered here in onCreate and stayed registered
@@ -772,12 +890,18 @@ class PlayerActivity :
     // Autoplay and visible navigation controls independently need a sibling queue.
     if (playlist.isEmpty() &&
       playlistId == null &&
+      !intent.hasExtra(AudiobookPlayback.EXTRA_BOOK_ID) &&
       playerPreferences.shouldBuildAutomaticQueue(isKnownAudioLaunch(intent)) &&
       !hasReusableSavedPlaybackSession
     ) {
-      val path = parsePathFromIntent(intent)
-      if (path != null) {
-        generatePlaylistFromFolder(path)
+      // Last-played FAB resumes carry no browsing list: restore the queue the file was last
+      // played from (snapshot), else the whole library — not just the file's folder (#1127).
+      // Not published here: the publish below (once the playlist is known) is the single one.
+      if (!loadQueueForHistoryResume(publishRestoredQueue = false)) {
+        val path = parsePathFromIntent(intent)
+        if (path != null) {
+          generatePlaylistFromFolder(path)
+        }
       }
     }
 
@@ -803,6 +927,17 @@ class PlayerActivity :
 
     val attachedToCurrentSession =
       attachToCurrentPlaybackSessionIfRequested() || attachToSavedPlaybackSessionIfValid()
+    if (attachedToCurrentSession && intent.getBooleanExtra(EXTRA_PLAYER_PRESENTATION_VIDEO, false)) {
+      viewModel.setAudioPlayerPresentation(false)
+      intent.removeExtra(EXTRA_PLAYER_PRESENTATION_VIDEO)
+    } else if (
+      attachedToCurrentSession &&
+      intent.action == MediaPlaybackService.ACTION_OPEN_PLAYER &&
+      intent.getBooleanExtra("is_audio", false) &&
+      !isCurrentMediaKnownAudio()
+    ) {
+      viewModel.setAudioPlayerPresentation(true)
+    }
     if (!attachedToCurrentSession && !restoredSavedPlaylistItem && playlist.isNotEmpty()) {
       pendingSavedPlaylistSelection = null
     }
@@ -833,45 +968,88 @@ class PlayerActivity :
         }
       }
     }
+
+    // The local/network resolver now runs in parallel with this non-critical Android/UI setup.
+    setupBackPressHandler()
+    setupVideoAmbientBackground()
+    setupPresentationArtwork()
+    setupOsdLayer()
+    setupPlayerControls()
+    setupAudioPlayerViewObserver()
+    setupMotionInterpolationObserver()
+    startCapturingLastPlaybackQueueSnapshot()
+    setupLiveRendererSwitch()
+    lifecycleScope.launch {
+      thumbnailRepository.cacheRevision.drop(1).collect {
+        backgroundServiceSyncJob?.cancel()
+        lastBackgroundThumbnailKey = null
+        lastBackgroundThumbnail = null
+        pendingBackgroundThumbnailKey = null
+        syncBackgroundPlaybackService(updateThumbnail = true)
+      }
+    }
+    observePlaybackSessionQueue()
+    observeTorrentStreamingState()
     setupCastPlayback()
 
-    // Only set orientation immediately if NOT in Video mode
-    // For Video mode, wait for video-params/aspect to become available
-    if (isKnownAudioLaunch(intent) || playerPreferences.orientation.get() != PlayerOrientation.Video) {
+    // Video mode waits for mpv geometry; every other preference is decidable now. Audio launches
+    // always decide now. In the waiting case applyInitialVideoOrientation already ran before
+    // super.onCreate() with the intent's geometry. A live session already has geometry, so
+    // re-entry from the mini player refines its remembered orientation immediately.
+    if (attachedToCurrentSession ||
+      isKnownAudioLaunch(intent) ||
+      playerPreferences.orientation.get() != PlayerOrientation.Video
+    ) {
       setOrientation()
     }
 
     // Apply persisted shuffle state after playlist is loaded
     viewModel.applyPersistedShuffleState()
 
-    // Observe selected Lua scripts for runtime loading
     lifecycleScope.launch {
-      var previousScripts = advancedPreferences.selectedLuaScripts.get()
-      advancedPreferences.selectedLuaScripts.changes().collect { newScripts ->
-        if (!advancedPreferences.enableLuaScripts.get()) {
-          previousScripts = newScripts
-          return@collect
-        }
-        val addedScripts = newScripts - previousScripts
-        addedScripts.forEach { scriptName ->
-          loadScriptAtRuntime(scriptName)
-        }
-        previousScripts = newScripts
+      repeatOnLifecycle(Lifecycle.State.STARTED) {
+        combine(
+          advancedPreferences.selectedLuaScripts.changes(),
+          advancedPreferences.enableLuaScripts.changes(),
+          advancedPreferences.mpvConfStorageUri.changes(),
+        ) { scripts, enabled, directory -> Triple(scripts, enabled, directory) }
+          .collectLatest {
+            delay(200)
+            if (!mpvInitialized) return@collectLatest
+            if (applyUserScriptChangesLive()) return@collectLatest
+            if (!player.userScriptsNeedReload()) return@collectLatest
+            PlaybackSession.state.first { state ->
+              state.phase !in setOf(PlaybackPhase.INITIALIZING, PlaybackPhase.LOADING, PlaybackPhase.STOPPING)
+            }
+            restartForUserScriptChanges()
+          }
       }
     }
 
     lifecycleScope.launch {
-      advancedPreferences.enableLuaScripts.changes().drop(1).collect { enabled ->
-        if (enabled) {
-          advancedPreferences.selectedLuaScripts.get().forEach { scriptName ->
-            loadScriptAtRuntime(scriptName)
-          }
-          if (advancedPreferences.selectedLuaScripts.get().isEmpty()) {
-            viewModel.showToast("Scripts enabled")
-          }
-        } else {
-          viewModel.showToast("Scripts disabled. Reopen the video if a script stays active.")
+      audioPreferences.audioOrientation.changes().drop(1).collect {
+        if (isAudioLayoutShown() ||
+          (
+            playerPreferences.orientation.get() == PlayerOrientation.Video &&
+              (viewModel.isAudioOnly.value || isCurrentMediaKnownAudio())
+          )
+        ) {
+          setOrientation()
         }
+      }
+    }
+
+    lifecycleScope.launch {
+      playerPreferences.orientation.changes().drop(1).collect {
+        // A preference picked in settings replaces the rotation-button choice.
+        PlayerOrientationPolicy.manualOrientation = null
+        if (!isAudioLayoutShown()) setOrientation()
+      }
+    }
+
+    lifecycleScope.launch {
+      playerPreferences.keepScreenOnWhenPaused.changes().drop(1).collect {
+        updateKeepScreenOn()
       }
     }
 
@@ -881,35 +1059,14 @@ class PlayerActivity :
         if (ignore) {
           abandonAudioFocus()
         } else if (MediaPlaybackService.activityForeground &&
-          // activityForeground is false during the onStop handoff, so this never races the service.
-          // The background-session flag can still be set while foreground (PiP, or before onStart clears it).
-          PlaybackSession.getPropertyBoolean("pause") == false && !requestAudioFocus()
+          !isBackgroundPlaybackSessionActive &&
+          PlaybackSession.getPropertyBoolean("pause") == false &&
+          !requestAudioFocus()
         ) {
           PlaybackSession.setPropertyBoolean("pause", true)
         }
       }
     }
-
-    lifecycleScope.launch {
-      audioPreferences.audioOrientation.changes().drop(1).collect {
-        if (isKnownAudioLaunch(intent) || viewModel.isAudioOnly.value) {
-          setOrientation()
-        }
-      }
-    }
-
-    lifecycleScope.launch {
-      viewModel.chapters
-        .map { chapters -> chapters.map { ChapterNode(time = it.start, title = it.name) } }
-        .distinctUntilChanged()
-        .collect { chapterNodes ->
-          mediaPlaybackService?.setChapters(
-            chapterNodes,
-          )
-        }
-    }
-
-    setLayoutInDisplayCutoutModeIfSupported(shortEdges = true)
   }
 
   override fun attachBaseContext(newBase: Context?) {
@@ -918,30 +1075,28 @@ class PlayerActivity :
       return
     }
 
-    val originalConfiguration = newBase.resources.configuration
-    val contextToUse =
-      if (originalConfiguration.fontScale == 1f) {
-        newBase
-      } else {
-        val updatedConfiguration = Configuration(originalConfiguration).apply { fontScale = 1f }
-        val configurationContext = newBase.createConfigurationContext(updatedConfiguration)
-        configurationContext
-      }
-
-    super.attachBaseContext(contextToUse)
+    // An override configuration is re-merged by the framework on every configuration change.
+    // createConfigurationContext() is not, so rotation would drop the scale on devices that
+    // handle the rotation themselves instead of recreating the activity.
+    applyOverrideConfiguration(appUiScaleOverrideConfiguration(newBase, appearancePreferences.appUiScale.get()))
+    super.attachBaseContext(newBase)
   }
 
   private fun setupBackPressHandler() {
+    if (backPressHandlerInstalled) return
+    backPressHandlerInstalled = true
     // Always own Back inside PlayerActivity. Letting a plain video fall through to the
     // platform back implementation can defer finish() behind an Activity exit transition,
     // leaving libmpv audio audible after the player UI has already started disappearing.
     val callback =
       object : OnBackPressedCallback(true) {
         override fun handleOnBackStarted(backEvent: BackEventCompat) {
+          if (sheetCollapse != SheetCollapse.NONE) return
           applyPredictiveBackProgress(backEvent)
         }
 
         override fun handleOnBackProgressed(backEvent: BackEventCompat) {
+          if (sheetCollapse != SheetCollapse.NONE) return
           applyPredictiveBackProgress(backEvent)
         }
 
@@ -950,10 +1105,33 @@ class PlayerActivity :
         }
 
         override fun handleOnBackPressed() {
-          // Do not let the predictive-back transform compete with Android's
-          // full-screen-to-PiP surface morph.
+          // Already shrinking into the mini player; a second Back must not restart the hand-off.
+          if (sheetCollapse != SheetCollapse.NONE) return
+          Log.d(
+            TAG,
+            "Back pressed: ready=$isReady sheet=${viewModel.sheetShown.value} " +
+              "panel=${viewModel.panelShown.value} locked=${viewModel.areControlsLocked.value} " +
+              "confirmExit=${gesturePreferences.confirmBackToExit.get()}",
+          )
+          val sheetDrag = predictivePlayerSheetDrag
+          predictivePlayerSheetDrag = null
           resetPredictiveBackProgress(animate = false)
+          if (!mpvInitialized) {
+            abandonPendingPlayerOpen()
+            // Consumed by the collapse when it started; otherwise it must not outlive this window.
+            sheetDrag?.let(PlayerSheetTransitions::cancelDrag)
+            return
+          }
           handleBackPress()
+          if (sheetDrag != null && PlayerSheetTransitions.drag === sheetDrag) {
+            predictivePlayerSheetRestoreJob =
+              lifecycleScope.launch(PlayerMonotonicFrameClock) {
+                if (pendingBackNavigationBackgroundTransition) delay(1_000L)
+                if (PlayerSheetTransitions.drag === sheetDrag) {
+                  PlayerSheetTransitions.restoreDrag(sheetDrag, PlayerSheetTransitions.reducedMotion)
+                }
+              }
+          }
         }
       }
 
@@ -963,28 +1141,41 @@ class PlayerActivity :
     )
   }
 
-  // The controls' alpha when a back preview started, restored after it; NaN while none runs (mpvRx ac54d0e8).
-  private var predictiveBackControlsAlpha = Float.NaN
-
-  /** Whether Back now leaves the player, rather than closing a sheet or panel, unlocking, or asking again. */
-  private fun backLeavesPlayer(): Boolean =
-    !pendingBackNavigationBackgroundTransition &&
-      viewModel.sheetShown.value == Sheets.None &&
-      viewModel.panelShown.value == Panels.None &&
-      !viewModel.areControlsLocked.value &&
-      !(isTelevision && viewModel.controlsShown.value) &&
-      (!gesturePreferences.confirmBackToExit.get() || backToExit.wouldLeave())
-
   private fun applyPredictiveBackProgress(backEvent: BackEventCompat) {
+    val sheetGesture =
+      if (mpvInitialized) {
+        isReady &&
+          isCurrentPlaybackAudio() &&
+          isMiniPlayerEnabled() &&
+          !viewModel.areControlsLocked.value &&
+          viewModel.sheetShown.value == Sheets.None &&
+          viewModel.panelShown.value == Panels.None &&
+          !gesturePreferences.confirmBackToExit.get()
+      } else {
+        canReturnPendingOpenToMiniPlayer()
+      }
+    if (sheetGesture && !PlayerSheetTransitions.reducedMotion) {
+      predictivePlayerSheetRestoreJob?.cancel()
+      val active =
+        predictivePlayerSheetDrag
+          ?: PlayerSheetTransitions.startDrag(
+            PlayerSheetDestination.FULL,
+            PlaybackSession.state.value.currentItem
+              ?.stableId,
+          )
+      if (active != null) {
+        predictivePlayerSheetDrag = active
+        active.expansion = 1f - backEvent.progress.coerceIn(0f, 1f)
+        return
+      }
+    }
+    // Only preview leaving when this Back leaves: not while it closes a panel, unlocks controls,
+    // or only asks to be pressed again.
+    if (predictiveBackControlsAlpha.isNaN() && !backLeavesPlayer()) return
     val root = binding.root
     val width = root.width
     val height = root.height
     if (width == 0 || height == 0) return
-    // Only preview leaving when this Back leaves.
-    if (predictiveBackControlsAlpha.isNaN()) {
-      if (!backLeavesPlayer()) return
-      predictiveBackControlsAlpha = binding.controls.alpha
-    }
 
     val progress = backEvent.progress.coerceIn(0f, 1f)
     val fromRightEdge = backEvent.swipeEdge == BackEventCompat.EDGE_RIGHT
@@ -993,6 +1184,7 @@ class PlayerActivity :
 
     root.animate().cancel()
     binding.controls.animate().cancel()
+    if (predictiveBackControlsAlpha.isNaN()) predictiveBackControlsAlpha = binding.controls.alpha
     root.pivotX = if (fromRightEdge) width.toFloat() else 0f
     root.pivotY = backEvent.touchY.coerceIn(0f, height.toFloat())
     root.scaleX = scale
@@ -1001,8 +1193,30 @@ class PlayerActivity :
     binding.controls.alpha = predictiveBackControlsAlpha * (1f - (0.2f * progress))
   }
 
+  /** Whether Back now leaves the player rather than changing something inside it. */
+  private fun backLeavesPlayer(): Boolean {
+    if (pendingBackNavigationBackgroundTransition) return false
+    if (viewModel.sheetShown.value != Sheets.None || viewModel.panelShown.value != Panels.None) return false
+    if (viewModel.areControlsLocked.value || (isTelevision && viewModel.controlsShown.value)) return false
+    if (!isReady || !gesturePreferences.confirmBackToExit.get()) return true
+    val previousPress = lastExitBackPressAtMs ?: return false
+    return android.os.SystemClock.elapsedRealtime() - previousPress in 0L..2_000L
+  }
+
   private fun resetPredictiveBackProgress(animate: Boolean = true) {
-    // A Back without a preview (keys, TV remotes, a sheet closing) leaves the views alone; hidden controls stay hidden.
+    predictivePlayerSheetRestoreJob?.cancel()
+    predictivePlayerSheetDrag?.let { active ->
+      predictivePlayerSheetDrag = null
+      if (animate && !PlayerSheetTransitions.reducedMotion && ValueAnimator.areAnimatorsEnabled()) {
+        predictivePlayerSheetRestoreJob =
+          lifecycleScope.launch(PlayerMonotonicFrameClock) {
+            PlayerSheetTransitions.restoreDrag(active, reduceMotion = false)
+          }
+      } else {
+        PlayerSheetTransitions.cancelDrag(active)
+      }
+    }
+    // Back presses without a preview (keys, TV remotes, Android 13 and older) leave the views alone.
     val controlsAlpha = predictiveBackControlsAlpha
     if (controlsAlpha.isNaN()) return
     predictiveBackControlsAlpha = Float.NaN
@@ -1030,77 +1244,125 @@ class PlayerActivity :
       .start()
   }
 
+  override fun minimizeToMiniPlayer(): Boolean {
+    if (pendingBackNavigationBackgroundTransition || viewModel.areControlsLocked.value) return false
+    if (!mpvInitialized ||
+      !ownsPlaybackSession() ||
+      !isReady ||
+      isFinishing ||
+      isDestroyed ||
+      !isMiniPlayerEnabled()
+    ) {
+      return false
+    }
+    if (viewModel.sheetShown.value != Sheets.None || viewModel.panelShown.value != Panels.None) return false
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      val _ =
+        runCatching {
+          setPictureInPictureParams(
+            android.app.PictureInPictureParams
+              .Builder()
+              .setAutoEnterEnabled(false)
+              .build(),
+          )
+        }
+    }
+    returnToBrowserAfterMinimize = true
+    pendingBackNavigationBackgroundTransition = true
+    startSheetCollapse()
+    // The player hands its session to the mini player; onPause starts the service as it leaves.
+    finishIntoBackgroundPlayback()
+    return true
+  }
+
   private fun handleBackPress() {
-    // Dismiss overlays first; touch devices keep the controls hidden after closing one (mpvRx 4a71b84e),
-    // a TV remote needs them back as a focus target.
+    // The service is already taking over; a second Back must not start or bind it again.
+    if (pendingBackNavigationBackgroundTransition) return
+    returnToBrowserAfterMinimize = false
+    // Dismiss overlays first; touch devices keep the controls hidden after closing one.
     if (viewModel.sheetShown.value != Sheets.None) {
+      lastExitBackPressAtMs = null
       viewModel.sheetShown.update { Sheets.None }
       if (isTelevision) viewModel.showControls()
       return
     }
 
     if (viewModel.panelShown.value != Panels.None) {
+      lastExitBackPressAtMs = null
       viewModel.panelShown.update { Panels.None }
       if (isTelevision) viewModel.showControls()
       return
     }
 
-    if (handleLockedControlsBackPress()) return
+    if (handleLockedControlsBackPress()) {
+      lastExitBackPressAtMs = null
+      return
+    }
 
     if (isTelevision && viewModel.controlsShown.value) {
+      lastExitBackPressAtMs = null
       viewModel.hideControls()
       return
     }
 
-    if (gesturePreferences.confirmBackToExit.get() && !backToExit.press()) {
-      Toast.makeText(this, R.string.toast_press_back_again_to_exit, Toast.LENGTH_SHORT).show()
-      return
-    }
-
-    // If mini player is enabled, back press within the app hands off playback to the mini player
-    // rather than entering PiP. If mini player is disabled, auto-PiP retains priority on Back
-    // unless the user restricted auto-PiP to the home gesture.
-    if (!isMiniPlayerEnabled() &&
+    // With auto-PiP and "Back enters picture-in-picture" on, Back shrinks a video into PiP instead
+    // of closing it. It keeps playing, so it is not an exit and skips the "press again to exit" check.
+    if (!isTelevision &&
+      !isMiniPlayerEnabled() &&
       shouldEnterPipOnNavigation() &&
-      !playerPreferences.pipOnHomeGestureOnly.get() &&
+      playerPreferences.pipOnBack.get() &&
       enterPipModeSmoothly()
     ) {
+      lastExitBackPressAtMs = null
       return
     }
+
+    // With video background playback and "Back keeps the video playing" on, Back keeps the video
+    // playing in the background and returns to the previous screen, like Home. That is not an exit
+    // either. Android TV has no notification shade to stop it from, so Back still closes it there.
+    val videoContinuesInBackground =
+      !isTelevision &&
+        !isMiniPlayerEnabled() &&
+        isReady &&
+        (playerPreferences.videoBackgroundPlayback.get() || isAudioPresentationActive()) &&
+        playerPreferences.videoBackgroundOnBack.get()
+
+    if (!videoContinuesInBackground && isReady && gesturePreferences.confirmBackToExit.get()) {
+      val now = android.os.SystemClock.elapsedRealtime()
+      val previousPress = lastExitBackPressAtMs
+      if (previousPress == null || now - previousPress !in 0L..2_000L) {
+        lastExitBackPressAtMs = now
+        Toast.makeText(this, R.string.player_press_back_again_to_exit, Toast.LENGTH_SHORT).show()
+        return
+      }
+    }
+    lastExitBackPressAtMs = null
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-      runCatching {
-        setPictureInPictureParams(
-          android.app.PictureInPictureParams.Builder().setAutoEnterEnabled(false).build(),
-        )
-      }
+      val _ =
+        runCatching {
+          setPictureInPictureParams(
+            android.app.PictureInPictureParams
+              .Builder()
+              .setAutoEnterEnabled(false)
+              .build(),
+          )
+        }
     }
 
-    // Background playback or Mini Player handoff on Back: return to the browser while handing
-    // the live MPV session to the foreground service. This is also the PiP-failure fallback.
-    if (
-      isMiniPlayerEnabled() ||
-      PlayerLifecyclePolicy.shouldStartBackgroundPlaybackOnBack(
-        backgroundPlaybackEnabled = isBackgroundPlaybackEnabled(),
-        mediaReady = isReady,
-      )
-    ) {
-      when (startBackgroundPlayback()) {
-        BackgroundPlaybackStartResult.Started -> {
-          pendingBackNavigationBackgroundTransition = true
-          completePendingBackgroundHandoff()
-        }
-        BackgroundPlaybackStartResult.PendingPermission -> {
-          pendingBackNavigationBackgroundTransition = true
-        }
-        BackgroundPlaybackStartResult.Blocked -> {
-          isUserFinishing = true
-          finish()
-        }
-      }
+    // Audio hands the live session to the mini player; a video with background playback on keeps
+    // playing in the background. onPause starts the service as the player leaves, as in mpv-android.
+    if ((isMiniPlayerEnabled() && isReady) || videoContinuesInBackground) {
+      pendingBackNavigationBackgroundTransition = true
+      startSheetCollapse()
+      finishIntoBackgroundPlayback()
       return
     }
 
+    // A screen-off handoff can outlive an unlock that restored the player through window focus.
+    // Closing must end it; otherwise finish() treats the service as a live background session
+    // and leaves the video playing after the player is gone.
+    if (isBackgroundPlaybackSessionActive) endBackgroundPlayback()
     isUserFinishing = true
     finish()
   }
@@ -1122,99 +1384,210 @@ class PlayerActivity :
     } else {
       lastLockedControlsBackPressAtMs = now
       viewModel.showControls()
-      Toast.makeText(
-        this,
-        R.string.player_press_back_again_to_unlock,
-        Toast.LENGTH_SHORT,
-      ).show()
+      Toast
+        .makeText(
+          this,
+          R.string.player_press_back_again_to_unlock,
+          Toast.LENGTH_SHORT,
+        ).show()
     }
     return true
   }
 
-  /** Evaluates the glass policy now and again whenever one of its inputs changes. */
-  private fun setupPlayerGlass() {
-    osdOverlay.setEnabled(DolbyVisionDirect.usesDirectOutput(decoderPreferences))
-    glassRenderer.update()
-    lifecycleScope.launch {
-      // Direct Dolby Vision and glass both want the video Surface, and the policy lets only one have it, so the
-      // overlay is decided first and the renderer re-evaluated after.
-      combine(decoderPreferences.dolbyVisionDirect.changes(), decoderPreferences.mediaCodecEmbed.changes()) { _, _ -> }.collect {
-        osdOverlay.setEnabled(DolbyVisionDirect.usesDirectOutput(decoderPreferences))
-        glassRenderer.update()
+/**
+   * Mounts the controls Compose tree.
+   *
+   * [PlayerControls] is a 2.7k-line composable with its own preference and MPV subscriptions, and
+   * inflating it inline here made it the single largest item in `onCreate` — larger than the MPV
+   * core bring-up it was blocking. Nothing in it is visible on arrival: the controls start hidden
+   * and only appear on a tap or a key event. So the tree is mounted on the first frame after layout
+   * rather than before it, which takes the whole composition off the open path while still landing
+   * well before the user can plausibly interact.
+   *
+   * An input arriving inside that one-frame window is not lost: every tap and key path already sets
+   * `viewModel.controlsShown`, which the tree reads when it mounts, so the controls still appear.
+   */
+  private fun setupPlayerControls(ready: Boolean = true) {
+    if (ready && !playerControlsReady) {
+      playerControlsReady = true
+      lifecycleScope.launch {
+        // HDR shader/color-space changes can invalidate the sample even when the same TextureView
+        // remains attached. React to the mode separately from the surface selection.
+        var previousHdrSignature: Pair<Boolean, HdrScreenMode>? = null
+        combine(
+          appearancePreferences.liquidGlassEnabled.changes(),
+          decoderPreferences.hdrScreenOutput.changes(),
+          decoderPreferences.hdrScreenMode.changes(),
+          appearancePreferences.liquidGlassInHdr.changes(),
+          decoderPreferences.mediaCodecEmbed.changes(),
+        ) { glass, hdr, hdrMode, glassInHdr, mediaCodecEmbed ->
+          Triple(
+            shouldUseTextureRendering(
+              liquidGlass = glass,
+              hdrOutput = hdr,
+              liquidGlassInHdr = glassInHdr,
+              mediaCodecEmbed = mediaCodecEmbed,
+            ),
+            hdr,
+            hdrMode,
+          )
+        }.distinctUntilChanged().collect { (useTexture, hdr, hdrMode) ->
+          val hdrSignature = hdr to hdrMode
+          if (previousHdrSignature != null && previousHdrSignature != hdrSignature) {
+            player.invalidateTextureFrameReadiness()
+          }
+          previousHdrSignature = hdrSignature
+          player.setTextureRendering(useTexture)
+        }
+      }
+      lifecycleScope.launch {
+        combine(
+          decoderPreferences.dolbyVisionDirect.changes(),
+          decoderPreferences.mediaCodecEmbed.changes(),
+        ) { dolbyVisionDirect, mediaCodecEmbed ->
+          DolbyVisionDirect.wantsDirectOutput(dolbyVisionDirect, mediaCodecEmbed)
+        }.distinctUntilChanged().collect { player.setDolbyVisionDirectOutput(it) }
+      }
+      lifecycleScope.launch {
+        repeatOnLifecycle(Lifecycle.State.STARTED) {
+          PlaybackSession.propString[ANDROID_VIDEO_RECT].collect { player.setVideoRect(it) }
+        }
       }
     }
-    lifecycleScope.launch {
-      combine(
-        appearancePreferences.liquidGlassPlayerEnabled.changes(),
-        appearancePreferences.liquidGlassInHdr.changes(),
-        decoderPreferences.hdrScreenMode.changes(),
-        playerPreferences.isAmbientEnabled.changes(),
-        playerPreferences.ambientStyle.changes(),
-      ) { _, _, _, _, _ -> }.collect { glassRenderer.update() }
-    }
-  }
+    if (playerControlsComposed) return
+    playerControlsComposed = true
 
-  private fun setupPlayerControls() {
-    binding.controls.setContent {
-      MpvrxTheme {
-        Box(modifier = Modifier.fillMaxSize()) {
-          CompositionLocalProvider(LocalPlayerGlassRenderer provides glassRenderer) {
-            PlayerControls(
-              viewModel = viewModel,
-              onBackPress = ::handleBackPress,
-              modifier = Modifier,
+    fun composeControls() {
+      if (isDestroyed || isFinishing) return
+      binding.controls.setContent {
+        MpvrxTheme {
+          Box(modifier = Modifier.fillMaxSize()) {
+            if (playerControlsReady) {
+              PlayerControls(
+                viewModel = viewModel,
+                onBackPress = ::handleBackPress,
+                videoSurface = binding.player,
+                modifier = Modifier,
+                artworkView = binding.presentationArtwork,
+                artworkBackdrop = presentationArtworkBackdrop,
+              )
+            }
+            PlayerSheetTransitionOverlay(
+              PlayerSheetDestination.FULL,
+              contentReady = playerControlsReady,
+              onMinimize = ::minimizeFromHandOff,
             )
-          }
-          val playbackError by viewModel.playbackError.collectAsState()
-          val cookiePicker =
-            androidx.activity.compose.rememberLauncherForActivityResult(
-              androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
-            ) { uri -> uri?.let(::importCookiesAndRetry) }
-          playbackError?.let { error ->
-            Box(Modifier.fillMaxSize().background(PlaybackErrorScrim))
-            PlaybackErrorCard(
-              error = error,
-              onRetry = { retryPlaybackAfterError(softwareDecoding = false) },
-              onSoftwareDecoding = { retryPlaybackAfterError(softwareDecoding = true) },
-              onOpenExternally = ::openFailedMediaExternally,
-              onImportCookies = {
-                runCatching { cookiePicker.launch(arrayOf("text/plain", "application/octet-stream", "*/*")) }
-                  .onFailure { Toast.makeText(this@PlayerActivity, R.string.no_app_for_action, Toast.LENGTH_SHORT).show() }
-              },
-              onClose = {
-                viewModel.clearPlaybackError()
-                finish()
-              },
-            )
+            RemotePairingPrompt()
+            YouTubeAuthenticationRecovery(onRetry = ::retryAfterYouTubeCookieImport)
           }
         }
       }
     }
+    if (PlayerSheetTransitions.motion?.destination == PlayerSheetDestination.FULL) {
+      composeControls()
+    } else {
+      binding.controls.postOnAnimation { composeControls() }
+    }
+  }
+
+  private fun setupPresentationArtwork() {
+    binding.presentationArtwork.setViewCompositionStrategy(
+      ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed,
+    )
+    // Pre-Android 11 stops inset dispatch at a consuming sibling, which would starve the controls of IME insets.
+    binding.presentationArtwork.consumeWindowInsets = false
+    binding.presentationArtwork.setContent {
+      MpvrxTheme {
+        PresentationArtwork(viewModel) { presentationArtworkBackdrop = it }
+      }
+    }
+  }
+
+  /**
+   * FongMi build: mpv draws subtitles, statistics and its OSD on a layer of their own, above YouTube
+   * Ambient and the album art but below the controls, instead of into the video Surface under them.
+   */
+  private fun setupOsdLayer() {
+    if (!DolbyVisionDirect.isBuildSupported) return
+    binding.osdLayer.visibility = View.VISIBLE
+    player.setOsdLayer(binding.osdLayer)
   }
 
   private fun setupVideoAmbientBackground() {
     binding.ambientBackground.setViewCompositionStrategy(
       ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed,
     )
+    // Pre-Android 11 stops inset dispatch at a consuming sibling, which would starve the controls of IME insets.
+    binding.ambientBackground.consumeWindowInsets = false
+
+    // Don't mount the capture overlay until Ambient has been enabled at least once.
+    if (viewModel.isAmbientEnabled.value) {
+      setVideoAmbientBackgroundContent()
+    } else {
+      lifecycleScope.launch {
+        // `first` unsubscribes once the preference turns on, so this costs one idle subscription
+        // while the effect is off instead of a mounted composition.
+        viewModel.isAmbientEnabled.first { it }
+        setVideoAmbientBackgroundContent()
+      }
+    }
+  }
+
+  private fun setVideoAmbientBackgroundContent() {
     binding.ambientBackground.setContent {
       val enabled by viewModel.isAmbientEnabled.collectAsState()
       val style by viewModel.ambientStyle.collectAsState()
+      val edgeBlend by viewModel.ambientYouTubeEdgeBlend.collectAsState()
       val lifecycleActive by viewModel.isAmbientLifecycleActive.collectAsState()
       val isAudioOnly by viewModel.isAudioOnly.collectAsState()
+      val presentation by viewModel.playerPresentation.collectAsState()
       val playbackState by PlaybackSession.state.collectAsState()
-      val videoCrop by PlaybackSession.propString["video-crop"].collectAsState()
+      val osdDimensions by PlaybackSession.propNode["osd-dimensions"].collectAsState()
+      val directRect by PlaybackSession.propString[ANDROID_VIDEO_RECT].collectAsState()
+      val statisticsPage by PlaybackSession.visibleStatisticsPage.collectAsState()
+      val osdLayer by PlaybackSession.osdOverlayAttached.collectAsState()
       val hdrScreenMode by viewModel.hdrScreenMode.collectAsState()
       val orientation = LocalConfiguration.current.orientation
+      val followZoom by playerPreferences.overlaysFollowVideoZoom.collectPreferenceAsState()
+      val zoom by viewModel.videoZoom.collectAsState()
+      val panX by viewModel.videoPanX.collectAsState()
+      val panY by viewModel.videoPanY.collectAsState()
+      var viewport by remember { mutableStateOf(IntSize.Zero) }
+      val picture =
+        remember(osdDimensions, directRect) {
+          MpvVideoRect.parse(directRect) ?: MpvVideoRect.fromOsdDimensions(osdDimensions)
+        }
+      val pictureBounds =
+        picture?.let {
+          youtubeAmbientPictureBounds(
+            it,
+            viewport,
+            if (followZoom) videoZoomMultiplier(zoom) else 1f,
+            if (followZoom) panX else 0f,
+            if (followZoom) panY else 0f,
+          )
+        } ?: Rect.Zero
+      val hasMargins =
+        !pictureBounds.isEmpty &&
+          (
+            pictureBounds.left > 0f ||
+              pictureBounds.top > 0f ||
+              pictureBounds.right < viewport.width ||
+              pictureBounds.bottom < viewport.height
+          )
       val playbackReady =
         playbackState.phase == PlaybackPhase.READY || playbackState.phase == PlaybackPhase.BACKGROUND
-      val active =
-        enabled &&
-          lifecycleActive &&
+      val canShowAmbient =
+        lifecycleActive &&
           style == AmbientStyle.YouTube &&
+          !MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.AMBIENT) &&
           !isAudioOnly &&
+          presentation != true &&
           !isAmbientPipMode &&
           playbackReady &&
           playbackState.surfaceAttached
+      val active = enabled && canShowAmbient && hasMargins
+      val fadeMillis = if (AppMotion.playerReducedMotion()) 0 else 200
       val ambientFrame =
         rememberVideoAmbientFrame(
           surfaceView = binding.player,
@@ -1226,408 +1599,343 @@ class PlayerActivity :
             val state = PlaybackSession.state.value
             state.surfaceAttached &&
               (state.phase == PlaybackPhase.READY || state.phase == PlaybackPhase.BACKGROUND) &&
-              binding.player.isSurfaceReady
+              binding.player.isSurfaceReady &&
+              !binding.player.isLayoutRequested
           },
           isPlayingProvider = {
             !PlaybackSession.state.value.paused
           },
+          captureBoundsProvider = { picture?.let(binding.player::ambientCaptureBounds) },
+          fadeOutMillis = fadeMillis.toLong(),
           fallbackFrameProvider = { dimension ->
             withContext(Dispatchers.IO) {
               runCatching { PlaybackSession.grabThumbnail(dimension) }.getOrNull()
             }
           },
         )
-      val presentationActive = active && ambientFrame.supported && ambientFrame.frame != null
-
-      // Auto-crop changes after playback becomes ready. Refreshing on the property itself keeps
-      // YouTube Ambient's SurfaceView aligned with the newly cropped content rectangle.
-      LaunchedEffect(presentationActive, videoCrop) {
-        setVideoAmbientPresentationActive(presentationActive)
-      }
-
       MpvrxTheme {
-        if (presentationActive) {
-          VideoAmbientBackground(
-            frame = ambientFrame.frame,
-            baseColor = ambientFrame.base,
-            accentColor = ambientFrame.accent,
-            modifier = Modifier.fillMaxSize(),
+        // FongMi's OSD layer draws statistics above Ambient. Elsewhere mpv draws them into the video
+        // Surface under it, so Ambient only steps back while a page is open to keep them readable.
+        val fullOpacity = if (statisticsPage != 0 && !osdLayer) AMBIENT_OPACITY_WITH_STATISTICS else 1f
+        val opacity =
+          animateFloatAsState(
+            targetValue = if (active && ambientFrame.frame != null) fullOpacity else 0f,
+            animationSpec = tween(fadeMillis),
+            label = "youtubeAmbientOpacity",
           )
+        val showOverlay = canShowAmbient && hasMargins && ambientFrame.frame != null && (active || opacity.value > 0f)
+        Box(Modifier.fillMaxSize().onSizeChanged { viewport = it }) {
+          if (showOverlay) {
+            if (!osdLayer) {
+              // mpv composites subtitles into the Surface. Keep text out of the painted margins.
+              DisposableEffect(playbackState.generation) {
+                val owner = playbackOwnerToken
+                PlaybackSession.keepYouTubeAmbientSubtitlesInsidePicture(owner, true)
+                onDispose { PlaybackSession.keepYouTubeAmbientSubtitlesInsidePicture(owner, false) }
+              }
+            }
+            // Use mpv's rendered picture as the cutout; toggling Ambient must not resize its surface.
+            VideoAmbientBackground(
+              frame = ambientFrame.frame,
+              baseColor = ambientFrame.base,
+              accentColor = ambientFrame.accent,
+              videoBounds = pictureBounds,
+              edgeBlend = edgeBlend,
+              modifier = Modifier.graphicsLayer { alpha = opacity.value },
+            )
+          }
         }
       }
     }
   }
 
-  private fun setVideoAmbientPresentationActive(active: Boolean) {
-    isVideoAmbientPresentationActive = active
-    binding.ambientBackground.visibility = if (active) View.VISIBLE else View.GONE
-    if (active) {
-      updateVideoAmbientPlayerBounds()
-    } else if (directOutputPlacement == null) {
-      restoreFullSizePlayerBounds()
-    }
+  private fun youtubeAmbientPictureBounds(
+    picture: MpvVideoRect,
+    viewport: IntSize,
+    scale: Float,
+    panX: Float,
+    panY: Float,
+  ): Rect {
+    if (viewport.width <= 0 || viewport.height <= 0) return Rect.Zero
+    val bounds = picture.scaledTo(viewport.width, viewport.height)
+    if (!bounds.intersect(0, 0, viewport.width, viewport.height)) return Rect.Zero
+    val dx = (1f - scale) * viewport.width / 2f + panX
+    val dy = (1f - scale) * viewport.height / 2f + panY
+    return Rect(
+      bounds.left * scale + dx,
+      bounds.top * scale + dy,
+      bounds.right * scale + dx,
+      bounds.bottom * scale + dy,
+    )
   }
 
-  private fun updateVideoAmbientPlayerBounds() {
-    // Direct output places the video view itself; the two must not fight over its size.
-    if (directOutputPlacement != null) return
-    if (!isVideoAmbientPresentationActive || binding.player.visibility != View.VISIBLE) return
-    val containerWidth = binding.root.width
-    val containerHeight = binding.root.height
-    val videoAspect = VideoAspectGeometry.currentEffectiveDisplayAspect()
-    if (containerWidth <= 0 || containerHeight <= 0 || videoAspect == null || videoAspect <= 0.0) return
+  private var lastVideoTransformGeneration = -1L
+  private var lastVideoTransformZoom: Float? = null
+  private var lastVideoTransformPanX: Float? = null
+  private var lastVideoTransformPanY: Float? = null
+  private var lastVideoTransformFollowVideo: Boolean? = null
+  private var lastZoomAspectKey: List<Any?>? = null
+  private var lastZoomAspect = 0f
 
-    val containerAspect = containerWidth.toDouble() / containerHeight.toDouble()
-    val videoWidth: Int
-    val videoHeight: Int
-    if (containerAspect > videoAspect) {
-      videoHeight = containerHeight
-      videoWidth = centeredFittedDimension((videoHeight * videoAspect).roundToInt(), containerWidth)
-    } else {
-      videoWidth = containerWidth
-      videoHeight = centeredFittedDimension((videoWidth / videoAspect).roundToInt(), containerHeight)
-    }
-
-    val params = binding.player.layoutParams as ConstraintLayout.LayoutParams
-    if (params.width == videoWidth && params.height == videoHeight) return
-    params.width = videoWidth
-    params.height = videoHeight
-    params.startToStart = ConstraintLayout.LayoutParams.PARENT_ID
-    params.endToEnd = ConstraintLayout.LayoutParams.PARENT_ID
-    params.topToTop = ConstraintLayout.LayoutParams.PARENT_ID
-    params.bottomToBottom = ConstraintLayout.LayoutParams.PARENT_ID
-    binding.player.layoutParams = params
-  }
-
-  private fun centeredFittedDimension(
-    requested: Int,
-    container: Int,
-  ): Int {
-    val fitted = requested.coerceIn(1, container)
-    // An odd remainder cannot be split equally by ConstraintLayout. Prefer one pixel less video
-    // over visibly placing the extra ambient/letterbox pixel on only one side.
-    return if (fitted > 1 && (container - fitted) % 2 != 0) fitted - 1 else fitted
-  }
-
-  /**
-   * MediaCodec stretches every frame over its whole Surface, so on direct output the video only has
-   * mpv's aspect and crop once the video view covers `android-video-rect` (mpvRx 0bdd6f33). The
-   * property is unavailable on every GPU output, which gives the view its full size back.
-   */
-  private fun applyDirectOutputVideoRect(value: String?) {
-    val placement = MpvVideoRect.parse(value)?.placementIn(binding.root.width, binding.root.height)
-    if (placement == directOutputPlacement) return
-    directOutputPlacement = placement
-    player.directOutputViewport = placement?.let { binding.root.width to binding.root.height }
-    if (placement == null) {
-      restoreFullSizePlayerBounds()
-      if (isVideoAmbientPresentationActive) updateVideoAmbientPlayerBounds()
-      return
-    }
-    val params = binding.player.layoutParams as ConstraintLayout.LayoutParams
-    params.width = placement.width
-    params.height = placement.height
-    // Absolute left/top anchors retain asymmetric crop/pan and offscreen coordinates in RTL too.
-    params.startToStart = ConstraintLayout.LayoutParams.UNSET
-    params.endToEnd = ConstraintLayout.LayoutParams.UNSET
-    params.bottomToBottom = ConstraintLayout.LayoutParams.UNSET
-    params.leftToLeft = ConstraintLayout.LayoutParams.PARENT_ID
-    params.topToTop = ConstraintLayout.LayoutParams.PARENT_ID
-    params.leftMargin = placement.left
-    params.topMargin = placement.top
-    binding.player.layoutParams = params
-  }
-
-  private var directOutputPlacement: MpvVideoRect.Placement? = null
-
-  /**
-   * mpv cannot take screenshots while MediaCodec draws straight to the Surface (MediaCodec embed, a
-   * Dolby Vision track on direct output), so this copies the frame MediaCodec last queued, at
-   * [width] x [height] (mpvRx 823afc1d). With [includeSubtitles] the overlay over the picture is
-   * drawn on top. Null when the Surface could not be copied.
-   */
-  internal suspend fun captureDirectOutputFrame(
-    width: Int,
-    height: Int,
-    includeSubtitles: Boolean,
-    isHdr: Boolean = false,
-  ): Bitmap? {
-    if (width <= 0 || height <= 0 || !binding.player.holder.surface.isValid) return null
-    // An SDR decoder writes BT.709 pixels, which PixelCopy would otherwise convert as if they were sRGB,
-    // shifting the colours. Copying into a BT.709 bitmap and relabelling it sRGB keeps them (mpvRx 306471d8).
-    val sdrColour = !isHdr && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
-    // An 8K frame is about 130 MB: a device that cannot hold it gets no screenshot instead of a crash.
-    val frame = allocateFrame(width, height, if (sdrColour) android.graphics.ColorSpace.Named.BT709 else null) ?: return null
-    if (!copyPixels(binding.player, frame)) {
-      frame.recycle()
-      return null
-    }
-    if (sdrColour) runCatching { frame.setColorSpace(android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.SRGB)) }
-    val overlay = osdOverlay.liveView?.takeIf { includeSubtitles && it.width > 0 && it.height > 0 } ?: return frame
-    val layer = allocateFrame(overlay.width, overlay.height) ?: return frame
-    try {
-      if (!copyPixels(overlay, layer)) {
-        frame.recycle()
-        return null
-      }
-      // The overlay covers the whole player; only the part over the video view belongs to the picture.
-      run {
-        val picture = android.graphics.Rect(binding.player.left, binding.player.top, binding.player.right, binding.player.bottom)
-        android.graphics.Canvas(frame).drawBitmap(
-          layer,
-          picture,
-          android.graphics.Rect(0, 0, width, height),
-          android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG),
-        )
-      }
-    } finally {
-      layer.recycle()
-    }
-    return frame
-  }
-
-  private fun allocateFrame(
-    width: Int,
-    height: Int,
-    colourSpace: android.graphics.ColorSpace.Named? = null,
-  ): Bitmap? =
-    try {
-      if (colourSpace != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-        Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888, true, android.graphics.ColorSpace.get(colourSpace))
-      } else {
-        Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-      }
-    } catch (_: OutOfMemoryError) {
-      null
-    }
-
-  private suspend fun copyPixels(
-    source: android.view.SurfaceView,
-    target: Bitmap,
-  ): Boolean =
-    kotlin.coroutines.suspendCoroutine { continuation ->
-      try {
-        android.view.PixelCopy.request(
-          source,
-          target,
-          { result -> continuation.resumeWith(Result.success(result == android.view.PixelCopy.SUCCESS)) },
-          android.os.Handler(android.os.Looper.getMainLooper()),
-        )
-      } catch (_: IllegalArgumentException) {
-        continuation.resumeWith(Result.success(false))
-      }
-    }
-
-  private fun setupDirectOutputVideoRect() {
-    binding.root.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
-      if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop) {
-        // A resized viewport must reach mpv before it can recalculate the rectangle.
-        if (directOutputPlacement != null) player.directOutputViewport = (right - left) to (bottom - top)
-        applyDirectOutputVideoRect(PlaybackSession.propString[MediaCodecEmbed.VIDEO_RECT_PROPERTY].value)
-      }
-    }
-    lifecycleScope.launch {
-      repeatOnLifecycle(Lifecycle.State.STARTED) {
-        PlaybackSession.propString[MediaCodecEmbed.VIDEO_RECT_PROPERTY].collect(::applyDirectOutputVideoRect)
-      }
-    }
-  }
-
-  private fun restoreFullSizePlayerBounds() {
-    val params = binding.player.layoutParams as ConstraintLayout.LayoutParams
-    if (params.width == ViewGroup.LayoutParams.MATCH_PARENT &&
-      params.height == ViewGroup.LayoutParams.MATCH_PARENT
-    ) {
-      return
-    }
-    params.width = ViewGroup.LayoutParams.MATCH_PARENT
-    params.height = ViewGroup.LayoutParams.MATCH_PARENT
-    params.startToStart = ConstraintLayout.LayoutParams.PARENT_ID
-    params.endToEnd = ConstraintLayout.LayoutParams.PARENT_ID
-    params.topToTop = ConstraintLayout.LayoutParams.PARENT_ID
-    params.bottomToBottom = ConstraintLayout.LayoutParams.PARENT_ID
-    params.leftToLeft = ConstraintLayout.LayoutParams.UNSET
-    params.leftMargin = 0
-    params.topMargin = 0
-    binding.player.layoutParams = params
-  }
-
-  private var secondarySubMarginXSupported: Boolean? = null
-
-  // This mpvlib build predates the property; probing property-list avoids a native error log per set.
-  private fun supportsSecondarySubMarginX(): Boolean =
-    secondarySubMarginXSupported
-      ?: PlaybackSession
-        .getPropertyString("property-list")
-        ?.split(',')
-        ?.contains("secondary-sub-margin-x")
-        ?.also { secondarySubMarginXSupported = it }
-      ?: false
-
-  /** Motion interpolation changes the rate the display should run at, so renegotiate it. */
-  private fun setupMotionInterpolationObserver() {
-    if (!MotionInterpolation.isBuildSupported) return
-    lifecycleScope.launch {
-      repeatOnLifecycle(Lifecycle.State.STARTED) {
-        viewModel.motionInterpolation.state.collect {
-          if (mpvInitialized && !player.isExiting && !isFinishing) player.applyFrameRate()
-        }
-      }
-    }
+  private fun videoZoomPanAspect(): Float {
+    val crop = PlaybackSession.propString["video-crop"].value
+    val key =
+      listOf(
+        PlaybackSession.state.value.generation,
+        crop,
+        PlaybackSession.propDouble["video-aspect-override"].value,
+        PlaybackSession.propDouble["video-out-params/aspect"].value,
+        PlaybackSession.propDouble["video-params/aspect"].value,
+      )
+    if (key == lastZoomAspectKey) return lastZoomAspect
+    lastZoomAspectKey = key
+    val croppedAspect =
+      crop
+        ?.takeIf { it.isNotEmpty() }
+        ?.let { VideoAspectGeometry.currentEffectiveDisplayAspect() }
+    lastZoomAspect =
+      (
+        croppedAspect ?: PlaybackSession.propDouble["video-out-params/aspect"].value
+          ?: PlaybackSession.propDouble["video-params/aspect"].value ?: 0.0
+      ).toFloat()
+    return lastZoomAspect
   }
 
   private fun setupVideoTransformObserver() {
+    binding.player.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> applyVideoTransform() }
     lifecycleScope.launch {
       repeatOnLifecycle(Lifecycle.State.STARTED) {
         combine(
           viewModel.videoZoom,
           viewModel.videoPanX,
           viewModel.videoPanY,
-          // Subtitles move to the untransformed overlay when this changes, so the layout is recomputed.
-          decoderPreferences.dolbyVisionDirect.changes().distinctUntilChanged(),
-        ) { zoom, panX, panY, _ ->
-          Triple(zoom, panX, panY)
-        }.collect { (zoom, panX, panY) ->
-          val scale = 2f.pow(zoom)
-          binding.player.scaleX = scale
-          binding.player.scaleY = scale
-          binding.player.translationX = panX
-          binding.player.translationY = panY
-          glassRenderer.applyTransform(scale, panX, panY)
+          playerPreferences.overlaysFollowVideoZoom.changes(),
+        ) { _, _, _, _ -> Unit }.collect { applyVideoTransform() }
+      }
+    }
+  }
 
-          if (canIssueMpvCommands()) {
-            val scaleByWindow = subtitlesPreferences.scaleByWindow.get()
-            val baseSubScale = subtitlesPreferences.subScale.get()
-            val baseSecondarySubScale = subtitlesPreferences.secondarySubScale.get()
-            val baseSubPos = subtitlesPreferences.subPos.get()
-            val w = player.width.takeIf { it > 0 }?.toFloat()
-              ?: resources.displayMetrics.widthPixels.toFloat()
-            val h = player.height.takeIf { it > 0 }?.toFloat()
-              ?: resources.displayMetrics.heightPixels.toFloat()
+  private fun applyVideoTransform() {
+    val zoom = viewModel.videoZoom.value
+    val panX = viewModel.videoPanX.value
+    val panY = viewModel.videoPanY.value
+    // A SurfaceView transform zooms video, libass subtitles and mpv's OSD as one composited image;
+    // mpv's video-zoom moves only the video plane and leaves overlays where they are.
+    val followVideo = playerPreferences.overlaysFollowVideoZoom.get()
+    val viewScale = if (followVideo) videoZoomMultiplier(zoom) else 1f
+    // FongMi's OSD layer carries the subtitles and OSD outside the video view, so it zooms with it.
+    for (view in arrayOf<View>(binding.player, binding.osdLayer)) {
+      view.scaleX = viewScale
+      view.scaleY = viewScale
+      view.translationX = if (followVideo) panX else 0f
+      view.translationY = if (followVideo) panY else 0f
+    }
+    if (!canIssueMpvCommands()) return
+    val generation = PlaybackSession.state.value.generation
+    if (generation == lastVideoTransformGeneration &&
+      zoom == lastVideoTransformZoom &&
+      panX == lastVideoTransformPanX &&
+      panY == lastVideoTransformPanY &&
+      followVideo == lastVideoTransformFollowVideo
+    ) {
+      return
+    }
+    lastVideoTransformGeneration = generation
+    lastVideoTransformZoom = zoom
+    lastVideoTransformPanX = panX
+    lastVideoTransformPanY = panY
+    lastVideoTransformFollowVideo = followVideo
+    val (mpvPanX, mpvPanY) =
+      if (followVideo) {
+        0f to 0f
+      } else {
+        val aspect = videoZoomPanAspect()
+        videoPanFractions(player.width.toFloat(), player.height.toFloat(), aspect, zoom, panX, panY)
+      }
+    PlaybackSession.setPropertyFloat("video-zoom", if (followVideo) 0f else zoom)
+    PlaybackSession.setPropertyFloat("video-pan-x", mpvPanX)
+    PlaybackSession.setPropertyFloat("video-pan-y", mpvPanY)
+    viewModel.onAmbientGeometryChanged()
+    applySubtitleBlendMode()
+  }
 
-            // The overlay Surface is a sibling of the zoomed video view, so its subtitles already keep their
-            // window-relative size and position; compensating would shrink and shift them.
-            val subtitlesOnOverlay = DolbyVisionDirect.usesDirectOutput(decoderPreferences)
-            if (scaleByWindow && !subtitlesOnOverlay && (scale != 1f || panX != 0f || panY != 0f)) {
-              val compensatedSubScale = (baseSubScale / scale).coerceIn(0.05f, 10f)
-              val compensatedSecondarySubScale = (baseSecondarySubScale / scale).coerceIn(0.05f, 10f)
-              PlaybackSession.setPropertyFloat("sub-scale", compensatedSubScale)
-              PlaybackSession.setPropertyFloat("secondary-sub-scale", compensatedSecondarySubScale)
-
-              val compensatedSubPos =
-                (50f + ((baseSubPos - 50f) - (panY / h) * 100f) / scale).roundToInt().coerceIn(0, 150)
-              val baseMarginX = 25f
-              val extraMarginX = if (scale > 1f) (w * (1f - 1f / scale) / 2f + abs(panX) / scale) else 0f
-              val compensatedMarginX = (baseMarginX + extraMarginX).roundToInt().coerceIn(0, (w / 2f).toInt())
-              PlaybackSession.setPropertyInt("sub-margin-x", compensatedMarginX)
-              if (supportsSecondarySubMarginX()) {
-                PlaybackSession.setPropertyInt("secondary-sub-margin-x", compensatedMarginX)
-              }
-
-              if (subtitlesPreferences.secondarySubPos.get() < 0) {
-                applySubtitlePositions(compensatedSubPos, w, h)
-              } else {
-                val compensatedSecondarySubPos =
-                  (50f + ((subtitlesPreferences.secondarySubPos.get() - 50f) - (panY / h) * 100f) / scale)
-                    .roundToInt()
-                    .coerceIn(0, 150)
-                applySubtitlePositions(compensatedSubPos, w, h, compensatedSecondarySubPos)
-              }
-            } else {
-              PlaybackSession.setPropertyFloat("sub-scale", baseSubScale)
-              PlaybackSession.setPropertyFloat("secondary-sub-scale", baseSecondarySubScale)
-              PlaybackSession.setPropertyInt("sub-margin-x", 25)
-              if (supportsSecondarySubMarginX()) {
-                PlaybackSession.setPropertyInt("secondary-sub-margin-x", 25)
-              }
-              applySubtitlePositions(baseSubPos, w, h)
-            }
+  /**
+   * FongMi build: gpu-next, Vulkan and Anime4K changes made while the player is open move the
+   * playing video to the new renderer instead of waiting for the core to be recreated.
+   */
+  private fun setupLiveRendererSwitch() {
+    if (!FongMiMpv.isBuildSupported) return
+    lifecycleScope.launch {
+      combine(
+        decoderPreferences.mediaCodecEmbed.changes(),
+        decoderPreferences.gpuNext.changes(),
+        decoderPreferences.useVulkan.changes(),
+        decoderPreferences.enableAnime4K.changes(),
+        decoderPreferences.anime4kMode.changes(),
+      ) { _, _, _, _, _ -> }
+        .drop(1)
+        .collect {
+          if (!canIssueMpvCommands()) return@collect
+          val switched = withContext(Dispatchers.IO) { player.switchRendererLive() } ?: return@collect
+          if (!canIssueMpvCommands()) return@collect
+          if (switched) {
+            // Shaders, HDR output and the motion core each depend on the renderer.
+            player.applyAnime4KShaders()
+            viewModel.refreshHdrScreenOutputForCurrentVideo()
+            viewModel.motionInterpolation.refresh()
+            applyVideoTransform()
+          } else if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            viewModel.showToast(getString(R.string.player_renderer_switch_failed))
           }
+        }
+    }
+  }
+
+  /** Motion interpolation changes the rate the display should run at, so renegotiate it. */
+  private fun setupMotionInterpolationObserver() {
+    if (!com.quantummpv.app.domain.motion.MotionInterpolation.isBuildSupported) return
+    lifecycleScope.launch {
+      repeatOnLifecycle(Lifecycle.State.STARTED) {
+        viewModel.motionInterpolation.state.collect {
+          if (mpvInitialized && !player.isExiting && !isFinishing) player.updateFrameRate()
         }
       }
     }
   }
 
-  /** The music layout is on screen: audio media, unless the user switched this file's layout (mpvRx f66e6a43). */
-  private fun isAudioLayoutShown(): Boolean =
-    (if (viewModelHostAttached) viewModel.playerPresentation.value else null)
-      ?: (viewModel.isAudioOnly.value || isKnownAudioLaunch(intent) || isCurrentMediaKnownAudio())
-
   private fun setupAudioPlayerViewObserver() {
-    // Kept across stops, so a media change while the player was in the background is still seen.
-    var wasAudioLayout = false
     lifecycleScope.launch {
       repeatOnLifecycle(Lifecycle.State.STARTED) {
-        // A layout switch moves the surface and system bars too: a video in the music player stops
-        // drawing behind it, and going back to the video layout hides the bars again.
-        combine(viewModel.isAudioOnly, viewModel.playerPresentation) { audioOnly, presentation ->
-          presentation to (presentation ?: audioOnly)
-        }.distinctUntilChanged().collect { (_, isAudioOnly) ->
-          // Leaving the music layout for video media (a switch or the next item of a mixed queue) restores
-          // video bars and brightness; an audio file, still loading or switched to the video layout, does not.
-          val leftAudioLayout = wasAudioLayout && !isAudioOnly && !isCurrentItemAudio()
-          wasAudioLayout = isAudioOnly
-          if (leftAudioLayout) {
-            hideSystemBarsForPlayback()
-            // The music layout cleared the video's remembered brightness; give it back.
-            applyPlaybackBrightnessPolicy(isAudio = false)
+        combine(
+          combine(
+            PlaybackSession.state.map { it.generation to it.phase }.distinctUntilChanged(),
+            // Without FongMi's OSD layer, mpv draws statistics only into the video Surface.
+            combine(PlaybackSession.visibleStatisticsPage, PlaybackSession.osdOverlayAttached) { page, osdLayer ->
+              page != 0 && !osdLayer
+            },
+            ::Pair,
+          ),
+          viewModel.playerPresentation,
+          viewModel.isAudioOnly,
+          combine(PlaybackSession.propString["vid"], PlaybackSession.propBoolean["vo-configured"], ::Pair),
+          videoHiddenForGeneration,
+        ) { (state, statisticsOnSurface), presentation, audioOnly, (_, voConfigured), hiddenGeneration ->
+          val (generation, phase) = state
+          if (presentation == true || (phase != PlaybackPhase.READY && phase != PlaybackPhase.BACKGROUND)) {
+            return@combine false
           }
-          if (::pipHelper.isInitialized) pipHelper.updatePictureInPictureParams()
-          if (isAudioOnly) {
+          // A forced video layout can display mpv's OSD without a selected video track.
+          if (presentation == false && statisticsOnSurface) return@combine true
+          !audioOnly &&
+            generation != hiddenGeneration &&
+            voConfigured == true &&
+            PlaybackSession.state.value.currentItem
+              ?.isDefinitelyAudioOnly() == false &&
+            PlaybackSession.readLoadedMedia(generation) { reader ->
+              reader.int("current-tracks/video/id") != null &&
+                reader.string("current-tracks/video/albumart") != "yes" &&
+                (reader.string("current-tracks/video/image") != "yes" || reader.int("current-tracks/audio/id") == null)
+            } == true
+        }.distinctUntilChanged().collect { showPlayerOutput ->
+          // Keep the native Surface available to initialize a real video. The cover is above
+          // the Surface but below the player UI and its album art.
+          binding.videoPresentationCover.visibility = if (showPlayerOutput) View.INVISIBLE else View.VISIBLE
+        }
+      }
+    }
+    lifecycleScope.launch {
+      repeatOnLifecycle(Lifecycle.State.STARTED) {
+        combine(viewModel.isAudioOnly, viewModel.playerPresentation) { isAudioOnly, presentation ->
+          !isAudioOnly || presentation == false
+        }.distinctUntilChanged().collect { showSurface ->
+          // mpv uses this Surface for OSD even when there is no video track.
+          binding.player.visibility = if (showSurface) View.VISIBLE else View.INVISIBLE
+          if (showSurface) binding.player.clipToOutline = false
+        }
+      }
+    }
+    lifecycleScope.launch {
+      repeatOnLifecycle(Lifecycle.State.STARTED) {
+        // The music player and the video player differ in more than their controls. Follow the one
+        // on screen, including a switch between them for the same media.
+        combine(
+          viewModel.playerPresentation,
+          viewModel.isAudioOnly,
+          PlaybackSession.queue.map { it.currentItem?.declaredMediaKind() },
+          PlaybackSession.state.map { it.generation },
+        ) { _, _, _, _ -> isAudioLayoutShown() }.distinctUntilChanged().collect { audioLayout ->
+          val switched = shownAudioLayout != null && shownAudioLayout != audioLayout
+          shownAudioLayout = audioLayout
+          if (audioLayout) {
+            // The music player never holds a video brightness override and keeps its controls up.
             applyPlaybackBrightnessPolicy(isAudio = true)
             viewModel.showControls()
-            glassRenderer.setVideoVisibility(View.INVISIBLE)
-            try {
-              WindowCompat.setDecorFitsSystemWindows(window, false)
-              windowInsetsController.apply {
-                systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
-                show(WindowInsetsCompat.Type.statusBars())
-                show(WindowInsetsCompat.Type.navigationBars())
-                isAppearanceLightStatusBars = false
-                isAppearanceLightNavigationBars = false
-              }
-            } catch (e: Exception) {
-              Log.e(TAG, "Failed to show system bars for audio playback", e)
-            }
-          } else {
-            binding.player.clipToOutline = false
-            glassRenderer.setVideoVisibility(View.VISIBLE)
-            if (isVideoAmbientPresentationActive) {
-              binding.root.post(::updateVideoAmbientPlayerBounds)
-            } else {
-              restoreFullSizePlayerBounds()
-            }
+          } else if (switched) {
+            applyPlaybackBrightnessPolicy(isAudio = false)
           }
+          applySystemBarsForPlayback()
+          if (switched) setOrientation()
+          // Picture-in-Picture belongs to the video layout.
+          if (::pipHelper.isInitialized) pipHelper.updatePictureInPictureParams()
         }
       }
     }
   }
 
   /**
+   * The music player layout is on screen, rather than the video player layout. The same rule as
+   * PlayerControls, so the window matches the controls even before they are first composed.
+   */
+  private fun isAudioLayoutShown(): Boolean =
+    viewModel.playerPresentation.value
+      ?: when (
+        PlaybackSession.queue.value.currentItem
+          ?.declaredMediaKind()
+      ) {
+        null -> isCurrentMediaKnownAudio()
+        DeclaredPlaybackMediaKind.VIDEO -> false
+        DeclaredPlaybackMediaKind.AUDIO -> true
+        DeclaredPlaybackMediaKind.UNKNOWN -> viewModel.isAudioOnly.value || isCurrentMediaKnownAudio()
+      }
+
+  private fun coverVideoForAudioLoad() {
+    // Never uncover the outgoing file's last frame while an incoming audio file is being resolved.
+    videoHiddenForGeneration.value = PlaybackSession.state.value.generation
+    binding.videoPresentationCover.visibility = View.VISIBLE
+  }
+
+  /**
    * Initializes the Picture-in-Picture helper.
    */
   private fun setupPipHelper() {
-    pipHelper = MPVPipHelper(
-      activity = this,
-      mpvView = player,
-      isAudioPlayer = { isAudioLayoutShown() || viewModel.isAudioOnly.value || isCurrentMediaKnownAudio() },
-      isVideoLoaded = { isReady },
-    )
+    pipHelper =
+      MPVPipHelper(
+        activity = this,
+        mpvView = player,
+        isAudioPlayer = {
+          (viewModelHostAttached && (viewModel.isAudioOnly.value || isAudioLayoutShown())) ||
+            isCurrentMediaKnownAudio()
+        },
+        isVideoLoaded = { isReady },
+      )
   }
 
   private fun setupCastPlayback() {
+    // The Cast framework holds the session listener until release(); weak references keep a
+    // late callback from pinning PlayerViewModel after onCleared().
+    val vmRef = java.lang.ref.WeakReference(viewModel)
     castPlaybackController =
       CastPlaybackController(
         activity = this,
         currentMedia = ::currentCastMediaSnapshot,
-        pauseLocal = viewModel::pause,
+        pauseLocal = { vmRef.get()?.pause() },
         restoreLocal = { positionMs, play ->
           if (!isFinishing && !isDestroyed) {
-            viewModel.seekTo((positionMs / 1000L).toInt().coerceAtLeast(0))
-            if (play) viewModel.unpause() else viewModel.pause()
+            vmRef.get()?.seekTo((positionMs / 1000L).toInt().coerceAtLeast(0))
+            if (play) vmRef.get()?.unpause() else vmRef.get()?.pause()
           }
         },
-        notifyUser = viewModel::showToast,
+        notifyUser = { msg -> vmRef.get()?.showToast(msg) },
       )
     castPlaybackController.start()
   }
@@ -1709,7 +2017,7 @@ class PlayerActivity :
     }
     if (holdsAudioFocus) return true
     // Every caller is about to play. Asking again also takes focus back from an app that only
-    // borrowed it, so playing here pauses the other app; a call still makes it wait (mpvRx 56a7deff).
+    // borrowed it, so playing in mpvRx pauses the other app. A call still makes it fail or wait.
     val req = audioFocusRequest ?: return false
     val result = audioManager.requestAudioFocus(req)
     return when (result) {
@@ -1761,6 +2069,7 @@ class PlayerActivity :
 
   override fun onUserLeaveHint() {
     super.onUserLeaveHint()
+    if (!mpvInitialized) return
     // Enter PiP when Home sends the Activity away. A failed request is intentionally left to
     // onStop(), which can still perform the configured background-playback fallback.
     if (shouldEnterPipOnNavigation()) {
@@ -1770,30 +2079,35 @@ class PlayerActivity :
 
   private fun shouldEnterPipOnNavigation(): Boolean =
     PlayerLifecyclePolicy.shouldEnterPipOnNavigation(
-      autoPipEnabled = playerPreferences.autoPiPOnNavigation.get(),
+      autoPipEnabled =
+        DeviceFormFactor.supportsPlaybackPictureInPicture(this) && playerPreferences.autoPiPOnNavigation.get(),
       mediaReady = isReady,
-      // The music layout never goes to PiP, even for a video switched into it, and neither does audio
-      // switched into the video layout: there is no picture to show.
-      isAudioMedia = isAudioLayoutShown() || viewModel.isAudioOnly.value || isCurrentMediaKnownAudio(),
+      // The music player covers the video; Picture-in-Picture belongs to the video layout.
+      isAudioMedia = viewModel.isAudioOnly.value || isCurrentMediaKnownAudio() || isAudioLayoutShown(),
       isActivityUnavailable = isFinishing || isDestroyed || isUserFinishing,
       isAlreadyInPip = isInPictureInPictureMode,
     )
 
   override fun onWindowFocusChanged(hasFocus: Boolean) {
     super.onWindowFocusChanged(hasFocus)
+    if (!mpvInitialized) return
     if (hasFocus && !isInPictureInPictureMode) completePipExpansion()
     if (!hasFocus) {
       cancelSystemBarsAutoHide()
       return
     }
 
+    // Some keyguards report unlocked only after onStart/onResume and SCREEN_ON have returned.
+    restoreForegroundVideoAndAmbientIfUnlocked()
+    // Restore bars requested with controls after keyguard, dialogs and OEM immersive resets.
+    applySystemBarsForPlayback()
     if (shouldAutoHideSystemBars()) {
       scheduleSystemBarsAutoHide(delayMs = 250L)
     }
   }
 
   override fun onSaveInstanceState(outState: Bundle) {
-    if (!ownsPlaybackSession()) {
+    if (!mpvInitialized || scriptRuntimeRestartPending || !ownsPlaybackSession()) {
       super.onSaveInstanceState(outState)
       return
     }
@@ -1811,6 +2125,7 @@ class PlayerActivity :
   }
 
   override fun onDestroy() {
+    releaseRendererRecoveryWakeLock()
     Log.d(TAG, "PlayerActivity onDestroy")
     val ownsPlaybackSession = ownsPlaybackSession()
     val playbackWasInitialized = mpvInitialized
@@ -1819,45 +2134,57 @@ class PlayerActivity :
     }
     val pipDismissalCommitted = handledPipDismissal
     pendingPipExitResolution = false
+    val pendingHandoffReturned = ownsPlaybackSession && restorePendingPlayerHandoff()
     val keepBackgroundPlaybackAlive =
-      ownsPlaybackSession && !pipDismissalCommitted && PlayerLifecyclePolicy.shouldKeepBackgroundPlaybackAliveOnDestroy(
-        backgroundPlaybackEnabled = playbackWasInitialized && isBackgroundPlaybackEnabled(),
-        backgroundPlaybackSessionActive = isBackgroundPlaybackSessionActive,
-      )
+      ownsPlaybackSession &&
+        !scriptRuntimeRestartPending &&
+        !pipDismissalCommitted &&
+        (
+          pendingHandoffReturned ||
+            PlayerLifecyclePolicy.shouldKeepBackgroundPlaybackAliveOnDestroy(
+              backgroundPlaybackEnabled = playbackWasInitialized && isBackgroundPlaybackEnabled(),
+              backgroundPlaybackSessionActive = isBackgroundPlaybackSessionActive,
+              isChangingConfigurations = isChangingConfigurations,
+            )
+        )
 
     runCatching {
+      externalDisplayManager?.release()
+      externalDisplayManager = null
       mediaLoadJob?.cancel()
       cancelPlaybackLoadRecovery()
       if (::castPlaybackController.isInitialized) castPlaybackController.release()
       cancelSystemBarsAutoHide()
-      if (playbackWasInitialized && ownsPlaybackSession) saveVideoPlaybackState(fileName, immediate = true)
+      if (playbackWasInitialized &&
+        ownsPlaybackSession &&
+        !scriptRuntimeRestartPending
+      ) {
+        saveVideoPlaybackState(fileName, immediate = true)
+      }
       if (playbackWasInitialized && ownsPlaybackSession && !keepBackgroundPlaybackAlive) {
         reportJellyfinStop()
       }
 
-      if ((isUserFinishing || isFinishing) && !keepBackgroundPlaybackAlive) {
-        if (serviceBound) {
-          runCatching { unbindService(serviceConnection) }
-          serviceBound = false
-        }
-        if (ownsPlaybackSession) stopService(Intent(this, MediaPlaybackService::class.java))
-        mediaPlaybackService = null
+      // mpv-android's onDestroy takes the background service with it, unless this player handed its
+      // playback to the mini player or the background.
+      if ((isUserFinishing || isFinishing || scriptRuntimeRestartPending) && !keepBackgroundPlaybackAlive) {
+        if (ownsPlaybackSession) MediaPlaybackService.stopBackground()
+        unbindPlaybackService()
       } else if (keepBackgroundPlaybackAlive && serviceBound) {
         // Unbind but keep the service running for background audio
-        runCatching { unbindService(serviceConnection) }
-        serviceBound = false
-        mediaPlaybackService = null
+        unbindPlaybackService()
+      } else {
+        mediaPlaybackService?.detachPlayerActivity(this)
       }
 
       // Release the Activity's focus before the service requests it for detached playback.
       // Otherwise the Activity's focus listener would receive LOSS and pause playback just as
       // the user minimizes into the Mini Player.
       cleanupAudio()
-      if (ownsPlaybackSession && keepBackgroundPlaybackAlive) {
+      if (ownsPlaybackSession && keepBackgroundPlaybackAlive && !isChangingConfigurations) {
         MediaPlaybackService.takeAudioOwnershipForDetachedPlayback()
       }
       cleanupReceivers()
-      releaseMediaSession()
       if (ownsPlaybackSession && !keepBackgroundPlaybackAlive && !torrentPickerHandoff) {
         torrentStreamingEngine.stopStream()
       }
@@ -1875,6 +2202,28 @@ class PlayerActivity :
       viewModel.detachHost(this)
       viewModelHostAttached = false
     }
+    PlaybackActivityOwner.release(playbackOwnerToken)
+  }
+
+  private fun restorePendingPlayerHandoff(): Boolean {
+    if (mpvInitialized ||
+      playerCreationJob == null ||
+      !reusingPlaybackSessionOnLaunch ||
+      !PlaybackSession.isInitialized ||
+      !MediaPlaybackService.isNotificationOwnerReady() ||
+      PlaybackSession.state.value.currentItem == null
+    ) {
+      return false
+    }
+    MediaPlaybackService.activityForeground = false
+    PlaybackSession.markBackground()
+    if (!MediaPlaybackService.takeAudioOwnershipForDetachedPlayback()) {
+      Log.w(TAG, "Could not return audio ownership after pending player handoff")
+    }
+    PlayerSheetTransitions.motion?.takeIf { it.destination == PlayerSheetDestination.FULL }?.let {
+      PlayerSheetTransitions.finish(it.id)
+    }
+    return true
   }
 
   private fun cleanupMPV(
@@ -1887,14 +2236,17 @@ class PlayerActivity :
     player.isExiting = true
     mpvInitialized = false
     player.onSurfaceReady = null
-    glassRenderer.release()
-    osdOverlay.release()
+    // Cancel seek and shader workers before the Android Surface disappears. Otherwise a pending
+    // native command can restart MediaCodec after its output surface has already been detached.
+    viewModel.prepareForPlayerTeardown()
+    intentSubtitleJob?.cancel()
     subtitleAutoloadJob?.cancel()
     videoParamRefreshJob?.cancel()
     backgroundServiceSyncJob?.cancel()
-    backgroundHandoffJob?.cancel()
     deferredFontSyncJob?.cancel()
     deferredMpvAssetSyncJob?.cancel()
+    mpvAssetPreparationJob?.cancel()
+    mpvCorePreparationJob?.cancel()
     mediaLoadJob?.cancel()
     cancelPlaybackLoadRecovery()
     eofAdvanceJob?.cancel()
@@ -1903,27 +2255,37 @@ class PlayerActivity :
     runCatching { PlaybackSession.removeObserver(playerObserver) }
       .onFailure { e -> Log.e(TAG, "Error removing MPV observer", e) }
 
-    runCatching { player.releaseSurface(teardown = ownsPlaybackSession && !keepBackgroundPlaybackAlive) }
-      .onFailure { e -> Log.e(TAG, "Error releasing MPV surface", e) }
-
     if (!ownsPlaybackSession) {
+      runCatching { player.releaseSurface() }
+        .onFailure { e -> Log.e(TAG, "Error releasing MPV surface", e) }
       Log.d(TAG, "Skipping shared MPV teardown from a superseded PlayerActivity")
       return
     }
 
     if (!keepBackgroundPlaybackAlive) {
+      // Detach the Surface before stopping asynchronously so MediaCodec/demuxer teardown does
+      // not block the main thread during Activity exit while the file browser resumes.
       viewModel.onMpvCoreStopping()
       MediaPlaybackService.prepareForMpvShutdown()
+      runCatching { player.releaseSurface() }
+        .onFailure { e -> Log.e(TAG, "Error releasing MPV surface", e) }
       if (!pipDismissalCommitted) {
         endBackgroundPlayback()
         PlaybackSession.stopAsync(clearQueue = true)
       }
     } else {
       PlaybackSession.markBackground()
+      runCatching { player.releaseSurface() }
+        .onFailure { e -> Log.e(TAG, "Error releasing MPV surface", e) }
     }
   }
 
   private fun observePlaybackSessionQueue() {
+    lifecycleScope.launch {
+      PlaybackSession.state.collect {
+        finishStoppedBackgroundPlaybackIfNeeded()
+      }
+    }
     lifecycleScope.launch {
       repeatOnLifecycle(Lifecycle.State.STARTED) {
         PlaybackSession.queue
@@ -1932,7 +2294,10 @@ class PlayerActivity :
             val item = queueState.currentItem
             val queueChanged =
               playlist.size != queueState.items.size ||
-                playlist.indices.any { position -> playlist[position].toString() != queueState.items[position].originalUri }
+                playlist.indices.any { position ->
+                  playlist[position].toString() !=
+                    queueState.items[position].originalUri
+                }
             if (queueChanged) {
               syncPlaylistFromSession(queueState)
               viewModel.refreshPlaylistItems()
@@ -1956,7 +2321,6 @@ class PlayerActivity :
   private fun syncPlaylistFromSession(queueState: PlaybackQueueState = PlaybackSession.queue.value) {
     val queueItems = queueState.items
     playlist = queueItems.map { item -> Uri.parse(item.originalUri) }
-    autoplayOnlyPlaylist = playlist.takeUnless { queueState.isExplicitQueue }
     playlistWindowOffset = 0
     playlistTotalCount = playlist.size
     networkPlaylistPaths = queueItems.map { item -> item.networkSource?.relativePath.orEmpty() }
@@ -1978,7 +2342,13 @@ class PlayerActivity :
     }
   }
 
+  /**
+   * The torrent engine can only emit state for torrent-backed items, so an offline launch has
+   * nothing to observe and skips the subscription entirely. A source that is not local may still be
+   * a magnet/hash/http torrent, and a later queue item can be one, so anything else keeps observing.
+   */
   private fun observeTorrentStreamingState() {
+    if (isOfflineLocalLaunch(intent)) return
     lifecycleScope.launch {
       repeatOnLifecycle(Lifecycle.State.STARTED) {
         torrentStreamingEngine.state.collect { state ->
@@ -1993,7 +2363,7 @@ class PlayerActivity :
     playbackDelayedForAudioFocus = false
     restoreDuckedAudioVolume()
     if (audioFocusRequestActive) {
-      audioFocusRequest?.let { req -> runCatching { audioManager.abandonAudioFocusRequest(req) } }
+      audioFocusRequest?.let { req -> val _ = runCatching { audioManager.abandonAudioFocusRequest(req) } }
     }
     audioFocusRequestActive = false
     holdsAudioFocus = false
@@ -2027,17 +2397,19 @@ class PlayerActivity :
 
   private fun cleanupReceivers() {
     if (noisyReceiverRegistered) {
-      runCatching {
-        unregisterReceiver(noisyReceiver)
-        noisyReceiverRegistered = false
-      }
+      val _ =
+        runCatching {
+          unregisterReceiver(noisyReceiver)
+          noisyReceiverRegistered = false
+        }
     }
 
     if (screenStateReceiverRegistered) {
-      runCatching {
-        unregisterReceiver(screenStateReceiver)
-        screenStateReceiverRegistered = false
-      }
+      val _ =
+        runCatching {
+          unregisterReceiver(screenStateReceiver)
+          screenStateReceiverRegistered = false
+        }
     }
   }
 
@@ -2059,7 +2431,8 @@ class PlayerActivity :
   }
 
   override fun onPause() {
-    if (!mpvInitialized || !ownsPlaybackSession()) {
+    lastExitBackPressAtMs = null
+    if (scriptRuntimeRestartPending || !mpvInitialized || !ownsPlaybackSession()) {
       super.onPause()
       return
     }
@@ -2072,6 +2445,7 @@ class PlayerActivity :
       }
 
       saveVideoPlaybackState(fileName, immediate = true)
+      startBackgroundOnPause()
     }.onFailure { e ->
       Log.e(TAG, "Error during onPause", e)
     }
@@ -2084,6 +2458,8 @@ class PlayerActivity :
       super.finish()
       return
     }
+    // finish() already ran and is only waiting for the sheet to reach the mini player.
+    if (finishAfterSheetCollapse) return
     runCatching {
       if (wasInPipMode && !isChangingConfigurations) commitPipDismissal()
 
@@ -2098,6 +2474,7 @@ class PlayerActivity :
 
         // Clean up service when finishing
         if (!isBackgroundPlaybackSessionActive) {
+          player.isExiting = true
           endBackgroundPlayback()
         }
       }
@@ -2110,16 +2487,102 @@ class PlayerActivity :
       Log.e(TAG, "Error during finish", e)
     }
 
+    val handsOffToMiniPlayer = isBackgroundPlaybackSessionActive && isMiniPlayerEnabled()
+    when {
+      sheetCollapse == SheetCollapse.RUNNING -> finishAfterSheetCollapse = true
+      sheetCollapse == SheetCollapse.ARRIVED -> completeFinish(sheetArrived = true)
+      handsOffToMiniPlayer && startSheetCollapse() -> finishAfterSheetCollapse = true
+      else -> {
+        // Keeps the mini player present even when this media uses the native window animation.
+        if (handsOffToMiniPlayer) {
+          PlayerSheetTransitions.holdCollapsed(
+            PlaybackSession.state.value.currentItem
+              ?.stableId,
+          )
+        }
+        completeFinish(sheetArrived = false)
+      }
+    }
+  }
+
+  /**
+   * Starts shrinking this player into the mini player while the playback service takes over.
+   * The morph runs here, where everything is already drawn, so MainActivity only has to appear
+   * once the sheet rests at the mini player; [finish] waits for that before closing the window.
+   */
+  private fun startSheetCollapse(): Boolean {
+    if (sheetCollapse != SheetCollapse.NONE) return true
+    if (!isMiniPlayerEnabled() || isTaskRoot || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return false
+    val started =
+      PlayerSheetTransitions.begin(
+        PlayerSheetDestination.MINI,
+        PlaybackSession.state.value.currentItem
+          ?.stableId,
+      ) { arrived ->
+        sheetCollapse = if (arrived) SheetCollapse.ARRIVED else SheetCollapse.NONE
+        if (finishAfterSheetCollapse) {
+          finishAfterSheetCollapse = false
+          completeFinish(sheetArrived = arrived)
+        }
+      }
+    if (started) {
+      predictivePlayerSheetRestoreJob?.cancel()
+      predictivePlayerSheetDrag = null
+      sheetCollapse = SheetCollapse.RUNNING
+    }
+    return started
+  }
+
+  /** Reopened from the mini player, still showing its hand-off sheet over the live session. */
+  private fun canReturnPendingOpenToMiniPlayer(): Boolean =
+    !mpvInitialized &&
+      reusingPlaybackSessionOnLaunch &&
+      playerControlsComposed &&
+      MediaPlaybackService.isNotificationOwnerReady()
+
+  /**
+   * Back or swipe-down before the reopened player has attached to the live session. The service
+   * still owns playback, so shrink straight back into the mini player instead of closing through
+   * a window animation; onStop returns the session to it via [restorePendingPlayerHandoff].
+   */
+  private fun abandonPendingPlayerOpen(): Boolean {
+    if (mpvInitialized || isFinishing || isDestroyed) return false
+    if (sheetCollapse != SheetCollapse.NONE) return true
+    val returnsToMiniPlayer = canReturnPendingOpenToMiniPlayer()
+    val stillDetached = reusingPlaybackSessionOnLaunch && MediaPlaybackService.isNotificationOwnerReady()
+    // The creation must never take the session over while the sheet is already leaving.
+    playerCreationJob?.cancel()
+    when {
+      returnsToMiniPlayer && startSheetCollapse() -> finishAfterSheetCollapse = true
+      stillDetached -> {
+        PlayerSheetTransitions.holdCollapsed(
+          PlaybackSession.state.value.currentItem
+            ?.stableId,
+        )
+        completeFinish(sheetArrived = false)
+      }
+      else -> finish()
+    }
+    return true
+  }
+
+  /** Swipe-down on the hand-off sheet, before or while the live controls take over. */
+  private fun minimizeFromHandOff(): Boolean =
+    if (mpvInitialized) minimizeToMiniPlayer() else abandonPendingPlayerOpen()
+
+  private fun completeFinish(sheetArrived: Boolean) {
+    if (isFinishing) return
+    if (sheetArrived) PlayerSheetTransitions.motion?.let { PlayerSheetTransitions.holdParked(it.id) }
     super.finish()
 
-    // Minimizing into the Mini Player: slide the full player down toward the bottom
-    // bar. The browser tab stays in place; the Mini Player slides up to meet it.
     if (isMiniPlayerEnabled()) {
+      // The window already shows the browser and mini player, so it must vanish without motion.
+      val exitAnimation = if (sheetArrived || PlayerSheetTransitions.reducedMotion) 0 else R.anim.slide_out_down
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-        overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, R.anim.slide_out_down)
+        overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, exitAnimation)
       } else {
         @Suppress("DEPRECATION")
-        overridePendingTransition(0, R.anim.slide_out_down)
+        overridePendingTransition(0, exitAnimation)
       }
     }
   }
@@ -2144,6 +2607,7 @@ class PlayerActivity :
 
         // Clean up service when finishing
         if (!isBackgroundPlaybackSessionActive) {
+          player.isExiting = true
           endBackgroundPlayback()
         }
       }
@@ -2159,21 +2623,28 @@ class PlayerActivity :
 
   override fun onStop() {
     playbackActivityStarted = false
-    // A back preview cut short by the activity stopping must not leave its dimmed controls behind.
-    resetPredictiveBackProgress(animate = false)
     rendererAfterUnlockJob?.cancel()
+    releaseRendererRecoveryWakeLock()
+    if (scriptRuntimeRestartPending) {
+      super.onStop()
+      return
+    }
     if (viewModelHostAttached) viewModel.setAmbientLifecycleActive(false)
-    if (isVideoAmbientPresentationActive) setVideoAmbientPresentationActive(false)
-    if (!ownsPlaybackSession()) {
+    if (!ownsPlaybackSession() || isChangingConfigurations) {
       cleanupReceivers()
-      if (::pipHelper.isInitialized) runCatching { pipHelper.onStop() }
+      if (::pipHelper.isInitialized) {
+        val _ = runCatching { pipHelper.onStop() }
+      }
       super.onStop()
       return
     }
     MediaPlaybackService.activityForeground = false
     runCatching {
       pipHelper.onStop()
-      if (!mpvInitialized) return@runCatching
+      if (!mpvInitialized) {
+        restorePendingPlayerHandoff()
+        return@runCatching
+      }
 
       if (noisyReceiverRegistered) {
         unregisterReceiver(noisyReceiver)
@@ -2189,36 +2660,71 @@ class PlayerActivity :
       }
 
       if (
-        PlayerLifecyclePolicy.shouldStartBackgroundPlaybackOnStop(
-          backgroundPlaybackEnabled = isBackgroundPlaybackEnabled(),
-          backgroundPlaybackSessionActive = isBackgroundPlaybackSessionActive,
-          isUserFinishing = isUserFinishing,
-          isFinishing = isFinishing,
+        PlayerLifecyclePolicy.shouldTreatStopAsPipDismissal(
+          wasInPictureInPictureMode = wasInPipMode,
           isInPictureInPictureMode = isInPictureInPictureMode,
+          isActivityFinishing = isFinishing,
+          isChangingConfigurations = isChangingConfigurations,
           isScreenOffOrLocked = isDeviceScreenOffOrLocked(),
+          alreadyHandled = handledPipDismissal,
         )
       ) {
-        if (startBackgroundPlayback(allowUserPrompt = false) == BackgroundPlaybackStartResult.Started) {
-          isBackgroundPlaybackSessionActive = true
-          disableVideoForBackground()
-        } else {
-          rememberResumeAfterUnlockBeforeForcedPause()
-          viewModel.pause()
-        }
+        handlePipDismissed()
         return@runCatching
       }
 
-      if (isDeviceScreenOffOrLocked() && !isBackgroundPlaybackEnabled()) {
-        rememberResumeAfterUnlockBeforeForcedPause()
+      // onPause already started the service for playback that goes on in the background.
+      val mayNotPlayDetached =
+        (!isInPictureInPictureMode || isDeviceScreenOffOrLocked()) &&
+          !isFinishing &&
+          !isUserFinishing &&
+          externalDisplayManager?.isActive != true &&
+          !isBackgroundPlaybackEnabled()
+      if (mayNotPlayDetached) {
+        // mpv-android's "never": a video that may not play in the background pauses as the player
+        // leaves the screen (Home, an app switch, Recents, screen-off). It used to keep playing
+        // here with no service at all, so it was audible in the background with no notification.
+        if (isDeviceScreenOffOrLocked()) rememberResumeAfterUnlockBeforeForcedPause()
+        // Freeze synchronously NOW, before the surface teardown below can seize the native lock
+        // for seconds (GPU teardown stalls on some drivers). The async viewModel.pause() queues
+        // behind that teardown, letting the audio clock run on and the position drift seconds
+        // past the pause point while the user is at Home (#1124). Same synchronous freeze as
+        // silenceAudioOnClose() uses on close; viewModel.pause() still runs for its syncplay
+        // update and audio-focus abandon, and setting pause again is idempotent.
+        PlaybackSession.setPropertyBoolean("pause", true)
+        saveVideoPlaybackState(fileName, immediate = true)
         viewModel.pause()
       } else if (!isBackgroundPlaybackSessionActive && (isUserFinishing || isFinishing)) {
         viewModel.pause()
       } else if (isBackgroundPlaybackSessionActive && !isInBackgroundPlayback) {
-        disableVideoForBackground()
+        if (externalDisplayManager?.isActive != true) markPlaybackInBackground()
       }
     }.onFailure { e ->
       Log.e(TAG, "Error during onStop", e)
     }
+
+    // SurfaceView receives surfaceDestroyed when Android reclaims its renderer. Keep a valid
+    // paused native Surface across Recents instead of gratuitously resetting the decoder.
+    // TextureView, screen-off, Activity finish, and active background audio still detach.
+    val screenLocked = isDeviceScreenOffOrLocked()
+    val releaseStoppedRenderer =
+      player.isTextureSurface ||
+        screenLocked ||
+        isFinishing ||
+        isUserFinishing ||
+        (isBackgroundPlaybackSessionActive && viewModel.paused != true)
+    if (mpvInitialized &&
+      ownsPlaybackSession() &&
+      (!isInPictureInPictureMode || screenLocked) &&
+      releaseStoppedRenderer
+    ) {
+      runCatching { player.releaseSurface() }
+        .onFailure { Log.e(TAG, "Could not release stopped playback surface", it) }
+    }
+
+    // A service retained during a foreground visit does not receive onStartCommand again.
+    // Give it focus ownership on every departure, including ordinary Home/Recents navigation.
+    if (isBackgroundPlaybackSessionActive) MediaPlaybackService.takeAudioOwnershipForDetachedPlayback()
 
     super.onStop()
   }
@@ -2239,7 +2745,6 @@ class PlayerActivity :
     isUserFinishing = true
     isBackgroundPlaybackSessionActive = false
     pendingBackgroundTransition = false
-    startedBackgroundForPip = false
     silenceAudioOnClose()
     MediaPlaybackService.stopForTerminalDismissal()
     return true
@@ -2264,10 +2769,6 @@ class PlayerActivity :
     pendingPipExitResolution = false
     handledPipDismissal = false
     wasInPipMode = false
-    if (startedBackgroundForPip) {
-      startedBackgroundForPip = false
-      endBackgroundPlayback()
-    }
 
     binding.controls.animate().cancel()
     runCatching {
@@ -2286,25 +2787,61 @@ class PlayerActivity :
     }.onFailure { error ->
       Log.e(TAG, "Error restoring the player after PiP expansion", error)
     }
+    viewModel.restartPostProcessingIfActive()
     viewModel.restartAmbientIfActive()
   }
 
-  fun getCurrentPlayableUriForLookup(): String? = currentPlayableUri ?: intent?.dataString
+  private fun finishStoppedBackgroundPlaybackIfNeeded(): Boolean {
+    if (!mpvInitialized ||
+      !ownsPlaybackSession() ||
+      !isBackgroundPlaybackSessionActive ||
+      isFinishing ||
+      isDestroyed ||
+      scriptRuntimeRestartPending
+    ) {
+      return false
+    }
+
+    val playbackState = PlaybackSession.state.value
+    if (playbackState.phase != PlaybackPhase.STOPPING &&
+      (playbackState.phase != PlaybackPhase.IDLE || playbackState.currentItem != null)
+    ) {
+      return false
+    }
+
+    isBackgroundPlaybackSessionActive = false
+    pendingBackgroundTransition = false
+    pendingBackNavigationBackgroundTransition = false
+    isReady = false
+    isUserFinishing = true
+    finish()
+    return true
+  }
 
   override fun onStart() {
     super.onStart()
     playbackActivityStarted = true
-    if (!mpvInitialized || !ownsPlaybackSession()) return
-    MediaPlaybackService.activityForeground = true
-    if (::pipHelper.isInitialized) pipHelper.onStart()
+    if (::pipHelper.isInitialized && ownsPlaybackSession()) pipHelper.onStart()
+    onPlaybackStarted()
+  }
+
+  private fun onPlaybackStarted() {
+    if (!ownsPlaybackSession()) return
+    if (coreRecoveryPending) {
+      restartAfterCoreShutdown()
+      return
+    }
+    if (!mpvInitialized) return
+    if (finishStoppedBackgroundPlaybackIfNeeded()) return
+    MediaPlaybackService.activityForeground = !isDeviceScreenOffOrLocked()
 
     runCatching {
       setupWindowFlags()
       setupSystemUI()
 
       if (restoreForegroundVideoAndAmbientIfUnlocked()) {
-        // Foreground playback owns the session again after unlock or app return.
-        if (MediaPlaybackService.isRunning()) endBackgroundPlayback()
+        // Foreground playback owns the session again after unlock or app return; its notification
+        // goes shortly after, as in mpv-android's onResume.
         isBackgroundPlaybackSessionActive = false
         // The detached service released focus during the handoff; take it back over so a
         // future focus loss (e.g. a phone call) pauses the now-foreground playback.
@@ -2333,39 +2870,53 @@ class PlayerActivity :
 
   private fun setupWindowFlags() {
     pipHelper.updatePictureInPictureParams()
-    val isAudio = viewModel.isAudioOnly.value || isKnownAudioLaunch(intent) || isCurrentMediaKnownAudio()
-    if (isAudio) {
-      WindowCompat.setDecorFitsSystemWindows(window, true)
-      window.clearFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
-      window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-      window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
-      return
-    }
-    WindowCompat.setDecorFitsSystemWindows(window, false)
-    window.setFlags(
-      WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-      WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-    )
-    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-    window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+    // Keep a single edge-to-edge window for both media kinds. Compose controls already apply
+    // safeDrawing insets; changing decor fitting here double-pads audio on older Android versions
+    // and has no effect on Android 15+.
+    updateKeepScreenOn()
   }
 
-  private fun setLayoutInDisplayCutoutModeIfSupported(shortEdges: Boolean) {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
-    val mode =
-      if (shortEdges) {
-        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-      } else {
-        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+  private fun updateKeepScreenOn(isPaused: Boolean = viewModel.paused == true) {
+    val shouldKeepScreenOn =
+      externalDisplayManager?.isActive != true &&
+        (!isPaused || playerPreferences.keepScreenOnWhenPaused.get())
+    if (shouldKeepScreenOn) {
+      window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    } else {
+      window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+  }
+
+  private fun onExternalDisplayStateChanged(active: Boolean) {
+    player.surfaceBindingEnabled = !active
+    binding.externalDisplayOverlay.visibility = if (active) View.VISIBLE else View.GONE
+    if (active) {
+      window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    } else {
+      if (!isFinishing && !isDestroyed) {
+        player.rebindCurrentSurface()
+        if (!isDeviceScreenOffOrLocked()) setupWindowFlags()
       }
-    val attributes = window.attributes
-    attributes.layoutInDisplayCutoutMode = mode
-    window.attributes = attributes
+      // Background playback that only went on for the external display pauses with it; its
+      // notification stays up, as for any paused background playback.
+      if (!MediaPlaybackService.activityForeground &&
+        isBackgroundPlaybackSessionActive &&
+        !isBackgroundPlaybackEnabled()
+      ) {
+        viewModel.pause()
+      }
+    }
+    MediaPlaybackService.setExternalDisplayActive(active)
+  }
+
+  fun setExternalDisplayProjectionEnabled(enabled: Boolean) {
+    externalDisplayManager?.enabled = enabled && !isTelevision
   }
 
   private fun setupSystemBarsAutoHide() {
     ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, insets ->
       handleSystemBarsVisibility(insets)
+      updateStatusBarProtection(insets)
       binding.player.applyOsdSafeAreaMargins(insets)
       insets
     }
@@ -2374,20 +2925,51 @@ class PlayerActivity :
         binding.player.applyOsdSafeAreaMargins(ViewCompat.getRootWindowInsets(binding.root))
       }
     }
+    // Treat the controls and both preferences as one source of truth. In particular, API 26-29
+    // may clear legacy immersive flags on focus changes, so reapply to the Activity window rather
+    // than relying on one-off changes made when a control is tapped.
+    lifecycleScope.launch {
+      repeatOnLifecycle(Lifecycle.State.STARTED) {
+        combine(
+          combine(
+            viewModel.controlsShown,
+            viewModel.isAudioOnly,
+            viewModel.playerPresentation,
+          ) { controlsShown, isAudio, presentation -> Triple(controlsShown, isAudio, presentation) },
+          combine(
+            playerPreferences.showSystemStatusBar.changes(),
+            playerPreferences.showSystemNavigationBar.changes(),
+            appearancePreferences.darkMode.changes(),
+          ) { showStatus, showNavigation, darkMode -> Triple(showStatus, showNavigation, darkMode) },
+        ) { playback, prefs -> playback to prefs }
+          .distinctUntilChanged()
+          .collect {
+            applySystemBarsForPlayback()
+          }
+      }
+    }
     binding.root.post { ViewCompat.requestApplyInsets(binding.root) }
   }
 
   private fun handleSystemBarsVisibility(insets: WindowInsetsCompat) {
     val isAudio = isAudioLayoutShown()
     if (isAudio) {
+      val lightBars = !isAppDarkMode()
       cancelSystemBarsAutoHide()
       try {
-        windowInsetsController.apply {
-          systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
-          show(WindowInsetsCompat.Type.statusBars())
-          show(WindowInsetsCompat.Type.navigationBars())
-          isAppearanceLightStatusBars = false
-          isAppearanceLightNavigationBars = false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+          window.isNavigationBarContrastEnforced = true
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+          applyLegacySystemBars(showStatus = true, showNavigation = true, isAudio = true, lightBars = lightBars)
+        } else {
+          windowInsetsController.apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+            show(WindowInsetsCompat.Type.statusBars())
+            show(WindowInsetsCompat.Type.navigationBars())
+            isAppearanceLightStatusBars = lightBars
+            isAppearanceLightNavigationBars = lightBars
+          }
         }
       } catch (_: Exception) {
       }
@@ -2425,7 +3007,7 @@ class PlayerActivity :
       lifecycleScope.launch {
         delay(delayMs)
         if (shouldAutoHideSystemBars()) {
-          hideSystemBarsForPlayback()
+          applySystemBarsForPlayback()
         }
       }
   }
@@ -2435,65 +3017,119 @@ class PlayerActivity :
     systemBarsAutoHideJob = null
   }
 
-  @Suppress("DEPRECATION")
-  private fun hideSystemBarsForPlayback() {
-    cancelSystemBarsAutoHide()
-    val isAudio = isAudioLayoutShown()
-    if (isAudio) {
-      try {
-        WindowCompat.setDecorFitsSystemWindows(window, true)
-        window.clearFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
-        window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
-        binding.root.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
-        window.statusBarColor = android.graphics.Color.TRANSPARENT
-        window.navigationBarColor = android.graphics.Color.TRANSPARENT
-        windowInsetsController.apply {
-          systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
-          show(WindowInsetsCompat.Type.statusBars())
-          show(WindowInsetsCompat.Type.navigationBars())
-          isAppearanceLightStatusBars = false
-          isAppearanceLightNavigationBars = false
-        }
-      } catch (e: Exception) {
-        Log.e(TAG, "Failed to show system bars for audio playback", e)
-      }
-      return
-    }
-    try {
-      windowInsetsController.apply {
-        hide(WindowInsetsCompat.Type.statusBars())
-        hide(WindowInsetsCompat.Type.navigationBars())
-        systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-      }
-    } catch (e: Exception) {
-      Log.e(TAG, "Failed to hide system bars for playback", e)
+  private fun isAppDarkMode(): Boolean =
+    when (appearancePreferences.darkMode.get()) {
+      DarkMode.Dark -> true
+      DarkMode.Light -> false
+      DarkMode.System ->
+        (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
     }
 
-    binding.root.systemUiVisibility =
-      View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
-      View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
-      View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
-      View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
-      View.SYSTEM_UI_FLAG_FULLSCREEN or
-      View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
-      if (playerPreferences.showSystemStatusBar.get()) 0 else View.SYSTEM_UI_FLAG_LOW_PROFILE
+  private fun applyEdgeToEdge(
+    isDarkBars: Boolean,
+    isAudio: Boolean,
+  ) {
+    enableEdgeToEdgeCompat(isDarkBars)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      window.isNavigationBarContrastEnforced = isAudio
+    }
+  }
+
+  private fun applySystemBarsForPlayback() {
+    cancelSystemBarsAutoHide()
+    if (isInPictureInPictureMode) return
+
+    val isAudio = isAudioLayoutShown()
+    val lightBars = isAudio && !isAppDarkMode()
+    val controlsVisible = viewModel.controlsShown.value
+    val showStatus = isAudio || (controlsVisible && playerPreferences.showSystemStatusBar.get())
+    val showNavigation = isAudio || (controlsVisible && playerPreferences.showSystemNavigationBar.get())
+
+    try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        window.isNavigationBarContrastEnforced = isAudio
+      }
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+        applyLegacySystemBars(showStatus, showNavigation, isAudio, lightBars)
+      } else {
+        windowInsetsController.apply {
+          // BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE makes the first edge swipe only reveal the
+          // bars, eating the Back gesture with it (#873: two back swipes to leave the player).
+          // BEHAVIOR_DEFAULT lets system gestures through regardless of bar visibility, and
+          // handleSystemBarsVisibility still re-hides revealed bars after a short delay.
+          systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+
+          if (showStatus) {
+            show(WindowInsetsCompat.Type.statusBars())
+          } else {
+            hide(WindowInsetsCompat.Type.statusBars())
+          }
+
+          if (showNavigation) {
+            show(WindowInsetsCompat.Type.navigationBars())
+          } else {
+            hide(WindowInsetsCompat.Type.navigationBars())
+          }
+
+          isAppearanceLightStatusBars = lightBars
+          isAppearanceLightNavigationBars = lightBars
+        }
+      }
+    } catch (e: Exception) {
+      Log.e(TAG, "Failed to update player system bars", e)
+    }
+    updateStatusBarProtection()
+  }
+
+  @Suppress("DEPRECATION")
+  private fun applyLegacySystemBars(
+    showStatus: Boolean,
+    showNavigation: Boolean,
+    isAudio: Boolean,
+    lightBars: Boolean = false,
+  ) {
+    val layoutFlags =
+      View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+        View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+    val managedFlags =
+      layoutFlags or View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+        View.SYSTEM_UI_FLAG_IMMERSIVE or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+        View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+    var requestedFlags = layoutFlags
+    if (!showStatus) requestedFlags = requestedFlags or View.SYSTEM_UI_FLAG_FULLSCREEN
+    if (!showNavigation) requestedFlags = requestedFlags or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+    // Non-sticky immersive, like BEHAVIOR_DEFAULT above: sticky would eat the first Back swipe.
+    if (!isAudio) requestedFlags = requestedFlags or View.SYSTEM_UI_FLAG_IMMERSIVE
+    if (lightBars) {
+      requestedFlags =
+        requestedFlags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+    }
+    window.decorView.apply {
+      systemUiVisibility = (systemUiVisibility and managedFlags.inv()) or requestedFlags
+    }
   }
 
   private fun setupSystemUI() {
-    val isAudio = viewModel.isAudioOnly.value || isKnownAudioLaunch(intent) || isCurrentMediaKnownAudio()
-    setLayoutInDisplayCutoutModeIfSupported(shortEdges = !isAudio)
-
-    // Set status bar color for when it will be shown (with controls)
-    applyStatusBarColorIfNeeded()
-
-    // Always start with status bar hidden - it will show when controls are shown
-    hideSystemBarsForPlayback()
+    applySystemBarsForPlayback()
   }
 
-  @Suppress("DEPRECATION")
-  private fun applyStatusBarColorIfNeeded() {
-    if (playerPreferences.showSystemStatusBar.get()) {
-      window.statusBarColor = android.graphics.Color.parseColor("#80000000")
+  private fun updateStatusBarProtection(insets: WindowInsetsCompat? = ViewCompat.getRootWindowInsets(binding.root)) {
+    val isAudio = isAudioLayoutShown()
+    val scrimHeight =
+      if (!isAudio &&
+        !isInPictureInPictureMode &&
+        playerPreferences.showSystemStatusBar.get() &&
+        insets?.isVisible(WindowInsetsCompat.Type.statusBars()) == true
+      ) {
+        insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
+      } else {
+        0
+      }
+    binding.statusBarScrim.apply {
+      if (layoutParams.height != scrimHeight) {
+        layoutParams = layoutParams.apply { height = scrimHeight }
+      }
+      visibility = if (scrimHeight > 0) View.VISIBLE else View.GONE
     }
   }
 
@@ -2501,14 +3137,7 @@ class PlayerActivity :
     cancelSystemBarsAutoHide()
 
     // Clear flags first for immediate effect
-    window.clearFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
     window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-
-    // Set cutout mode before showing bars for smoother transition
-    setLayoutInDisplayCutoutModeIfSupported(shortEdges = false)
-
-    // Update window insets configuration
-    WindowCompat.setDecorFitsSystemWindows(window, true)
 
     // Restore default behavior and show bars in one go
     try {
@@ -2532,13 +3161,13 @@ class PlayerActivity :
       )
     reusingPlaybackSessionOnLaunch =
       preparation in
-        setOf(
-          PlaybackLaunchPreparation.ATTACH_CURRENT_MEDIA,
-          PlaybackLaunchPreparation.REPLACE_CURRENT_MEDIA,
-          PlaybackLaunchPreparation.WAIT_FOR_STOP,
-        )
+      setOf(
+        PlaybackLaunchPreparation.ATTACH_CURRENT_MEDIA,
+        PlaybackLaunchPreparation.REPLACE_CURRENT_MEDIA,
+        PlaybackLaunchPreparation.WAIT_FOR_STOP,
+      )
+    MediaPlaybackService.prepareForActivityHandoff()
     if (reusingPlaybackSessionOnLaunch) {
-      MediaPlaybackService.prepareForActivityHandoff()
       if (preparation != PlaybackLaunchPreparation.WAIT_FOR_STOP) PlaybackSession.markForeground()
     }
   }
@@ -2583,7 +3212,6 @@ class PlayerActivity :
 
     val queueState = PlaybackSession.queue.value
     playlist = queueState.items.map { item -> Uri.parse(item.originalUri) }
-    autoplayOnlyPlaylist = playlist.takeUnless { queueState.isExplicitQueue }
     playlistIndex = queueState.currentIndex.coerceAtLeast(0)
     playlistWindowOffset = 0
     playlistTotalCount = playlist.size
@@ -2594,17 +3222,6 @@ class PlayerActivity :
 
     fileName = currentItem.title?.takeIf { it.isNotBlank() } ?: getFileNameFromUri(Uri.parse(currentItem.originalUri))
     mediaIdentifier = currentItem.stableId
-    // No FILE_LOADED reaches a screen that attaches late, so point saves at the loaded file here.
-    val saveTarget =
-      attachedSaveTarget(
-        phase = sessionState.phase,
-        generation = sessionState.generation,
-        loaded = PlaybackSession.isLoadedGeneration(sessionState.generation),
-        identifier = currentItem.stableId,
-      )
-    activeSaveMediaIdentifier = saveTarget?.identifier.orEmpty()
-    activeSaveGeneration = saveTarget?.generation ?: 0L
-    awaitingAttachedLoad = saveTarget == null
     currentPlayableUri = currentItem.playableUri
     isReady = sessionState.phase == PlaybackPhase.READY || sessionState.phase == PlaybackPhase.BACKGROUND
     player.isExiting = false
@@ -2622,7 +3239,7 @@ class PlayerActivity :
         if (sourceIntent.action == MediaPlaybackService.ACTION_OPEN_PLAYER) {
           putExtra("launch_source", "notification")
         }
-        putExtra("internal_launch", true).also { com.quantummpv.app.ui.player.InternalPlayerLaunch.mark(it) }
+        putExtra("internal_launch", true)
         val isAudio =
           sourceIntent.getBooleanExtra("is_audio", false) ||
             sourceIntent.getBooleanExtra("media_library_audio", false) ||
@@ -2660,7 +3277,7 @@ class PlayerActivity :
   /** Restores a process-local queue prepared by an internal browser without Binder-sized arrays. */
   private fun restorePreparedPlaybackQueue(sourceIntent: Intent): Boolean {
     if (!sourceIntent.getBooleanExtra(EXTRA_PREPARED_PLAYBACK_QUEUE, false) ||
-      !InternalPlayerLaunch.isInternal(sourceIntent)
+      !sourceIntent.getBooleanExtra("internal_launch", false)
     ) {
       return false
     }
@@ -2683,7 +3300,6 @@ class PlayerActivity :
     playlistEntity = null
     isM3uPlaylist = launch.isM3u
     playlist = launch.items.map { item -> Uri.parse(item.originalUri) }
-    autoplayOnlyPlaylist = playlist.takeUnless { launch.isExplicitQueue }
     playlistIndex = requestedIndex
     playlistWindowOffset = 0
     playlistTotalCount = playlist.size
@@ -2700,9 +3316,10 @@ class PlayerActivity :
     if (!sourceIntent.getBooleanExtra(EXTRA_PREPARED_PLAYBACK_QUEUE, false)) return true
 
     return when (
-      val result = PreparedPlaybackLaunchStore.consume(
-        sourceIntent.getLongExtra(EXTRA_PREPARED_PLAYBACK_TOKEN, -1L),
-      )
+      val result =
+        PreparedPlaybackLaunchStore.consume(
+          sourceIntent.getLongExtra(EXTRA_PREPARED_PLAYBACK_TOKEN, -1L),
+        )
     ) {
       is PreparedPlaybackLaunchResult.Accepted -> {
         acceptedPreparedPlaybackLaunch = result.launch
@@ -2710,6 +3327,11 @@ class PlayerActivity :
       }
       PreparedPlaybackLaunchResult.Missing -> true
       PreparedPlaybackLaunchResult.Stale -> {
+        if (sourceIntent.getBooleanExtra("internal_launch", false) &&
+          sourceIntent.getLongExtra(AudiobookPlayback.EXTRA_BOOK_ID, -1L) > 0
+        ) {
+          return true
+        }
         Log.w(TAG, "Ignoring stale prepared playback launch")
         false
       }
@@ -2725,7 +3347,12 @@ class PlayerActivity :
   }
 
   private fun beginMediaRequest(): Boolean =
-    PlaybackActivityOwner.beginRequest(playbackOwnerToken) { mediaRequestGeneration++ }
+    PlaybackActivityOwner.beginRequest(playbackOwnerToken) {
+      lastExitBackPressAtMs = null
+      subtitleAutoloadJob?.cancel()
+      youtubeAuthenticationRecovery = null
+      mediaRequestGeneration++
+    }
 
   private fun isCurrentMediaRequest(requestGeneration: Long): Boolean =
     ownsPlaybackSession() && requestGeneration == mediaRequestGeneration
@@ -2756,32 +3383,21 @@ class PlayerActivity :
    * Initializes the MPV player with the necessary paths and observers.
    * CRITICAL: Must copy config and scripts BEFORE initializing MPV, as MPV loads scripts during init.
    */
-  private fun setupMPV(): String? {
-    // Prepare config and user MPV assets before initializing MPV.
-    runCatching {
-      val preparationStartedAt = android.os.SystemClock.elapsedRealtime()
-      syncBundledAssetsIfNeeded()
-      prepareUserMpvAssetsForStartup()
-      sanitizeInternalFontsDirectory()
-      Log.d(TAG, "MPV startup assets ready in ${android.os.SystemClock.elapsedRealtime() - preparationStartedAt} ms")
-    }.onFailure { e ->
-      Log.e(TAG, "Error copying MPV config and assets", e)
-    }
-
+  private fun setupMPV(initError: String?): String? {
+    if (initError != null) return initError
     player.onSurfaceReady = {
-      // The overlay may have been created before the core was ready; the video Surface being ready proves it is.
-      osdOverlay.rebind()
-      if (!isDeviceScreenOffOrLocked() && (isInBackgroundPlayback || lastVid > 0)) {
+      releaseRendererRecoveryWakeLock()
+      if (!isDeviceScreenOffOrLocked()) {
         enableVideoAfterBackground()
       }
+      viewModel.restartPostProcessingIfActive()
       viewModel.restartAmbientIfActive()
-      binding.root.post(::updateVideoAmbientPlayerBounds)
     }
 
-    // NOW initialize MPV - it will find and load the scripts we just copied
-    val initError = initializePlayerWithRendererFallback()
-    if (initError != null) return initError
-    runCatching { PlaybackSession.setThumbnailJavaVM(applicationContext) }
+    // SurfaceHolder and View callbacks stay on the main thread even though the native core was
+    // prepared in parallel.
+    player.attachSessionSurface()
+    val _ = runCatching { PlaybackSession.setThumbnailJavaVM(applicationContext) }
     mpvInitialized = true
     Log.d(TAG, "MPV initialized")
 
@@ -2792,18 +3408,127 @@ class PlayerActivity :
     return null
   }
 
+  private suspend fun awaitMpvCorePreparation(): String? {
+    val waitStartedAt = android.os.SystemClock.elapsedRealtime()
+    return try {
+      val preparation = mpvCorePreparationJob
+      if (preparation != null) preparation.await() else withContext(Dispatchers.IO) { initializeMpvCoreWithRetry() }
+    } catch (error: CancellationException) {
+      throw error
+    } catch (error: Exception) {
+      Log.e(TAG, "Could not initialize MPV", error)
+      error.message ?: getString(R.string.toast_playback_load_failed)
+    } finally {
+      Log.d(TAG, "MPV core prepared in ${android.os.SystemClock.elapsedRealtime() - waitStartedAt} ms")
+    }
+  }
+
+  /** Starts native initialization once the launch has been validated and session handoff decided. */
+  private fun startMpvCorePreparation() {
+    mpvCorePreparationJob?.cancel()
+    mpvCorePreparationJob =
+      lifecycleScope.async(Dispatchers.IO) {
+        mpvAssetPreparationJob?.join()
+        initializeMpvCoreWithRetry()
+      }
+  }
+
+  private suspend fun initializeMpvCoreWithRetry(): String? {
+    val preparationContext = kotlin.coroutines.coroutineContext
+    val ownerIsActive = {
+      preparationContext.isActive && ownsPlaybackSession() && !isFinishing && !isDestroyed
+    }
+    val deadline = SystemClock.elapsedRealtime() + MPV_CORE_RETRY_TIMEOUT_MS
+    while (true) {
+      preparationContext.ensureActive()
+      if (!ownerIsActive()) throw CancellationException("Playback owner changed before initialization")
+      val error = initializeMpvCore(ownerIsActive)
+      if (!PlayerLifecyclePolicy.isShutdownInProgress(error)) return error
+      if (SystemClock.elapsedRealtime() >= deadline) return getString(R.string.toast_playback_load_failed)
+      delay(MPV_CORE_RETRY_INTERVAL_MS)
+    }
+  }
+
+  private fun initializeMpvCore(ownerIsActive: () -> Boolean): String? =
+    synchronized(USER_MPV_ASSET_LOCK) {
+      if (!ownerIsActive()) throw CancellationException("Playback owner changed before initialization")
+      val cleanupFailure = runCatching { removeDisabledCachedScripts() }.exceptionOrNull()
+      if (cleanupFailure != null) {
+        Log.e(TAG, "Could not remove disabled cached scripts", cleanupFailure)
+        cleanupFailure.message ?: getString(R.string.toast_playback_load_failed)
+      } else {
+        initializePlayerWithRendererFallback(ownerIsActive)
+      }
+    }
+
+  private fun restartAfterCoreShutdown() {
+    if (!coreRecoveryPending || !ownsPlaybackSession() || isFinishing || isDestroyed) return
+    coreRecoveryPending = false
+    val now = SystemClock.elapsedRealtime()
+    val previousRecovery = intent.getLongExtra(EXTRA_CORE_RECOVERY_AT, 0L)
+    if (previousRecovery > 0L && now - previousRecovery in 0 until CORE_RECOVERY_WINDOW_MS) {
+      viewModel.showToast(getString(R.string.toast_playback_load_failed))
+      finish()
+      return
+    }
+    val stableId =
+      PlaybackSession.queue.value.currentItem
+        ?.stableId
+    val restore = PlaybackSession.consumeShutdownPositionRestore(stableId)
+    val nextIntent =
+      currentPlaybackIntentForScriptReload(restore) ?: run {
+        finish()
+        return
+      }
+    nextIntent.putExtra(EXTRA_CORE_RECOVERY_AT, now)
+    scriptRuntimeRestartPending = true
+    setIntent(nextIntent)
+    MediaPlaybackService.prepareForActivityHandoff()
+    recreate()
+  }
+
+  /**
+   * Starts the multi-MB asset copy and the user mpv.conf SAF walk on IO. Called at the top of
+   * onCreate so they overlap binding inflation and player setup instead of blocking them.
+   */
+  private fun startMpvAssetPreparation() {
+    mpvAssetPreparationJob?.cancel()
+    mpvAssetPreparationJob =
+      lifecycleScope.launch(Dispatchers.IO) {
+        val startedAt = android.os.SystemClock.elapsedRealtime()
+        runCatching {
+          syncBundledAssetsIfNeeded()
+          prepareUserMpvAssetsForStartup()
+        }.onFailure { e -> Log.e(TAG, "Error copying MPV config and assets", e) }
+        Log.d(TAG, "MPV startup assets prepared in ${android.os.SystemClock.elapsedRealtime() - startedAt} ms")
+      }
+  }
+
   private fun prepareUserMpvAssetsForStartup() {
+    synchronized(USER_MPV_ASSET_LOCK) {
+      prepareUserMpvAssetsForStartupLocked()
+    }
+  }
+
+  private fun prepareUserMpvAssetsForStartupLocked() {
+    ensureConfigCacheForStartup()
+    // Remove stale/unselected entry points (including old generated custom-button files) before
+    // validating the inventory. Generated scripts now live outside mpv's autoload directory.
+    removeDisabledCachedScripts()
     val syncPreferences = getSharedPreferences(MPV_ASSET_SYNC_PREFERENCES, MODE_PRIVATE)
     val currentSelection = currentUserMpvAssetSelection()
     val storedSelection = syncPreferences.getString(USER_MPV_ASSET_SELECTION, null)
     val cacheReady = hasLaunchReadyUserMpvAssetCache()
+    val expectedScripts =
+      if (storedSelection == currentSelection) syncPreferences.getStringSet(USER_MPV_ASSET_SCRIPTS, null) else null
+    val scriptsReady = cachedScriptsMatchSelection(expectedScripts)
     val canAdoptExistingCache =
       storedSelection == null &&
         cacheReady &&
         cachedConfigsMatchPreferences() &&
-        cachedScriptsMatchSelection()
+        scriptsReady
 
-    if (cacheReady && (storedSelection == currentSelection || canAdoptExistingCache)) {
+    if (cacheReady && scriptsReady && (storedSelection == currentSelection || canAdoptExistingCache)) {
       if (canAdoptExistingCache) rememberUserMpvAssetSelection(syncPreferences)
       Log.d(TAG, "Using cached MPV user assets for startup")
       return
@@ -2814,8 +3539,17 @@ class PlayerActivity :
     deferredUserMpvAssetRefreshStarted.set(true)
   }
 
+  private fun ensureConfigCacheForStartup() {
+    mpvConfigCache.ensureCurrent()
+    writeTextFileIfChanged(File(filesDir, "input.conf"), advancedPreferences.inputConf.get())
+  }
+
   private fun currentUserMpvAssetSelection(): String {
-    val selectedScripts = advancedPreferences.selectedLuaScripts.get().sorted().joinToString("\u0000")
+    val selectedScripts =
+      advancedPreferences.selectedLuaScripts
+        .get()
+        .sorted()
+        .joinToString("\u0000")
     val mpvConfig = advancedPreferences.mpvConf.get()
     val inputConfig = advancedPreferences.inputConf.get()
     return buildString {
@@ -2851,36 +3585,36 @@ class PlayerActivity :
   private fun cachedConfigMatchesPreference(
     fileName: String,
     preferenceContent: String,
-  ): Boolean =
-    preferenceContent.isBlank() ||
-      runCatching { File(filesDir, fileName).readText() == preferenceContent }.getOrDefault(false)
+  ): Boolean = runCatching { File(filesDir, fileName).readText() == preferenceContent }.getOrDefault(false)
 
-  private fun cachedScriptsMatchSelection(): Boolean {
-    val cachedScripts =
-      File(filesDir, "scripts")
-        .listFiles()
-        ?.asSequence()
-        ?.filter { file -> file.isFile && file.extension.lowercase() in setOf("lua", "js") }
-        ?.map(File::getName)
-        ?.toSet()
-        .orEmpty()
+  private fun cachedScriptsMatchSelection(syncedScripts: Set<String>? = null): Boolean {
+    val cachedScripts = MpvScriptAssets.userScriptNames(filesDir)
     return if (advancedPreferences.enableLuaScripts.get()) {
-      cachedScripts == advancedPreferences.selectedLuaScripts.get()
+      val selectedScripts = advancedPreferences.selectedLuaScripts.get()
+      // A selected file may be absent from the provider. Remember a successful sync's actual
+      // inventory so that absence does not force the same SAF scan on every subsequent open.
+      cachedScripts == (syncedScripts ?: selectedScripts) && cachedScripts.all { it in selectedScripts }
     } else {
       cachedScripts.isEmpty()
     }
   }
 
   private fun rememberUserMpvAssetSelection(syncPreferences: android.content.SharedPreferences) {
-    syncPreferences.edit().putString(USER_MPV_ASSET_SELECTION, currentUserMpvAssetSelection()).apply()
+    syncPreferences
+      .edit()
+      .putString(USER_MPV_ASSET_SELECTION, currentUserMpvAssetSelection())
+      .putStringSet(USER_MPV_ASSET_SCRIPTS, MpvScriptAssets.userScriptNames(filesDir))
+      .apply()
   }
 
-  private fun initializePlayerWithRendererFallback(): String? {
+  private fun initializePlayerWithRendererFallback(ownerIsActive: () -> Boolean): String? {
     player.forceOpenGlFallback = false
-    val firstAttempt = player.initializeSession(filesDir.path, cacheDir.path)
+    val firstAttempt = player.initializeCoreSession(filesDir.path, cacheDir.path, ownerIsActive)
     if (firstAttempt.isSuccess) return null
 
     val firstError = firstAttempt.exceptionOrNull()
+    if (firstError is CancellationException) throw firstError
+    PlayerLifecyclePolicy.shutdownInProgressMessage(firstError)?.let { return it }
     if (!decoderPreferences.useVulkan.get() || !VulkanCapabilities.isAvailable(this)) {
       Log.e(TAG, "Failed to initialize MPV", firstError)
       return firstError?.message ?: firstError?.toString() ?: "Unknown error"
@@ -2888,9 +3622,12 @@ class PlayerActivity :
 
     Log.w(TAG, "MPV Vulkan init failed, retrying with OpenGL fallback for this session", firstError)
     player.forceOpenGlFallback = true
-    val fallbackAttempt = player.initializeSession(filesDir.path, cacheDir.path)
-    fallbackAttempt.exceptionOrNull()?.let { error -> Log.e(TAG, "Failed to initialize MPV", error) }
-    return if (fallbackAttempt.isSuccess) null else fallbackAttempt.exceptionOrNull()?.message ?: fallbackAttempt.exceptionOrNull()?.toString() ?: "Unknown fallback error"
+    val fallbackAttempt = player.initializeCoreSession(filesDir.path, cacheDir.path, ownerIsActive)
+    val fallbackError = fallbackAttempt.exceptionOrNull()
+    if (fallbackError is CancellationException) throw fallbackError
+    PlayerLifecyclePolicy.shutdownInProgressMessage(fallbackError)?.let { return it }
+    fallbackError?.let { error -> Log.e(TAG, "Failed to initialize MPV", error) }
+    return if (fallbackAttempt.isSuccess) null else fallbackError?.message ?: "Unknown fallback error"
   }
 
   /**
@@ -2899,29 +3636,32 @@ class PlayerActivity :
    * shaders/, and fonts/.
    */
   private fun syncFromUserMpvDirectory() {
-    val mpvConfStorageUri = advancedPreferences.mpvConfStorageUri.get()
+    synchronized(USER_MPV_ASSET_LOCK) {
+      val mpvConfStorageUri = advancedPreferences.mpvConfStorageUri.get()
 
-    // Try to open the user's MPV directory
-    val tree =
-      if (mpvConfStorageUri.isNotBlank()) {
-        openPersistedTreeDocument(this, mpvConfStorageUri)
+      // Try to open the user's MPV directory
+      val tree =
+        if (mpvConfStorageUri.isNotBlank()) {
+          openPersistedTreeDocument(this, mpvConfStorageUri)
+        } else {
+          null
+        }
+
+      if (tree != null) {
+        Log.d(TAG, "Syncing from user MPV directory: ${tree.uri}")
+        val rootChildren = listTreeFilesSafely(tree)
+        syncConfigFiles(tree, rootChildren)
+        syncScripts(tree, rootChildren)
+        syncScriptOpts(tree, rootChildren)
+        syncShaders(tree, rootChildren)
+        syncFonts(tree, rootChildren)
+        Log.d(TAG, "Full MPV directory sync completed")
       } else {
-        null
+        // Fallback: use preferences-based config (no user directory set)
+        Log.d(TAG, "No MPV directory configured, using preferences fallback")
+        copyMPVConfigFromPreferences()
       }
-
-    if (tree != null) {
-      Log.d(TAG, "Syncing from user MPV directory: ${tree.uri}")
-      val rootChildren = listTreeFilesSafely(tree)
-      syncConfigFiles(tree, rootChildren)
-      syncScripts(tree, rootChildren)
-      syncScriptOpts(tree, rootChildren)
-      syncShaders(tree, rootChildren)
-      syncFonts(tree, rootChildren)
-      Log.d(TAG, "Full MPV directory sync completed")
-    } else {
-      // Fallback: use preferences-based config (no user directory set)
-      Log.d(TAG, "No MPV directory configured, using preferences fallback")
-      copyMPVConfigFromPreferences()
+      removeDisabledCachedScripts()
     }
   }
 
@@ -2941,11 +3681,12 @@ class PlayerActivity :
         if (configFile != null && configFile.exists() && configFile.canRead()) {
           contentResolver.openInputStream(configFile.uri)?.use { input ->
             val content = input.bufferedReader().readText()
-            writeTextFileIfChanged(File(filesDir, configName), content)
-            // Cache in preferences for the config editor
             when (configName) {
-              "mpv.conf" -> advancedPreferences.mpvConf.set(content)
-              "input.conf" -> advancedPreferences.inputConf.set(content)
+              "mpv.conf" -> mpvConfigCache.update(content)
+              "input.conf" -> {
+                writeTextFileIfChanged(File(filesDir, configName), content)
+                advancedPreferences.inputConf.set(content)
+              }
             }
             Log.d(TAG, "Synced config: $configName (${content.length} chars)")
           }
@@ -2957,9 +3698,10 @@ class PlayerActivity :
               "input.conf" -> advancedPreferences.inputConf.get()
               else -> ""
             }
-          File(filesDir, configName).apply {
-            if (!exists()) createNewFile()
-            if (prefContent.isNotBlank()) writeTextFileIfChanged(this, prefContent)
+          if (configName == MpvConfigCache.FILE_NAME) {
+            mpvConfigCache.ensureCurrent()
+          } else {
+            writeTextFileIfChanged(File(filesDir, configName), prefContent)
           }
           Log.d(TAG, "Config not found in directory, used preferences: $configName")
         }
@@ -3022,14 +3764,14 @@ class PlayerActivity :
       return 0
     }
 
-    clearDirectoryContents(internalModulesDir)
-
     var copiedCount = 0
+    val expectedDirectories = mutableSetOf<String>()
 
     if (scriptsSubdir != null) {
       listTreeFilesSafely(scriptsSubdir).forEach { document ->
         val name = document.name?.takeIf { isSafeDocumentFileName(it) } ?: return@forEach
         if (!document.isDirectory) return@forEach
+        expectedDirectories += name
 
         copiedCount +=
           syncRecursiveDocumentDirectory(
@@ -3038,17 +3780,10 @@ class PlayerActivity :
             includeFile = { true },
             deleteMissing = true,
           )
-
-        copiedCount +=
-          syncRecursiveDocumentDirectory(
-            sourceDir = document,
-            destinationDir = File(internalModulesDir, name),
-            includeFile = { fileName -> fileName.endsWith(".lua", ignoreCase = true) },
-            deleteMissing = true,
-          )
       }
     }
 
+    copiedCount += MpvScriptAssets.syncLuaModules(internalScriptsDir, internalModulesDir, expectedDirectories)
     return copiedCount
   }
 
@@ -3138,15 +3873,18 @@ class PlayerActivity :
   }
 
   private fun syncBundledAssetsIfNeeded() {
+    removeLegacySubtitleFallbackFonts()
     val syncPrefs = getSharedPreferences("mpv_asset_sync", MODE_PRIVATE)
     val currentVersion =
       runCatching {
         PackageInfoCompat.getLongVersionCode(packageManager.getPackageInfo(packageName, 0))
       }.getOrDefault(-1L)
 
+    // mpvlib writes fonts.conf while copying the assets; libass finds no system fonts without it.
     val assetsAlreadyPrepared =
       File(filesDir, "mpv.conf").exists() &&
         File(filesDir, "input.conf").exists() &&
+        File(filesDir, "fonts.conf").exists() &&
         File(filesDir, "scripts").exists()
 
     if (assetsAlreadyPrepared && syncPrefs.getLong("bundled_assets_version", -1L) == currentVersion) {
@@ -3157,13 +3895,34 @@ class PlayerActivity :
     syncPrefs.edit().putLong("bundled_assets_version", currentVersion).apply()
   }
 
+  /**
+   * Older versions downloaded subtitle fallback fonts and wrote their own fonts.conf to search
+   * them. mpvlib leaves a fonts.conf without its marker alone, so delete mpvRx's for mpvlib to
+   * write its own. A fonts.conf the user took over by removing the marker line stays.
+   */
+  private fun removeLegacySubtitleFallbackFonts() {
+    File(filesDir, LEGACY_FALLBACK_FONTS_DIRECTORY).takeIf(File::exists)?.deleteRecursively()
+    val fontsConf = File(filesDir, "fonts.conf")
+    if (fontsConf.isFile && fontsConf.bufferedReader().use { it.readLine() } == LEGACY_FONTS_CONF_MARKER) {
+      fontsConf.delete()
+    }
+  }
+
   private fun scheduleDeferredSubtitleFontsSync() {
     deferredFontSyncJob?.cancel()
     deferredFontSyncJob =
       lifecycleScope.launch(Dispatchers.IO) {
-        delay(750)
-        runCatching { syncSubtitleFontsFromPreferenceFolder() }
-          .onFailure { e -> Log.e(TAG, "Deferred subtitle font sync failed", e) }
+        val readyState =
+          PlaybackSession.state.first { state ->
+            state.phase in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND, PlaybackPhase.ERROR)
+          }
+        if (readyState.phase == PlaybackPhase.ERROR) return@launch
+        delay(POST_FIRST_FRAME_IO_DELAY_MS)
+        runCatching {
+          googleFontsRepository.syncMpvFonts()
+          sanitizeInternalFontsDirectory()
+          syncSubtitleFontsFromPreferenceFolder()
+        }.onFailure { e -> Log.e(TAG, "Deferred subtitle font sync failed", e) }
       }
   }
 
@@ -3175,6 +3934,11 @@ class PlayerActivity :
       lifecycleScope.launch(Dispatchers.IO) {
         var completed = false
         try {
+          val readyState =
+            PlaybackSession.state.first { state ->
+              state.phase in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND, PlaybackPhase.ERROR)
+            }
+          if (readyState.phase == PlaybackPhase.ERROR) return@launch
           delay(DEFERRED_MPV_ASSET_SYNC_DELAY_MS)
           if (!ownsPlaybackSession() || isFinishing || isDestroyed) return@launch
           deferredFontSyncJob?.join()
@@ -3407,59 +4171,96 @@ class PlayerActivity :
    * Finds the script in the user's MPV directory, copies it to internal storage,
    * and commands MPV to load it.
    */
-  private fun loadScriptAtRuntime(scriptName: String) {
-    if (!mpvInitialized || isFinishing) return
-
-    val mpvConfStorageUri = advancedPreferences.mpvConfStorageUri.get()
-    if (mpvConfStorageUri.isBlank()) return
-
-    lifecycleScope.launch(Dispatchers.IO) {
-      runCatching {
-        val tree = openPersistedTreeDocument(this@PlayerActivity, mpvConfStorageUri)
-        if (tree != null) {
-          val rootChildren = listTreeFilesSafely(tree)
-          // Look for scripts/ subfolder first (case-insensitive), fall back to root
-          val scriptsSubdir = findSubdirCaseInsensitive(tree, "scripts", rootChildren)
-          val scriptsDir = scriptsSubdir ?: tree
-          syncScriptSupportDirectories(scriptsSubdir)
-          syncScriptOpts(tree, rootChildren)
-
-          val scriptFile =
-            listTreeFilesSafely(scriptsDir).firstOrNull {
-              it.name == scriptName
-            }
-
-          if (scriptFile != null) {
-            val internalScriptsDir = File(filesDir, "scripts")
-            if (!internalScriptsDir.exists()) internalScriptsDir.mkdirs()
-
-            val targetFile = File(internalScriptsDir, scriptName)
-
-            contentResolver.openInputStream(scriptFile.uri)?.use { input ->
-              targetFile.outputStream().use { output ->
-                input.copyTo(output)
-              }
-            }
-
-            withContext(Dispatchers.Main) {
-              if (!canIssueMpvCommands()) return@withContext
-              PlaybackSession.command("load-script", targetFile.absolutePath)
-              viewModel.showToast("Loaded script: $scriptName")
-            }
-          }
-        }
-      }.onFailure { e ->
-        Log.e(TAG, "Error loading script at runtime: $scriptName", e)
-        withContext(Dispatchers.Main) {
-          android.widget.Toast
-            .makeText(
-              this@PlayerActivity,
-              "Failed to load script: ${e.message}",
-              android.widget.Toast.LENGTH_LONG,
-            ).show()
-        }
+  private fun currentPlaybackIntentForScriptReload(restore: PlaybackPositionRestoreOverride? = null): Intent? {
+    val session = PlaybackSession.state.value
+    val queue = PlaybackSession.queue.value
+    val items = queue.items.ifEmpty { listOfNotNull(session.currentItem) }
+    if (items.isEmpty()) return null
+    val index = queue.currentIndex.coerceIn(items.indices)
+    val item = items[index]
+    val position =
+      restore?.positionSeconds ?: PlaybackSession.getPropertyDouble("time-pos")?.takeIf {
+        it.isFinite() && it >= 0 && session.phase in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND)
+      }
+    val token = PreparedPlaybackLaunchStore.stage(items, index, queue.isExplicitQueue, queue.isM3u)
+    return Intent(intent).apply {
+      action = Intent.ACTION_VIEW
+      setDataAndType(Uri.parse(item.originalUri), item.mimeType)
+      removeExtra("playlist")
+      putExtra("internal_launch", true)
+      putExtra(EXTRA_PREPARED_PLAYBACK_QUEUE, true)
+      putExtra(EXTRA_PREPARED_PLAYBACK_TOKEN, token)
+      putExtra("playlist_index", index)
+      putExtra("title", item.title)
+      putExtra("is_audio", item.declaredMediaKind() == DeclaredPlaybackMediaKind.AUDIO)
+      putExtra(EXTRA_SCRIPT_RUNTIME_RESTART, true)
+      putExtra(EXTRA_SCRIPT_RESTORE_MEDIA_ID, item.stableId)
+      putExtra(
+        EXTRA_SCRIPT_RESTORE_PAUSED,
+        restore?.paused ?: PlaybackSession.getPropertyBoolean("pause") ?: session.paused,
+      )
+      if (position != null) {
+        putExtra(EXTRA_SCRIPT_RESTORE_POSITION, position)
+      } else {
+        removeExtra(EXTRA_SCRIPT_RESTORE_POSITION)
       }
     }
+  }
+
+  /**
+   * FongMi build: syncs the selected scripts and loads or unloads them in the running core, which
+   * keeps playing. False when mpvRx does not manage the core's scripts, e.g. mpv.conf auto-loads.
+   */
+  private suspend fun applyUserScriptChangesLive(): Boolean {
+    if (!FongMiMpv.isBuildSupported || !PlaybackSession.managesUserScriptsLive) return false
+    val userScriptsKey = advancedPreferences.userScriptsConfigurationKey()
+    if (!PlaybackSession.userScriptsDiffer(userScriptsKey)) return true
+    val entries =
+      withContext(Dispatchers.IO) {
+        synchronized(USER_MPV_ASSET_LOCK) {
+          syncFromUserMpvDirectory()
+          rememberUserMpvAssetSelection(getSharedPreferences(MPV_ASSET_SYNC_PREFERENCES, MODE_PRIVATE))
+        }
+        MpvScriptAssets.autoloadEntries(filesDir)
+      }
+    return PlaybackSession.syncManagedUserScripts(
+      entries = entries,
+      location = advancedPreferences.mpvConfStorageUri.get(),
+      userScriptsKey = userScriptsKey,
+    )
+  }
+
+  private fun restartForUserScriptChanges(replacementIntent: Intent? = null): Boolean {
+    if (!mpvInitialized ||
+      !ownsPlaybackSession() ||
+      isFinishing ||
+      scriptRuntimeRestartPending ||
+      !player.userScriptsNeedReload()
+    ) {
+      return false
+    }
+    val nextIntent = replacementIntent?.let(::Intent) ?: currentPlaybackIntentForScriptReload() ?: return false
+    saveVideoPlaybackState(fileName, immediate = true)
+    if (!beginMediaRequest()) return false
+    mediaLoadJob?.cancel()
+    cancelPlaybackLoadRecovery()
+    scriptRuntimeRestartPending = true
+    nextIntent.putExtra(EXTRA_SCRIPT_RUNTIME_RESTART, true)
+    setIntent(nextIntent)
+    MediaPlaybackService.prepareForActivityHandoff()
+    recreate()
+    return true
+  }
+
+  private fun removeDisabledCachedScripts() {
+    val enabled = advancedPreferences.enableLuaScripts.get()
+    val selected = if (enabled) advancedPreferences.selectedLuaScripts.get() else emptySet()
+    File(filesDir, "scripts").listFiles()?.forEach { file ->
+      if (!enabled || file.isFile && file.extension.lowercase() in setOf("lua", "js") && file.name !in selected) {
+        check(file.deleteRecursively()) { "Could not remove cached script ${file.name}" }
+      }
+    }
+    if (!enabled) clearDirectoryContents(File(filesDir, "script-modules"))
   }
 
   // ==================== Helpers ====================
@@ -3469,16 +4270,8 @@ class PlayerActivity :
    */
   private fun copyMPVConfigFromPreferences() {
     runCatching {
-      File(filesDir, "mpv.conf").apply {
-        if (!exists()) createNewFile()
-        val content = advancedPreferences.mpvConf.get()
-        if (content.isNotBlank()) writeTextFileIfChanged(this, content)
-      }
-      File(filesDir, "input.conf").apply {
-        if (!exists()) createNewFile()
-        val content = advancedPreferences.inputConf.get()
-        if (content.isNotBlank()) writeTextFileIfChanged(this, content)
-      }
+      mpvConfigCache.ensureCurrent()
+      writeTextFileIfChanged(File(filesDir, "input.conf"), advancedPreferences.inputConf.get())
       // Ensure scripts directory exists even without user dir
       File(filesDir, "scripts").mkdirs()
       File(filesDir, "script-modules").mkdirs()
@@ -3539,6 +4332,10 @@ class PlayerActivity :
 
   override fun onResume() {
     super.onResume()
+    onPlaybackResumed()
+  }
+
+  private fun onPlaybackResumed() {
     if (!mpvInitialized || !ownsPlaybackSession()) return
     if (!isInPictureInPictureMode && hasWindowFocus()) completePipExpansion()
     restoreForegroundVideoAndAmbientIfUnlocked()
@@ -3562,21 +4359,33 @@ class PlayerActivity :
     }
   }
 
-  private fun isMiniPlayerEnabled(): Boolean {
-    return if (isCurrentPlaybackAudio()) {
-      true
-    } else {
-      playerPreferences.enableVideoMiniPlayer.get()
-    }
+  /** Only audio hands off to the browser's mini player. */
+  private fun isMiniPlayerEnabled(): Boolean = isCurrentPlaybackAudio()
+
+  /**
+   * Every start of playback on this screen takes audio focus so other apps pause, including a new
+   * file that starts on its own after an earlier pause released focus. If Android refuses (a
+   * call), playback pauses and resumes when focus comes back. The service owns focus while
+   * playback is detached from this screen.
+   */
+  private fun ensureAudioFocusWhilePlaying() {
+    if (audioPreferences.ignoreAudioFocus.get() || holdsAudioFocus || audioFocusRequest == null) return
+    if (!MediaPlaybackService.activityForeground || !ownsPlaybackSession() || isFinishing || isDestroyed) return
+    if (!requestAudioFocus()) PlaybackSession.setPropertyBoolean("pause", true)
   }
 
-  private fun isBackgroundPlaybackEnabled(): Boolean =
-    if (isAudioBackgroundPlayback()) audioPreferences.audioBackgroundPlayback.get()
-    else audioPreferences.backgroundPlayback.get()
+  private fun isAudioPresentationActive(): Boolean = viewModelHostAttached && viewModel.playerPresentation.value == true
 
-  /** A video the user moved to the music player keeps playing like music (mpvRx d875d695). */
+  /** Audio, audiobooks, and videos in Video-to-Audio mode always keep playing in the background. */
   private fun isAudioBackgroundPlayback(): Boolean =
-    isCurrentPlaybackAudio() || (viewModelHostAttached && viewModel.playerPresentation.value == true)
+    PlaybackSession.state.value.currentItem
+      ?.audiobook != null ||
+      isCurrentPlaybackAudio() ||
+      isAudioPresentationActive()
+
+  /** A video keeps playing after Home, an app switch or screen-off with the switch on, or once. */
+  private fun isBackgroundPlaybackEnabled(): Boolean =
+    isAudioBackgroundPlayback() || playerPreferences.videoBackgroundPlayback.get() || backgroundPlaybackOnce
 
   private fun isCurrentPlaybackAudio(): Boolean =
     when (currentDeclaredMediaKind()) {
@@ -3586,7 +4395,9 @@ class PlayerActivity :
     }
 
   private fun currentDeclaredMediaKind(): DeclaredPlaybackMediaKind {
-    val sessionKind = PlaybackSession.state.value.currentItem?.declaredMediaKind()
+    val sessionKind =
+      PlaybackSession.state.value.currentItem
+        ?.declaredMediaKind()
     if (sessionKind != null && sessionKind != DeclaredPlaybackMediaKind.UNKNOWN) return sessionKind
 
     val source = intent.dataString ?: currentPlayableUri ?: fileName
@@ -3606,31 +4417,77 @@ class PlayerActivity :
     return keyguardManager.isDeviceLocked || !powerManager.isInteractive
   }
 
+  /**
+   * CPU stays awake only for bounded foreground renderer recovery. A partial wake lock cannot
+   * preserve Android's Surface and must not run during long paused background playback.
+   */
+  private fun acquireRendererRecoveryWakeLock() {
+    if (isDeviceScreenOffOrLocked() || isCurrentPlaybackAudio() || player.isSurfaceReady) return
+    runCatching {
+      val wakeLock =
+        rendererRecoveryWakeLock ?: (getSystemService(POWER_SERVICE) as PowerManager)
+          .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$TAG:foreground-renderer-recovery")
+          .apply { setReferenceCounted(false) }
+          .also { rendererRecoveryWakeLock = it }
+      if (!wakeLock.isHeld) wakeLock.acquire(RENDERER_RECOVERY_WAKE_TIMEOUT_MS)
+    }.onFailure { Log.w(TAG, "Unable to acquire renderer recovery wake lock", it) }
+  }
+
+  private fun releaseRendererRecoveryWakeLock() {
+    runCatching { rendererRecoveryWakeLock?.let { if (it.isHeld) it.release() } }
+      .onFailure { Log.w(TAG, "Unable to release renderer recovery wake lock", it) }
+  }
+
   private fun restoreForegroundVideoAndAmbientIfUnlocked(): Boolean {
-    if (!mpvInitialized || !ownsPlaybackSession() || isFinishing || isDestroyed) return false
+    if (
+      !mpvInitialized || !ownsPlaybackSession() || isFinishing || isDestroyed || !playbackActivityStarted
+    ) {
+      return false
+    }
     if (isDeviceScreenOffOrLocked()) {
       scheduleRendererRecoveryAfterUnlock()
       return false
     }
+    // The player is on screen again, which ends a one-time background request.
+    backgroundPlaybackOnce = false
+    if (!MediaPlaybackService.activityForeground) {
+      MediaPlaybackService.activityForeground = true
+      if (viewModel.paused != true) requestAudioFocus()
+    }
+    // Every return path lands here, including unlocks that skip onStart. As in mpv-android's
+    // onResume, the player owns playback on screen again and its notification goes after a short
+    // delay. Picture-in-picture keeps no notification, as onPause starts none there.
+    if (!isInPictureInPictureMode) {
+      isBackgroundPlaybackSessionActive = false
+      MediaPlaybackService.stopBackgroundDelayed()
+    }
+    bindPlaybackService()
+    if (!player.isSurfaceReady) acquireRendererRecoveryWakeLock()
+    player.attachSessionSurface()
     enableVideoAfterBackground()
+    // If SurfaceView survived in Recents, no new creation callback will arrive.
+    player.refreshPausedFrameAfterForegroundReturn()
+    if (player.isSurfaceReady) releaseRendererRecoveryWakeLock()
     viewModel.setAmbientLifecycleActive(true)
+    updateKeepScreenOn()
     return true
   }
 
-  /**
-   * Picture-in-picture returns to STARTED without onResume or window focus, and some devices send
-   * the unlock broadcast before the keyguard reports unlocked, so the video would stay disabled.
-   * While the screen is on and this screen is started, look again for a few seconds (mpvRx ef3f8f9e).
-   */
   private fun scheduleRendererRecoveryAfterUnlock() {
-    val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
-    if (!playbackActivityStarted || !powerManager.isInteractive || rendererAfterUnlockJob?.isActive == true) return
+    val powerManager = getSystemService(POWER_SERVICE) as PowerManager
+    if (!powerManager.isInteractive || rendererAfterUnlockJob?.isActive == true) return
+    // PiP returns to STARTED, without onResume or window focus. OEM unlock broadcasts can
+    // precede the keyguard state change, so retry that transition independently of auto-resume.
     rendererAfterUnlockJob =
       lifecycleScope.launch {
         repeat(50) {
           delay(100)
-          if (!mpvInitialized || !ownsPlaybackSession() || isFinishing || isDestroyed ||
-            !playbackActivityStarted || !powerManager.isInteractive
+          if (!mpvInitialized ||
+            !ownsPlaybackSession() ||
+            isFinishing ||
+            isDestroyed ||
+            !playbackActivityStarted ||
+            !powerManager.isInteractive
           ) {
             return@launch
           }
@@ -3645,7 +4502,7 @@ class PlayerActivity :
 
   private fun rememberResumeAfterUnlockBeforeForcedPause() {
     screenUnlockPlaybackController.onScreenTurnedOff(
-      autoplayAfterScreenUnlockEnabled = playerPreferences.autoplayAfterScreenUnlock.get(),
+      autoplayAfterScreenUnlockEnabled = !isTelevision && playerPreferences.autoplayAfterScreenUnlock.get(),
       wasPlayingBeforePause = wasPlayingBeforePause,
       isCurrentlyPaused = viewModel.paused,
       backgroundPlaybackActive = false,
@@ -3667,6 +4524,7 @@ class PlayerActivity :
             wasPlayingBeforePause = false
             if (viewModel.paused == true && !isFinishing && !isUserFinishing) {
               viewModel.unpause()
+              updateKeepScreenOn(isPaused = false)
             }
             return@launch
           }
@@ -3677,23 +4535,26 @@ class PlayerActivity :
   }
 
   /**
-   * Processes one-shot intent extras for the initial playback position.
+   * Processes intent extras to set initial playback position, subtitles, and HTTP headers.
    *
-   * This method checks the intent extras for the launch-only "position" key, expressed in
-   * milliseconds, and consumes it after applying it once.
+   * This method checks the intent extras for the following keys:
+   * - "position": The initial playback position in milliseconds.
+   * - "subs": A list of subtitle URIs to add.
+   * - "subs.enable": A list of subtitle URIs to enable.
+   * - "headers": A list of HTTP headers to set for network playback.
    *
    * @param extras Bundle containing intent extras
    */
   private fun setIntentExtras(extras: Bundle?) {
     if (extras == null) return
 
-    val launchPosition = extras.getInt("position", POSITION_NOT_SET).takeIf { it != POSITION_NOT_SET }
-    launchPosition?.let {
+    extras.getInt("position", POSITION_NOT_SET).takeIf { it != POSITION_NOT_SET }?.let {
+      intent.removeExtra("position")
       PlaybackSession.setPropertyDouble("time-pos", it / MILLISECONDS_TO_SECONDS.toDouble())
-      // FILE_LOADED also fires for later queue items in this Activity. Consume the launch-only
-      // position so it cannot seek every subsequent item to the original external-request offset.
-      extras.remove("position")
     }
+
+    addSubtitlesFromExtras(extras)
+    setHttpHeadersFromExtras(extras)
   }
 
   /**
@@ -3705,10 +4566,7 @@ class PlayerActivity :
    *
    * @param extras Bundle containing subtitle URIs
    */
-  private suspend fun addSubtitlesFromExtras(
-    extras: Bundle,
-    generation: Long,
-  ) {
+  private fun addSubtitlesFromExtras(extras: Bundle) {
     if (!extras.containsKey("subs") && !extras.containsKey("subs.enable")) return
 
     val subList = extractSubtitleUriList(extras, "subs")
@@ -3723,37 +4581,72 @@ class PlayerActivity :
         hasEnabledSubtitleExtra = hasSubsToEnable,
       )
 
-    for (entry in subtitleEntries) {
-      if (!canIssueMpvCommands() || !PlaybackSession.isCurrentGeneration(generation)) break
-      fun metadata(values: Array<String>): String? =
-        entry.metadataIndex
-          .takeIf { it >= 0 }
-          ?.let { values.getOrNull(it) }
-          ?.trim()
-          ?.ifBlank { null }
-      Log.v(TAG, "Adding subtitle from intent extras")
-      viewModel.addIntentSubtitle(
-        uri = entry.value,
-        select = entry.select,
-        title = metadata(subtitleTitles),
-        language = metadata(subtitleLanguages),
-        generation = generation,
-      )
-    }
+    intentSubtitleJob?.cancel()
+    intentSubtitleJob =
+      lifecycleScope.launch(Dispatchers.IO) {
+        for (entry in subtitleEntries) {
+          if (!isActive || !canIssueMpvCommands()) break
+          val suburi = entry.value
+          val subfile = suburi.resolveUri(this@PlayerActivity) ?: continue
+          val flag = if (entry.select) "select" else "auto"
+          val title =
+            if (entry.metadataIndex >= 0) {
+              subtitleTitles
+                .getOrNull(entry.metadataIndex)
+                ?.trim()
+                .orEmpty()
+                .ifBlank { null }
+            } else {
+              null
+            }
+          val language =
+            if (entry.metadataIndex >= 0) {
+              subtitleLanguages
+                .getOrNull(entry.metadataIndex)
+                ?.trim()
+                .orEmpty()
+                .ifBlank { null }
+            } else {
+              null
+            }
+          val displayTitle = title ?: language
+
+          withContext(Dispatchers.Main.immediate) {
+            if (!canIssueMpvCommands()) return@withContext
+
+            Log.v(TAG, "Adding subtitles from intent extras: $subfile")
+            // track-list is read-only in mpv, so title/lang travel inside sub-add itself.
+            runCatching {
+              when {
+                displayTitle != null && language != null ->
+                  PlaybackSession.command("sub-add", subfile, flag, displayTitle, language)
+                displayTitle != null -> PlaybackSession.command("sub-add", subfile, flag, displayTitle)
+                else -> PlaybackSession.command("sub-add", subfile, flag)
+              }
+            }.onFailure { error ->
+              Log.w(TAG, "Failed to add subtitle from intent extras: $subfile", error)
+            }
+          }
+        }
+      }
   }
 
-  private fun extractSubtitleUriList(extras: Bundle, key: String): List<Uri> {
+  private fun extractSubtitleUriList(
+    extras: Bundle,
+    key: String,
+  ): List<Uri> {
     val fromParcelableArray = runCatching { Utils.getParcelableArray<Uri>(extras, key).toList() }.getOrNull()
     if (!fromParcelableArray.isNullOrEmpty()) return fromParcelableArray
 
-    val fromParcelableList = runCatching {
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        extras.getParcelableArrayList(key, Uri::class.java)
-      } else {
-        @Suppress("DEPRECATION")
-        extras.getParcelableArrayList<Uri>(key)
-      }
-    }.getOrNull()
+    val fromParcelableList =
+      runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+          extras.getParcelableArrayList(key, Uri::class.java)
+        } else {
+          @Suppress("DEPRECATION")
+          extras.getParcelableArrayList<Uri>(key)
+        }
+      }.getOrNull()
     if (!fromParcelableList.isNullOrEmpty()) return fromParcelableList
 
     val fromStringArray = extras.getStringArray(key)?.mapNotNull { runCatching { Uri.parse(it) }.getOrNull() }
@@ -3765,7 +4658,10 @@ class PlayerActivity :
     return emptyList()
   }
 
-  private fun extractSubtitleStringArray(extras: Bundle, vararg keys: String): Array<String> {
+  private fun extractSubtitleStringArray(
+    extras: Bundle,
+    vararg keys: String,
+  ): Array<String> {
     for (key in keys) {
       extras.getStringArray(key)?.let { return it }
       extras.getStringArrayList(key)?.let { return it.toTypedArray() }
@@ -3933,30 +4829,6 @@ class PlayerActivity :
     }
   }
 
-  /**
-   * Gets the display title for a playlist item URI.
-   * If Room metadata exists for the current playlist, the stored playlist item title wins.
-   *
-   * @param uri The URI to get the title for
-   * @return The display name/title of the file
-   */
-  internal fun getPlaylistItemTitle(uri: Uri): String {
-    getPlaylistItemByUri(uri)?.fileName?.takeIf { it.isNotBlank() }?.let { return it }
-
-    val idx = playlist.indexOf(uri)
-    if (idx != -1 && idx < networkPlaylistTitles.size) {
-      networkPlaylistTitles[idx].takeIf { it.isNotBlank() }?.let { return it }
-    }
-
-    // Try content resolver first for content:// URIs
-    getDisplayNameFromUri(uri)?.let { return it }
-
-    // Extract filename from URL/URI
-    return extractFileNameFromUri(uri)
-  }
-
-  internal fun getPlaylistItemTvgLogo(index: Int): String? = playlistItems.getOrNull(index)?.tvgLogo
-
   private fun getPlaylistItemByIndex(index: Int): PlaylistItemEntity? = playlistItems.getOrNull(index)
 
   private fun getPlaylistItemByUri(uri: Uri): PlaylistItemEntity? {
@@ -3996,11 +4868,17 @@ class PlayerActivity :
     vararg sources: Map<String, String>,
   ): Map<String, String> {
     if (!HttpUtils.isNetworkStream(uri)) return emptyMap()
-    var headers = PlaybackHttpHeaders.merge(*sources)
+    var headers = PlaybackSession.resolveHttpHeaders(uri.toString(), *sources)
     headers = PlaybackHttpHeaders.withDefault(headers, "Referer", HttpUtils.extractRefererDomain(uri))
     headers = PlaybackHttpHeaders.withDefault(headers, "User-Agent", NetworkUserAgent.resolve(this))
     return headers
   }
+
+  /** Keep queue metadata explicit; resolve config defaults and inferred headers at request time. */
+  private fun buildMediaHeaders(
+    uri: Uri?,
+    vararg sources: Map<String, String>,
+  ): Map<String, String> = if (HttpUtils.isNetworkStream(uri)) PlaybackHttpHeaders.merge(*sources) else emptyMap()
 
   private fun applyHttpHeaders(headers: Map<String, String>) {
     PlaybackSession.setPropertyString("user-agent", PlaybackHttpHeaders.userAgent(headers).orEmpty())
@@ -4013,7 +4891,7 @@ class PlayerActivity :
 
   private fun getPreferredCurrentTitle(): String =
     PlaybackSession.queue.value.currentItem?.title?.takeIf {
-      PlaybackSession.queue.value.namesItsItems && it.isNotBlank()
+      PlaybackSession.queue.value.isExplicitQueue && it.isNotBlank()
     }
       ?: getPlaylistItemByIndex(playlistIndex)?.fileName?.takeIf { it.isNotBlank() }
       ?: networkPlaylistTitles.getOrNull(playlistIndex)?.takeIf { it.isNotBlank() }
@@ -4041,6 +4919,15 @@ class PlayerActivity :
 
   override fun reloadCurrentYtdlFormat(format: String): Boolean {
     if (MpvConfigOverridePolicy.isOwnedByMpvConf("ytdl-format")) return false
+    return reloadCurrentYtdlPlayback(format)
+  }
+
+  override fun reloadCurrentYtdlSubtitles(): Boolean {
+    // Cookie import must retry YouTube even when mpv.conf owns the yt-dlp option group.
+    return reloadCurrentYtdlPlayback()
+  }
+
+  private fun reloadCurrentYtdlPlayback(format: String? = null): Boolean {
     val session = PlaybackSession.state.value
     val item = session.currentItem ?: return false
     if (session.phase !in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND) ||
@@ -4048,6 +4935,7 @@ class PlayerActivity :
     ) {
       return false
     }
+    val selectedFormat = format ?: PlaybackSession.getPropertyString("ytdl-format")
 
     val duration =
       PlaybackSession.getPropertyDouble("duration")
@@ -4078,13 +4966,13 @@ class PlayerActivity :
             attempt = 0,
             requestGeneration = requestGeneration,
             legacyMediaIdentifier = legacyMediaIdentifier,
-            ytdlFormat = format,
+            ytdlFormat = selectedFormat,
             positionRestoreOverride = restoreOverride,
           )
         } catch (cancellation: CancellationException) {
           throw cancellation
         } catch (error: Exception) {
-          Log.e(TAG, "Unable to reload yt-dlp format: $format", error)
+          Log.e(TAG, "Unable to reload yt-dlp playback options", error)
           withContext(Dispatchers.Main) {
             if (!isCurrentMediaRequest(requestGeneration)) return@withContext
             playWhenFileLoaded = false
@@ -4151,15 +5039,13 @@ class PlayerActivity :
 
     val uri = parsePathFromIntent(intent)
     if (uri == null) {
-      Log.e(TAG, "Unable to resolve playable media URI: ${com.quantummpv.app.utils.redactUriForLog(extractUriFromIntent(intent)?.toString())}")
+      Log.e(TAG, "Unable to resolve playable media URI: ${extractUriFromIntent(intent)}")
       viewModel.onVideoLoadCompleted()
       viewModel.showToast(getString(R.string.toast_playback_load_failed))
       return null
     }
     return if (uri.startsWith("content://")) {
-      // Resolve to a real path when possible, but never to a single-use fd:// here: this value is
-      // stored on the queue item, and a replay would reuse a descriptor mpv has already consumed.
-      // Unresolvable URIs stay content:// and get a fresh descriptor per load in PlaybackSession.
+      // Preserve a reusable queue URI; never store a one-shot file descriptor.
       uri.toUri().openContentFd(this, allowFdFallback = false) ?: uri
     } else {
       uri
@@ -4173,11 +5059,22 @@ class PlayerActivity :
    */
   override fun onConfigurationChanged(newConfig: Configuration) {
     super.onConfigurationChanged(newConfig)
+    if (!mpvInitialized) return
+    applySystemBarsForPlayback()
+    updateOrientationForWindow()
     viewModel.onOrientationChanged()
-    binding.root.post(::updateVideoAmbientPlayerBounds)
     if (isReady) {
       handleConfigurationChange()
     }
+  }
+
+  override fun onMultiWindowModeChanged(
+    isInMultiWindowMode: Boolean,
+    newConfig: Configuration,
+  ) {
+    super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
+    if (!mpvInitialized) return
+    updateOrientationForWindow()
   }
 
   /**
@@ -4232,48 +5129,18 @@ class PlayerActivity :
         handlePauseStateChange(value)
       }
       "eof-reached" -> handleEndOfFile(value)
-      "user-data/mpv/console/open" -> {
-        if (!value) {
-          if (advancedPreferences.enabledStatisticsPage.get() == 7) {
-            advancedPreferences.enabledStatisticsPage.set(0)
-          }
-        } else {
-          if (advancedPreferences.enabledStatisticsPage.get() != 7) {
-            advancedPreferences.enabledStatisticsPage.set(7)
-          }
-        }
-      }
     }
   }
 
   /**
-   * Every start of playback on this screen takes audio focus so other apps pause, including a new
-   * file that starts on its own after an earlier pause released focus. If Android refuses (a call),
-   * playback pauses and resumes when focus comes back. The service owns focus while detached.
-   */
-  private fun ensureAudioFocusWhilePlaying() {
-    if (audioPreferences.ignoreAudioFocus.get() || holdsAudioFocus || audioFocusRequest == null) return
-    if (!MediaPlaybackService.activityForeground || !ownsPlaybackSession() || isFinishing || isDestroyed) return
-    if (!requestAudioFocus()) PlaybackSession.setPropertyBoolean("pause", true)
-  }
-
-  /**
-   * Handles pause state changes by managing screen-on flag and MediaSession state.
+   * Handles pause state changes: the screen-on flag, picture-in-picture actions and Jellyfin.
+   * The playback service's MediaSession and notification follow the pause property themselves.
    *
    * @param isPaused true if playback is paused, false if playing
    */
   private fun handlePauseStateChange(isPaused: Boolean) {
     if (!isPaused) ensureAudioFocusWhilePlaying()
-    updatePeriodicProgressSave(isPlaying = !isPaused)
-    if (isPaused) {
-      // Only clear keep-screen-on if the preference is NOT enabled
-      if (!playerPreferences.keepScreenOnWhenPaused.get()) {
-        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-      }
-    } else {
-      window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-    }
-    refreshMediaSession()
+    updateKeepScreenOn(isPaused)
     runCatching {
       if (isInPictureInPictureMode) {
         pipHelper.updatePictureInPictureParams()
@@ -4281,8 +5148,12 @@ class PlayerActivity :
     }.onFailure { /* Silently ignore PiP update failures */ }
 
     jellyfinSessionReporter?.let { reporter ->
-      val currentPosMs = (viewModel.pos ?: 0).toLong() * 1000L
-      reporter.reportPlaybackProgress(currentPosMs, isPaused)
+      val currentPosMs = readMpvIntSeconds("time-pos", viewModel.pos ?: 0).toLong() * 1000L
+      reporter.reportPlaybackProgress(
+        positionMs = currentPosMs,
+        isPaused = isPaused,
+        eventName = if (isPaused) "Pause" else "Unpause",
+      )
     }
   }
 
@@ -4299,32 +5170,33 @@ class PlayerActivity :
       return
     }
     if (isAdvancingAtEof) return
-    if (isBackgroundPlaybackSessionActive || !MediaPlaybackService.activityForeground) return
-    // A dropped network stream can drain the demuxer and flip eof-reached mid-file. Only a
-    // position at (or within a couple of seconds of) the known duration is a real end.
+    // Enabling background playback while watching does not transfer EOF ownership to the service.
+    if (!MediaPlaybackService.activityForeground) return
+    // The ViewModel copy of time-pos lags a seek that lands straight on EOF; eof-reached will not
+    // fire again, so also read the session value mpv's event thread has already published.
     val durationSecs = viewModel.duration ?: 0
-    // The view model's position lags the native one by a poll; a scrub released at the end is a real end (mpvRx 1fccb345).
     val positionSecs = maxOf(viewModel.pos ?: 0, PlaybackSession.propInt["time-pos"].value ?: 0)
-    if (durationSecs > 0 && positionSecs < durationSecs - 2) return
+    if (!PlaybackSession.isAtFileEnd(durationSecs.toDouble(), positionSecs.toDouble())) return
     if (fileName.isNotBlank()) saveVideoPlaybackState(fileName, immediate = true)
 
-    val repeatMode = viewModel.repeatMode.value
-    // Repeat All has no playlist to repeat when the queue only serves autoplay, so it repeats the file.
-    val repeatsAutoplayItem =
-      repeatMode == RepeatMode.ALL &&
-        !PlaybackSession.queue.value.isExplicitQueue &&
-        (playlist.isNotEmpty() || !playerPreferences.playlistMode.get())
-    if (repeatMode == RepeatMode.ONE || repeatsAutoplayItem) {
+    if (PlaybackSession.handleSleepTimerEndOfSong(PlaybackSession.state.value.generation)) return
+    val isAudiobook =
+      PlaybackSession.state.value.currentItem
+        ?.audiobook != null
+    if (AudiobookPlayback.handleEndOfFile()) return
+    val repeatMode = if (isAudiobook) RepeatMode.OFF else PlaybackSession.queue.value.repeatMode
+    if (repeatMode == RepeatMode.ONE) {
       restartCurrentAtEof()
       return
     }
 
-    // The item that just ended decides, not the file the session was launched with: a queue can mix both.
-    val isAudio = viewModel.isAudioOnly.value || isCurrentMediaKnownAudio()
-    val autoplay = if (isAudio) playerPreferences.autoplayNextAudio.get() else playerPreferences.autoplayNextVideo.get()
+    val isAudio = viewModel.isAudioOnly.value || isKnownAudioLaunch(intent) || isCurrentMediaKnownAudio()
+    val autoplay =
+      isAudiobook ||
+        if (isAudio) playerPreferences.autoplayNextAudio.get() else playerPreferences.autoplayNextVideo.get()
     val repeatAll = repeatMode == RepeatMode.ALL
 
-    if (playlist.isNotEmpty()) {
+    if (playlist.size > 1 || PlaybackSession.queue.value.isExplicitQueue) {
       val hasNext = PlaybackSession.hasNext()
       if ((autoplay && hasNext) || repeatAll) {
         isAdvancingAtEof = true
@@ -4335,14 +5207,21 @@ class PlayerActivity :
       return
     }
 
-    if (playerPreferences.shouldBuildAutomaticQueue(isAudio) && (autoplay || repeatAll)) {
+    if (autoplay || repeatAll) {
       val path = parsePathFromIntent(intent)
       if (path != null) {
+        val requestGeneration = mediaRequestGeneration
+        val playbackGeneration = PlaybackSession.state.value.generation
         isAdvancingAtEof = true
         eofAdvanceJob =
           lifecycleScope.launch(Dispatchers.IO) {
-            generatePlaylistFromFolderInternal(path)
+            generatePlaylistFromFolderInternal(path, requestGeneration)
             withContext(Dispatchers.Main) {
+              if (!isCurrentMediaRequest(requestGeneration) ||
+                !PlaybackSession.isCurrentGeneration(playbackGeneration)
+              ) {
+                return@withContext
+              }
               val hasNext = PlaybackSession.hasNext()
               when {
                 (autoplay && hasNext) || (repeatAll && playlist.isNotEmpty()) -> playNextQueueItem()
@@ -4386,9 +5265,7 @@ class PlayerActivity :
       "sub-text" -> {
         if (isSecondarySubtitleActive()) {
           val primaryPosition = subtitlesPreferences.subPos.get()
-          val width = player.width.takeIf { it > 0 }?.toFloat()
-          val height = player.height.takeIf { it > 0 }?.toFloat()
-          applySubtitlePositions(primaryPosition, width, height)
+          applySubtitlePositions(primaryPosition)
         }
       }
       else -> {
@@ -4439,28 +5316,9 @@ class PlayerActivity :
       }
       "container-fps" -> {
         if (!mpvInitialized || player.isExiting || isFinishing) return
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R && value > 0.0) {
-          try {
-            val surface = player.holder?.surface
-            if (surface != null && surface.isValid) {
-              surface.setFrameRate(
-                value.toFloat(),
-                android.view.Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
-              )
-              android.util.Log.i(TAG, "Set display refresh rate to ${value}Hz")
-            }
-          } catch (e: Exception) {
-            android.util.Log.e(TAG, "Failed to set frame rate", e)
-          }
-        }
-      }
-      "sub-scale" -> {
-        if (isSecondarySubtitleActive()) {
-          val primaryPosition = subtitlesPreferences.subPos.get()
-          val width = player.width.takeIf { it > 0 }?.toFloat()
-          val height = player.height.takeIf { it > 0 }?.toFloat()
-          applySubtitlePositions(primaryPosition, width, height)
-        }
+        // MPVView owns display-rate negotiation so a Surface callback and the property event cannot
+        // submit the same frame-rate request twice.
+        player.updateFrameRate(value)
       }
     }
   }
@@ -4482,18 +5340,14 @@ class PlayerActivity :
             player.getVideoOutAspect()
           }
         Log.d(TAG, "Coalesced video params refresh, aspect: $aspect")
+        PlayerOrientationPolicy.rememberVideoAspect(
+          PlaybackSession.state.value.currentItem
+            ?.stableId,
+          aspect,
+        )
         pipHelper.updatePictureInPictureParams()
 
-        val aspectOverride =
-          withContext(playbackRenderDispatcher) {
-            PlaybackSession.getPropertyDouble("video-aspect-override") ?: -1.0
-          }
-        if (playerPreferences.orientation.get() == PlayerOrientation.Video &&
-          aspect != null &&
-          aspectOverride <= 0.0
-        ) {
-          setOrientation()
-        }
+        setOrientation(aspect)
 
         if (pendingVideoParamRefreshRequiresShaderReload) {
           pendingVideoParamRefreshRequiresShaderReload = false
@@ -4524,7 +5378,22 @@ class PlayerActivity :
    */
   internal fun event(eventId: Int) {
     when (eventId) {
+      MPVLib.MpvEvent.MPV_EVENT_SHUTDOWN -> {
+        if (scriptRuntimeRestartPending || isFinishing || isDestroyed || !beginMediaRequest()) return
+        mediaLoadJob?.cancel()
+        cancelPlaybackLoadRecovery()
+        isReady = false
+        playWhenFileLoaded = false
+        mpvInitialized = false
+        player.isExiting = true
+        player.onSurfaceReady = null
+        player.releaseSurface()
+        viewModel.onMpvCoreStopping()
+        coreRecoveryPending = true
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) restartAfterCoreShutdown()
+      }
       MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED -> {
+        youtubeAuthenticationRecovery = null
         val loadGeneration = PlaybackSession.state.value.activeGeneration
         if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return
         val recovery = pendingMediaLoadRecovery
@@ -4537,11 +5406,11 @@ class PlayerActivity :
           playWhenFileLoaded = false
         }
         viewModel.onVideoLoadCompleted()
+        // The renderer and GPU support are only known once a file has started.
+        viewModel.motionInterpolation.refresh()
         handleFileLoaded(loadGeneration)
         scheduleDeferredUserMpvAssetRefresh()
-        if (isBackgroundPlaybackEnabled()) {
-          startBackgroundPlayback(allowUserPrompt = false)
-        }
+        bindPlaybackService()
       }
 
       MPVLib.MpvEvent.MPV_EVENT_PLAYBACK_RESTART -> {
@@ -4551,25 +5420,10 @@ class PlayerActivity :
         if (!isReady) {
           isReady = true
         }
-        viewModel.onVideoLoadCompleted()
       }
 
       MPVLib.MpvEvent.MPV_EVENT_END_FILE -> {
-        val recovery = pendingMediaLoadRecovery
-        if (recovery == null) {
-          // END_FILE is delivered before the session publishes ERROR; check once it has settled.
-          val generation = PlaybackSession.state.value.generation
-          lifecycleScope.launch {
-            delay(PLAYBACK_LOAD_ERROR_SETTLE_MS)
-            val latest = PlaybackSession.state.value
-            if (latest.generation == generation && latest.phase == PlaybackPhase.ERROR && ownsPlaybackSession() &&
-              pendingMediaLoadRecovery == null
-            ) {
-              handleMidPlaybackError(latest)
-            }
-          }
-          return
-        }
+        val recovery = pendingMediaLoadRecovery ?: return
         val session = PlaybackSession.state.value
         if (session.generation == recovery.generation && session.phase == PlaybackPhase.ERROR) {
           // Some playlist/redirect paths emit END_FILE immediately before a new START_FILE for the
@@ -4596,37 +5450,41 @@ class PlayerActivity :
     }
   }
 
-  /**
-   * Adopts the file mpv confirmed as loaded when it is not the one this screen last saw. The queue
-   * collector only runs while the screen is STARTED, so a queue that advances in the background
-   * would otherwise restore, and later save, the new file's state under the previous file's
-   * identifier (mpvRx ef3f8f9e).
-   */
-  private fun syncLoadedPlaybackItem(loadGeneration: Long) {
+  /** Adopt native-confirmed metadata even while the Activity's visible queue observer is stopped. */
+  private fun syncLoadedPlaybackItem(loadGeneration: Long): PlaybackItem? {
     val session = PlaybackSession.state.value
-    val item = session.currentItem ?: return
-    if (session.generation != loadGeneration || item.stableId == mediaIdentifier) return
-    val queue = PlaybackSession.queue.value
-    syncPlaylistFromSession(queue)
-    if (queue.currentItem?.stableId == item.stableId && queue.currentIndex >= 0) playlistIndex = queue.currentIndex
-    fileName = item.title?.takeIf { it.isNotBlank() } ?: getFileNameFromUri(Uri.parse(item.originalUri))
-    legacyMediaIdentifier = PlaybackIdentity.forUri(item.originalUri)
+    val item = session.currentItem ?: return null
+    if (session.generation != loadGeneration || session.activeGeneration != loadGeneration) return null
+
+    // The service can advance while the STARTED-only queue collector is suspended. FILE_LOADED
+    // must adopt the confirmed session item before looking up any saved position or track state.
+    val itemChanged = mediaIdentifier != item.stableId
+    if (itemChanged || fileName.isBlank()) {
+      fileName =
+        item.title?.takeIf { it.isNotBlank() }
+          ?: getFileNameFromUri(Uri.parse(item.originalUri)).ifBlank { "Unknown Video" }
+    }
+    if (itemChanged) {
+      legacyMediaIdentifier = item.networkSource?.let { source ->
+        "network_${source.connectionId}_${source.relativePath.hashCode()}"
+      } ?: if (isRemotePlaybackUri(Uri.parse(item.originalUri))) {
+        "${fileName}_${item.originalUri.hashCode()}"
+      } else {
+        PlaybackIdentity.forUri(item.originalUri)
+      }
+    }
     mediaIdentifier = item.stableId
     currentPlayableUri = item.playableUri
+    val queue = PlaybackSession.queue.value
+    syncPlaylistFromSession(queue)
+    if (queue.currentItem?.queueEntryId == item.queueEntryId) playlistIndex = queue.currentIndex
+    return item
   }
 
-  /**
-   * Handles the file loaded event from MPV.
-   * Initializes playback state, loads saved playback data, restores custom settings,
-   * applies user preferences, and sets up metadata and media session.
-   */
+  /** Restore settings and metadata for the file confirmed by this generation's FILE_LOADED. */
   private fun handleFileLoaded(loadGeneration: Long) {
-    if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return
-    // A nested-folder scan for the previous file must not keep listing network folders (mpvRx 4937ad50).
+    val loadedPlaybackItem = syncLoadedPlaybackItem(loadGeneration) ?: return
     subtitleAutoloadJob?.cancel()
-    syncLoadedPlaybackItem(loadGeneration)
-    // Whether the GPU supports the motion core is only known once a video output exists.
-    viewModel.motionInterpolation.refresh()
     val positionRestoreOverride = PlaybackSession.positionRestoreOverride(loadGeneration)
     val initialPositionApplied = PlaybackSession.wasInitialPositionApplied(loadGeneration)
     if (!initialPositionApplied) {
@@ -4634,58 +5492,42 @@ class PlayerActivity :
         PlaybackSession.setPropertyDouble("time-pos", seconds.coerceAtLeast(0.0))
       }
     }
-    // Extract fileName from intent only if not already set
-    // This preserves fileName set in onNewIntent or onCreate
-    if (fileName.isBlank()) {
-      fileName = getFileName(intent)
-      // Ensure fileName is not blank - use a fallback if necessary
-      if (fileName.isBlank()) {
-        fileName = intent.data?.lastPathSegment ?: "Unknown Video"
-      }
-      legacyMediaIdentifier = getLegacyMediaIdentifier(intent, fileName)
-      mediaIdentifier = getMediaIdentifier(intent, fileName)
-    } else if (mediaIdentifier.isBlank()) {
-      // If fileName was already set, but mediaIdentifier is missing, set it for safety
-      legacyMediaIdentifier = getLegacyMediaIdentifier(intent, fileName)
-      mediaIdentifier = getMediaIdentifier(intent, fileName)
-    }
-
     if (serviceBound || mediaPlaybackService != null) {
       syncBackgroundPlaybackService(updateThumbnail = true)
     }
 
-    val currentUri =
-      if (playlist.isNotEmpty() && playlistIndex in playlist.indices) {
-        playlist[playlistIndex]
-      } else {
-        extractUriFromIntent(intent)
-      }
+    val currentUri = Uri.parse(loadedPlaybackItem.originalUri)
     val loadedFileName = fileName
-    val loadedMediaIdentifier = mediaIdentifier
+    val loadedMediaIdentifier = loadedPlaybackItem.stableId
     val loadedLegacyIdentifier = legacyMediaIdentifier
-    val loadedIntent = Intent(intent)
+    val loadedIntent =
+      Intent(intent).apply {
+        setDataAndType(currentUri, loadedPlaybackItem.mimeType)
+      }
     val loadedPlaylistIndex = playlistIndex
     val loadedPlaylist = playlist.toList()
-    awaitingAttachedLoad = false
     if (loadedMediaIdentifier.isNotBlank()) {
       // MPV has confirmed that the incoming file is active, so subsequent lifecycle saves must
       // target it even while its database-backed resume position is still being restored.
       activeSaveMediaIdentifier = loadedMediaIdentifier
-      activeSaveGeneration = loadGeneration
     }
-    currentUri?.let { viewModel.calculateVideoHash(it) }
+    viewModel.calculateVideoHash(currentUri)
 
     reportJellyfinStop()
-    val currentQueueItem = PlaybackSession.queue.value.currentItem
-    val jellyfinIdentity =
-      if (currentQueueItem != null) {
-        currentQueueItem.jellyfinIdentity
-      } else {
-        jellyfinIdentityFromIntent(intent)
-      }
-    if (jellyfinIdentity != null) {
-      jellyfinSessionReporter = JellyfinSessionReporter.create(jellyfinIdentity, jellyfinRepository, lifecycleScope)
-      jellyfinSessionReporter?.reportPlaybackStart((viewModel.pos ?: 0).toLong() * 1000L)
+    // Only a remote server can hold a playback session. A local file has no token, no host and no
+    // reachable Emby/Jellyfin endpoint, so building a reporter for it is dead work on this path.
+    currentUri.takeIf { HttpUtils.isNetworkStream(it) }?.toString()?.let { url ->
+      val tokenFromHeader =
+        networkPlaylistHeaders.getOrNull(playlistIndex)?.get("X-Emby-Token")
+          ?: intent.getStringArrayExtra("headers")?.let { PlaybackHttpHeaders.fromFlatPairs(it)["X-Emby-Token"] }
+      jellyfinSessionReporter =
+        JellyfinSessionReporter.create(
+          url = url,
+          httpClient = networkHttpClient,
+          fallbackToken = tokenFromHeader,
+        )
+      val initialPosMs = readMpvIntSeconds("time-pos", viewModel.pos ?: 0).toLong() * 1000L
+      jellyfinSessionReporter?.reportPlaybackStart(initialPosMs)
       startJellyfinProgressLoop()
     }
 
@@ -4694,58 +5536,9 @@ class PlayerActivity :
 
     // Drop the old ambient shader file, but keep the user's ambient preference/style.
     viewModel.prepareAmbientForNewVideo()
+    viewModel.preparePostProcessingForNewVideo()
 
     setIntentExtras(intent.extras)
-
-    val launchExtras = intent.extras
-    lifecycleScope.launch(Dispatchers.IO) {
-      try {
-        // Subtitles handed over by the launching app are added first, in order, so the saved
-        // state below is restored against the final, deterministic track list.
-        launchExtras?.let { addSubtitlesFromExtras(it, loadGeneration) }
-        if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return@launch
-
-        // Load playback state (will skip track restoration if preferred language configured)
-        val hasState =
-          loadVideoPlaybackState(
-            identifier = loadedMediaIdentifier,
-            legacyIdentifier = loadedLegacyIdentifier,
-            loadGeneration = loadGeneration,
-            positionRestoreOverride = positionRestoreOverride,
-            initialPositionApplied = initialPositionApplied,
-          )
-        if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return@launch
-
-        // Apply track selection logic (defaults only apply when no saved state)
-        trackSelector.onFileLoaded(
-          hasState,
-          loadGeneration,
-          audioDecided =
-            manualAudioRestoredGeneration == loadGeneration ||
-              ManualAudioSelectionTracker.hasMarkForGeneration(loadedMediaIdentifier, loadGeneration),
-        )
-
-        // Apply default zoom only if there's no saved state
-        if (!hasState) {
-          withContext(Dispatchers.Main) {
-            if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return@withContext
-            val zoomPreference = playerPreferences.defaultVideoZoom.get()
-            PlaybackSession.setPropertyDouble("video-zoom", zoomPreference.toDouble())
-            viewModel.setVideoZoom(zoomPreference)
-          }
-        }
-      } finally {
-        PlaybackSession.completePositionRestore(loadGeneration)
-      }
-      // After playback starts, so probing companion filenames never delays it.
-      try {
-        ExternalAudioDiscovery.autoload(this@PlayerActivity, loadGeneration)
-      } catch (e: CancellationException) {
-        throw e
-      } catch (e: Exception) {
-        Log.e(TAG, "Companion audio discovery failed", e)
-      }
-    }
 
     // Save to recently played when video actually loads and plays
     lifecycleScope.launch(Dispatchers.IO) {
@@ -4767,27 +5560,13 @@ class PlayerActivity :
       }
     }
 
-    // Only set orientation immediately if NOT in Video mode
-    // For Video mode, wait for video-params/aspect to become available
+    // Video mode waits for geometry; every other preference is known now. Either way, re-apply once
+    // the track list settles — audio track info only arrives after FILE_LOADED, so without this an
+    // album-art video would be treated as a video. One deferred pass covers both reasons, and
+    // setOrientation is a no-op when it would not change anything.
     if (playerPreferences.orientation.get() != PlayerOrientation.Video) {
       setOrientation()
-    } else {
-      // For Video mode, try to set orientation after a short delay to ensure
-      // video dimensions are available
-      lifecycleScope.launch {
-        kotlinx.coroutines.delay(100)
-        if (PlaybackSession.isCurrentGeneration(loadGeneration) && mpvInitialized && !player.isExiting && !isFinishing) {
-          val aspect = player.getVideoOutAspect()
-          Log.d(TAG, "handleFileLoaded - Video mode, aspect after delay: $aspect")
-          if (aspect != null && aspect > 0) {
-            setOrientation()
-          }
-        }
-      }
     }
-
-    // Audio track information becomes available only after FILE_LOADED. Re-apply
-    // orientation once the track list settles so album art is not treated as video.
     lifecycleScope.launch {
       delay(100)
       if (PlaybackSession.isCurrentGeneration(loadGeneration) && mpvInitialized && !player.isExiting && !isFinishing) {
@@ -4798,15 +5577,12 @@ class PlayerActivity :
     applySubtitlePreferences()
     applyVideoFilterPreferences()
     viewModel.restoreSavedVideoAspect(showUpdate = false)
-    binding.root.post(::updateVideoAmbientPlayerBounds)
 
-    val preferredTitle = getPreferredCurrentTitle()
     if (shouldForceCurrentMediaTitle()) {
+      val preferredTitle = getPreferredCurrentTitle()
       PlaybackSession.setPropertyString("force-media-title", preferredTitle)
+      viewModel.setMediaTitle(preferredTitle)
     }
-    // Bind the post-load title update and local subtitle scan to this committed generation.
-    // Parsed M3U items may not force the title, but they still need subtitle discovery.
-    viewModel.setMediaTitle(preferredTitle, scanGeneration = loadGeneration)
 
     lifecycleScope.launch {
       withContext(playbackRenderDispatcher) {
@@ -4820,35 +5596,105 @@ class PlayerActivity :
       subtitlesPreferences.autoEnableSubtitles.get() &&
       subtitlesPreferences.autoloadMatchingSubtitles.get()
     ) {
-      subtitleAutoloadJob = lifecycleScope.launch {
-        if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return@launch
-        // For network files played via proxy (SMB/WebDAV/FTP), use the original network file path
-        val networkFilePath = loadedIntent.getStringExtra("network_file_path")
-        val networkConnectionId = loadedIntent.getLongExtra("network_connection_id", -1L)
+      subtitleAutoloadJob =
+        lifecycleScope.launch(Dispatchers.IO) {
+          if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return@launch
+          // For network files played via proxy (SMB/WebDAV/FTP), use the original network file path
+          val networkFilePath = loadedPlaybackItem.networkSource?.relativePath
+          val networkConnectionId = loadedPlaybackItem.networkSource?.connectionId ?: -1L
 
-        if (networkFilePath != null && networkConnectionId != -1L) {
-          // Pass network file path and connection ID for subtitle discovery
-          SubtitleOps.autoloadSubtitles(
-            videoFilePath = networkFilePath,
-            videoFileName = loadedFileName,
-            networkConnectionId = networkConnectionId,
-            expectedGeneration = loadGeneration,
-          )
-        } else {
-          // Regular file or direct network stream
-          val filePath = parsePathFromIntent(loadedIntent)
-          if (filePath != null) {
+          if (networkFilePath != null && networkConnectionId != -1L) {
+            // Pass network file path and connection ID for subtitle discovery
             SubtitleOps.autoloadSubtitles(
-              videoFilePath = filePath,
+              videoFilePath = networkFilePath,
               videoFileName = loadedFileName,
+              networkConnectionId = networkConnectionId,
               expectedGeneration = loadGeneration,
+              selectFirst = false,
             )
+          } else {
+            // Regular file or direct network stream
+            // The launch intent can still refer to the first episode after next/previous. Use
+            // the item that actually loaded, and keep all URI/provider work off the UI thread.
+            val filePath =
+              loadedPlaybackItem.playableUri.let { path ->
+                if (path.startsWith(
+                    '/',
+                  )
+                ) {
+                  path
+                } else {
+                  Uri.parse(path).resolveUri(this@PlayerActivity, allowFdFallback = false)
+                }
+              } ?: parsePathFromIntent(loadedIntent)
+            if (filePath != null) {
+              SubtitleOps.autoloadSubtitles(
+                videoFilePath = filePath,
+                videoFileName = loadedFileName,
+                expectedGeneration = loadGeneration,
+                selectFirst = false,
+              )
+            }
           }
         }
-      }
     }
 
-    refreshMediaSession(updateContentIntent = true)
+    val autoloadJob = subtitleAutoloadJob
+    lifecycleScope.launch(Dispatchers.IO) {
+      val restored =
+        try {
+          loadVideoPlaybackState(
+            identifier = loadedMediaIdentifier,
+            legacyIdentifier = loadedLegacyIdentifier,
+            loadGeneration = loadGeneration,
+            positionRestoreOverride = positionRestoreOverride,
+            initialPositionApplied = initialPositionApplied,
+          )
+        } finally {
+          // Directory discovery must not hold the initial resume seek or paused-state restoration.
+          PlaybackSession.completePositionRestore(loadGeneration)
+          if (PlaybackSession.isCurrentGeneration(loadGeneration)) {
+            val restoredPosMs = readMpvIntSeconds("time-pos", viewModel.pos ?: 0).toLong() * 1000L
+            if (restoredPosMs > 0) {
+              jellyfinSessionReporter?.reportPlaybackProgress(
+                positionMs = restoredPosMs,
+                isPaused = viewModel.paused ?: false,
+                eventName = "TimeUpdate",
+              )
+            }
+          }
+        }
+      if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return@launch
+      withContext(Dispatchers.Main) {
+        if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return@withContext
+        if (!restored.hasState) viewModel.setVideoZoom(playerPreferences.defaultVideoZoom.get())
+        applyVideoTransform()
+      }
+      if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return@launch
+      // Companion audio is looked up after the unpause: probing ~80 candidate filenames used to hold
+      // every new video paused, and its audio-add is only accepted once the session is READY.
+      try {
+        ExternalAudioDiscovery.autoload(this@PlayerActivity, loadGeneration)
+      } catch (error: CancellationException) {
+        throw error
+      } catch (error: Exception) {
+        Log.e(TAG, "Companion audio discovery failed", error)
+      }
+      autoloadJob?.join()
+      if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return@launch
+      trackSelector.onFileLoaded(
+        hasState = restored.hasSavedTracks,
+        expectedGeneration = loadGeneration,
+        savedSubtitlesOff = restored.subtitlesOff,
+        audioAlreadyDecided =
+          restored.audioDecidedByRestore ||
+            ManualAudioSelectionTracker.hasMarkForGeneration(loadedMediaIdentifier, loadGeneration),
+        subtitlesAlreadyDecided =
+          restored.subtitlesDecidedByRestore ||
+            ManualSubtitleSelectionTracker.hasMarkForGeneration(loadedMediaIdentifier, loadGeneration),
+      )
+    }
+
     syncBackgroundPlaybackService(updateThumbnail = true)
 
     // Asynchronously fetch better filename from HTTP headers for network streams
@@ -4916,37 +5762,15 @@ class PlayerActivity :
           withContext(Dispatchers.Main) {
             if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return@withContext
             PlaybackSession.setPropertyString("force-media-title", betterFilename)
-            viewModel.setMediaTitle(betterFilename, scanGeneration = loadGeneration)
+            viewModel.setMediaTitle(betterFilename)
 
-            refreshMediaSession(updateContentIntent = true)
-
+            // Update media session
             syncBackgroundPlaybackService(updateThumbnail = true)
           }
 
           // Update recently played with the parsed video title, duration, and file size
           val filePath =
-            when (uri.scheme) {
-              "file" -> uri.path ?: uri.toString()
-              "content" -> {
-                contentResolver
-                  .query(
-                    uri,
-                    arrayOf(MediaStore.MediaColumns.DATA),
-                    null,
-                    null,
-                    null,
-                  )?.use { cursor ->
-                    if (cursor.moveToFirst()) {
-                      val columnIndex = cursor.getColumnIndex(MediaStore.MediaColumns.DATA)
-                      if (columnIndex != -1) cursor.getString(columnIndex) else null
-                    } else {
-                      null
-                    }
-                  } ?: uri.toString()
-              }
-
-              else -> uri.toString()
-            }
+            filePathForUri(uri)
 
           // Get duration and file size from MPV on Main thread
           var updatedDuration = 0L
@@ -4998,12 +5822,13 @@ class PlayerActivity :
           }
 
           if (!isJellyfinLaunchSource(sourceIntent)) {
-            runCatching {
-              networkStreamEntryRepository.saveNormalEntry(
-                canonicalSourceUri = url,
-                fileName = betterFilename,
-              )
-            }
+            val _ =
+              runCatching {
+                networkStreamEntryRepository.saveNormalEntry(
+                  canonicalSourceUri = url,
+                  fileName = betterFilename,
+                )
+              }
           }
         }
       } catch (e: Exception) {
@@ -5025,6 +5850,7 @@ class PlayerActivity :
     val borderStyle = subtitlesPreferences.borderStyle.get().value
     val borderSize = subtitlesPreferences.borderSize.get()
     val shadowOffset = subtitlesPreferences.shadowOffset.get()
+    val backgroundRadius = subtitlesPreferences.backgroundRadius.get()
 
     // Color settings
     val textColor = subtitlesPreferences.textColor.get().toColorHexString()
@@ -5032,26 +5858,13 @@ class PlayerActivity :
     val backgroundColor = subtitlesPreferences.backgroundColor.get().toColorHexString()
     val shadowColor = subtitlesPreferences.shadowColor.get().toColorHexString()
 
-    // Miscellaneous settings
-    val scaleByWindow = subtitlesPreferences.scaleByWindow.get()
-    val scaleValue = if (scaleByWindow) "yes" else "no"
-    val subScale = subtitlesPreferences.subScale.get()
-    val secondarySubScale = subtitlesPreferences.secondarySubScale.get()
-    val blendMode =
-      if (subtitlesPreferences.blendSubtitlesWithVideo.get() &&
-        playerPreferences.isAmbientEnabled.get()
-      ) {
-        "video"
-      } else {
-        "no"
-      }
+    // Ambient Mode can change this property independently of subtitle preferences, so the helper
+    // compares the effective mpv value instead of forcing a write on every preference refresh.
+    applySubtitleBlendMode()
 
-    PlaybackSession.setPropertyString("blend-subtitles", blendMode)
-
-    // Official mpv only exposes primary subtitle style properties. Secondary subtitles inherit
-    // the primary font, weight, colors, borders, and windowing settings.
-    PlaybackSession.setPropertyString("sub-font", font)
     PlaybackSession.setPropertyInt("sub-font-size", fontSize)
+    // Official mpv only has secondary-sub-delay/scale/pos/ass-override; secondary inherits primary style.
+    PlaybackSession.setPropertyString("sub-font", font)
     PlaybackSession.setPropertyBoolean("sub-bold", bold)
     PlaybackSession.setPropertyBoolean("sub-italic", italic)
     PlaybackSession.setPropertyString("sub-justify", justify)
@@ -5059,21 +5872,16 @@ class PlayerActivity :
     PlaybackSession.setPropertyInt("sub-border-size", borderSize)
     PlaybackSession.setPropertyInt("sub-outline-size", borderSize)
     PlaybackSession.setPropertyInt("sub-shadow-offset", shadowOffset)
-    PlaybackSession.setPropertyInt("sub-back-radius", subtitlesPreferences.backgroundRadius.get())
+    PlaybackSession.setPropertyInt("sub-back-radius", backgroundRadius)
     PlaybackSession.setPropertyString("sub-color", textColor)
     PlaybackSession.setPropertyString("sub-border-color", borderColor)
     PlaybackSession.setPropertyString("sub-back-color", backgroundColor)
     PlaybackSession.setPropertyString("sub-shadow-color", shadowColor)
-    PlaybackSession.setPropertyString("sub-scale-by-window", scaleValue)
-    PlaybackSession.setPropertyString("sub-use-margins", scaleValue)
-    PlaybackSession.setPropertyFloat("sub-scale", subScale)
-    PlaybackSession.setPropertyFloat("secondary-sub-scale", secondarySubScale)
+    applySubtitleScales()
 
     applySubtitleLayout(
       primaryPosition = subtitlesPreferences.subPos.get(),
       forceAssOverride = subtitlesPreferences.overrideAssSubs.get(),
-      screenWidth = player.width.takeIf { it > 0 }?.toFloat(),
-      screenHeight = player.height.takeIf { it > 0 }?.toFloat(),
     )
 
     Log.d(TAG, "Applied subtitle preferences")
@@ -5090,16 +5898,28 @@ class PlayerActivity :
     Log.d(TAG, "Applied video filter preferences")
   }
 
-  /**
-   * Helper extension function to convert Int color to hex string for MPV
-   */
-  private fun Int.toColorHexString(): String {
-    val a = (this shr 24 and 0xFF).toString(16).padStart(2, '0')
-    val r = (this shr 16 and 0xFF).toString(16).padStart(2, '0')
-    val g = (this shr 8 and 0xFF).toString(16).padStart(2, '0')
-    val b = (this and 0xFF).toString(16).padStart(2, '0')
-    return "#$a$r$g$b".uppercase()
-  }
+  /** Filesystem path for file:// and MediaStore content:// URIs, otherwise the URI string. */
+  private fun filePathForUri(uri: Uri): String =
+    when (uri.scheme) {
+      "file" -> uri.path ?: uri.toString()
+      "content" ->
+        if (com.quantummpv.app.BuildConfig.SCOPED_STORAGE_ONLY) {
+          // A provider grant authorizes the URI, not its potentially inaccessible _data path.
+          uri.toString()
+        } else {
+          contentResolver
+            .query(uri, arrayOf(MediaStore.MediaColumns.DATA), null, null, null)
+            ?.use { cursor ->
+              if (cursor.moveToFirst()) {
+                val columnIndex = cursor.getColumnIndex(MediaStore.MediaColumns.DATA)
+                if (columnIndex != -1) cursor.getString(columnIndex) else null
+              } else {
+                null
+              }
+            } ?: uri.toString()
+        }
+      else -> uri.toString()
+    }
 
   private fun canIssueMpvCommands(): Boolean = mpvInitialized && !player.isExiting && !isDestroyed
 
@@ -5111,43 +5931,53 @@ class PlayerActivity :
    *
    * @param mediaTitle The title of the media being played
    */
+  @OptIn(DelicateCoroutinesApi::class)
   private fun saveVideoPlaybackState(
     mediaTitle: String,
     immediate: Boolean = false,
   ) {
     val snapshot = capturePlaybackStateSnapshot(mediaTitle) ?: return
-    // Debounced saves replace each other; an immediate save (pause, exit, end of file) is written
-    // on the coordinator's application scope so it completes even if this activity is destroyed.
-    playbackStateCoordinator.submit(snapshot, debounceMillis = if (immediate) 0L else SAVE_DEBOUNCE_MS)
-  }
-
-  /**
-   * Persists the resume position periodically while playing, so a crash or low-memory kill loses
-   * at most [PlaybackProgressSavePolicy.INTERVAL_MS] of progress instead of everything since the
-   * last pause. Saves are skipped while stopped because the background service saves then.
-   */
-  private fun updatePeriodicProgressSave(isPlaying: Boolean) {
-    if (!isPlaying) {
-      periodicProgressSaveJob?.cancel()
-      periodicProgressSaveJob = null
+    if (immediate && snapshot == lastImmediatePlaybackStateSnapshot) {
+      Log.d(TAG, "Skipping duplicate immediate playback-state save for: ${snapshot.mediaTitle}")
       return
     }
-    if (periodicProgressSaveJob?.isActive == true) return
-    periodicProgressSaveJob =
-      lifecycleScope.launch {
-        while (isActive) {
-          delay(PlaybackProgressSavePolicy.INTERVAL_MS)
-          val shouldSave =
-            PlaybackProgressSavePolicy.shouldSave(
-              mpvInitialized = mpvInitialized,
-              isExiting = player.isExiting || isFinishing,
-              ownsSession = ownsPlaybackSession(),
-              isForeground = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED),
-              mediaTitle = fileName,
-            )
-          if (shouldSave) saveVideoPlaybackState(fileName, immediate = false)
+    if (immediate) lastImmediatePlaybackStateSnapshot = snapshot
+
+    // Cancel any previous pending save operation
+    savePlaybackStateJob?.cancel()
+
+    val saveBlock: suspend kotlinx.coroutines.CoroutineScope.() -> Unit = {
+      runCatching {
+        if (!immediate) {
+          delay(250)
         }
+
+        val oldState = playbackStateRepository.getVideoDataByTitle(snapshot.mediaIdentifier)
+        Log.d(TAG, "Saving playback state for: ${snapshot.mediaTitle} (identifier: ${snapshot.mediaIdentifier})")
+
+        val playbackState =
+          PlaybackStatePersistence.buildEntity(
+            oldState = oldState,
+            snapshot = snapshot,
+            savePositionOnQuit = playerPreferences.savePositionOnQuit.get(),
+            watchedThreshold = browserPreferences.watchedThreshold.get(),
+          )
+        playbackStateRepository.upsert(playbackState)
+        PlaybackStateEvents.notifyChanged(snapshot.mediaIdentifier)
+      }.onFailure { e ->
+        if (immediate && lastImmediatePlaybackStateSnapshot == snapshot) {
+          lastImmediatePlaybackStateSnapshot = null
+        }
+        Log.e(TAG, "Error saving playback state", e)
       }
+    }
+
+    if (immediate) {
+      lifecycleScope.launch(Dispatchers.IO + kotlinx.coroutines.NonCancellable, block = saveBlock)
+    } else {
+      // Launch new save job and track it
+      savePlaybackStateJob = lifecycleScope.launch(Dispatchers.IO, block = saveBlock)
+    }
   }
 
   private fun startJellyfinProgressLoop() {
@@ -5157,9 +5987,13 @@ class PlayerActivity :
         while (isActive) {
           delay(10000) // Report progress every 10 seconds
           val reporter = jellyfinSessionReporter ?: continue
-          val currentPosMs = (viewModel.pos ?: 0).toLong() * 1000L
+          val currentPosMs = readMpvIntSeconds("time-pos", viewModel.pos ?: 0).toLong() * 1000L
           val isPaused = viewModel.paused ?: false
-          reporter.reportPlaybackProgress(currentPosMs, isPaused)
+          reporter.reportPlaybackProgress(
+            positionMs = currentPosMs,
+            isPaused = isPaused,
+            eventName = "TimeUpdate",
+          )
         }
       }
   }
@@ -5168,60 +6002,80 @@ class PlayerActivity :
     jellyfinProgressJob?.cancel()
     jellyfinProgressJob = null
     jellyfinSessionReporter?.let { reporter ->
-      val currentPosMs = (viewModel.pos ?: 0).toLong() * 1000L
+      val currentPosMs = readMpvIntSeconds("time-pos", viewModel.pos ?: 0).toLong() * 1000L
       reporter.reportPlaybackStop(currentPosMs)
       jellyfinSessionReporter = null
     }
   }
 
-  private fun jellyfinIdentityFromIntent(intent: Intent?): JellyfinResourceIdentity? = jellyfinIdentityFromLaunch(intent)
-
   private fun capturePlaybackStateSnapshot(mediaTitle: String): PlaybackStateSnapshot? {
     // Use the save-specific identifier so a save fired mid-transition (when mediaIdentifier
     // already points at the incoming item but MPV still reports the outgoing item's position)
     // is written under the correct video's record.
-    if (awaitingAttachedLoad) return null
     val saveIdentifier = activeSaveMediaIdentifier.ifBlank { mediaIdentifier }
     if (saveIdentifier.isBlank()) return null
 
-    return PlaybackStateSnapshot(
-      mediaIdentifier = saveIdentifier,
-      mediaTitle = mediaTitle,
-      currentPosition = readMpvIntSeconds("time-pos", viewModel.pos ?: 0),
-      duration = readMpvIntSeconds("duration", viewModel.duration ?: 0),
-      isPositionRestorePending =
-        PlaybackSession.isPositionRestorePending(PlaybackSession.state.value.activeGeneration),
-      playbackSpeed = PlaybackSession.getPropertyDouble("speed") ?: DEFAULT_PLAYBACK_SPEED,
-      videoZoom = PlaybackSession.getPropertyDouble("video-zoom")?.toFloat() ?: viewModel.videoZoom.value,
-      sid = player.sid,
-      secondarySid = player.secondarySid,
-      subDelayMs = ((PlaybackSession.getPropertyDouble("sub-delay") ?: 0.0) * MILLISECONDS_TO_SECONDS).toInt(),
-      subSpeed = PlaybackSession.getPropertyDouble("sub-speed") ?: DEFAULT_SUB_SPEED,
-      aid = player.aid,
-      audioDelayMs = ((PlaybackSession.getPropertyDouble("audio-delay") ?: 0.0) * MILLISECONDS_TO_SECONDS).toInt(),
-      externalSubtitles = viewModel.externalSubtitles.joinToString("|"),
-      subVisibility = SubtitleVisibility.userValue(),
-      sidKey = TrackKeys.currentKey("sub", viewModel::subtitleSourceFor),
-      secondarySidKey = TrackKeys.currentKey("sub2", viewModel::subtitleSourceFor),
-      aidKey = TrackKeys.currentKey("audio") { path -> ExternalAudioSources.uriFor(activeSaveGeneration, path) },
-      mediaLocation = verifiedLocalLocation(saveIdentifier),
-      manualAid = manualAidToSave(saveIdentifier, activeSaveGeneration),
-      // Only the list of the load being saved; during a transition that is still the outgoing one.
-      externalAudio = viewModel.externalAudioTracksFor(activeSaveGeneration)?.joinToString("|"),
-    )
+    return PlaybackSession.readLoadedPlaybackState(saveIdentifier) { position, duration, item ->
+      val sessionManualSubtitles = captureSessionManualSubtitleSelection(saveIdentifier)
+      PlaybackStateSnapshot(
+        mediaIdentifier = saveIdentifier,
+        mediaTitle = mediaTitle,
+        currentPosition = position.toInt(),
+        duration = duration.toInt(),
+        isPositionRestorePending =
+          PlaybackSession.isPositionRestorePending(PlaybackSession.state.value.activeGeneration),
+        isLive = PlaybackSession.isLiveMedia(),
+        isAudio =
+          when (item.declaredMediaKind()) {
+            DeclaredPlaybackMediaKind.AUDIO -> true
+            DeclaredPlaybackMediaKind.VIDEO -> false
+            DeclaredPlaybackMediaKind.UNKNOWN -> viewModel.isAudioOnly.value || isCurrentMediaKnownAudio()
+          },
+        playbackSpeed = PlaybackSession.getPropertyDouble("speed") ?: DEFAULT_PLAYBACK_SPEED,
+        videoZoom = PlaybackSession.videoZoom.value,
+        sid = player.sid,
+        secondarySid = player.secondarySid,
+        subDelayMs = ((PlaybackSession.getPropertyDouble("sub-delay") ?: 0.0) * MILLISECONDS_TO_SECONDS).toInt(),
+        subSpeed = PlaybackSession.getPropertyDouble("sub-speed") ?: DEFAULT_SUB_SPEED,
+        aid = player.aid,
+        audioDelayMs = ((PlaybackSession.getPropertyDouble("audio-delay") ?: 0.0) * MILLISECONDS_TO_SECONDS).toInt(),
+        externalSubtitles = viewModel.externalSubtitles.joinToString("|"),
+        sessionManualAudioId = captureSessionManualAudioId(saveIdentifier),
+        sessionManualSid = sessionManualSubtitles?.first,
+        sessionManualSecondarySid = sessionManualSubtitles?.second,
+        externalAudio = viewModel.externalAudioTracks.joinToString("|"),
+      )
+    }
   }
 
   /**
-   * The local file path behind [identifier], recorded so state of deleted files can be swept.
-   * Only returned when the path provably produces [identifier]; during a queue transition the
-   * candidates may still describe the previous item.
+   * The manual audio decision to persist with this save, or null when this session holds
+   * none. A decision exists only when the user picked a track by hand for this file and
+   * the track current now is still that pick — an automatic change after the pick (for
+   * example the audio track paired with a video-quality change) must not be stored as the
+   * user's choice, and the previously stored record is then kept instead (see
+   * PlaybackStatePersistence.buildEntity). While mpv.conf owns audio selection the app
+   * does not record picks either: it does not intervene in that mode at all.
    */
-  private fun verifiedLocalLocation(identifier: String): String? {
-    val item = PlaybackSession.state.value.currentItem
-    return sequenceOf(intent?.getStringExtra("local_media_path"), item?.originalUri, item?.playableUri)
-      .filterNotNull()
-      .map { candidate -> if (candidate.startsWith("file://")) candidate.toUri().path.orEmpty() else candidate }
-      .firstOrNull { path -> path.startsWith("/") && PlaybackIdentity.forLocalPath(path) == identifier }
+  private fun captureSessionManualAudioId(identifier: String): Int? {
+    if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.AUDIO_TRACK_SELECTION)) return null
+    val marked = ManualAudioSelectionTracker.markedTrackId(identifier) ?: return null
+    return marked.takeIf { it == getTrackSelectionId("aid") }
+  }
+
+  /**
+   * The manual subtitle decision to persist with this save, or null when this session holds
+   * none. Subtitle counterpart of [captureSessionManualAudioId]: a decision exists only when
+   * the user picked tracks by hand for this file and the pair current now is still that pick
+   * (0 = off slot). While mpv.conf owns subtitle selection the app records no picks either.
+   */
+  private fun captureSessionManualSubtitleSelection(identifier: String): Pair<Int, Int>? {
+    if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.SUBTITLE_TRACK_SELECTION)) return null
+    val marked = ManualSubtitleSelectionTracker.markedPair(identifier) ?: return null
+    val current =
+      getTrackSelectionId("sid").coerceAtLeast(0) to
+        getTrackSelectionId("secondary-sid").coerceAtLeast(0)
+    return marked.takeIf { it == current }
   }
 
   private fun readMpvIntSeconds(
@@ -5230,7 +6084,6 @@ class PlayerActivity :
   ): Int =
     runCatching {
       PlaybackSession.getPropertyDouble(property)?.toInt()
-        ?: PlaybackSession.getPropertyInt(property)
         ?: fallback
     }.getOrDefault(fallback)
 
@@ -5263,25 +6116,49 @@ class PlayerActivity :
     return state
   }
 
+  private data class LoadedPlaybackState(
+    val hasState: Boolean = false,
+    val hasSavedTracks: Boolean = false,
+    val subtitlesOff: Boolean = false,
+    // True when the audio track for this load was already decided during the restore —
+    // a saved manual selection applied, or a yt-dlp pick resolved after its reload — so
+    // TrackSelector's automatic correction must not run for this load.
+    val audioDecidedByRestore: Boolean = false,
+    // True when a saved manual subtitle selection decided this load during the restore, so
+    // TrackSelector's automatic preferred-language pick must not run for this load.
+    val subtitlesDecidedByRestore: Boolean = false,
+  )
+
+  /** Which selections [applyPlaybackState] already decided, so no automatic step re-decides them. */
+  private data class PlaybackStateRestoreResult(
+    val audioDecided: Boolean = false,
+    val subtitlesDecided: Boolean = false,
+  )
+
   private suspend fun loadVideoPlaybackState(
     identifier: String,
     legacyIdentifier: String?,
     loadGeneration: Long,
     positionRestoreOverride: PlaybackPositionRestoreOverride?,
     initialPositionApplied: Boolean,
-  ): Boolean {
+  ): LoadedPlaybackState {
     if (identifier.isBlank() || !PlaybackSession.isCurrentGeneration(loadGeneration)) {
-      return false
+      return LoadedPlaybackState()
+    }
+
+    PlaybackSession.state.value.currentItem?.takeIf { it.audiobook != null }?.let { item ->
+      AudiobookPlayback.applyBookSettings(item, loadGeneration)
+      return LoadedPlaybackState(hasState = true)
     }
 
     return runCatching {
       val state = resolvePlaybackState(identifier, legacyIdentifier)
 
-      if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return@runCatching false
+      if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return@runCatching LoadedPlaybackState()
 
       if (positionRestoreOverride == null) {
         if (!initialPositionApplied) {
-          restorePlaybackPosition(state)
+          restorePlaybackPosition(state, loadGeneration)
         } else if (
           state != null &&
           playerPreferences.resumePlaybackMode.get() == ResumePlaybackMode.Always &&
@@ -5295,25 +6172,33 @@ class PlayerActivity :
           }
         }
       }
-      // A yt-dlp audio pick reloads the item; the track that reload selected is the user's pick.
-      if (ManualAudioSelectionTracker.resolveReloadPending(identifier, getTrackSelectionId("aid"), loadGeneration)) {
-        manualAudioRestoredGeneration = loadGeneration
-      }
-      applyPlaybackState(state, loadGeneration)
+      // A yt-dlp audio pick reloads the item (which is why this load can carry a position
+      // override) and the reload renumbers the tracks; the pick was recorded as pending
+      // and is resolved here to the track the reload actually selected. That track is the
+      // user's choice, so this load's audio is decided and no automatic step may touch it.
+      var audioDecided =
+        ManualAudioSelectionTracker.resolveReloadPending(identifier, getTrackSelectionId("aid"))
 
-      if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return@runCatching false
+      val restoreResult = applyPlaybackState(state, loadGeneration = loadGeneration)
+      audioDecided = audioDecided || restoreResult.audioDecided
+
+      if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return@runCatching LoadedPlaybackState()
 
       withContext(Dispatchers.Main) {
         if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return@withContext
         applyDefaultSettings(state)
       }
 
-      state != null || positionRestoreOverride != null
+      LoadedPlaybackState(
+        hasState = state != null || positionRestoreOverride != null,
+        hasSavedTracks = state != null,
+        subtitlesOff = state != null && state.sid <= 0,
+        audioDecidedByRestore = audioDecided,
+        subtitlesDecidedByRestore = restoreResult.subtitlesDecided,
+      )
     }.onFailure { e ->
-      // Propagate cancellation instead of reporting "no saved state" to the caller.
-      if (e is CancellationException) throw e
       Log.e(TAG, "Error loading playback state", e)
-    }.getOrDefault(false)
+    }.getOrDefault(LoadedPlaybackState())
   }
 
   /**
@@ -5326,8 +6211,8 @@ class PlayerActivity :
   private suspend fun applyPlaybackState(
     state: PlaybackStateEntity?,
     loadGeneration: Long,
-  ) {
-    if (state == null) return
+  ): PlaybackStateRestoreResult {
+    if (state == null) return PlaybackStateRestoreResult()
 
     val subDelay = state.subDelay / DELAY_DIVISOR
     val audioDelay = state.audioDelay / DELAY_DIVISOR
@@ -5338,47 +6223,62 @@ class PlayerActivity :
       Log.d(TAG, "Restoring ${externalSubUris.size} external subtitle(s)")
 
       for (subUri in externalSubUris) {
+        if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return PlaybackStateRestoreResult()
         viewModel.addSubtitleSuspend(Uri.parse(subUri), select = false, silent = true)
       }
     }
+    if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return PlaybackStateRestoreResult()
 
-    // Restore the user's last subtitle choice for this file. Tracks are matched by their stable key
-    // (external source / container stream), so re-numbered tracks never select the wrong
-    // language; rows saved before keys existed fall back to the raw id. A restored choice is
-    // protected from automatic selection but never forces subtitles visible on its own.
-    val generation = PlaybackSession.state.value.generation
-    val subtitleTracks = TrackKeys.tracks("sub", viewModel::subtitleSourceFor)
-    TrackKeys.restoredId(state.sidKey, state.sid, subtitleTracks)?.let { sid ->
-      setTrackSelectionId("sid", sid, source = SubtitleSelectionSource.RESTORED, generation = generation)
-      Log.d(TAG, "Restored primary subtitle track: $sid (keyed=${state.sidKey != null})")
+    // Restore external audio tracks next, before the saved selection: a saved manual
+    // pick can point at one of these tracks, and it only exists again once re-added.
+    // They are loaded unselected ("auto"); the manual restore below is what decides.
+    if (state.externalAudio.isNotBlank()) {
+      val externalAudioUris = state.externalAudio.split("|").filter { it.isNotBlank() }
+      Log.d(TAG, "Restoring ${externalAudioUris.size} external audio track(s)")
+
+      for (audioUri in externalAudioUris) {
+        if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return PlaybackStateRestoreResult()
+        viewModel.addAudioSuspend(Uri.parse(audioUri), silent = true, forRestore = true)
+      }
     }
-    TrackKeys.restoredId(state.secondarySidKey, state.secondarySid, subtitleTracks)?.let { sid ->
-      setTrackSelectionId("secondary-sid", sid, source = SubtitleSelectionSource.RESTORED, generation = generation)
-      Log.d(TAG, "Restored secondary subtitle track: $sid (keyed=${state.secondarySidKey != null})")
-    }
-    state.subVisibility?.let { visible ->
-      SubtitleVisibility.applyUserValue(visible)
-      SubtitleSelectionGuard.markVisibilityRestored(generation)
+    if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return PlaybackStateRestoreResult()
+
+    if (!MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.SUBTITLE_TRACK_SELECTION)) {
+      val restoredSid = state.sid.takeIf { it > 0 }?.toString() ?: "no"
+      if (player.sid != (state.sid.takeIf { it > 0 } ?: -1)) {
+        PlaybackSession.commandForGeneration(loadGeneration, "set", "sid", restoredSid)
+      }
+      val restoredSecondarySid = state.secondarySid.takeIf { it > 0 }?.toString() ?: "no"
+      if (player.secondarySid != (state.secondarySid.takeIf { it > 0 } ?: -1)) {
+        PlaybackSession.commandForGeneration(loadGeneration, "set", "secondary-sid", restoredSecondarySid)
+      }
     }
 
     applySubtitleLayout(
       primaryPosition = subtitlesPreferences.subPos.get(),
       forceAssOverride = subtitlesPreferences.overrideAssSubs.get(),
-      screenWidth = player.width.takeIf { it > 0 }?.toFloat(),
-      screenHeight = player.height.takeIf { it > 0 }?.toFloat(),
     )
 
-    if (manualAudioRestoredGeneration != loadGeneration &&
-      ManualAudioRestore.apply(state, loadGeneration) { uri, generation ->
-        viewModel.addAudioSuspend(uri, forRestore = true, expectedGeneration = generation)
-        null
-      }
-    ) {
-      manualAudioRestoredGeneration = loadGeneration
-    }
+    // A saved manual subtitle selection is validated and applied here too, right after the
+    // legacy sid restore above (and after the external subtitles were re-added, so a pick
+    // pointing at one of them exists again). When it applied, the load reports subtitles as
+    // decided, so TrackSelector's automatic preferred-language pick cannot override the
+    // track the user chose by hand for this file. A manual record that is not usable for
+    // this load leaves the record stored and lets the automatic rules decide this open.
+    val manualSubtitlesApplied = trackSelector.applySavedSubtitleSelection(state, loadGeneration)
+    if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return PlaybackStateRestoreResult()
+
+    // The saved manual audio selection is applied here, inside the restore — ahead of the
+    // saved position taking effect and ahead of TrackSelector's automatic correction —
+    // and it applies on every load, including loads that carry a starting position (the
+    // old code skipped the audio restore exactly for those). A manual record that is not
+    // usable for this load leaves the record stored and lets the automatic rules decide
+    // this open; applySavedAudioSelection reports which of the two happened.
+    val manualAudioApplied = trackSelector.applySavedAudioSelection(state, loadGeneration)
 
     PlaybackSession.setPropertyDouble("sub-delay", subDelay)
-    // The secondary track has its own delay; a saved sync would silently not apply to it (mpvRx 85c5dba5).
+    // The secondary track has its own delay property and is otherwise left on the startup
+    // value, so a saved sync would silently not apply to it.
     PlaybackSession.setPropertyDouble("secondary-sub-delay", subDelay)
     PlaybackSession.setPropertyDouble("speed", state.playbackSpeed)
     // Re-apply audio-pitch-correction after speed change, as mpv resets it to default
@@ -5387,58 +6287,73 @@ class PlayerActivity :
     PlaybackSession.setPropertyDouble("sub-speed", state.subSpeed)
 
     // Restore video zoom from saved state
-    PlaybackSession.setPropertyDouble("video-zoom", state.videoZoom.toDouble())
     viewModel.setVideoZoom(state.videoZoom)
+
+    return PlaybackStateRestoreResult(
+      audioDecided = manualAudioApplied,
+      subtitlesDecided = manualSubtitlesApplied,
+    )
   }
 
-  /** The user's pick to save: none while mpv.conf owns audio selection (the app stays out of it). */
-  private fun manualAidToSave(
-    identifier: String,
-    generation: Long,
-  ): Int? =
-    if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.AUDIO_TRACK_SELECTION)) {
-      null
-    } else {
-      ManualAudioSelectionTracker.manualAidToSave(identifier, getTrackSelectionId("aid"), generation)
+  private suspend fun restorePlaybackPosition(
+    state: PlaybackStateEntity?,
+    loadGeneration: Long,
+  ) {
+    if (state == null || viewModel.isAudioOnly.value || isCurrentMediaKnownAudio()) return
+
+    val resumeMode = playerPreferences.resumePlaybackMode.get()
+    val hasValidSavedPosition = state.lastPosition > 3
+    val meetsMinimumDuration =
+      resumeMode != ResumePlaybackMode.MinimumDuration ||
+        PlaybackSession
+          .getPropertyDouble("duration")
+          ?.takeIf { it.isFinite() && it > 0.0 }
+          ?.let { it >= playerPreferences.minimumResumeDurationSeconds.get().coerceAtLeast(0) } == true
+    if (!playerPreferences.savePositionOnQuit.get() || !hasValidSavedPosition || !meetsMinimumDuration) {
+      // A load without start=<seconds> already begins at zero. Seeking to zero after FILE_LOADED
+      // flushes the decoder and briefly blacks out playback on affected files.
+      return
     }
 
-private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
-  if (state == null || viewModel.isAudioOnly.value || isCurrentMediaKnownAudio()) return
+    when (resumeMode) {
+      ResumePlaybackMode.Always, ResumePlaybackMode.MinimumDuration -> {
+        if (!PlaybackSession.commandForGeneration(
+            loadGeneration,
+            "set",
+            "time-pos",
+            state.lastPosition.toString(),
+          )
+        ) {
+          return
+        }
+        if (playerPreferences.showResumeIndicatorOverlay.get()) {
+          withContext(Dispatchers.Main) {
+            if (PlaybackSession.isCurrentGeneration(loadGeneration)) {
+              viewModel.playerUpdate.value = PlayerUpdates.ResumedFrom(state.lastPosition)
+            }
+          }
+        }
+      }
 
-  val resumeMode = playerPreferences.resumePlaybackMode.get()
-  val hasValidSavedPosition = PlaybackResumePolicy.shouldRestore(state.lastPosition, state.timeRemaining)
-  if (!playerPreferences.savePositionOnQuit.get() || !hasValidSavedPosition) {
-    PlaybackSession.commandNode("set", "time-pos", "0")
-    return
-  }
-
-  when (resumeMode) {
-    ResumePlaybackMode.Always -> {
-      PlaybackSession.commandNode("set", "time-pos", state.lastPosition.toString())
-      if (playerPreferences.showResumeIndicatorOverlay.get()) {
+      ResumePlaybackMode.Ask -> {
         withContext(Dispatchers.Main) {
-          viewModel.playerUpdate.value = PlayerUpdates.ResumedFrom(state.lastPosition)
+          if (PlaybackSession.isCurrentGeneration(loadGeneration)) {
+            viewModel.playerUpdate.value = PlayerUpdates.ResumeAvailable(state.lastPosition)
+          }
+        }
+      }
+
+      ResumePlaybackMode.Never -> {
+        if (playerPreferences.showResumeIndicatorOverlay.get()) {
+          withContext(Dispatchers.Main) {
+            if (PlaybackSession.isCurrentGeneration(loadGeneration)) {
+              viewModel.playerUpdate.value = PlayerUpdates.StartedAfresh
+            }
+          }
         }
       }
     }
-
-    ResumePlaybackMode.Ask -> {
-      PlaybackSession.commandNode("set", "time-pos", "0")
-      withContext(Dispatchers.Main) {
-        viewModel.playerUpdate.value = PlayerUpdates.ResumeAvailable(state.lastPosition)
-      }
-    }
-
-    ResumePlaybackMode.Never -> {
-      PlaybackSession.commandNode("set", "time-pos", "0")
-      if (playerPreferences.showResumeIndicatorOverlay.get()) {
-        withContext(Dispatchers.Main) {
-          viewModel.playerUpdate.value = PlayerUpdates.StartedAfresh
-        }
-      }
-    }
   }
-}
 
 /**
    * Applies default settings when no saved state exists.
@@ -5474,33 +6389,7 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
       }
 
       val filePath =
-        when (uri.scheme) {
-          "file" -> {
-            uri.path ?: uri.toString()
-          }
-
-          "content" -> {
-            contentResolver
-              .query(
-                uri,
-                arrayOf(MediaStore.MediaColumns.DATA),
-                null,
-                null,
-                null,
-              )?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                  val columnIndex = cursor.getColumnIndex(MediaStore.MediaColumns.DATA)
-                  if (columnIndex != -1) cursor.getString(columnIndex) else null
-                } else {
-                  null
-                }
-              } ?: uri.toString()
-          }
-
-          else -> {
-            uri.toString()
-          }
-        }
+        filePathForUri(uri)
 
       val launchSource =
         when {
@@ -5517,7 +6406,10 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
           ?: intent.getStringExtra("torrent_media_title")
 
       val resolvedFileName =
-        if (fileName.isBlank() || fileName.equals("stream.mkv", ignoreCase = true) || fileName.equals("stream", ignoreCase = true)) {
+        if (fileName.isBlank() ||
+          fileName.equals("stream.mkv", ignoreCase = true) ||
+          fileName.equals("stream", ignoreCase = true)
+        ) {
           resolvedExplicitTitle ?: fileName
         } else {
           fileName
@@ -5568,6 +6460,13 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
         return@runCatching
       }
 
+      val artworkUrl =
+        if (HttpUtils.isMusicStreamingUrl(filePath) || HttpUtils.isYouTubeUrl(filePath)) {
+          HttpUtils.fetchMusicStreamingArtwork(filePath)
+        } else {
+          null
+        }
+
       RecentlyPlayedOps.addRecentlyPlayed(
         filePath = filePath,
         fileName = resolvedFileName,
@@ -5577,6 +6476,7 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
         width = width,
         height = height,
         launchSource = launchSource,
+        artworkUrl = artworkUrl,
       )
 
       Log.d(TAG, "Saved recently played: $filePath")
@@ -5624,9 +6524,44 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
    * @param intent The new intent
    */
   override fun onNewIntent(intent: Intent) {
-    val sanitized = PlayerIntentSanitizer.sanitize(this, intent)
-    super.onNewIntent(sanitized)
-    handleNewIntent(sanitized)
+    super.onNewIntent(intent)
+    if (isKnownAudioLaunch(intent)) coverVideoForAudioLoad()
+    val creation = playerCreationJob
+    if (creation?.isActive == true) {
+      lifecycleScope.launch {
+        creation.join()
+        if (mpvInitialized && !isFinishing && !isDestroyed && ownsPlaybackSession()) {
+          processNewIntent(intent)
+        }
+      }
+      return
+    }
+    processNewIntent(intent)
+  }
+
+  private fun processNewIntent(intent: Intent) {
+    if (scriptRuntimeRestartPending) {
+      if (intent.action !in
+        setOf(
+          MediaPlaybackService.ACTION_OPEN_PLAYER,
+          MediaPlaybackService.ACTION_NOTIFICATION_PREVIOUS,
+          MediaPlaybackService.ACTION_NOTIFICATION_NEXT,
+        )
+      ) {
+        setIntent(Intent(intent).putExtra(EXTRA_SCRIPT_RUNTIME_RESTART, true))
+      }
+      return
+    }
+    if (intent.action !in
+      setOf(MediaPlaybackService.ACTION_NOTIFICATION_PREVIOUS, MediaPlaybackService.ACTION_NOTIFICATION_NEXT)
+    ) {
+      val replacement =
+        intent.takeUnless {
+          it.action == MediaPlaybackService.ACTION_OPEN_PLAYER && PlaybackSession.state.value.currentItem != null
+        }
+      if (restartForUserScriptChanges(replacement)) return
+    }
+    handleNewIntent(intent)
   }
 
   private fun handleNewIntent(sourceIntent: Intent) {
@@ -5637,30 +6572,30 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
     // Transport intents control the existing session and must not replace its media/source intent.
     when (intent.action) {
       MediaPlaybackService.ACTION_NOTIFICATION_PREVIOUS -> {
-        if (PlaybackSession.canSkipPrevious()) playPreviousQueueItem()
+        viewModel.handleMediaPrevious(useQueue = true)
         return
       }
       MediaPlaybackService.ACTION_NOTIFICATION_NEXT -> {
-        if (PlaybackSession.canSkipNext()) playNextQueueItem()
+        viewModel.handleMediaNext(useQueue = true)
         return
       }
       MediaPlaybackService.ACTION_OPEN_PLAYER -> {
         isBackgroundPlaybackSessionActive = false
         pendingBackgroundTransition = false
         if (attachToCurrentPlaybackSessionIfRequested(intent)) {
+          if (intent.getBooleanExtra(EXTRA_PLAYER_PRESENTATION_VIDEO, false)) {
+            viewModel.setAudioPlayerPresentation(false)
+            this.intent.removeExtra(EXTRA_PLAYER_PRESENTATION_VIDEO)
+          }
           PlaybackSession.markForeground()
           isReady = PlaybackSession.state.value.phase == PlaybackPhase.READY
-          if (isReady) viewModel.onVideoLoadCompleted()
+          if (isReady && viewModel.isOpeningMedia.value) viewModel.onVideoLoadCompleted()
           applyPlaybackBrightnessPolicy(isAudio = isCurrentMediaKnownAudio())
-          if (isCurrentMediaKnownAudio()) setOrientation()
-          if (isBackgroundPlaybackEnabled()) {
-            if (!serviceBound || mediaPlaybackService == null) {
-              startBackgroundPlaybackInternal(bindToActivity = true)
-            }
-            syncBackgroundPlaybackService(updateThumbnail = true)
-          } else {
-            endBackgroundPlayback()
-          }
+          applyLiveSessionOrientation(isAudioHint = isCurrentMediaKnownAudio())
+          setOrientation()
+          // Back on screen: the player's binding serves the session; the return to the screen
+          // takes the notification down shortly after, as mpv-android's onResume does.
+          bindPlaybackService()
           return
         }
 
@@ -5697,6 +6632,8 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
 
     viewModel.resetPlayerPresentation()
     setIntent(intent)
+    // A new media launch drops the rotation picked for the previous video.
+    PlayerOrientationPolicy.manualOrientation = null
     applyInitialVideoOrientation(intent)
     applyPlaybackBrightnessPolicy(isAudio = isCurrentMediaKnownAudio())
     if (!beginMediaRequest()) return
@@ -5707,9 +6644,6 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
     isBackgroundPlaybackSessionActive = false
     pendingBackgroundTransition = false
     handledPipDismissal = false
-    if (!isBackgroundPlaybackEnabled() && (serviceBound || mediaPlaybackService != null || MediaPlaybackService.isRunning())) {
-      endBackgroundPlayback()
-    }
 
     // Recompute from the new intent — this activity is singleTask, so opening a different file
     // reuses this same instance via onNewIntent instead of a fresh onCreate. Doing this here
@@ -5717,35 +6651,20 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
     // means it only changes when genuinely new media is being loaded, not on every onNewIntent
     // call, so a stale true/false from the previous file never leaks into the next one.
     isSecureFolderLaunch = intent.getStringExtra("launch_source") == "secure_folder"
-    applySecureWindowFlag()
-
-    // External file managers / SAF multiple selections
-    val isSendMultiple = intent.action == Intent.ACTION_SEND_MULTIPLE
-    val multipleUris = if (isSendMultiple) {
-      if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-        intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java) ?: emptyList()
-      } else {
-        @Suppress("DEPRECATION")
-        intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM) ?: emptyList()
-      }
-    } else emptyList()
-
-    val videoListUris = intent.getStringArrayListExtra("video_list")?.mapNotNull { runCatching { Uri.parse(it) }.getOrNull() } ?: emptyList()
 
     // Check if this intent has playlist information
     val hasPlaylistExtras =
       intent.hasExtra("playlist_id") ||
-        intent.hasExtra("playlist") || isSendMultiple || videoListUris.isNotEmpty()
+        intent.hasExtra("playlist")
 
     // Load playlist from intent extras first (fast path)
-    val playlistFromIntent = (
+    val playlistFromIntent =
       if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
         intent.getParcelableArrayListExtra("playlist", Uri::class.java) ?: emptyList()
       } else {
         @Suppress("DEPRECATION")
-        intent.getParcelableArrayListExtra<Uri>("playlist") ?: emptyList()
+        intent.getParcelableArrayListExtra("playlist") ?: emptyList()
       }
-    ) + multipleUris + videoListUris
 
     val preparedPlaybackQueue =
       playlistFromIntent.isEmpty() && restorePreparedPlaybackQueue(intent)
@@ -5804,10 +6723,15 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
     }
 
     // Prepare autoplay independently of the next/previous button preference.
-    if (playlist.isEmpty() && playlistId == null && playerPreferences.shouldBuildAutomaticQueue(isKnownAudioLaunch(intent))) {
-      val path = parsePathFromIntent(intent)
-      if (path != null) {
-        generatePlaylistFromFolder(path)
+    if (playlist.isEmpty() &&
+      playlistId == null &&
+      playerPreferences.shouldBuildAutomaticQueue(isKnownAudioLaunch(intent))
+    ) {
+      if (!loadQueueForHistoryResume()) {
+        val path = parsePathFromIntent(intent)
+        if (path != null) {
+          generatePlaylistFromFolder(path)
+        }
       }
     }
 
@@ -5836,7 +6760,8 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
               incomingOriginalUri == previouslyLoadedUri &&
               incomingTorrentFileIndex == previouslyLoadedTorrentFileIndex
           } else {
-            previouslyLoadedIdentifier.isNotBlank() && previouslyLoadedIdentifier == mediaIdentifier ||
+            previouslyLoadedIdentifier.isNotBlank() &&
+              previouslyLoadedIdentifier == mediaIdentifier ||
               (incomingOriginalUri != null && incomingOriginalUri == previouslyLoadedUri)
           }
 
@@ -5888,25 +6813,51 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
     val requestedMediaIdentifier = mediaIdentifier
     val requestedLegacyMediaIdentifier = legacyMediaIdentifier
     val requestedPlaylistIndex = playlistIndex
-    val requestedQueueItem = PlaybackSession.queue.value.items.getOrNull(requestedPlaylistIndex)
+    val requestedQueueItem =
+      PlaybackSession.queue.value.items
+        .getOrNull(requestedPlaylistIndex)
     val requestGeneration = mediaRequestGeneration
-    val requestedSource =
-      originalUri
-        ?: requestedQueueItem?.originalUri
-        ?: extractUriFromIntent(sourceIntent)?.toString()
-        ?: playableUri
-    val requestedCallerHeaders =
-      PlaybackHttpHeaders.merge(
+    val requestedSource = originalUri ?: extractUriFromIntent(sourceIntent)?.toString() ?: playableUri
+    val requestedHeaders =
+      buildMediaHeaders(
+        Uri.parse(requestedSource),
         PlaybackHttpHeaders.fromFlatPairs(sourceIntent.extras?.getStringArray("headers")),
-        requestedQueueItem?.callerSuppliedHeaders.orEmpty(),
+        requestedQueueItem?.headers.orEmpty(),
       )
-    val requestedHeaders = buildPlaybackHeaders(Uri.parse(requestedSource), requestedCallerHeaders)
     val requestedTorrentFileIndex = sourceIntent.getIntExtra("torrent_file_index", -1).takeIf { it >= 0 }
     val isTorrentRequest =
       isTorrentSource(requestedSource, sourceIntent.type) || isTorrentSource(playableUri, sourceIntent.type)
     mediaLoadJob =
       lifecycleScope.launch(mediaLoadDispatcher) {
         try {
+          val bookId = sourceIntent.getLongExtra(AudiobookPlayback.EXTRA_BOOK_ID, -1L)
+          if (sourceIntent.getBooleanExtra("internal_launch", false) &&
+            bookId > 0 &&
+            requestedQueueItem?.audiobook?.bookId != bookId
+          ) {
+            val recovered =
+              AudiobookPlayback.prepareQueue(
+                bookId,
+                sourceIntent.getLongExtra(AudiobookPlayback.EXTRA_TRACK_ID, -1L).takeIf { it > 0 },
+              )
+            val bookItem = recovered.items[recovered.currentIndex]
+            withContext(Dispatchers.Main) {
+              ensureCurrentMediaRequest(requestGeneration)
+              intent.setDataAndType(Uri.parse(bookItem.originalUri), "audio/*")
+              intent
+                .putExtra("internal_launch", true)
+                .putExtra(EXTRA_PREPARED_PLAYBACK_QUEUE, true)
+                .putExtra("playlist_index", recovered.currentIndex)
+              acceptedPreparedPlaybackLaunch = recovered
+              check(restorePreparedPlaybackQueue(intent))
+              currentPlayableUri = bookItem.playableUri
+              fileName = bookItem.title.orEmpty()
+              mediaIdentifier = bookItem.stableId
+              viewModel.refreshPlaylistItems()
+            }
+            issuePlaybackLoad(bookItem, attempt = 0, requestGeneration = requestGeneration)
+            return@launch
+          }
           if (!isTorrentRequest) torrentStreamingEngine.stopStream()
           if (isTorrentRequest && !advancedPreferences.enableP2pStreaming.get()) {
             torrentStreamingEngine.stopStream()
@@ -6009,11 +6960,7 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
             }
           val item =
             if (!isTorrentRequest) {
-              requestedQueueItem?.copy(
-                playableUri = resolvedPlayableUri,
-                headers = requestedHeaders,
-                callerSuppliedHeaders = requestedCallerHeaders,
-              )
+              requestedQueueItem?.copy(playableUri = resolvedPlayableUri, headers = requestedHeaders)
             } else {
               null
             }
@@ -6024,12 +6971,34 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
                 title = resolvedFileName,
                 mimeType = resolvedMimeType,
                 headers = requestedHeaders,
-                callerSuppliedHeaders = requestedCallerHeaders,
                 networkSource = networkSource,
+                durationSeconds =
+                  sourceIntent
+                    .takeIf { it.getBooleanExtra("internal_launch", false) }
+                    ?.getIntExtra("duration", 0)
+                    ?.takeIf { it > 0 },
                 torrentFileIndex = torrentResult?.selectedFile?.index,
-                // Standalone launches have no pre-built queue item; without this the reporter is never created.
-                jellyfinIdentity = jellyfinIdentityFromIntent(sourceIntent),
               )
+
+          // Prepare YouTube artwork and the cookie jar in load order, before invoking mpv.
+          val itemWithArtwork =
+            if (HttpUtils.isYouTubeUrl(resolvedOriginalUri)) {
+              val metadata = HttpUtils.fetchYouTubeMetadata(resolvedOriginalUri)
+              if (metadata != null) {
+                item.copy(
+                  title = if (HttpUtils.isLikelyJunkTitle(item.title)) metadata.title else item.title,
+                  artist = item.artist?.takeIf { it.isNotBlank() } ?: metadata.author,
+                  artworkUri = item.artworkUri?.takeIf { it.isNotBlank() } ?: metadata.thumbnailUrl,
+                )
+              } else {
+                item
+              }
+            } else if (item.artworkUri.isNullOrBlank() && HttpUtils.isMusicStreamingUrl(resolvedOriginalUri)) {
+              val artwork = HttpUtils.fetchMusicStreamingArtwork(resolvedOriginalUri)
+              if (!artwork.isNullOrBlank()) item.copy(artworkUri = artwork) else item
+            } else {
+              item
+            }
           val cookieSource =
             sequenceOf(resolvedPlayableUri, resolvedOriginalUri)
               .firstOrNull { value -> value.startsWith("http://", true) || value.startsWith("https://", true) }
@@ -6058,7 +7027,6 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
                       title = file.name,
                       mimeType = file.mimeType,
                       headers = requestedHeaders,
-                      callerSuppliedHeaders = requestedCallerHeaders,
                       torrentFileIndex = file.index,
                     )
                   }
@@ -6085,11 +7053,11 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
                 viewModel.refreshPlaylistItems()
               }
             } else {
-              commitMediaRequest(requestGeneration) { PlaybackSession.replaceQueue(listOf(item), 0) }
+              commitMediaRequest(requestGeneration) { PlaybackSession.replaceQueue(listOf(itemWithArtwork), 0) }
             }
           }
           issuePlaybackLoad(
-            item = item,
+            item = itemWithArtwork,
             attempt = 0,
             requestGeneration = requestGeneration,
             legacyMediaIdentifier = requestedLegacyMediaIdentifier.takeUnless { isTorrentRequest },
@@ -6125,28 +7093,63 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
     positionRestoreOverride: PlaybackPositionRestoreOverride? = null,
   ) {
     ensureCurrentMediaRequest(requestGeneration)
-    val restoreSavedPosition = playerPreferences.savePositionOnQuit.get()
-    val resumeMode = playerPreferences.resumePlaybackMode.get()
-    // Only Always Resume may use the fast load-local start option. Never starts at zero.
-    val initialPositionSeconds =
-      if (positionRestoreOverride != null) {
-        positionRestoreOverride.positionSeconds?.takeIf { it.isFinite() && it > 0.0 }
-      } else if (
-        restoreSavedPosition &&
-        resumeMode == ResumePlaybackMode.Always &&
-        !item.isDefinitelyAudioOnly()
-      ) {
-        PlaybackResumePolicy.initialPositionSeconds(
-          resolvePlaybackState(item.stableId, legacyMediaIdentifier)?.lastPosition,
+    val scriptRestore =
+      if (intent.getStringExtra(EXTRA_SCRIPT_RESTORE_MEDIA_ID) == item.stableId) {
+        PlaybackPositionRestoreOverride(
+          positionSeconds =
+            intent.getDoubleExtra(EXTRA_SCRIPT_RESTORE_POSITION, Double.NaN).takeIf {
+              it.isFinite() &&
+                it >= 0
+            },
+          paused = intent.getBooleanExtra(EXTRA_SCRIPT_RESTORE_PAUSED, false),
         )
       } else {
         null
       }
+    // A snapshot jump names an exact second to land on. Consumed once, so a later track change in
+    // the same Activity does not drag every subsequent load back to the snapshot's timestamp.
+    val snapshotJump =
+      intent
+        .getDoubleExtra(EXTRA_START_POSITION_SECONDS, Double.NaN)
+        .takeIf { it.isFinite() && it >= 0 }
+        ?.also { intent.removeExtra(EXTRA_START_POSITION_SECONDS) }
+        ?.let { PlaybackPositionRestoreOverride(positionSeconds = it, paused = false) }
+    val effectivePositionOverride =
+      positionRestoreOverride ?: scriptRestore ?: snapshotJump ?: AudiobookPlayback.positionForLoad(item, intent)
+    val restoreSavedPosition = playerPreferences.savePositionOnQuit.get()
+    val resumeMode = playerPreferences.resumePlaybackMode.get()
+    // A video that was never played has nothing to restore, so it must not start held paused
+    // behind the restore work that runs after FILE_LOADED.
+    val savedState =
+      if (effectivePositionOverride == null && restoreSavedPosition && !item.isDefinitelyAudioOnly()) {
+        resolvePlaybackState(item.stableId, legacyMediaIdentifier)
+      } else {
+        null
+      }
+    // Only Always Resume may use the fast load-local start option. Never starts at zero.
+    val initialPositionSeconds =
+      if (effectivePositionOverride != null) {
+        effectivePositionOverride.positionSeconds?.takeIf { it.isFinite() && it > 0.0 }
+      } else if (resumeMode == ResumePlaybackMode.Always) {
+        savedState
+          ?.lastPosition
+          ?.takeIf { it > 3 }
+          ?.toDouble()
+      } else {
+        null
+      }
     ensureCurrentMediaRequest(requestGeneration)
-    val requiresYtdlp = sequenceOf(item.originalUri, item.playableUri).any(YtdlpManager::requiresYtdlp)
+    val ytdlpSource =
+      sequenceOf(item.originalUri, item.playableUri)
+        .firstOrNull(YtdlpManager::requiresYtdlp)
+    val requiresYtdlp = ytdlpSource != null
     val ytdlpReady =
-      YtdlpManager.prepareForPlayback(this, item.playableUri) { line ->
-        line.trim().takeIf { it.isNotEmpty() }?.let { message -> Log.d(TAG, message) }
+      if (ytdlpSource != null) {
+        YtdlpManager.prepareForPlayback(this, ytdlpSource) { line ->
+          line.trim().takeIf { it.isNotEmpty() }?.let { message -> Log.d(TAG, message) }
+        }
+      } else {
+        true
       }
     if (!ytdlpReady) throw IllegalStateException("yt-dlp could not be prepared for web playback")
     ensureCurrentMediaRequest(requestGeneration)
@@ -6154,11 +7157,35 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
       throw IllegalStateException("Timed out waiting for previous playback to stop")
     }
     ensureCurrentMediaRequest(requestGeneration)
+    if (requiresYtdlp) {
+      player.setupYtdlpOptions()
+    }
+    // An incoming video needs its Surface before loadfile, even if music hid the player View.
+    withContext(Dispatchers.Main.immediate) {
+      ensureCurrentMediaRequest(requestGeneration)
+      if (item.isDefinitelyAudioOnly()) {
+        coverVideoForAudioLoad()
+      } else if (binding.player.visibility != View.VISIBLE) {
+        binding.videoPresentationCover.visibility = View.VISIBLE
+        binding.player.visibility = View.VISIBLE
+      }
+    }
+    // Keep the built-in hook loaded across media changes, as in 2.7.2. It ignores local
+    // files and excluded direct URLs itself; toggling ytdl unloads/reloads the Lua script.
+    // Attach the video Surface before loadfile so MediaCodec is created against it. A late
+    // Surface (slow first frame, locked screen) must not fail playback: PlaybackSession then
+    // defers video selection until bindSurface attaches it.
+    if (item.videoSelection() == PlaybackVideoSelection.IMMEDIATE && player.surfaceBindingEnabled) {
+      if (!player.awaitSurfaceReady()) {
+        Log.w(TAG, "Video Surface not attached yet; loading with video selection deferred to attachment")
+      }
+      ensureCurrentMediaRequest(requestGeneration)
+    }
     val generation =
       PlaybackSession.load(
         item = item,
-        restoreSavedPosition = restoreSavedPosition,
-        positionRestoreOverride = positionRestoreOverride,
+        restoreSavedPosition = restoreSavedPosition && savedState != null,
+        positionRestoreOverride = effectivePositionOverride,
         initialPositionSeconds = initialPositionSeconds,
         flattenEditions = requiresYtdlp && !MpvConfigOverridePolicy.isOwnedByMpvConf("flatten-editions"),
         commit = { nativeLoad ->
@@ -6166,9 +7193,10 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
             if (requestGeneration != mediaRequestGeneration) {
               -1L
             } else {
-              if (requiresYtdlp && !MpvConfigOverridePolicy.isOwnedByMpvConf("ytdl-format")) {
-                val effectiveFormat = ytdlFormat ?: YtdlpOptionsBuilder.configuredFormat(ytdlPreferences)
-                if (effectiveFormat.isNotBlank()) PlaybackSession.setPropertyString("ytdl-format", effectiveFormat)
+              // A null per-video override means "use the user-selected yt-dlp settings";
+              // don't erase the format already applied by setupYtdlpOptions().
+              if (requiresYtdlp && ytdlFormat != null) {
+                PlaybackSession.setPropertyString("ytdl-format", ytdlFormat)
               }
               nativeLoad()
             }
@@ -6179,6 +7207,13 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
       ensureCurrentMediaRequest(requestGeneration)
       throw IllegalStateException("libmpv core is unavailable")
     }
+    player.applyStartupStatistics()
+    if (item.audiobook != null) intent.removeExtra(AudiobookPlayback.EXTRA_POSITION_MS)
+    if (scriptRestore != null) {
+      intent.removeExtra(EXTRA_SCRIPT_RESTORE_MEDIA_ID)
+      intent.removeExtra(EXTRA_SCRIPT_RESTORE_POSITION)
+      intent.removeExtra(EXTRA_SCRIPT_RESTORE_PAUSED)
+    }
 
     val request =
       PendingMediaLoadRecovery(
@@ -6188,7 +7223,7 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
         requestGeneration = requestGeneration,
         legacyMediaIdentifier = legacyMediaIdentifier,
         ytdlFormat = ytdlFormat,
-        positionRestoreOverride = positionRestoreOverride,
+        positionRestoreOverride = effectivePositionOverride,
       )
     withContext(Dispatchers.Main) { armPlaybackLoadRecovery(request) }
   }
@@ -6250,9 +7285,12 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
     playbackLoadWatchdogJob = null
     pendingMediaLoadRecovery = null
 
-    // A second yt-dlp run cannot pass YouTube's sign-in check; the error card offers cookies instead.
-    val signInRequired = PlaybackSession.state.value.let { it.generation == request.generation && it.youtubeAuthenticationRequired }
-    if (signInRequired || request.attempt >= MAX_PLAYBACK_LOAD_RETRIES || isFinishing || isDestroyed || player.isExiting) {
+    val session = PlaybackSession.state.value
+    if (session.generation == request.generation && session.youtubeAuthenticationRequired) {
+      finishPlaybackLoadFailure(request, error)
+      return
+    }
+    if (request.attempt >= MAX_PLAYBACK_LOAD_RETRIES || isFinishing || isDestroyed || player.isExiting) {
       finishPlaybackLoadFailure(request, error)
       return
     }
@@ -6307,89 +7345,31 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
     val message = error?.takeIf { it.isNotBlank() } ?: "Media did not become ready"
     PlaybackSession.reportLoadTimeout(request.generation, message)
     viewModel.onVideoLoadCompleted()
-    lastFailedLoad = request
-    viewModel.reportPlaybackError(classifyPlaybackError(request.item, message))
+    val session = PlaybackSession.state.value
+    if (session.generation == request.generation && session.youtubeAuthenticationRequired) {
+      youtubeAuthenticationRecovery = request
+      viewModel.showControls()
+    } else {
+      viewModel.showToast(getString(R.string.toast_playback_load_failed))
+    }
     Log.e(TAG, "Media load failed after recovery: $message")
   }
 
-  /** The load that failed most recently, kept so the error card can retry it. */
-  private var lastFailedLoad: PendingMediaLoadRecovery? = null
-
-  /** Generation for which a dropped stream was already retried once automatically. */
-  private var midPlaybackRetryGeneration = Long.MIN_VALUE
-
-  private fun classifyPlaybackError(
-    item: PlaybackItem,
-    error: String?,
-  ): PlaybackErrorUi {
-    val localPath =
-      sequenceOf(item.originalUri, item.playableUri)
-        .firstOrNull { it.startsWith("/") || it.startsWith("file://") }
-        ?.let { if (it.startsWith("file://")) it.toUri().path else it }
-    val hwdec = runCatching { PlaybackSession.getPropertyString("hwdec-current") }.getOrNull().orEmpty()
-    return PlaybackErrorClassifier.classify(
-      error = error,
-      sourceUri = item.originalUri,
-      localFileMissing = localPath != null && !File(localPath).exists(),
-      hardwareDecodingActive = hwdec.isNotBlank() && hwdec != "no",
-      youtubeSignInRequired = PlaybackSession.state.value.youtubeAuthenticationRequired,
-    )
-  }
-
-  /** Imports a cookies.txt picked from the sign-in error card, re-applies yt-dlp's options and reopens the video. */
-  private fun importCookiesAndRetry(uri: Uri) {
-    lifecycleScope.launch {
-      val kept =
-        withContext(Dispatchers.IO) {
-          runCatching { com.quantummpv.app.ui.player.ytdlp.YtdlpCookies.import(this@PlayerActivity, uri) }
-            .onFailure { Log.w(TAG, "YouTube cookie import from the error card failed: ${it.javaClass.simpleName}") }
-            .getOrNull()
-        }
-      if (kept == null) {
-        Toast.makeText(this@PlayerActivity, R.string.ytdlp_cookies_invalid, Toast.LENGTH_LONG).show()
-        return@launch
-      }
-      Toast.makeText(this@PlayerActivity, getString(R.string.ytdlp_cookies_imported, kept), Toast.LENGTH_SHORT).show()
-      withContext(Dispatchers.IO) { YtdlpManager.applyRawOptions(this@PlayerActivity, ytdlPreferences, subtitlesPreferences) }
-      retryPlaybackAfterError(softwareDecoding = false)
+  private fun retryAfterYouTubeCookieImport(generation: Long): Boolean {
+    val session = PlaybackSession.state.value
+    val item = session.currentItem ?: return false
+    if (session.generation != generation ||
+      session.phase != PlaybackPhase.ERROR ||
+      !session.youtubeAuthenticationRequired ||
+      isFinishing ||
+      isDestroyed
+    ) {
+      return false
     }
-  }
-
-  /**
-   * A file that was already playing ended with an error (typically a dropped network stream).
-   * Network sources are reopened once at the last position; otherwise the error card is shown.
-   */
-  private fun handleMidPlaybackError(session: PlaybackSessionState) {
-    val item = session.currentItem ?: return
     val failed =
-      PendingMediaLoadRecovery(
-        item = item,
-        generation = session.generation,
-        attempt = MAX_PLAYBACK_LOAD_RETRIES,
-        requestGeneration = mediaRequestGeneration,
-        legacyMediaIdentifier = legacyMediaIdentifier,
-        positionRestoreOverride =
-          PlaybackPositionRestoreOverride(
-            positionSeconds = viewModel.precisePosition.value.toDouble().takeIf { it > 0.0 },
-            paused = false,
-          ),
-      )
-    lastFailedLoad = failed
-    val error = classifyPlaybackError(item, session.error)
-    if (error.kind == PlaybackErrorKind.NETWORK && midPlaybackRetryGeneration != session.generation) {
-      midPlaybackRetryGeneration = session.generation
-      Log.w(TAG, "Stream dropped mid-playback; reopening once at the last position")
-      retryPlaybackAfterError(softwareDecoding = false)
-      return
-    }
-    viewModel.reportPlaybackError(error)
-  }
-
-  /** Reopens the media that failed, optionally with hardware decoding switched off. */
-  internal fun retryPlaybackAfterError(softwareDecoding: Boolean) {
-    val failed = lastFailedLoad ?: return
-    if (softwareDecoding) PlaybackSession.setPropertyString("hwdec", "no")
-    if (!beginMediaRequest()) return
+      youtubeAuthenticationRecovery?.takeIf { it.generation == generation }
+        ?: pendingMediaLoadRecovery?.takeIf { it.generation == generation }
+    if (!beginMediaRequest()) return false
     val requestGeneration = mediaRequestGeneration
     mediaLoadJob?.cancel()
     cancelPlaybackLoadRecovery()
@@ -6399,44 +7379,30 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
     mediaLoadJob =
       lifecycleScope.launch(mediaLoadDispatcher) {
         try {
+          if (!isCurrentMediaRequest(requestGeneration) || !PlaybackSession.isCurrentGeneration(generation)) {
+            return@launch
+          }
           issuePlaybackLoad(
-            item = failed.item,
-            attempt = 0,
+            item = item,
+            attempt = MAX_PLAYBACK_LOAD_RETRIES,
             requestGeneration = requestGeneration,
-            legacyMediaIdentifier = failed.legacyMediaIdentifier,
-            ytdlFormat = failed.ytdlFormat,
-            positionRestoreOverride = failed.positionRestoreOverride,
+            legacyMediaIdentifier = failed?.legacyMediaIdentifier ?: legacyMediaIdentifier,
+            ytdlFormat = failed?.ytdlFormat,
+            positionRestoreOverride = failed?.positionRestoreOverride,
           )
-        } catch (cancellation: CancellationException) {
-          throw cancellation
+        } catch (cancelled: CancellationException) {
+          throw cancelled
         } catch (error: Exception) {
-          Log.e(TAG, "Retry after playback error could not be issued", error)
+          Log.e(TAG, "Could not retry YouTube playback after cookie import", error)
           withContext(Dispatchers.Main) {
             if (!isCurrentMediaRequest(requestGeneration)) return@withContext
             playWhenFileLoaded = false
             viewModel.onVideoLoadCompleted()
-            viewModel.reportPlaybackError(classifyPlaybackError(failed.item, error.message))
+            viewModel.showToast(getString(R.string.toast_playback_load_failed))
           }
         }
       }
-  }
-
-  /** Hands the failed media to another installed player. */
-  internal fun openFailedMediaExternally() {
-    val source = lastFailedLoad?.item?.originalUri ?: PlaybackSession.state.value.currentItem?.originalUri ?: return
-    val uri = if (source.startsWith("/")) Uri.fromFile(File(source)) else source.toUri()
-    if (uri.scheme == "file") {
-      // file:// cannot be shared across apps; only content and network URIs are offered.
-      viewModel.showToast(getString(R.string.playback_error_open_with_unavailable))
-      return
-    }
-    val view =
-      Intent(Intent.ACTION_VIEW).apply {
-        setDataAndType(uri, lastFailedLoad?.item?.mimeType ?: "video/*")
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-      }
-    runCatching { startActivity(Intent.createChooser(view, getString(R.string.playback_error_open_with))) }
-      .onFailure { viewModel.showToast(getString(R.string.playback_error_open_with_unavailable)) }
+    return true
   }
 
   private fun cancelPlaybackLoadRecovery() {
@@ -6458,6 +7424,27 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
     return if (isRemote) NETWORK_PLAYBACK_LOAD_TIMEOUT_MS else LOCAL_PLAYBACK_LOAD_TIMEOUT_MS
   }
 
+  /**
+   * Whether this launch is plain offline media: a `file://` or `content://` URI that is not itself
+   * a `.torrent` payload.
+   *
+   * The torrent hand-off and the torrent engine observer only exist for magnet/hash/http sources,
+   * plus the `content://`/`.torrent` case that the picker has to resolve. Recognising the ordinary
+   * local file up front means an offline open never reaches [isTorrentSource]'s hash and magnet
+   * parsing, and it still cannot swallow the one local form that genuinely is a torrent. Network
+   * launches deliberately keep the existing checks, since a later queue item can be a torrent.
+   */
+  private fun isOfflineLocalLaunch(sourceIntent: Intent): Boolean {
+    val data = sourceIntent.data ?: return false
+    val scheme = data.scheme?.lowercase() ?: return false
+    if (scheme != "file" && scheme != "content") return false
+    return !data
+      .toString()
+      .substringBefore('?')
+      .substringBefore('#')
+      .endsWith(".torrent", ignoreCase = true)
+  }
+
   private fun redirectUnselectedTorrentToPicker(
     sourceIntent: Intent,
     finishCurrent: Boolean,
@@ -6468,12 +7455,14 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
     ) {
       return false
     }
+    if (isOfflineLocalLaunch(sourceIntent)) return false
     val source = extractUriFromIntent(sourceIntent)?.toString()?.trim().orEmpty()
     if (!isTorrentSource(source, sourceIntent.type)) return false
+    val pickerClass = torrentSelectionActivityClass() ?: return false
 
     val pickerIntent =
       Intent(sourceIntent).apply {
-        setClass(this@PlayerActivity, TorrentSelectionActivity::class.java)
+        setClass(this@PlayerActivity, pickerClass)
         putExtra(MediaUtils.EXTRA_TORRENT_SOURCE, source)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
       }
@@ -6497,16 +7486,20 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
     newConfig: Configuration,
   ) {
     super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+    if (!mpvInitialized) return
 
     isAmbientPipMode = isInPictureInPictureMode
-    if (isInPictureInPictureMode) setVideoAmbientPresentationActive(false)
+    viewModel.setAmbientPipActive(isInPictureInPictureMode)
     pipHelper.onPictureInPictureModeChanged(isInPictureInPictureMode)
     if (isInPictureInPictureMode) {
       pendingPipExitResolution = false
       wasInPipMode = true
       handledPipDismissal = false
-      ensurePipPlaybackNotification()
+      // Android expands PiP into the requested orientation, so settle on the video's way round now.
+      setOrientation()
     } else if (wasInPipMode) {
+      // PiP showed the system bars; hide them before the expand animation draws the player.
+      if (!isFinishing) setupSystemUI()
       // Android reports the same PiP exit callback for expansion and close. Resolve it after
       // lifecycle delivery confirms whether the Activity resumed or the PiP task was dismissed.
       schedulePipExitResolution()
@@ -6520,6 +7513,7 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
       }.onFailure { error ->
         Log.e(TAG, "Error entering PiP UI mode", error)
       }
+      viewModel.restartPostProcessingIfActive()
       viewModel.restartAmbientIfActive()
     }
   }
@@ -6530,8 +7524,6 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
    */
   private fun enterPipUIMode() {
     cancelSystemBarsAutoHide()
-    window.clearFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
-    WindowCompat.setDecorFitsSystemWindows(window, true)
     try {
       windowInsetsController.apply {
         show(WindowInsetsCompat.Type.systemBars())
@@ -6555,7 +7547,7 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
    * Enters Picture-in-Picture mode and hides all overlay controls.
    */
   fun enterPipModeHidingOverlay() {
-    if (viewModel.isAudioOnly.value || isCurrentMediaKnownAudio()) return
+    if (viewModel.isAudioOnly.value || isCurrentMediaKnownAudio() || isAudioLayoutShown()) return
     runCatching {
       enterPipUIMode()
     }.onFailure { e ->
@@ -6566,7 +7558,13 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
   }
 
   private fun enterPipModeSmoothly(): Boolean {
-    if (viewModel.isAudioOnly.value || isCurrentMediaKnownAudio() || !isReady || isFinishing || isDestroyed) {
+    if (viewModel.isAudioOnly.value ||
+      isCurrentMediaKnownAudio() ||
+      isAudioLayoutShown() ||
+      !isReady ||
+      isFinishing ||
+      isDestroyed
+    ) {
       return false
     }
     binding.root.animate().cancel()
@@ -6581,147 +7579,277 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
     return entered
   }
 
-  /**
-   * PiP normally remains in STARTED state, so onStop cannot be relied on to create the media
-   * notification. Start or reuse the playback service after PiP is confirmed, regardless of the
-   * video-background preference. Explicit notification-style and Android permission choices are
-   * still respected by [startBackgroundPlayback].
-   */
-  private fun ensurePipPlaybackNotification() {
-    if (isUserFinishing || isFinishing || isDestroyed || !isReady) return
-
-    if (isBackgroundPlaybackSessionActive && MediaPlaybackService.isForegroundActive()) {
-      syncBackgroundPlaybackService(updateThumbnail = true)
-      return
-    }
-
-    // A stale ownership flag must not suppress the notification after Android recreated or
-    // stopped the service independently of the Activity.
-    isBackgroundPlaybackSessionActive = false
-
-    if (startBackgroundPlayback(allowUserPrompt = false) == BackgroundPlaybackStartResult.Started) {
-      isBackgroundPlaybackSessionActive = true
-      startedBackgroundForPip = true
-      // An existing bound service is synchronized immediately; a newly bound service performs
-      // the same sync from onServiceConnected.
-      syncBackgroundPlaybackService(updateThumbnail = true)
-    }
-  }
-
   // ==================== Orientation Management ====================
 
   /**
-   * Sets the screen orientation based on user preferences.
+   * Only a split-screen or freeform window hands orientation to the system: it cannot rotate the
+   * display, and a fixed request would letterbox the player inside it.
    *
-   * IMPORTANT: Preferences are the single source of truth for orientation.
-   * This method applies the preference value when videos load.
-   * The rotation button temporarily overrides this without changing preferences.
+   * Display size must never decide this (#959). Android 15 and earlier honor orientation requests on
+   * tablets and foldables exactly as on phones. From Android 16 the platform itself ignores fixed
+   * portrait/landscape requests on large screens, unless the user restores the app default in the
+   * system aspect-ratio settings, while `sensor` ("Free") is always honored. Replacing requests with
+   * unspecified on large screens made every mode follow the system rotation lock instead.
    *
-   * For "Video" orientation mode, this will wait for video-params/aspect to update
-   * to the correct orientation, starting with landscape as fallback.
+   * PiP also reports multi-window but keeps the requested orientation, so Android expands straight
+   * back into the video's orientation.
    */
-  private fun setOrientation() {
-    if (isTelevision) {
-      requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-      return
-    }
-    if (isCurrentMediaKnownAudio() || viewModel.isAudioOnly.value) {
-      val audioOrient = PlayerOrientationPolicy.audioOrientation(audioPreferences.audioOrientation.get())
-      requestedOrientation = audioOrient
-      return
-    }
-    val orientationPref = playerPreferences.orientation.get()
+  private fun usesAdaptiveOrientation(): Boolean = !isTelevision && isInMultiWindowMode && !isInPictureInPictureMode
 
-    if (orientationPref == PlayerOrientation.Video) {
-      val aspect = runCatching { player.getVideoOutAspect() }.getOrNull()
-      Log.d(TAG, "setOrientation - Video mode: aspect=$aspect")
-      // Aspect is not available yet; preserve the launch orientation until mpv reports it.
-      requestedOrientation =
-        PlayerOrientationPolicy.orientationForVideoAspect(aspect) ?: return
-      return
+  private fun updateOrientationForWindow() {
+    // Entering split-screen or freeform hands orientation to the system; leaving it restores the
+    // player's. Do not reapply a preference on ordinary rotation: the rotation button overrides it.
+    if (usesAdaptiveOrientation()) {
+      requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    } else if (requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) {
+      setOrientation()
     }
-    PlayerOrientationPolicy.manualOrientation(orientationPref)?.let { requestedOrientation = it }
   }
 
-  private fun applyInitialVideoOrientation(sourceIntent: Intent) {
-    // Every new media intent invalidates a pending probe, including intents that return early below
-    // (network URIs, audio, TV), so a probe for the previous file can never re-orient this one.
-    val generation = ++orientationProbeGeneration
+  override fun setRequestedOrientation(requestedOrientation: Int) {
+    // Preference, launch and rotation-button requests all follow the window rule above.
+    val target =
+      if (usesAdaptiveOrientation()) ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED else requestedOrientation
+    if (super.getRequestedOrientation() != target) super.setRequestedOrientation(target)
+  }
+
+  /**
+   * Applies the orientation for the current media, per [PlayerOrientationPolicy].
+   *
+   * Preferences remain the single source of truth; a rotation-button choice
+   * ([PlayerOrientationPolicy.manualOrientation]) outranks them for videos until the next launch
+   * without changing them. Nothing is applied when the geometry needed to decide is not known yet,
+   * so the launch orientation survives until mpv reports it.
+   *
+   * [sourceAspect] is for callers that already read mpv geometry; null makes PlayerOrientation.Video
+   * read it here instead.
+   */
+  private fun setOrientation(sourceAspect: Double? = null) {
     if (isTelevision) {
       requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+      return
+    }
+
+    val manual = PlayerOrientationPolicy.manualOrientation
+    val target =
+      // The music player keeps the audio orientation, even for a video switched into it.
+      if (isAudioLayoutShown()) {
+        PlayerOrientationPolicy.forAudioPreference(audioPreferences.audioOrientation.get())
+      } else if (manual != null) {
+        manual
+      } else if (playerPreferences.orientation.get() == PlayerOrientation.Video &&
+        (viewModel.isAudioOnly.value || isCurrentMediaKnownAudio())
+      ) {
+        // Album artwork is not video geometry; follow the audio orientation instead of its shape.
+        PlayerOrientationPolicy.forAudioPreference(audioPreferences.audioOrientation.get())
+      } else {
+        val preference = playerPreferences.orientation.get()
+        // A saved custom ratio is re-applied to every file and is already part of mpv's reported
+        // aspect, so it must not freeze "Video" orientation for all later videos.
+        PlayerOrientationPolicy
+          .forPreference(preference) {
+            (sourceAspect ?: player.getVideoOutAspect())?.also { aspect ->
+              PlayerOrientationPolicy.rememberVideoAspect(
+                PlaybackSession.state.value.currentItem
+                  ?.stableId,
+                aspect,
+              )
+              orientationFromPlayback = true
+            }
+          }?.also(::reportLaunchOrientationFlip)
+      } ?: return
+
+    if (requestedOrientation != target) requestedOrientation = target
+  }
+
+  /** Logs, once per launch, when mpv's geometry turns the window away from how it opened. */
+  private fun reportLaunchOrientationFlip(target: Int) {
+    val opened = launchOrientationName ?: return
+    launchOrientationName = null
+    val corrected = orientationName(target)
+    if (opened == corrected) return
+    val detail =
+      "opened=$opened corrected=$corrected afterMs=${"%.1f".format(
+        ContainerGeometryProbe.elapsedMs(launchOrientationDecidedAtNs),
+      )}"
+    PlaybackPerformanceTrace.mark("ORIENTATION_FLIP", detail)
+    Log.i(TAG, "Launch orientation flipped: $detail")
+  }
+
+  /**
+   * Re-applies the selected orientation when returning from the mini player or notification.
+   *
+   * That re-entry attaches to the live session with an intent that carries neither media nor
+   * geometry, so the launch-time lookup cannot decide and the new window would keep whatever the
+   * browser used. Runs before super.onCreate() for the same reason as [applyInitialVideoOrientation];
+   * [setOrientation] refines it once the attached core reports live geometry.
+   */
+  private fun applyLiveSessionOrientation(isAudioHint: Boolean) {
+    if (isTelevision) {
+      requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+      return
+    }
+    val item = PlaybackSession.state.value.currentItem ?: PlaybackSession.queue.value.currentItem
+    val isAudio = isAudioHint || item?.declaredMediaKind() == DeclaredPlaybackMediaKind.AUDIO
+    val target =
+      if (isAudio) {
+        PlayerOrientationPolicy.forAudioPreference(audioPreferences.audioOrientation.get())
+      } else {
+        PlayerOrientationPolicy.manualOrientation
+          ?: PlayerOrientationPolicy.forPreference(playerPreferences.orientation.get()) {
+            PlayerOrientationPolicy.rememberedVideoAspect(item?.stableId)
+          }
+      } ?: return
+    if (requestedOrientation != target) requestedOrientation = target
+  }
+
+  /**
+   * Orientation for "Video" mode before mpv exists, so the window opens the right way round.
+   *
+   * This must stay synchronous, before super.onCreate(), so the requested orientation is applied
+   * while the window does not exist yet. Deferring it (even by one frame) makes the assignment land
+   * after the window is added and after overrideActivityTransition() has begun, and the resulting
+   * relayout drops the open animation — reproducible as a vertical video no longer sliding in.
+   * PlayerActivity handles orientation|screenSize|screenLayout itself, so the late assignment does
+   * not recreate the Activity; it relayouts the window mid-transition.
+   *
+   * Geometry comes from the launch intent, else from the container header the browser began reading
+   * on tap (waited for briefly here, applied late if slower). Unknown geometry keeps the current
+   * orientation: only the video's own geometry may turn the window. MediaMetadataRetriever is never
+   * used; it can stall like thumbnail extraction.
+   */
+  private fun applyInitialVideoOrientation(sourceIntent: Intent) {
+    launchOrientationName = null
+    if (usesAdaptiveOrientation()) {
+      requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+      return
+    }
+    if (isTelevision) {
+      requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+      return
+    }
+    val manual = PlayerOrientationPolicy.manualOrientation
+    if (manual != null && !isKnownAudioLaunch(sourceIntent)) {
+      // A restored or re-entered player keeps the rotation picked for this session.
+      requestedOrientation = manual
       return
     }
     if (playerPreferences.orientation.get() != PlayerOrientation.Video || isKnownAudioLaunch(sourceIntent)) return
+    // Mini player and notification re-entry carry no media; applyLiveSessionOrientation decides those.
+    if (sourceIntent.data == null) return
 
-    val extraWidth = sourceIntent.getIntExtra(EXTRA_VIDEO_WIDTH, 0)
-    val extraHeight = sourceIntent.getIntExtra(EXTRA_VIDEO_HEIGHT, 0)
-    // Dimensions supplied by the launcher apply at once, before the first frame.
-    applyVideoOrientation(extraWidth, extraHeight, rotation = 0)
+    val decisionId = ++launchOrientationDecisionId
+    val decisionStartedAtNs = SystemClock.elapsedRealtimeNanos()
+    orientationFromPlayback = false
+    var width = sourceIntent.getIntExtra(EXTRA_VIDEO_WIDTH, 0)
+    var height = sourceIntent.getIntExtra(EXTRA_VIDEO_HEIGHT, 0)
+    var rotation = sourceIntent.getIntExtra(EXTRA_VIDEO_ROTATION, 0)
+    var source = "intent"
+    var probeState = "none"
 
-    val uri =
-      extractUriFromIntent(sourceIntent)
-        ?.takeIf { it.scheme.equals("content", true) || it.scheme.equals("file", true) }
-        ?: return
-    // MediaMetadataRetriever.setDataSource goes through the content provider and parses the
-    // container; on SAF/cloud providers or large files that takes long enough to ANR on Main.
-    val orientationBeforeProbe = requestedOrientation
-    lifecycleScope.launch(Dispatchers.IO) {
-      val probed =
-        runCatching {
-          val retriever = android.media.MediaMetadataRetriever()
-          try {
-            retriever.setDataSource(this@PlayerActivity, uri)
-            fun meta(key: Int) = retriever.extractMetadata(key)?.toIntOrNull() ?: 0
-            Triple(
-              extraWidth.takeIf { it > 0 } ?: meta(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH),
-              extraHeight.takeIf { it > 0 } ?: meta(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT),
-              meta(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION),
-            )
-          } finally {
-            retriever.release()
-          }
-        }.getOrNull() ?: return@launch
-      withContext(Dispatchers.Main) {
-        // Skip a stale probe: a newer file was opened, or something else (video-params, the user)
-        // already changed the orientation while this one was running.
-        if (generation != orientationProbeGeneration || isFinishing || isDestroyed) return@withContext
-        val expected = if (extraWidth > 0 && extraHeight > 0) orientationFor(extraWidth, extraHeight, 0) else orientationBeforeProbe
-        if (requestedOrientation != expected) return@withContext
-        applyVideoOrientation(probed.first, probed.second, probed.third)
+    val path = localVideoPath(sourceIntent)
+    val probe =
+      if (ContainerGeometryProbe.needsProbe(width, height, rotation)) {
+        val prefetched = ContainerGeometryProbe.isPrefetched(path)
+        ContainerGeometryProbe.request(path, sourceIntent.data, contentResolver)?.let { future ->
+          future to if (prefetched) PREFETCHED_GEOMETRY_WAIT_MS else UNPREFETCHED_GEOMETRY_WAIT_MS
+        }
+      } else {
+        null
       }
+    probe?.let { (future, waitMs) ->
+      val geometry = runCatching { future.get(waitMs, TimeUnit.MILLISECONDS) }.getOrNull()
+      probeState =
+        when {
+          geometry != null -> "%.1fms".format(geometry.probeNanos / 1_000_000.0)
+          future.isDone -> "unreadable"
+          else -> "pending"
+        }
+      if (geometry != null && geometry.width > 0 && geometry.height > 0) {
+        if (width <= 0 || height <= 0) {
+          width = geometry.width
+          height = geometry.height
+        }
+        if (rotation == 0 && geometry.quarterTurned) rotation = 90
+        source = "container"
+      }
+    }
+
+    val target = PlayerOrientationPolicy.forSourceGeometry(width, height, rotation)
+    if (target == null) {
+      source = "unknown"
+    } else if (requestedOrientation != target) {
+      requestedOrientation = target
+    }
+    launchOrientationName = target?.let(::orientationName) ?: currentOrientationName()
+    launchOrientationDecidedAtNs = decisionStartedAtNs
+
+    val detail =
+      "source=$source orientation=$launchOrientationName size=${width}x$height rotation=$rotation " +
+        "probe=$probeState decideMs=${"%.1f".format(ContainerGeometryProbe.elapsedMs(decisionStartedAtNs))}"
+    PlaybackPerformanceTrace.mark("ORIENTATION_DECIDED", detail)
+    Log.d(TAG, "Launch orientation: $detail")
+
+    if (probeState != "pending") return
+    val pending = probe?.first ?: return
+    lifecycleScope.launch {
+      val geometry =
+        withContext(Dispatchers.IO) {
+          runCatching { pending.get(LATE_GEOMETRY_WAIT_MS, TimeUnit.MILLISECONDS) }.getOrNull()
+        }
+          ?: return@launch
+      if (decisionId != launchOrientationDecisionId || orientationFromPlayback || isFinishing) return@launch
+      if (PlayerOrientationPolicy.manualOrientation != null) return@launch
+      val hasSize = width > 0 && height > 0
+      val lateTarget =
+        PlayerOrientationPolicy.forSourceGeometry(
+          if (hasSize) width else geometry.width,
+          if (hasSize) height else geometry.height,
+          if (rotation == 0 && geometry.quarterTurned) 90 else rotation,
+        ) ?: return@launch
+      val opened = launchOrientationName
+      launchOrientationName = orientationName(lateTarget)
+      if (requestedOrientation != lateTarget) requestedOrientation = lateTarget
+      val lateDetail =
+        "orientation=$launchOrientationName changed=${opened != launchOrientationName} " +
+          "probeMs=${"%.1f".format(geometry.probeNanos / 1_000_000.0)} " +
+          "afterMs=${"%.1f".format(ContainerGeometryProbe.elapsedMs(decisionStartedAtNs))}"
+      PlaybackPerformanceTrace.mark("ORIENTATION_LATE_PROBE", lateDetail)
+      Log.d(TAG, "Late container geometry: $lateDetail")
     }
   }
 
-  /** Bumped per [applyInitialVideoOrientation] call so late probes for an older file are ignored. */
-  private var orientationProbeGeneration = 0
+  private fun currentOrientationName(): String =
+    if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) "landscape" else "portrait"
 
-  private fun orientationFor(
-    width: Int,
-    height: Int,
-    rotation: Int,
-  ): Int = PlayerOrientationPolicy.videoOrientationFor(width, height, rotation)
+  private fun orientationName(orientation: Int): String =
+    when (orientation) {
+      ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,
+      ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT,
+      ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT,
+      -> "portrait"
+      ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,
+      ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE,
+      ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE,
+      -> "landscape"
+      else -> orientation.toString()
+    }
 
-  private fun applyVideoOrientation(
-    width: Int,
-    height: Int,
-    rotation: Int,
-  ) {
-    if (width <= 0 || height <= 0) return
-    val initialOrientation = orientationFor(width, height, rotation)
-    if (requestedOrientation != initialOrientation) requestedOrientation = initialOrientation
-  }
+  private fun localVideoPath(sourceIntent: Intent): String? =
+    sourceIntent.getStringExtra("local_media_path")?.takeIf { it.isNotBlank() }
+      ?: sourceIntent.data?.takeIf { it.scheme == "file" }?.path
 
   private fun isKnownAudioLaunch(sourceIntent: Intent): Boolean =
     sourceIntent.getBooleanExtra("is_audio", false) ||
       sourceIntent.type?.startsWith("audio/") == true ||
+      HttpUtils.isDirectRadioUrl(sourceIntent.data) ||
+      HttpUtils.isMusicStreamingUrl(sourceIntent.dataString) ||
       sequenceOf(sourceIntent.dataString, sourceIntent.getStringExtra("local_media_path"))
         .filterNotNull()
         .any { source -> source.fileExtension() in FileTypeUtils.AUDIO_EXTENSIONS }
 
-  private fun applyPlaybackBrightnessPolicy(
-    isAudio: Boolean = viewModel.isAudioOnly.value || isCurrentMediaKnownAudio(),
-  ) {
-    if (isAudio || !playerPreferences.rememberBrightness.get()) {
+  private fun applyPlaybackBrightnessPolicy(isAudio: Boolean = isAudioLayoutShown()) {
+    if (isTelevision || isAudio || !playerPreferences.rememberBrightness.get()) {
       // Audio playback must never hold a per-window video brightness override. Resetting to
       // BRIGHTNESS_OVERRIDE_NONE also restores the system brightness slider immediately.
       viewModel.resetBrightnessToSystem()
@@ -6751,6 +7879,7 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
     keyCode: Int,
     event: KeyEvent?,
   ): Boolean {
+    if (!mpvInitialized) return super.onKeyDown(keyCode, event)
     val isTrackSheetOpen =
       viewModel.sheetShown.value == Sheets.SubtitleTracks ||
         viewModel.sheetShown.value == Sheets.AudioTracks
@@ -6779,18 +7908,53 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
         }
         TvPlayerRemoteAction.SEEK_BACKWARD -> {
           consumedTvRemoteKeys += keyCode
-          viewModel.handleLeftDoubleTap()
+          viewModel.seekFromTvRemote(
+            -tvScrubStepSeconds(event?.repeatCount ?: 0, gesturePreferences.tvSeekDuration.get()),
+          )
           return true
         }
         TvPlayerRemoteAction.SEEK_FORWARD -> {
           consumedTvRemoteKeys += keyCode
-          viewModel.handleRightDoubleTap()
+          viewModel.seekFromTvRemote(
+            tvScrubStepSeconds(event?.repeatCount ?: 0, gesturePreferences.tvSeekDuration.get()),
+          )
           return true
         }
         TvPlayerRemoteAction.TOGGLE_PLAYBACK -> {
           consumedTvRemoteKeys += keyCode
-          if ((event?.repeatCount ?: 0) == 0) viewModel.pauseUnpause()
+          if ((event?.repeatCount ?: 0) == 0) {
+            when (keyCode) {
+              KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK -> viewModel.handleMediaPlayPause()
+              else -> viewModel.pauseUnpause()
+            }
+          }
           viewModel.showControls()
+          return true
+        }
+        TvPlayerRemoteAction.TOGGLE_MENU -> {
+          consumedTvRemoteKeys += keyCode
+          if ((event?.repeatCount ?: 0) == 0) toggleTvSheet(Sheets.More)
+          return true
+        }
+        TvPlayerRemoteAction.TOGGLE_SUBTITLES -> {
+          consumedTvRemoteKeys += keyCode
+          if ((event?.repeatCount ?: 0) == 0 && !viewModel.isAudioOnly.value) toggleTvSheet(Sheets.SubtitleTracks)
+          return true
+        }
+        TvPlayerRemoteAction.PLAY,
+        TvPlayerRemoteAction.PAUSE,
+        TvPlayerRemoteAction.PREVIOUS,
+        TvPlayerRemoteAction.NEXT,
+        -> {
+          consumedTvRemoteKeys += keyCode
+          if ((event?.repeatCount ?: 0) == 0) {
+            when (keyCode) {
+              KeyEvent.KEYCODE_MEDIA_PLAY -> viewModel.handleMediaPlayPause(shouldPlay = true)
+              KeyEvent.KEYCODE_MEDIA_PAUSE -> viewModel.handleMediaPlayPause(shouldPlay = false)
+              KeyEvent.KEYCODE_MEDIA_PREVIOUS -> viewModel.handleMediaPrevious(useQueue = true)
+              KeyEvent.KEYCODE_MEDIA_NEXT -> viewModel.handleMediaNext(useQueue = true)
+            }
+          }
           return true
         }
         TvPlayerRemoteAction.DELEGATE -> {
@@ -6841,12 +8005,12 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
         if (isNoSheetOpen) {
           when (keyCode) {
             KeyEvent.KEYCODE_DPAD_RIGHT -> {
-              viewModel.handleRightDoubleTap()
+              viewModel.handleRightTap()
               return true
             }
 
             KeyEvent.KEYCODE_DPAD_LEFT -> {
-              viewModel.handleLeftDoubleTap()
+              viewModel.handleLeftTap()
               return true
             }
           }
@@ -6875,7 +8039,8 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
       }
 
       KeyEvent.KEYCODE_VOLUME_UP -> {
-        if (viewModel.isAudioOnly.value) {
+        if (isTelevision) consumedTvRemoteKeys += keyCode
+        if (isAudioLayoutShown()) {
           viewModel.changeVolumeBy(1, showUi = true)
           return true
         }
@@ -6885,7 +8050,8 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
       }
 
       KeyEvent.KEYCODE_VOLUME_DOWN -> {
-        if (viewModel.isAudioOnly.value) {
+        if (isTelevision) consumedTvRemoteKeys += keyCode
+        if (isAudioLayoutShown()) {
           viewModel.changeVolumeBy(-1, showUi = true)
           return true
         }
@@ -6895,17 +8061,18 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
       }
 
       KeyEvent.KEYCODE_MEDIA_STOP -> {
+        if (isTelevision) consumedTvRemoteKeys += keyCode
         finishAndRemoveTask()
         return true
       }
 
       KeyEvent.KEYCODE_MEDIA_REWIND -> {
-        viewModel.handleLeftDoubleTap()
+        viewModel.handleLeftTap()
         return true
       }
 
       KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
-        viewModel.handleRightDoubleTap()
+        viewModel.handleRightTap()
         return true
       }
 
@@ -6927,12 +8094,12 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
       }
 
       KeyEvent.KEYCODE_MEDIA_PLAY -> {
-        viewModel.unpause()
+        viewModel.handleMediaPlayPause(shouldPlay = true)
         return true
       }
 
       KeyEvent.KEYCODE_MEDIA_PAUSE -> {
-        viewModel.pause()
+        viewModel.handleMediaPlayPause(shouldPlay = false)
         return true
       }
 
@@ -6940,6 +8107,17 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
         event?.let { player.onKey(it) }
         return super.onKeyDown(keyCode, event)
       }
+    }
+  }
+
+  private fun toggleTvSheet(sheet: Sheets) {
+    if (viewModel.sheetShown.value == sheet) {
+      viewModel.sheetShown.update { Sheets.None }
+      viewModel.showControls()
+    } else {
+      viewModel.panelShown.update { Panels.None }
+      viewModel.sheetShown.update { sheet }
+      viewModel.hideControls()
     }
   }
 
@@ -6954,6 +8132,7 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
     keyCode: Int,
     event: KeyEvent?,
   ): Boolean {
+    if (!mpvInitialized) return super.onKeyUp(keyCode, event)
     if (isTelevision && consumedTvRemoteKeys.remove(keyCode)) return true
     if (isTelevision && TvPlayerRemotePolicy.isNavigationKey(keyCode)) {
       return super.onKeyUp(keyCode, event)
@@ -6964,222 +8143,11 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
     return super.onKeyUp(keyCode, event)
   }
 
-  /**
-   * The Activity side of the Media3 boundary.
-   *
-   * Every hook maps onto the same [viewModel] operation the in-app player UI already uses, so an
-   * external controller can never reach behavior QuantumMPV does not expose, and every ownership
-   * decision stays in this Activity. libmpv is never bypassed: there is no ExoPlayer path and no
-   * second playback pipeline behind this interface.
-   */
-  private val mediaSessionHost =
-    object : MpvMedia3SessionHost {
-      /** Transport commands only mean something while this Activity owns the libmpv session. */
-      override fun canApplyTransportCommands(): Boolean = mpvInitialized && ownsPlaybackSession()
-
-      /** The same interval the double-tap gesture uses, so controllers seek like the UI does. */
-      override fun seekIncrementMillis(): Long = gesturePreferences.doubleTapToSeekDuration.get().toLong() * 1000L
-
-      /**
-       * The foreground session publishes the metadata the platform session published: no artwork.
-       * The notification thumbnail stays owned by [MediaPlaybackService], which already encodes it.
-       */
-      override fun currentArtworkBytes(): ByteArray? = null
-
-      /**
-       * This session has no favorite or close surface of its own, so it advertises no custom
-       * actions; the notification keeps being the only place those actions exist.
-       */
-      override fun availableCustomActions(): List<String> = emptyList()
-
-      override fun onPlayRequested() {
-        runIfActivePlaybackOwner { viewModel.unpause() }
-      }
-
-      override fun onPauseRequested() {
-        runIfActivePlaybackOwner { viewModel.pause() }
-      }
-
-      override fun onStopRequested() {
-        runIfActivePlaybackOwner { stopPlaybackForExternalController() }
-      }
-
-      override fun onSkipToNextRequested() {
-        if (ownsPlaybackSession() && PlaybackSession.canSkipNext()) playNextQueueItem()
-      }
-
-      override fun onSkipToPreviousRequested() {
-        if (ownsPlaybackSession() && PlaybackSession.canSkipPrevious()) playPreviousQueueItem()
-      }
-
-      override fun onSeekToItemRequested(index: Int) {
-        if (ownsPlaybackSession()) playQueueItem(index)
-      }
-
-      override fun onSeekToPositionRequested(positionMs: Long) {
-        runIfActivePlaybackOwner { viewModel.seekTo((positionMs / 1000L).toInt()) }
-      }
-
-      /** Media3's seek steps reuse the configured gesture, so both paths move the same amount. */
-      override fun onIncrementalSeekRequested(direction: Int) {
-        if (direction == MpvMedia3SeekDirection.BACK) {
-          runIfActivePlaybackOwner { viewModel.handleLeftDoubleTap() }
-        } else {
-          runIfActivePlaybackOwner { viewModel.handleRightDoubleTap() }
-        }
-      }
-
-      /** Playback speed is a real libmpv property, so a controller request is applied verbatim. */
-      override fun onSetPlaybackSpeedRequested(speed: Float) {
-        val resolvedSpeed = speed.takeIf { it.isFinite() && it > 0f } ?: return
-        runIfActivePlaybackOwner { PlaybackSession.setPropertyDouble("speed", resolvedSpeed.toDouble()) }
-      }
-
-      override fun onSetShuffleRequested(enabled: Boolean) {
-        if (!ownsPlaybackSession()) return
-        PlaybackSession.setShuffleEnabled(enabled)
-      }
-
-      /** Unreachable while [availableCustomActions] is empty; kept so the contract stays total. */
-      override fun onCustomSessionAction(action: String) = Unit
-
-      /**
-       * Media buttons delivered to the session keep the Activity's own key policy instead of being
-       * rewritten into generic transport commands.
-       */
-      override fun onMediaButtonIntent(intent: Intent): Boolean {
-        if (intent.action != Intent.ACTION_MEDIA_BUTTON) return false
-        val event = intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT) as? KeyEvent ?: return false
-        if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount > 0) return true
-        when (event.keyCode) {
-          KeyEvent.KEYCODE_MEDIA_PLAY -> onPlayRequested()
-          KeyEvent.KEYCODE_MEDIA_PAUSE -> onPauseRequested()
-          KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
-          KeyEvent.KEYCODE_HEADSETHOOK,
-          -> runIfActivePlaybackOwner { viewModel.handleMediaPlayPause() }
-          KeyEvent.KEYCODE_MEDIA_NEXT -> runIfActivePlaybackOwner { viewModel.handleMediaNext() }
-          KeyEvent.KEYCODE_MEDIA_PREVIOUS -> runIfActivePlaybackOwner { viewModel.handleMediaPrevious() }
-          else -> return false
-        }
-        return true
-      }
-    }
-
-  /**
-   * Initializes the Media3 session that exposes this Activity's libmpv playback to Android.
-   *
-   * System media controls, lock-screen controls, Bluetooth buttons, Android Auto and other
-   * MediaController clients talk to this session, and the session talks to libmpv through the
-   * adapter. Nothing is started here: while the background service runs it keeps ownership of the
-   * session, and this Activity only publishes it when it owns playback itself.
-   */
-  private fun setupMediaSession() {
-    runCatching {
-      val session = MpvMedia3SessionManager(this, mediaSessionHost, "activity")
-      media3Session = session
-      session.setSessionActivity(buildActivityMediaSessionContentIntent())
-      session.setPublishing(shouldPublishActivityMediaSession() && !MediaPlaybackService.isNotificationOwnerReady())
-      session.refresh()
-      lifecycleScope.launch {
-        advancedPreferences.notificationStyle.changes().drop(1).collect {
-          setActivityMediaSessionActive(!MediaPlaybackService.isNotificationOwnerReady())
-        }
-      }
-    }.onFailure { e ->
-      Log.e(TAG, "Failed to initialize Media3 session", e)
-      media3Session = null
-    }
-  }
-
-  /**
-   * Republishes libmpv state to Android media controllers.
-   *
-   * libmpv stays the source of truth: callers only report that something changed and the adapter
-   * re-reads playback state, position, duration, metadata and the queue by itself.
-   *
-   * @param updateContentIntent also repoints the notification and session tap target at the item
-   *   that is playing now.
-   */
-  private fun refreshMediaSession(updateContentIntent: Boolean = false) {
-    val session = media3Session ?: return
-    if (Looper.myLooper() != Looper.getMainLooper()) {
-      runOnUiThread { refreshMediaSession(updateContentIntent) }
-      return
-    }
-    runCatching {
-      if (updateContentIntent) session.setSessionActivity(buildActivityMediaSessionContentIntent())
-      session.refresh()
-    }.onFailure { e -> Log.e(TAG, "Error updating Media3 session", e) }
-  }
-
-  private fun buildActivityMediaSessionContentIntent(): PendingIntent {
-    val currentItem = PlaybackSession.queue.value.currentItem
-    val isAudio = isCurrentPlaybackAudio()
-    val targetUri = currentItem?.originalUri?.takeIf { it.isNotBlank() } ?: currentDurableMediaUri()
-    val targetTitle = currentItem?.title?.takeIf { it.isNotBlank() } ?: fileName
-    val targetIdentifier = currentItem?.stableId?.takeIf { it.isNotBlank() } ?: mediaIdentifier
-    val contentIntent =
-      Intent(this, PlayerActivity::class.java).apply {
-        action = MediaPlaybackService.ACTION_OPEN_PLAYER
-        type = currentItem?.mimeType ?: "audio/*".takeIf { isAudio }
-        targetUri?.let { putExtra("uri", it) }
-        putExtra("title", targetTitle)
-        putExtra("media_identifier", targetIdentifier)
-        putExtra("launch_source", "media_session")
-        putExtra("internal_launch", true).also { com.quantummpv.app.ui.player.InternalPlayerLaunch.mark(it) }
-        putExtra("is_audio", isAudio)
-        putExtra("media_library_audio", isAudio)
-        flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-      }
-    return PendingIntent.getActivity(
-      this,
-      if (isAudio) AUDIO_SESSION_INTENT_REQUEST_CODE else VIDEO_SESSION_INTENT_REQUEST_CODE,
-      contentIntent,
-      PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-    )
-  }
-
-  private fun shouldPublishActivityMediaSession(): Boolean =
-    advancedPreferences.notificationStyle
-      .get()
-      .takeIf { it.isSupportedOn(Build.VERSION.SDK_INT) }
-      ?.let { it == NotificationStyle.Media }
-      ?: true
-
-  /**
-   * Releases this Activity's Media3 session.
-   *
-   * libmpv belongs to [PlaybackSession] and keeps running, so releasing only withdraws the
-   * Android-facing surface this Activity published.
-   */
-  private fun releaseMediaSession() {
-    val session = media3Session ?: return
-    media3Session = null
-    runCatching { session.release() }.onFailure { e -> Log.e(TAG, "Error releasing Media3 session", e) }
-  }
-
-  private fun setActivityMediaSessionActive(active: Boolean) {
-    val session = media3Session ?: return
-    runCatching {
-      val resolvedActive = active && shouldPublishActivityMediaSession()
-      session.setPublishing(resolvedActive)
-      if (resolvedActive) refreshMediaSession()
-    }.onFailure { error -> Log.e(TAG, "Error changing Activity Media3 session ownership", error) }
-  }
-
-  /**
-   * Stops playback for an external controller, the way the previous session's stop command did.
-   */
-  private fun stopPlaybackForExternalController() {
-    if (fileName.isNotBlank()) saveVideoPlaybackState(fileName, immediate = true)
-    torrentStreamingEngine.stopStream()
-    PlaybackSession.stop(clearQueue = false)
-  }
-
   // ==================== Background Playback Service ====================
 
   /**
-   * Service connection for binding to background playback service.
+   * Service connection for binding to background playback service. The player binds it while it
+   * is on screen for the app's only MediaSession, as mpv-android keeps its session in the player.
    */
   private val serviceConnection: ServiceConnection =
     object : ServiceConnection {
@@ -7188,343 +8156,180 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
         service: IBinder?,
       ) {
         val binder = service as? MediaPlaybackService.MediaPlaybackBinder ?: return
-        if (!ownsPlaybackSession()) {
-          serviceBound = true
-          runCatching { unbindService(serviceConnection) }
+        if (!serviceBound || !ownsPlaybackSession()) {
+          if (serviceBound) {
+            val _ = runCatching { unbindService(this) }
+          }
           serviceBound = false
           return
         }
-        mediaPlaybackService = binder.getService()
-        serviceBound = true
+        val playbackService = binder.getService()
+        mediaPlaybackService = playbackService
+        playbackService.attachPlayerActivity(this@PlayerActivity)
         Log.d(TAG, "Service connected")
         syncBackgroundPlaybackService(updateThumbnail = true)
-        awaitServiceMediaSessionOwnership()
       }
 
       override fun onServiceDisconnected(name: ComponentName?) {
+        // The binding stays registered and reconnects if the service comes back.
         Log.d(TAG, "Service disconnected")
-        backgroundHandoffJob?.cancel()
         mediaPlaybackService = null
-        serviceBound = false
-        if (ownsPlaybackSession() && !isFinishing && !isDestroyed) setActivityMediaSessionActive(true)
       }
     }
+
+  /** Binds the playback service, whose MediaSession also serves the system controls on screen. */
+  private fun bindPlaybackService() {
+    if (!ownsPlaybackSession()) return
+    if (serviceBound) {
+      mediaPlaybackService?.let { syncBackgroundPlaybackService(updateThumbnail = true) }
+      return
+    }
+    serviceBound =
+      runCatching { bindService(Intent(this, MediaPlaybackService::class.java), serviceConnection, BIND_AUTO_CREATE) }
+        .onFailure { e -> Log.e(TAG, "Error binding the playback service", e) }
+        .getOrDefault(false)
+    if (!serviceBound) Log.e(TAG, "Playback service rejected the bind request")
+  }
 
   /**
-   * Starts the background playback service and binds to it.
-   *
-   * This should only be called if a video is loaded and playback is initialized.
-   * Responsible for starting and binding to the MediaPlaybackService, which
-   * handles background playback.
+   * mpv-android's onPause, the one place the notification starts: playback that goes on off the
+   * player screen (Home, an app switch, the screen turning off, or Back handing it to the mini
+   * player) starts the service while the player is still visible. Picture-in-picture and split
+   * screen keep the player on screen, as in mpv-android, unless it is closing into the background.
    */
-  private fun startBackgroundPlayback(allowUserPrompt: Boolean = true): BackgroundPlaybackStartResult {
-    pendingBackgroundPlaybackStart = true
-
-    if (!shouldShowPlaybackNotification()) {
-      pendingBackgroundPlaybackStart = false
-      Log.d(TAG, "Playback notification disabled, skipping background playback service")
-      if (allowUserPrompt) {
-        Toast
-          .makeText(
-            this,
-            getString(R.string.notification_disabled_in_advanced_settings),
-            Toast.LENGTH_LONG,
-          ).show()
-      }
-      return BackgroundPlaybackStartResult.Blocked
-    }
-
-    when (ensureNotificationAccessForPlayback(allowUserPrompt)) {
-      BackgroundPlaybackStartResult.Started -> Unit
-      BackgroundPlaybackStartResult.PendingPermission -> return BackgroundPlaybackStartResult.PendingPermission
-      BackgroundPlaybackStartResult.Blocked -> {
-        pendingBackgroundPlaybackStart = false
-        return BackgroundPlaybackStartResult.Blocked
-      }
-    }
-
-    pendingBackgroundPlaybackStart = false
-    return if (startBackgroundPlaybackInternal(bindToActivity = true)) {
-      BackgroundPlaybackStartResult.Started
+  private fun startBackgroundOnPause() {
+    if (!mpvInitialized || !ownsPlaybackSession() || isChangingConfigurations) return
+    val handsOffOnFinish = isBackgroundPlaybackSessionActive && (isFinishing || isUserFinishing)
+    if (!handsOffOnFinish && (isInPictureInPictureMode || isInMultiWindowMode)) return
+    val keepsPlaying =
+      handsOffOnFinish ||
+        (
+          !isFinishing &&
+            !isUserFinishing &&
+            (isBackgroundPlaybackEnabled() || externalDisplayManager?.isActive == true)
+        )
+    if (!keepsPlaying) return
+    if (startBackgroundPlayback()) {
+      isBackgroundPlaybackSessionActive = true
     } else {
-      BackgroundPlaybackStartResult.Blocked
+      // mpv-android pauses when Android refuses to start the service.
+      isBackgroundPlaybackSessionActive = false
+      if (isDeviceScreenOffOrLocked()) rememberResumeAfterUnlockBeforeForcedPause()
+      viewModel.pause()
     }
   }
 
-  private fun startBackgroundPlaybackInternal(bindToActivity: Boolean): Boolean {
-    if (fileName.isBlank() || !isReady) {
-      Log.w(TAG, "Cannot start background playback: video not ready")
-      return false
-    }
-
-    // Prevent starting service multiple times
-    if (bindToActivity && serviceBound && mediaPlaybackService?.isForegroundReady() == true) {
-      setActivityMediaSessionActive(false)
-      Log.d(TAG, "Service already bound, skipping start")
-      return true
-    }
-
-    Log.d(TAG, "Starting background playback for: $fileName")
-
-    // Ensure notification channel exists
-    MediaPlaybackService.createNotificationChannel(this)
-
-    // Get media info before starting service
-    val artist = runCatching { PlaybackSession.getPropertyString("metadata/artist") }.getOrNull() ?: ""
-
-    // Pass media info via intent extras
+  /** mpv-android's tryStartForegroundService(): the service it starts always posts its card. */
+  private fun startBackgroundPlayback(): Boolean {
+    val item = PlaybackSession.state.value.currentItem ?: PlaybackSession.queue.value.currentItem
+    Log.d(TAG, "Starting background playback for: ${fileName.ifBlank { item?.title.orEmpty() }}")
+    // The service only uses these while they describe its current item.
     val intent =
       Intent(this, MediaPlaybackService::class.java).apply {
-        putExtra("media_title", FileTypeUtils.stripExtension(fileName))
-        putExtra("media_artist", artist)
-        putExtra("media_uri", currentDurableMediaUri())
-        putExtra("media_identifier", currentNotificationMediaIdentifier())
-        putExtra("audio_background_playback", isAudioBackgroundPlayback())
-      }
-
-    try {
-      startForegroundService(intent)
-      if (bindToActivity && !serviceBound) {
-        if (!bindService(intent, serviceConnection, BIND_AUTO_CREATE)) {
-          stopService(intent)
-          setActivityMediaSessionActive(true)
-          Log.e(TAG, "Playback service rejected the bind request")
-          return false
+        putExtra("media_title", FileTypeUtils.stripExtension(fileName.ifBlank { item?.title.orEmpty() }))
+        putExtra("media_artist", item?.artist?.takeIf { it.isNotBlank() } ?: currentFileArtistTag())
+        item?.let {
+          putExtra("media_uri", it.originalUri)
+          putExtra("media_identifier", it.stableId)
         }
-        Log.d(TAG, "Service start and bind initiated")
-      } else {
-        Log.d(TAG, "Service start initiated")
+        putExtra("audio_background_playback", isAudioBackgroundPlayback())
+        putExtra(
+          MediaPlaybackService.EXTRA_EXTERNAL_DISPLAY_ACTIVE,
+          externalDisplayManager?.isActive == true,
+        )
       }
-      if (serviceBound) awaitServiceMediaSessionOwnership()
-      return true
-    } catch (e: Exception) {
-      setActivityMediaSessionActive(true)
-      Log.e(TAG, "Error starting/binding service", e)
-      return false
-    }
+    if (!MediaPlaybackService.startBackground(this, intent)) return false
+    bindPlaybackService()
+    return true
   }
 
-  private fun ensureNotificationAccessForPlayback(allowUserPrompt: Boolean): BackgroundPlaybackStartResult {
-    if (!shouldShowPlaybackNotification()) {
-      if (allowUserPrompt) {
-        Toast
-          .makeText(
-            this,
-            getString(R.string.notification_disabled_in_advanced_settings),
-            Toast.LENGTH_LONG,
-          ).show()
-      }
-      return BackgroundPlaybackStartResult.Blocked
+  private fun currentFileArtistTag(): String =
+    runCatching { PlaybackSession.getPropertyString("metadata/by-key/artist") }.getOrNull().orEmpty()
+
+  private fun unbindPlaybackService() {
+    mediaPlaybackService?.detachPlayerActivity(this)
+    if (serviceBound) {
+      runCatching { unbindService(serviceConnection) }
+        .onFailure { e -> Log.e(TAG, "Error unbinding service", e) }
+      serviceBound = false
     }
-
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-      ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
-      PackageManager.PERMISSION_GRANTED
-    ) {
-      if (!allowUserPrompt) return BackgroundPlaybackStartResult.Blocked
-      Toast
-        .makeText(
-          this,
-          getString(R.string.notification_permission_denied),
-          Toast.LENGTH_LONG,
-        ).show()
-      return BackgroundPlaybackStartResult.Blocked
-    }
-
-    if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) {
-      if (!allowUserPrompt) return BackgroundPlaybackStartResult.Blocked
-      Toast
-        .makeText(
-          this,
-          getString(R.string.notification_permission_disabled),
-          Toast.LENGTH_LONG,
-        ).show()
-      openNotificationSettings()
-      return BackgroundPlaybackStartResult.Blocked
-    }
-
-    return BackgroundPlaybackStartResult.Started
-  }
-
-  private fun openNotificationSettings() {
-    val intent =
-      Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-        putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-      }
-    runCatching { startActivity(intent) }
-      .onFailure { Log.e(TAG, "Failed to open notification settings", it) }
+    mediaPlaybackService = null
   }
 
   /**
-   * Stops the background playback service and unbinds from it.
-   *
-   * Called when the activity is destroyed to remove the notification.
+   * The player closes its playback: like mpv-android's stopServiceRunnable.run() on destroy, the
+   * notification goes at once. The binding stays until onDestroy.
    */
-  private fun endBackgroundPlayback(handoffToActivity: Boolean = true) {
-    Log.d(TAG, "Ending background playback service")
-    backgroundHandoffJob?.cancel()
-    backgroundHandoffJob = null
+  private fun endBackgroundPlayback() {
     isBackgroundPlaybackSessionActive = false
     pendingBackgroundTransition = false
     pendingBackNavigationBackgroundTransition = false
-
-    if (handoffToActivity) {
-      // The foreground Activity already owns playback, so service teardown must not stop it.
-      MediaPlaybackService.prepareForActivityHandoff()
-    }
-
-    if (serviceBound) {
-      try {
-        unbindService(serviceConnection)
-        Log.d(TAG, "Service unbound successfully")
-      } catch (e: Exception) {
-        Log.e(TAG, "Error unbinding service", e)
-      }
-      serviceBound = false
-    }
-
-    // Stop the service which will trigger its onDestroy and cleanup
-    try {
-      stopService(Intent(this, MediaPlaybackService::class.java))
-      Log.d(TAG, "Stop service command sent")
-    } catch (e: Exception) {
-      Log.e(TAG, "Error stopping service", e)
-    }
-
-    mediaPlaybackService = null
-    if (handoffToActivity) {
-      MediaPlaybackService.relinquishMediaSessionToActivity()
-      if (!isFinishing && !isDestroyed) setActivityMediaSessionActive(true)
-    }
+    MediaPlaybackService.stopBackground()
   }
 
-  /** Toggles video background playback without changing the audio-player setting. */
+  /** A stop from the media controls ended playback while this player was on screen. */
+  internal fun onPlaybackClosedFromMediaControls() {
+    if (isFinishing || isDestroyed || !ownsPlaybackSession()) return
+    isBackgroundPlaybackSessionActive = false
+    isUserFinishing = true
+    // A picture-in-picture window lives in its own task, which goes away with it.
+    if (isInPictureInPictureMode) finishAndRemoveTask() else finish()
+  }
+
+  /** The background button: turns video background playback on or off for every video. */
   fun toggleBackgroundPlayback() {
-    val enabled = !audioPreferences.backgroundPlayback.get()
+    val enabled = !playerPreferences.videoBackgroundPlayback.get()
+    playerPreferences.videoBackgroundPlayback.set(enabled)
+    viewModel.showToast(
+      getString(if (enabled) R.string.toast_background_playback_on else R.string.toast_background_playback_off),
+    )
+  }
 
-    if (enabled && !shouldShowPlaybackNotification()) {
-      Toast
-        .makeText(
-          this,
-          getString(R.string.notification_disabled_in_advanced_settings),
-          Toast.LENGTH_LONG,
-        ).show()
-      return
+  /**
+   * A long press on the background button: go Home and keep this video playing, even with the
+   * switch off. Returning to the player ends the exception.
+   */
+  fun playInBackgroundOnce() {
+    if (!mpvInitialized || !ownsPlaybackSession() || !isReady || isFinishing || isDestroyed) return
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      val _ =
+        runCatching {
+          setPictureInPictureParams(
+            android.app.PictureInPictureParams
+              .Builder()
+              .setAutoEnterEnabled(false)
+              .build(),
+          )
+        }
     }
-
-    audioPreferences.backgroundPlayback.set(enabled)
-
-    if (enabled) {
-      ensureNotificationAccessForPlayback(allowUserPrompt = true)
-    } else {
-      pendingBackgroundTransition = false
-      isBackgroundPlaybackSessionActive = false
-      endBackgroundPlayback()
-      enableVideoAfterBackground()
-      viewModel.showToast("Background playback off")
-      return
-    }
-
-    if (fileName.isBlank() || !isReady) {
-      Log.w(TAG, "Cannot start background playback: media not ready")
-      viewModel.showToast("Background playback on")
-      return
-    }
-
-    Log.d(TAG, "Background playback enabled from player controls")
-    when (startBackgroundPlayback()) {
-      BackgroundPlaybackStartResult.Started -> {
-        isBackgroundPlaybackSessionActive = true
-        viewModel.showToast("Background playback on")
-      }
-      BackgroundPlaybackStartResult.PendingPermission -> pendingBackgroundTransition = true
-      BackgroundPlaybackStartResult.Blocked -> {
-        audioPreferences.backgroundPlayback.set(false)
-        isBackgroundPlaybackSessionActive = false
-        pendingBackgroundTransition = false
-      }
+    backgroundPlaybackOnce = true
+    if (!moveTaskToBack(true)) {
+      backgroundPlaybackOnce = false
+      if (::pipHelper.isInitialized) pipHelper.updatePictureInPictureParams()
     }
   }
 
-  /** Toggles the audio-player-specific background playback setting. */
-  fun toggleAudioBackgroundPlayback() {
-    val enabled = !audioPreferences.audioBackgroundPlayback.get()
+  /**
+   * True when this player's media keeps playing after the app leaves the screen: the service took
+   * it over, including a reopened player that handed it back before it finished attaching.
+   */
+  fun continuesPlaybackInBackground(): Boolean =
+    !ownsPlaybackSession() ||
+      isBackgroundPlaybackSessionActive ||
+      (!mpvInitialized && MediaPlaybackService.isForegroundActive())
 
-    if (enabled && !shouldShowPlaybackNotification()) {
-      Toast
-        .makeText(
-          this,
-          getString(R.string.notification_disabled_in_advanced_settings),
-          Toast.LENGTH_LONG,
-        ).show()
-      return
-    }
-
-    audioPreferences.audioBackgroundPlayback.set(enabled)
-
-    if (enabled) ensureNotificationAccessForPlayback(allowUserPrompt = true)
-    if (!enabled) {
-      pendingBackgroundTransition = false
-      isBackgroundPlaybackSessionActive = false
-      endBackgroundPlayback()
-      enableVideoAfterBackground()
-      viewModel.showToast("Audio background playback off")
-      return
-    }
-    if (fileName.isBlank() || !isReady) {
-      viewModel.showToast("Audio background playback on")
-      return
-    }
-    when (startBackgroundPlayback()) {
-      BackgroundPlaybackStartResult.Started -> {
-        isBackgroundPlaybackSessionActive = true
-        viewModel.showToast("Audio background playback on")
-      }
-      BackgroundPlaybackStartResult.PendingPermission -> pendingBackgroundTransition = true
-      BackgroundPlaybackStartResult.Blocked -> {
-        audioPreferences.audioBackgroundPlayback.set(false)
-        isBackgroundPlaybackSessionActive = false
-        pendingBackgroundTransition = false
-      }
-    }
-  }
-
+  /** Back or a swipe hands playback to the mini player; onPause starts the service as it leaves. */
   private fun finishIntoBackgroundPlayback() {
     isBackgroundPlaybackSessionActive = true
-    pendingBackNavigationBackgroundTransition = false
-    disableVideoForBackground()
+    markPlaybackInBackground()
+    if (returnToBrowserAfterMinimize && isTaskRoot) {
+      startActivity(
+        Intent(this, com.quantummpv.app.MainActivity::class.java)
+          .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+      )
+    }
     isUserFinishing = true
     finish()
-  }
-
-  private fun completePendingBackgroundHandoff() {
-    if (!pendingBackNavigationBackgroundTransition) return
-    awaitServiceMediaSessionOwnership()
-  }
-
-  private fun awaitServiceMediaSessionOwnership() {
-    backgroundHandoffJob?.cancel()
-    backgroundHandoffJob =
-      lifecycleScope.launch {
-        repeat(30) {
-          if (isFinishing || isDestroyed) return@launch
-          val service = mediaPlaybackService
-          if (service != null && service.isForegroundReady()) {
-            setActivityMediaSessionActive(false)
-            if (pendingBackNavigationBackgroundTransition) finishIntoBackgroundPlayback()
-            return@launch
-          }
-          delay(100)
-        }
-
-        val failedBackgroundHandoff = pendingBackNavigationBackgroundTransition
-        pendingBackNavigationBackgroundTransition = false
-        setActivityMediaSessionActive(true)
-        if (failedBackgroundHandoff) {
-          Toast.makeText(this@PlayerActivity, R.string.toast_playback_load_failed, Toast.LENGTH_LONG).show()
-        }
-        endBackgroundPlayback()
-      }
   }
 
   // ==================== PlayerHost ====================
@@ -7553,16 +8358,12 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
   /**
    * Check if there's a next video in the playlist
    */
-  override fun hasNextQueueItem(): Boolean {
-    return PlaybackSession.hasNext()
-  }
+  override fun hasNextQueueItem(): Boolean = PlaybackSession.hasNext()
 
   /**
    * Check if there's a previous video in the playlist
    */
-  override fun hasPreviousQueueItem(): Boolean {
-    return PlaybackSession.hasPrevious()
-  }
+  override fun hasPreviousQueueItem(): Boolean = PlaybackSession.hasPrevious()
 
   /**
    * Called when shuffle is toggled on/off
@@ -7628,6 +8429,87 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
   }
 
   /**
+   * Removes the playlist item at [index] from the local playlist, the playback queue and, when it
+   * belongs to a saved playlist, from the database.
+   */
+  override fun removeQueueItem(index: Int) {
+    if (index !in playlist.indices) return
+    if (isM3uPlaylist) return
+    if (PlaybackSession.queue.value.currentItem
+        ?.audiobook != null
+    ) {
+      return
+    }
+
+    val removedCurrent = index == playlistIndex
+    val previousSize = playlist.size
+
+    val mutablePlaylist = playlist.toMutableList()
+    mutablePlaylist.removeAt(index)
+    playlist = mutablePlaylist
+
+    // Keep every index-aligned metadata list on the same row as its URI.
+    if (networkPlaylistPaths.size == previousSize) {
+      networkPlaylistPaths = networkPlaylistPaths.toMutableList().apply { removeAt(index) }
+    }
+    if (networkPlaylistTitles.size == previousSize) {
+      networkPlaylistTitles = networkPlaylistTitles.toMutableList().apply { removeAt(index) }
+    }
+    if (networkPlaylistHeaders.size == previousSize) {
+      networkPlaylistHeaders = networkPlaylistHeaders.toMutableList().apply { removeAt(index) }
+    }
+    if (networkPlaylistArtworkUrls.size == previousSize) {
+      networkPlaylistArtworkUrls = networkPlaylistArtworkUrls.toMutableList().apply { removeAt(index) }
+    }
+
+    if (playlistItems.isNotEmpty() && index in playlistItems.indices) {
+      val mutableItems = playlistItems.toMutableList()
+      val removedItem = mutableItems.removeAt(index)
+      playlistItems = mutableItems
+
+      playlistEntity?.let { entity ->
+        if (!isM3uPlaylist) {
+          lifecycleScope.launch(Dispatchers.IO) {
+            runCatching {
+              playlistRepository.removeItemsFromPlaylist(listOf(removedItem))
+              // Reorder from the rows that actually survived, so a concurrent removal cannot
+              // leave a deleted item in the order being written back.
+              val remainingOrder = playlistRepository.getPlaylistItems(entity.id).map { it.id }
+              playlistRepository.reorderPlaylistItems(entity.id, remainingOrder)
+            }.onFailure { e ->
+              Log.e(TAG, "Error removing playlist item", e)
+            }
+          }
+        }
+      }
+    }
+
+    playlistIndex =
+      when {
+        playlist.isEmpty() -> 0
+        removedCurrent -> index.coerceAtMost(playlist.lastIndex)
+        index < playlistIndex -> playlistIndex - 1
+        else -> playlistIndex
+      }
+
+    val queueUpdated = PlaybackSession.removeQueueItem(index)
+    if (!queueUpdated) publishPlaylistToSession()
+    when {
+      playlist.isEmpty() -> closePlayerAfterQueueEmptied()
+      // The queue now points at the next item, but nothing has loaded it yet.
+      removedCurrent -> loadPlaylistItemInternal(playlistIndex, saveCurrentPlaybackState = false)
+    }
+    viewModel.refreshPlaylistItems()
+  }
+
+  private fun closePlayerAfterQueueEmptied() {
+    // finish() mutes at once and the normal teardown stops the now-empty core; there is nothing
+    // left to keep playing.
+    isUserFinishing = true
+    if (isInPictureInPictureMode) finishAndRemoveTask() else finish()
+  }
+
+  /**
    * Play the next video in the playlist
    */
   override fun playNextQueueItem() {
@@ -7637,7 +8519,6 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
     loadPlaylistItemInternal(
       index = PlaybackSession.queue.value.currentIndex,
       requestAlreadyStarted = true,
-      isAutomaticTransition = true,
     )
   }
 
@@ -7651,7 +8532,6 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
     loadPlaylistItemInternal(
       index = PlaybackSession.queue.value.currentIndex,
       requestAlreadyStarted = true,
-      isAutomaticTransition = true,
     )
   }
 
@@ -7674,7 +8554,6 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
     index: Int,
     saveCurrentPlaybackState: Boolean = true,
     requestAlreadyStarted: Boolean = false,
-    isAutomaticTransition: Boolean = false,
   ) {
     if (index < 0 || index >= playlist.size) {
       Log.e(TAG, "Invalid playlist index: $index (playlist size: ${playlist.size})")
@@ -7691,6 +8570,7 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
     }
 
     val uri = playlist[index]
+    intent.removeExtra("position")
     val playableUri = uri.openContentFd(this, allowFdFallback = false) ?: uri.toString()
     currentPlayableUri = playableUri
     val persistedNetworkReference = NetworkPlaybackUri.parse(uri.toString())
@@ -7707,7 +8587,10 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
     PlaybackSession.selectQueueItem(index)
     // Torrent series entries carry their file index; the torrent branch of startMediaLoad reads
     // it from the intent to restart the stream on the right episode.
-    val queueTorrentFileIndex = PlaybackSession.queue.value.items.getOrNull(index)?.torrentFileIndex
+    val queueTorrentFileIndex =
+      PlaybackSession.queue.value.items
+        .getOrNull(index)
+        ?.torrentFileIndex
     if (queueTorrentFileIndex != null) {
       intent.putExtra("torrent_file_index", queueTorrentFileIndex)
     } else {
@@ -7743,28 +8626,7 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
       lifecycleScope.launch(Dispatchers.IO) {
         val playlistItem = getPlaylistItemByUri(uri)
         val filePath =
-          playlistItem?.filePath ?: when (uri.scheme) {
-            "file" -> uri.path ?: uri.toString()
-            "content" -> {
-              contentResolver
-                .query(
-                  uri,
-                  arrayOf(MediaStore.MediaColumns.DATA),
-                  null,
-                  null,
-                  null,
-                )?.use { cursor ->
-                  if (cursor.moveToFirst()) {
-                    val columnIndex = cursor.getColumnIndex(MediaStore.MediaColumns.DATA)
-                    if (columnIndex != -1) cursor.getString(columnIndex) else null
-                  } else {
-                    null
-                  }
-                } ?: uri.toString()
-            }
-
-            else -> uri.toString()
-          }
+          playlistItem?.filePath ?: filePathForUri(uri)
 
         runCatching {
           playlistRepository.updatePlayHistory(id, filePath)
@@ -7781,7 +8643,7 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
     isReady = false
     viewModel.onVideoLoadStarted()
 
-    startMediaLoad(playableUri)
+    startMediaLoad(playableUri, originalUri = uri.toString())
 
     // Update media title (this will trigger UI update)
     val shouldForceTitle =
@@ -7789,9 +8651,6 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
         !(uri.toString().lowercase().contains(".m3u8") || uri.toString().lowercase().contains(".m3u"))
     if (shouldForceTitle) {
       PlaybackSession.setPropertyString("force-media-title", fileName)
-      // This title update happens before issuePlaybackLoad commits the next PlaybackSession
-      // generation. Do not start subtitle discovery here; handleFileLoaded starts it with the
-      // target generation once the new media is committed.
       viewModel.setMediaTitle(fileName)
     }
 
@@ -7801,7 +8660,6 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
       if (!isCurrentMediaRequest(requestGeneration)) return@launch
       withContext(Dispatchers.Main) {
         if (!isCurrentMediaRequest(requestGeneration)) return@withContext
-        refreshMediaSession(updateContentIntent = true)
         syncBackgroundPlaybackService(updateThumbnail = true)
         // Refresh playlist items to update the currently playing indicator
         viewModel.refreshPlaylistItems()
@@ -7812,9 +8670,6 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
 
   private fun syncBackgroundPlaybackService(updateThumbnail: Boolean) {
     if (!ownsPlaybackSession()) return
-    if (mediaPlaybackService == null && isBackgroundPlaybackEnabled() && isReady && fileName.isNotBlank()) {
-      startBackgroundPlayback(allowUserPrompt = false)
-    }
     val service = mediaPlaybackService ?: return
     val rawTitle = getPreferredCurrentTitle().ifBlank { fileName.ifBlank { getString(R.string.player_unknown_video) } }
     val title = FileTypeUtils.stripExtension(rawTitle)
@@ -7822,7 +8677,7 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
     val notificationIdentifier = currentNotificationMediaIdentifier()
     val artist =
       currentQueueItem?.artist?.takeIf { it.isNotBlank() }
-        ?: runCatching { PlaybackSession.getPropertyString("metadata/artist") }.getOrNull().orEmpty()
+        ?: runCatching { PlaybackSession.getPropertyString("metadata/by-key/artist") }.getOrNull().orEmpty()
     val thumbnailKey = buildBackgroundThumbnailKey()
     val cachedThumbnail =
       if (thumbnailKey == lastBackgroundThumbnailKey) {
@@ -7840,75 +8695,67 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
     )
     // Mirror playlist state into the service so the notification tap-intent can restore it
     service.setPlaylistInfo(isAudio = isAudioBackgroundPlayback())
-    service.setChapters(viewModel.chapters.value.map { ChapterNode(time = it.start, title = it.name) })
 
-    if (!updateThumbnail || thumbnailKey.isBlank()) return
-    if (thumbnailKey == lastBackgroundThumbnailKey && cachedThumbnail != null) return
+    if (!updateThumbnail || !isReady || thumbnailKey.isBlank()) return
+    if (thumbnailKey == lastBackgroundThumbnailKey || thumbnailKey == pendingBackgroundThumbnailKey) return
 
     backgroundServiceSyncJob?.cancel()
+    pendingBackgroundThumbnailKey = thumbnailKey
     backgroundServiceSyncJob =
       lifecycleScope.launch {
-        delay(150)
-        val generatedThumbnail =
-          withContext(Dispatchers.IO) {
-            com.quantummpv.app.domain.thumbnail.EmbeddedArtworkResolver.decodeArtworkUri(
-              this@PlayerActivity,
-              currentQueueItem?.artworkUri,
-            ) ?: runCatching { PlaybackSession.grabThumbnail(480) }.getOrNull() ?: runCatching {
-              val uriStr = currentPlayableUri
-              if (!uriStr.isNullOrBlank()) {
-                val parsedUri = Uri.parse(uriStr)
-                val cleanPath =
-                  when (parsedUri.scheme) {
-                    null, "file" -> parsedUri.path ?: uriStr
-                    "content" -> null
-                    // Probing a remote/proxied URL opens a second upstream stream that competes
-                    // with live playback and audibly stalls it during Mini Player handoffs.
-                    else -> return@runCatching null
-                  }
-                val retriever = android.media.MediaMetadataRetriever()
-                // Released even when setDataSource/decoding throws, so the native handle and fd don't leak.
-                try {
-                  if (cleanPath != null) {
-                    retriever.setDataSource(cleanPath)
-                  } else {
-                    retriever.setDataSource(this@PlayerActivity, parsedUri)
-                  }
-                  com.quantummpv.app.domain.thumbnail.EmbeddedArtworkResolver.decodeEmbeddedArtwork(cleanPath, retriever)
-                } finally {
-                  retriever.release()
-                }
+        try {
+          delay(150)
+          val generatedThumbnail =
+            withContext(Dispatchers.IO) {
+              val source = currentQueueItem?.originalUri ?: currentPlayableUri
+              if (isLocalArtworkSource(source)) {
+                thumbnailRepository.getArtwork(source, isAudio = isCurrentPlaybackAudio(), widthPx = 480)
               } else {
-                null
+                com.quantummpv.app.domain.thumbnail.EmbeddedArtworkResolver.decodeArtworkUri(
+                  this@PlayerActivity,
+                  currentQueueItem?.artworkUri,
+                ) ?: runCatching { PlaybackSession.grabThumbnail(480) }.getOrNull()
               }
-            }.getOrNull()
-          }
+            }
 
-        if (!ownsPlaybackSession() || !mpvInitialized || player.isExiting || isFinishing) return@launch
-        if (thumbnailKey != buildBackgroundThumbnailKey()) return@launch
+          if (!ownsPlaybackSession() || !mpvInitialized || player.isExiting || isFinishing) return@launch
+          if (thumbnailKey != buildBackgroundThumbnailKey()) return@launch
 
-        lastBackgroundThumbnailKey = thumbnailKey
-        lastBackgroundThumbnail = generatedThumbnail
-        mediaPlaybackService?.setMediaInfo(
-          title = title,
-          artist = artist,
-          thumbnail = generatedThumbnail,
-          uri = currentDurableMediaUri(),
-          identifier = notificationIdentifier,
-        )
+          lastBackgroundThumbnailKey = thumbnailKey
+          lastBackgroundThumbnail = generatedThumbnail
+          mediaPlaybackService?.setMediaInfo(
+            title = title,
+            artist = artist,
+            thumbnail = generatedThumbnail,
+            uri = currentDurableMediaUri(),
+            identifier = notificationIdentifier,
+          )
+        } finally {
+          if (pendingBackgroundThumbnailKey == thumbnailKey) pendingBackgroundThumbnailKey = null
+        }
       }
   }
 
   private fun buildBackgroundThumbnailKey(): String {
     if (mediaIdentifier.isBlank()) return ""
-    return "$mediaIdentifier|$playlistIndex"
+    val artworkUri =
+      PlaybackSession.queue.value.currentItem
+        ?.artworkUri
+        .orEmpty()
+    val generator = browserPreferences.thumbnailGenerator.get()
+    val cacheRevision = thumbnailRepository.cacheRevision.value
+    return "$mediaIdentifier|$playlistIndex|$artworkUri|$generator|$cacheRevision"
   }
 
   /**
    * Get file name from URI (used for playlist items)
    */
   private fun getFileNameFromUri(uri: Uri): String {
-    getDisplayNameFromUri(uri)?.let { return it }
+    // Only content:// URIs can answer a display-name query; asking the resolver about
+    // file:// or http(s):// URIs just wastes a binder round-trip per playlist item.
+    if (uri.scheme == "content") {
+      getDisplayNameFromUri(uri)?.let { return it }
+    }
     return extractFileNameFromUri(uri)
   }
 
@@ -7918,9 +8765,11 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
    * For m3u/m3u8 streams, only uses MPV's media-title when it looks valid.
    */
   fun getTitleForControls(): String {
-    PlaybackSession.queue.value.currentItem?.title?.takeIf {
-      PlaybackSession.queue.value.namesItsItems && it.isNotBlank()
-    }?.let { return it }
+    PlaybackSession.queue.value.currentItem
+      ?.title
+      ?.takeIf {
+        PlaybackSession.queue.value.isExplicitQueue && it.isNotBlank()
+      }?.let { return it }
 
     getExplicitIntentTitle()?.let { return it }
 
@@ -7980,33 +8829,7 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
   ) {
     runCatching {
       val filePath =
-        when (uri.scheme) {
-          "file" -> {
-            uri.path ?: uri.toString()
-          }
-
-          "content" -> {
-            contentResolver
-              .query(
-                uri,
-                arrayOf(MediaStore.MediaColumns.DATA),
-                null,
-                null,
-                null,
-              )?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                  val columnIndex = cursor.getColumnIndex(MediaStore.MediaColumns.DATA)
-                  if (columnIndex != -1) cursor.getString(columnIndex) else null
-                } else {
-                  null
-                }
-              } ?: uri.toString()
-          }
-
-          else -> {
-            uri.toString()
-          }
-        }
+        filePathForUri(uri)
 
       val isGenericStream =
         name.isBlank() ||
@@ -8078,12 +8901,13 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
       if (HttpUtils.isNetworkStream(uri) && !isJellyfinLaunchSource(intent)) {
         val streamTitle = videoTitle?.takeIf { !HttpUtils.isLikelyJunkTitle(it) } ?: resolvedName
         if (!HttpUtils.isLikelyJunkTitle(streamTitle)) {
-          runCatching {
-            networkStreamEntryRepository.saveNormalEntry(
-              canonicalSourceUri = uri.toString(),
-              fileName = streamTitle,
-            )
-          }
+          val _ =
+            runCatching {
+              networkStreamEntryRepository.saveNormalEntry(
+                canonicalSourceUri = uri.toString(),
+                fileName = streamTitle,
+              )
+            }
         }
       }
 
@@ -8117,15 +8941,23 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
       return identifier
     }
 
-    intent.getStringExtra("media_identifier")?.takeIf { it.isNotBlank() }?.let { return it }
-
     val sourceUri = extractUriFromIntent(intent)
+    // SAF document URIs are canonical in the Play Store build: a provider path is not a
+    // filesystem path and must use the identical playback key in the player and browser.
+    if (com.quantummpv.app.BuildConfig.SCOPED_STORAGE_ONLY &&
+      sourceUri?.scheme == "content" &&
+      DocumentsContract.isDocumentUri(this, sourceUri)
+    ) {
+      return PlaybackIdentity.forUri(sourceUri.toString())
+    }
     val localPath =
       intent.getStringExtra("local_media_path")?.takeIf { it.isNotBlank() }
         ?: sourceUri?.resolveLocalPath(this)
     localPath?.let {
       return PlaybackIdentity.forLocalPath(it)
     }
+
+    intent.getStringExtra("media_identifier")?.takeIf { it.isNotBlank() }?.let { return it }
 
     val source = extractUriFromIntent(intent)?.toString() ?: parsePathFromIntent(intent) ?: fileName
     if (isTorrentSource(source, intent.type)) {
@@ -8134,16 +8966,20 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
         ?.let { infoHash -> PlaybackIdentity.forTorrent(infoHash, fileIndex) }
         ?: PlaybackIdentity.forUri("$source\u0000torrent-file:$fileIndex")
     }
-    return NetworkPlaybackUri.parse(source)
+    return NetworkPlaybackUri
+      .parse(source)
       ?.let { reference -> PlaybackIdentity.forNetwork(reference.connectionId, reference.path.value) }
       ?: PlaybackIdentity.forUri(source)
   }
 
   private fun currentDurableMediaUri(): String? =
-    PlaybackSession.queue.value.currentItem?.originalUri ?: currentPlayableUri
+    PlaybackSession.queue.value.currentItem
+      ?.originalUri ?: currentPlayableUri
 
   private fun currentNotificationMediaIdentifier(): String =
-    PlaybackSession.queue.value.currentItem?.stableId?.takeIf { it.isNotBlank() } ?: mediaIdentifier
+    PlaybackSession.queue.value.currentItem
+      ?.stableId
+      ?.takeIf { it.isNotBlank() } ?: mediaIdentifier
 
   /** Old keys remain readable once, then are copied to the v2 collision-resistant key. */
   private fun getLegacyMediaIdentifier(
@@ -8152,8 +8988,15 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
   ): String? {
     val explicitIdentifier = intent.getStringExtra("media_identifier")?.takeIf { it.isNotBlank() }
     val uri = extractUriFromIntent(intent)
+    if (com.quantummpv.app.BuildConfig.SCOPED_STORAGE_ONLY &&
+      uri?.scheme == "content" &&
+      DocumentsContract.isDocumentUri(this, uri)
+    ) {
+      return PlaybackIdentity.forLocalPath(uri.toString())
+    }
     val hasLocalPath =
-      intent.getStringExtra("local_media_path")?.isNotBlank() == true || uri?.resolveLocalPath(this) != null
+      intent.getStringExtra("local_media_path")?.isNotBlank() == true ||
+        uri?.resolveLocalPath(this) != null
     if (hasLocalPath) return uri?.toString()?.let(PlaybackIdentity::forUri) ?: explicitIdentifier
     if (explicitIdentifier?.startsWith("media:v2:") == true) return null
     val networkFilePath = intent.getStringExtra("network_file_path")
@@ -8215,16 +9058,41 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
     return saved.originalUri == uri || saved.stableId == getMediaIdentifierFromUri(this, "")
   }
 
-  /**
-   * The playlist that exists only so autoplay has a next file (playlist mode off). It is published as a
-   * queue the user did not choose, which keeps next/previous, shuffle and repeat-all off it. Held by
-   * identity: assigning any other list to [playlist] ends it.
-   */
-  private var autoplayOnlyPlaylist: List<Uri>? = null
+  private var uriMetadataWarmJob: Job? = null
+  private var uriMetadataWarmGeneration = 0
 
   private fun publishPlaylistToSession() {
     if (!ownsPlaybackSession()) return
+    val items = buildPlaybackQueueItems()
+
+    PlaybackSession.replaceQueue(
+      items = items,
+      currentIndex = playlistIndex,
+      isExplicitQueue = true,
+      isM3u = isM3uPlaylist,
+    )
+    PlaybackSession.setRepeatMode(viewModel.repeatMode.value)
+    PlaybackSession.setShuffleEnabled(viewModel.shuffleEnabled.value)
+    warmMissingUriMetadata()
+  }
+
+  /**
+   * Builds queue items from [MediaUriResolutionCache] only: no MediaStore queries on this
+   * thread except for the item about to play. Unresolved content items get a placeholder
+   * title and keep the stable id they already had in the session (or the URI digest on a
+   * first publish); [warmMissingUriMetadata] backfills them in the background.
+   */
+  private fun buildPlaybackQueueItems(): List<PlaybackItem> {
     val existingQueueItems = PlaybackSession.queue.value.items
+    // Index the current queue once instead of scanning it per playlist item: publishing the
+    // whole library (last-played FAB resume, #1128) was O(N*M) on the main thread.
+    val existingByUri =
+      HashMap<String, PlaybackItem>(existingQueueItems.size * 2).apply {
+        for (item in existingQueueItems) {
+          putIfAbsent(item.originalUri, item)
+          putIfAbsent(item.playableUri, item)
+        }
+      }
     val launchPosterUrl = intent.getStringExtra(MediaUtils.EXTRA_MEDIA_POSTER_URL)
     val launchMimeType = intent.type ?: "audio/*".takeIf { isKnownAudioLaunch(intent) }
     val items =
@@ -8243,50 +9111,214 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
           } else {
             null
           }
+        val scopedDocumentUri =
+          networkSource == null &&
+            com.quantummpv.app.BuildConfig.SCOPED_STORAGE_ONLY &&
+            uri.scheme == "content" &&
+            DocumentsContract.isDocumentUri(this, uri)
+        val uriString = uri.toString()
+        val cachedMetadata = MediaUriResolutionCache.get(uriString)
+        val isCurrentItem = index == playlistIndex
+        // Lazy resolution: cache and file:// paths are free; only the item about to play
+        // is resolved synchronously on a cache miss. Everything else waits for the
+        // background bulk warm-up instead of querying MediaStore per item here.
+        val localPath =
+          when {
+            networkSource != null || scopedDocumentUri -> null
+            uri.scheme == "file" -> uri.path
+            uri.scheme != "content" -> null
+            cachedMetadata?.localPath != null -> cachedMetadata.localPath
+            isCurrentItem -> {
+              uri.resolveLocalPath(this)?.also { resolved ->
+                MediaUriResolutionCache.put(
+                  uriString,
+                  ResolvedUriMetadata(localPath = resolved, title = cachedMetadata?.title),
+                )
+              }
+            }
+            else -> null
+          }
+        val existingItem = existingByUri[uriString]
         val title =
           databaseItem?.fileName?.takeIf { it.isNotBlank() }
             ?: networkPlaylistTitles.getOrNull(index)?.takeIf { it.isNotBlank() }
-            ?: getFileNameFromUri(uri)
+            ?: cachedMetadata?.title?.takeIf { it.isNotBlank() }
+            ?: localPath?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+            ?: existingItem?.title?.takeIf { it.isNotBlank() }
+            ?: if (isCurrentItem) getFileNameFromUri(uri) else null
         val storedHeaders =
           databaseItem
             ?.userAgent
             ?.takeIf { it.isNotBlank() }
             ?.let { userAgent -> mapOf("User-Agent" to userAgent) }
             .orEmpty()
-        val callerSuppliedHeaders = PlaybackHttpHeaders.merge(networkPlaylistHeaders.getOrNull(index).orEmpty(), storedHeaders)
-        val headers = buildPlaybackHeaders(uri, callerSuppliedHeaders)
-        val existingItem =
-          existingQueueItems.firstOrNull { it.originalUri == uri.toString() || it.playableUri == uri.toString() }
+        val headers = buildMediaHeaders(uri, networkPlaylistHeaders.getOrNull(index).orEmpty(), storedHeaders)
 
         PlaybackItem.fromUri(
-          uri = uri.toString(),
+          uri = uriString,
           stableId =
-            if (networkSource == null) uri.resolveLocalPath(this)?.let(PlaybackIdentity::forLocalPath) else null,
+            when {
+              scopedDocumentUri -> PlaybackIdentity.forUri(uriString)
+              networkSource != null -> null
+              localPath != null -> PlaybackIdentity.forLocalPath(localPath)
+              // Keep the identity an item already in the session was published with;
+              // a first-time unresolved item falls back to the URI digest in fromUri.
+              else -> existingItem?.stableId
+            },
           title = title,
           artist = existingItem?.artist,
-          mimeType = launchMimeType,
+          mimeType =
+            com.quantummpv.app.domain.archive.ZipArchiveMedia.entryPathOf(uri.toString())?.let { entry ->
+              com.quantummpv.app.utils.storage.FileTypeUtils.getMimeTypeFromExtension(
+                entry.substringAfterLast('.').lowercase(),
+              )
+            } ?: launchMimeType,
           headers = headers,
-          callerSuppliedHeaders = callerSuppliedHeaders,
           networkSource = networkSource,
           playlistItemId = databaseItem?.id,
           artworkUri =
             databaseItem?.tvgLogo?.takeIf { it.isNotBlank() }
               ?: networkPlaylistArtworkUrls.getOrNull(index)?.takeIf { it.isNotBlank() }
               ?: existingItem?.artworkUri
-              ?: (if (index == playlistIndex) launchPosterUrl else null),
+              ?: (if (isCurrentItem) launchPosterUrl else null),
           durationSeconds = existingItem?.durationSeconds,
-          jellyfinIdentity = if (index == playlistIndex) jellyfinIdentityFromIntent(intent) else null,
+          videoWidth = existingItem?.videoWidth ?: 0,
+          videoHeight = existingItem?.videoHeight ?: 0,
         )
       }
+    return items
+  }
 
-    PlaybackSession.replaceQueue(
-      items = items,
-      currentIndex = playlistIndex,
-      isExplicitQueue = playlist !== autoplayOnlyPlaylist,
-      isM3u = isM3uPlaylist,
-    )
-    PlaybackSession.setRepeatMode(viewModel.repeatMode.value)
-    PlaybackSession.setShuffleEnabled(viewModel.shuffleEnabled.value)
+  /**
+   * Bulk-prefetches MediaStore metadata for content URIs the cache does not know yet, off
+   * the main thread, and keeps it in [MediaUriResolutionCache] for future publishes. The
+   * just-published queue is then title-enriched in place (no queue rebuild, no identity
+   * or shuffle churn); a newer publish supersedes this warm-up via the generation counter.
+   */
+  private fun warmMissingUriMetadata() {
+    val missing =
+      playlist
+        .mapNotNull { uri ->
+          uri
+            .takeIf { it.scheme == "content" }
+            ?.toString()
+            ?.takeUnless(MediaUriResolutionCache::contains)
+        }
+        .distinct()
+    if (missing.isEmpty()) return
+    uriMetadataWarmJob?.cancel()
+    val generation = ++uriMetadataWarmGeneration
+    uriMetadataWarmJob =
+      lifecycleScope.launch(Dispatchers.IO) {
+        val resolved = resolveUriMetadata(missing)
+        if (resolved.isEmpty() || generation != uriMetadataWarmGeneration) return@launch
+        withContext(Dispatchers.Main) {
+          if (generation != uriMetadataWarmGeneration) return@withContext
+          PlaybackSession.enrichQueueItemTitles(resolved)
+        }
+      }
+  }
+
+  /**
+   * Resolves [uris] into the cache and returns the metadata worth enriching queued items
+   * with. MediaStore URIs are resolved with chunked `_ID IN (…)` queries (a few queries
+   * for a whole library instead of one per item); anything else falls back to the
+   * per-URI resolution, still off the main thread.
+   */
+  private suspend fun resolveUriMetadata(uris: List<String>): Map<String, ResolvedUriMetadata> {
+    val resolvedMetadata = HashMap<String, ResolvedUriMetadata>()
+    val parsed =
+      uris.mapNotNull { uriString ->
+        runCatching { Uri.parse(uriString) }.getOrNull()?.let { uriString to it }
+      }
+    if (parsed.isEmpty()) return resolvedMetadata
+
+    data class MediaUriRef(val uriString: String, val id: String, val collection: Uri)
+
+    val mediaRefs =
+      parsed.mapNotNull { (uriString, uri) ->
+        val id =
+          uri.lastPathSegment?.takeIf { segment -> segment.all(Char::isDigit) }
+            ?: return@mapNotNull null
+        val collection =
+          when (uri.pathSegments.getOrNull(1)) {
+            "audio" -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+            "video" -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            "image", "images" -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            else -> return@mapNotNull null
+          }
+        MediaUriRef(uriString, id, collection)
+      }
+    val attemptedMediaUris = mediaRefs.mapTo(HashSet()) { it.uriString }
+
+    mediaRefs.groupBy { it.collection }.forEach { (collection, refs) ->
+      refs.chunked(MEDIA_BULK_QUERY_CHUNK).forEach { chunk ->
+        currentCoroutineContext().ensureActive()
+        val refsById = chunk.groupBy { it.id }
+        val selection = "_ID IN (${chunk.joinToString(",") { "?" }})"
+        runCatching {
+          contentResolver.query(
+            collection,
+            arrayOf(
+              MediaStore.MediaColumns._ID,
+              MediaStore.MediaColumns.DATA,
+              MediaStore.MediaColumns.DISPLAY_NAME,
+            ),
+            selection,
+            chunk.map { it.id }.toTypedArray(),
+            null,
+          )?.use { cursor ->
+            val idColumn = cursor.getColumnIndex(MediaStore.MediaColumns._ID)
+            val dataColumn = cursor.getColumnIndex(MediaStore.MediaColumns.DATA)
+            val nameColumn = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
+            if (idColumn < 0) return@use
+            while (cursor.moveToNext()) {
+              val matchingRefs = refsById[cursor.getString(idColumn)] ?: continue
+              val localPath =
+                if (dataColumn >= 0) {
+                  cursor.getString(dataColumn)?.takeIf { it.isNotBlank() }
+                } else {
+                  null
+                }
+              val displayName =
+                if (nameColumn >= 0) {
+                  cursor.getString(nameColumn)?.takeIf { it.isNotBlank() }
+                } else {
+                  null
+                }
+              matchingRefs.forEach { ref ->
+                val metadata = ResolvedUriMetadata(localPath = localPath, title = displayName)
+                MediaUriResolutionCache.put(ref.uriString, metadata)
+                if (localPath != null || displayName != null) {
+                  resolvedMetadata[ref.uriString] = metadata
+                }
+              }
+            }
+          }
+        }.onFailure { error ->
+          Log.d(TAG, "Bulk MediaStore warm-up failed: ${error.message}")
+        }
+      }
+    }
+
+    // Non-MediaStore content URIs (documents, custom providers): resolve one by one.
+    // URIs the bulk query already attempted are skipped: a miss there means the row is
+    // gone or unindexed, and a per-item query would only repeat the same answer.
+    for ((uriString, uri) in parsed) {
+      if (uriString in attemptedMediaUris) continue
+      currentCoroutineContext().ensureActive()
+      val localPath = uri.resolveLocalPath(this)
+      val displayName = getDisplayNameFromUri(uri)
+      val title =
+        displayName?.takeIf { it.isNotBlank() }
+          ?: localPath?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+      if (localPath != null || title != null) {
+        val metadata = ResolvedUriMetadata(localPath = localPath, title = title)
+        MediaUriResolutionCache.put(uriString, metadata)
+        resolvedMetadata[uriString] = metadata
+      }
+    }
+    return resolvedMetadata
   }
 
   private fun buildNetworkMediaIdentifier(
@@ -8304,25 +9336,176 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
     uri: Uri,
     @Suppress("UNUSED_PARAMETER") fileName: String,
   ): String =
-    uri.resolveLocalPath(this)?.let(PlaybackIdentity::forLocalPath)
-      ?: NetworkPlaybackUri.parse(uri.toString())
-      ?.let { reference -> PlaybackIdentity.forNetwork(reference.connectionId, reference.path.value) }
+    (
+      if (com.quantummpv.app.BuildConfig.SCOPED_STORAGE_ONLY &&
+        uri.scheme == "content" &&
+        DocumentsContract.isDocumentUri(this, uri)
+      ) {
+        PlaybackIdentity.forUri(uri.toString())
+      } else {
+        null
+      }
+    )
+      ?: uri.resolveLocalPath(this)?.let(PlaybackIdentity::forLocalPath)
+      ?: NetworkPlaybackUri
+        .parse(uri.toString())
+        ?.let { reference -> PlaybackIdentity.forNetwork(reference.connectionId, reference.path.value) }
       ?: PlaybackIdentity.forUri(uri.toString())
 
   private fun isRemotePlaybackUri(uri: Uri): Boolean =
     uri.scheme?.lowercase() in setOf("http", "https", "rtmp", "rtmps", "ftp", "rtsp", "mms")
 
-  private fun shouldShowPlaybackNotification(): Boolean =
-    advancedPreferences.notificationStyle
-      .get()
-      .takeIf { it.isSupportedOn(Build.VERSION.SDK_INT) }
-      ?.let { it != NotificationStyle.None }
-      ?: true
-
   private fun isVideoListLaunchSource(launchSource: String): Boolean =
     launchSource == "video_list" ||
       launchSource == "recently_played_button" ||
       launchSource == "first_video_button"
+
+  /**
+   * Launches that resume the last-played file from a FAB/menu without any browsing-list context
+   * (Folder list, Files, Recently Played, Music FABs). Their queue is restored from where the
+   * file was actually last played (see [restoreLastPlaybackQueueSnapshot]), falling back to
+   * the whole media library of its media type — not the file's own folder, which
+   * [generatePlaylistFromFolder] would otherwise build (#1127).
+   * Mirrors `MediaUtils.isHistoryResumeLaunch`.
+   */
+  private fun isHistoryResumeLaunchSource(launchSource: String?): Boolean =
+    launchSource == "recently_played" ||
+      launchSource == "recently_played_button" ||
+      launchSource == "quick_play_fab"
+
+  /**
+   * Keeps [PlayerPreferences.lastPlaybackQueueSnapshot] in step with the queue that is actually
+   * playing, so a later last-played FAB resume can restore exactly where the song was last
+   * played from — its folder queue, the all-songs list, a user playlist, a search result (#1127).
+   * Only READY/BACKGROUND playback counts, so the temporary one-item launch queue never
+   * overwrites a real snapshot; network/torrent/audiobook queues are not snapshot (their items
+   * need live sources/headers a URI list cannot restore).
+   */
+  private fun startCapturingLastPlaybackQueueSnapshot() {
+    // Encoding the whole queue to one string is O(queue bytes); keep that (and the
+    // preference write) off the main thread instead of rebuilding it on every emission.
+    lifecycleScope.launch(Dispatchers.Default) {
+      combine(PlaybackSession.queue, PlaybackSession.state) { queue, state -> queue to state }
+        .map { (queue, state) ->
+          val current = queue.currentItem
+          if (state.phase !in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND) ||
+            queue.items.size <= 1 ||
+            queue.items.size > MAX_LAST_PLAYBACK_QUEUE_SNAPSHOT_ITEMS ||
+            current == null ||
+            current.audiobook != null ||
+            queue.items.any { it.networkSource != null || it.torrentFileIndex != null }
+          ) {
+            null
+          } else {
+            (listOf(queue.currentIndex.toString()) + queue.items.map { it.originalUri })
+              .joinToString("\n")
+          }
+        }.distinctUntilChanged()
+        .collect { encoded ->
+          if (!encoded.isNullOrBlank() && playerPreferences.lastPlaybackQueueSnapshot.get() != encoded) {
+            playerPreferences.lastPlaybackQueueSnapshot.set(encoded)
+          }
+        }
+    }
+  }
+
+  /**
+   * Restores the snapshot queue when it contains the file being resumed. The resumed position
+   * prefers the saved index when that entry is the resumed file, else the first matching entry.
+   */
+  private fun restoreLastPlaybackQueueSnapshot(publish: Boolean = true): Boolean {
+    val encoded = playerPreferences.lastPlaybackQueueSnapshot.get()
+    if (encoded.isBlank()) return false
+    val lines = encoded.lines().filter { it.isNotBlank() }
+    val savedIndex = lines.firstOrNull()?.toIntOrNull() ?: return false
+    val uris = lines.drop(1).mapNotNull { runCatching { Uri.parse(it) }.getOrNull() }
+    if (uris.size <= 1) return false
+    val intentUriString = intent.dataString
+    val intentPath = parsePathFromIntent(intent)?.let(::normalizePlaylistFilePath)
+    // Match without a resolver query per queue item: this runs on the main thread during
+    // launch, and a full-library snapshot made it one MediaStore query per song (#1128).
+    // Exact-URI and file-path comparisons are pure string work; content URIs are matched
+    // by MediaStore id looked up once for the resumed file's path.
+    val mediaStoreId = intentPath?.let(::mediaStoreIdForPath)
+    fun matchesCheaply(uri: Uri): Boolean =
+      uri.toString() == intentUriString ||
+        (intentPath != null &&
+          uri.scheme in setOf("file", null) &&
+          uri.path?.let(::normalizePlaylistFilePath) == intentPath) ||
+        (mediaStoreId != null && uri.lastPathSegment == mediaStoreId)
+    fun matchesByResolution(uri: Uri): Boolean =
+      matchesCheaply(uri) ||
+        (intentPath != null &&
+          uri.resolveLocalPath(this)?.let(::normalizePlaylistFilePath) == intentPath)
+    val savedEntry = uris.getOrNull(savedIndex)
+    val index =
+      when {
+        savedEntry != null && matchesCheaply(savedEntry) -> savedIndex
+        else ->
+          uris.indexOfFirst(::matchesCheaply).takeIf { it >= 0 }
+            // Legacy per-item resolution, kept only for small queues where its cost is
+            // bounded; large snapshots rely on the cheap matches above plus the
+            // full-library fallback in loadQueueForHistoryResume.
+            ?: if (uris.size <= MAX_SNAPSHOT_MATCH_RESOLUTION_SCAN) {
+              uris.indexOfFirst(::matchesByResolution)
+            } else {
+              -1
+            }
+      }
+    if (index < 0) return false
+
+    playlistEntity = null
+    playlistItems = emptyList()
+    isM3uPlaylist = false
+    playlist = uris
+    networkPlaylistPaths = emptyList()
+    networkPlaylistTitles = emptyList()
+    networkPlaylistArtworkUrls = emptyList()
+    networkPlaylistHeaders = emptyList()
+    networkPlaylistConnectionId = -1L
+    playlistIndex = index
+    // The onCreate path publishes right after this (completePlayerCreation) and publishing
+    // twice put two full-library builds on the main thread before the player could respond.
+    if (publish) {
+      publishPlaylistToSession()
+    }
+    viewModel.refreshPlaylistItems()
+    Log.d(TAG, "Restored last-played queue snapshot: ${uris.size} items at $index")
+    return true
+  }
+
+  /** The MediaStore id of the file at [path], or null when it is not indexed. One query. */
+  private fun mediaStoreIdForPath(path: String): String? = runCatching {
+    contentResolver
+      .query(
+        MediaStore.Files.getContentUri("external"),
+        arrayOf(MediaStore.MediaColumns._ID),
+        "${MediaStore.MediaColumns.DATA} = ?",
+        arrayOf(path),
+        null,
+      )?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+  }.getOrNull()
+
+  /**
+   * Queue for a history-resume launch: the exact queue the file was last played from when a
+   * snapshot of it survives, otherwise the full (type-filtered) media library.
+   */
+  private fun loadQueueForHistoryResume(publishRestoredQueue: Boolean = true): Boolean {
+    if (!isHistoryResumeLaunchSource(intent.getStringExtra("launch_source"))) return false
+    if (restoreLastPlaybackQueueSnapshot(publish = publishRestoredQueue)) return true
+    lifecycleScope.launch(Dispatchers.IO) {
+      try {
+        loadPlaylistById(
+          pid = ALL_VIDEOS_PLAYLIST_ID,
+          sourceIntent = intent,
+          logPrefix = "Loaded all-media queue for last-played resume",
+        )
+      } catch (e: Exception) {
+        Log.e(TAG, "Failed to load all-media queue for last-played resume", e)
+      }
+    }
+    return true
+  }
 
   private fun normalizePlaylistFilePath(path: String): String = path.replace("\\", "/")
 
@@ -8465,6 +9648,17 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
       val updatedAt =
         allVideos.maxOfOrNull { it.dateModified * 1000L } ?: System.currentTimeMillis()
       if (!isCurrentMediaRequest(expectedGeneration)) return
+      // The library scan already resolved every path/title above; seed the cache with it
+      // so publishing this queue needs no MediaStore queries at all.
+      allVideos.forEach { video ->
+        MediaUriResolutionCache.put(
+          video.uri.toString(),
+          ResolvedUriMetadata(
+            localPath = video.path.takeIf { it.isNotBlank() },
+            title = video.displayName.takeIf { it.isNotBlank() },
+          ),
+        )
+      }
 
       withContext(Dispatchers.Main) {
         if (!isCurrentMediaRequest(expectedGeneration)) return@withContext
@@ -8500,10 +9694,11 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
 
     val loadedPlaylist = playlistRepository.getPlaylistById(pid)
     val loadedItems = playlistRepository.getPlaylistItems(pid)
-    val items = loadedItems.map {
-      val path = M3UParser.normalizeLocalMediaReference(it.filePath)
-      Uri.parse(path).takeIf { uri -> !uri.scheme.isNullOrBlank() } ?: Uri.fromFile(File(path))
-    }
+    val items =
+      loadedItems.map {
+        val path = M3UParser.normalizeLocalMediaReference(it.filePath)
+        Uri.parse(path).takeIf { uri -> !uri.scheme.isNullOrBlank() } ?: Uri.fromFile(File(path))
+      }
     val requestedPath = sourceIntent.getStringExtra("local_media_path")
     val requestedUri = sourceIntent.dataString
     // A selected item starts loading before this Room query finishes, temporarily creating a
@@ -8550,6 +9745,7 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
   }
 
   private fun generatePlaylistFromFolder(currentPath: String) {
+    if (intent.hasExtra(AudiobookPlayback.EXTRA_BOOK_ID)) return
     val expectedGeneration = mediaRequestGeneration
     lifecycleScope.launch(Dispatchers.IO) {
       generatePlaylistFromFolderInternal(currentPath, expectedGeneration)
@@ -8561,29 +9757,67 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
     expectedGeneration: Long = mediaRequestGeneration,
   ): Boolean =
     runCatching {
-      val queueEditsAtStart = PlaybackSession.userQueueEdits
-      val currentFile = File(currentPath)
-      if (!currentFile.exists()) return@runCatching false
-
       val launchSource = intent.getStringExtra("launch_source") ?: ""
-      val siblingFiles = resolveAutoPlaylistSiblingFiles(currentFile, launchSource)
-      if (siblingFiles.size <= 1) return@runCatching false
+      val scopedUri =
+        if (com.quantummpv.app.BuildConfig.SCOPED_STORAGE_ONLY) {
+          Uri.parse(currentPath).takeIf { ScopedHiddenFolderScanner.isScopedFolder(it.toString()) }
+            ?: intent.data?.takeIf { ScopedHiddenFolderScanner.isScopedFolder(it.toString()) }
+        } else {
+          null
+        }
+      val siblingUris =
+        if (scopedUri != null) {
+          val treeUri =
+            DocumentsContract.buildTreeDocumentUri(
+              scopedUri.authority,
+              DocumentsContract.getTreeDocumentId(scopedUri),
+            )
+          val isAudioTarget = isKnownAudioLaunch(intent)
+          val minimumAudioDurationMs = browserPreferences.minimumAudioDurationSeconds.get() * 1000L
+          val videos =
+            ScopedHiddenFolderScanner
+              .getVideos(
+                this,
+                treeUri.toString(),
+                includeAudio = isAudioTarget || browserPreferences.includeAudioBrowser.get(),
+                grantedTreeUris = foldersPreferences.scopedHiddenFolderUris.get(),
+              ).filter { video ->
+                if (isAudioTarget) {
+                  video.isAudio && (video.duration <= 0L || video.duration >= minimumAudioDurationMs)
+                } else {
+                  !video.isAudio || browserPreferences.includeAudioBrowser.get()
+                }
+              }
+          com.quantummpv.app.utils.sort.SortUtils
+            .sortVideos(
+              videos,
+              browserPreferences.videoSortType.get(),
+              browserPreferences.videoSortOrder.get(),
+            ).map { it.uri }
+        } else {
+          val currentFile = File(currentPath)
+          if (!currentFile.exists()) return@runCatching false
+          resolveAutoPlaylistSiblingFiles(currentFile, launchSource).map { it.toUri() }
+        }
+      if (siblingUris.size <= 1) return@runCatching false
 
-      val currentFilePath = normalizePlaylistFilePath(currentFile.absolutePath)
       val newIndex =
-        siblingFiles.indexOfFirst {
-          normalizePlaylistFilePath(it.absolutePath) == currentFilePath
+        siblingUris.indexOfFirst {
+          if (scopedUri != null) {
+            it == scopedUri
+          } else {
+            normalizePlaylistFilePath(it.path.orEmpty()) == normalizePlaylistFilePath(File(currentPath).absolutePath)
+          }
         }
       if (newIndex < 0) return@runCatching false
       if (!isCurrentMediaRequest(expectedGeneration)) return@runCatching false
 
       withContext(Dispatchers.Main) {
-        if (!isCurrentMediaRequest(expectedGeneration) || queueEditsAtStart != PlaybackSession.userQueueEdits) return@withContext
+        if (!isCurrentMediaRequest(expectedGeneration)) return@withContext
         playlistEntity = null
         playlistItems = emptyList()
         isM3uPlaylist = false
-        playlist = siblingFiles.map { it.toUri() }
-        autoplayOnlyPlaylist = playlist.takeUnless { playerPreferences.playlistMode.get() }
+        playlist = siblingUris
         // The temporary one-item queue already synced index-aligned metadata for the launched
         // file; clearing it stops its title/artwork from leaking onto the folder's first entry.
         networkPlaylistPaths = emptyList()
@@ -8603,24 +9837,21 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
       }
       true
     }.onFailure { error ->
+      if (error is CancellationException) throw error
       Log.e(TAG, "Failed to auto-generate playlist", error)
     }.getOrDefault(false)
-
-  /**
-   * Check if the current playlist is an M3U playlist (sourced from database).
-   */
-  fun isCurrentPlaylistM3U(): Boolean = isM3uPlaylist
 
   private suspend fun loadDynamicM3uPlaylist(
     uriString: String,
     sourceIntent: Intent,
     requestGeneration: Long,
   ): Boolean {
-    val requestHeaders =
-      buildPlaybackHeaders(
+    val sourceHeaders =
+      buildMediaHeaders(
         Uri.parse(uriString),
         PlaybackHttpHeaders.fromFlatPairs(sourceIntent.extras?.getStringArray("headers")),
       )
+    val requestHeaders = buildPlaybackHeaders(Uri.parse(uriString), sourceHeaders)
     val userAgent = PlaybackHttpHeaders.userAgent(requestHeaders)
     val parseResult =
       when {
@@ -8657,9 +9888,9 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
           networkPlaylistPaths = items.map { it.url }
           networkPlaylistHeaders =
             items.map { item ->
-              buildPlaybackHeaders(
+              buildMediaHeaders(
                 Uri.parse(item.url),
-                requestHeaders,
+                sourceHeaders,
                 item.userAgent?.let { mapOf("User-Agent" to it) }.orEmpty(),
               )
             }
@@ -8679,54 +9910,33 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
   }
 
   /**
-   * Disables video decoding to save battery when moving to background playback.
+   * Publish background ownership on Home too, so the service can take audio focus in onStartCommand.
    */
-  private fun disableVideoForBackground() {
+  private fun markPlaybackInBackground() {
     if (!isReady || fileName.isBlank()) return
-    if (isMiniPlayerEnabled()) return
-
-    val currentVid = PlaybackSession.getPropertyString("vid")?.toIntOrNull() ?: -1
-    if (currentVid > 0) {
-      lastVid = currentVid
-      PlaybackSession.setPropertyString("vid", "no")
-      isInBackgroundPlayback = true
-      Log.d(TAG, "Video disabled for background playback (saved vid: $lastVid)")
-    }
+    PlaybackSession.markBackground()
+    isInBackgroundPlayback = true
+    Log.d(TAG, "Background playback preserves the audio timeline while detached video is suspended")
   }
 
   /**
    * Restores video decoding when returning from background playback.
    */
   private fun enableVideoAfterBackground() {
-    if ((isInBackgroundPlayback || lastVid > 0) && !player.isSurfaceReady) {
+    if (!player.isSurfaceReady) {
       Log.d(TAG, "Deferring video restoration until the playback surface is ready")
       return
     }
 
-    val wereInBackground = isInBackgroundPlayback
+    // The session scopes the saved track to its media generation. An Activity-local track id can
+    // belong to the previous file after screen-off autoplay and disable video in the new file.
+    PlaybackSession.markForeground()
     isInBackgroundPlayback = false
-
-    if (wereInBackground && lastVid > 0) {
-      if (!viewModel.isAudioOnly.value && !isCurrentMediaKnownAudio()) {
-        Log.d(TAG, "Restoring video after background playback (vid: $lastVid)")
-        PlaybackSession.setPropertyInt("vid", lastVid)
-      } else {
-        Log.d(TAG, "Skipping video track restoration because media is in audio-only mode")
-      }
-      lastVid = -1
-    }
-  }
-
-  /** Hidden media must not appear in screenshots, recordings or the Recents thumbnail. */
-  private fun applySecureWindowFlag() {
-    if (isSecureFolderLaunch) {
-      window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-    } else {
-      window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-    }
   }
 
   companion object {
+    private val USER_MPV_ASSET_LOCK = Any()
+
     /**
      * Intent action used to return playback result data to the calling activity.
      */
@@ -8751,6 +9961,12 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
      * Milliseconds-to-seconds conversion factor.
      */
     private const val MILLISECONDS_TO_SECONDS = 1000
+    private const val RENDERER_RECOVERY_WAKE_TIMEOUT_MS = 20_000L
+
+    // Without FongMi's OSD layer, mpv draws the statistics into the video Surface, under the YouTube
+    // Ambient layer. While a page is open Ambient stays at this strength, so stats text in the
+    // painted margins reads through.
+    private const val AMBIENT_OPACITY_WITH_STATISTICS = 0.5f
 
     /**
      * Factor to divide subtitle and audio delays to convert from ms to seconds.
@@ -8774,32 +9990,62 @@ private suspend fun restorePlaybackPosition(state: PlaybackStateEntity?) {
     private const val NETWORK_PLAYBACK_LOAD_TIMEOUT_MS = 60_000L
 
     private const val PLAYBACK_LOAD_RETRY_DELAY_MS = 200L
+    private const val MPV_CORE_RETRY_INTERVAL_MS = 250L
+    private const val MPV_CORE_RETRY_TIMEOUT_MS = 10_000L
+    private const val CORE_RECOVERY_WINDOW_MS = 30_000L
     private const val PLAYBACK_LOAD_ERROR_SETTLE_MS = 300L
-    private const val SAVE_DEBOUNCE_MS = 250L
     private const val MAX_PLAYBACK_LOAD_RETRIES = 1
+    private const val POST_FIRST_FRAME_IO_DELAY_MS = 2_000L
     private const val DEFERRED_MPV_ASSET_SYNC_DELAY_MS = 5_000L
     private const val LOCKED_CONTROLS_DOUBLE_BACK_TIMEOUT_MS = 2_000L
     private const val MPV_ASSET_SYNC_PREFERENCES = "mpv_asset_sync"
+    private const val LEGACY_FALLBACK_FONTS_DIRECTORY = "fallback-fonts"
+    private const val LEGACY_FONTS_CONF_MARKER = "<!-- Written by mpvRx. Remove this line to keep your own changes. -->"
     private const val USER_MPV_ASSET_SELECTION = "user_mpv_asset_selection_v1"
+    private const val USER_MPV_ASSET_SCRIPTS = "user_mpv_asset_scripts_v1"
     private val deferredUserMpvAssetRefreshStarted = AtomicBoolean(false)
-    private const val VIDEO_SESSION_INTENT_REQUEST_CODE = 1200
-    private const val AUDIO_SESSION_INTENT_REQUEST_CODE = 1201
 
     /**
      * General tag for logging from PlayerActivity.
      */
     const val TAG = "mpvrx"
 
-    const val EXTRA_JELLYFIN_SERVER_ID = "jellyfin_server_id"
-    const val EXTRA_JELLYFIN_ACCOUNT_ID = "jellyfin_account_id"
-    const val EXTRA_JELLYFIN_ITEM_ID = "jellyfin_item_id"
-    const val EXTRA_JELLYFIN_EDITION_ID = "jellyfin_edition_id"
     const val EXTRA_PREPARED_PLAYBACK_QUEUE = "prepared_playback_queue"
     const val EXTRA_PREPARED_PLAYBACK_TOKEN = "prepared_playback_token"
+    const val EXTRA_PLAYER_PRESENTATION_VIDEO = "player_presentation_video"
+    private const val EXTRA_SCRIPT_RUNTIME_RESTART = "script_runtime_restart"
+    private const val EXTRA_CORE_RECOVERY_AT = "core_recovery_at"
+    private const val EXTRA_SCRIPT_RESTORE_MEDIA_ID = "script_restore_media_id"
+    private const val EXTRA_SCRIPT_RESTORE_POSITION = "script_restore_position"
+    private const val EXTRA_SCRIPT_RESTORE_PAUSED = "script_restore_paused"
     const val EXTRA_VIDEO_WIDTH = "video_width"
     const val EXTRA_VIDEO_HEIGHT = "video_height"
+    const val EXTRA_VIDEO_ROTATION = "video_rotation"
+
+    // The browser starts the container probe on tap, so this mostly finds it finished already.
+    private const val PREFETCHED_GEOMETRY_WAIT_MS = 200L
+
+    // Snapshot queues larger than this are not persisted for FAB resume (#1128): the encoded
+    // string lives in the shared preferences file, and past this size restoring falls back
+    // to the full media library queue instead.
+    private const val MAX_LAST_PLAYBACK_QUEUE_SNAPSHOT_ITEMS = 4_096
+
+    // Bound for the legacy per-item MediaStore resolution scan when matching a restored
+    // snapshot queue on the main thread; larger queues use string/id matching only.
+    private const val MAX_SNAPSHOT_MATCH_RESOLUTION_SCAN = 300
+
+    // Ids per bulk MediaStore warm-up query, kept under the SQLite variable limit.
+    private const val MEDIA_BULK_QUERY_CHUNK = 500
+    private const val UNPREFETCHED_GEOMETRY_WAIT_MS = 80L
+    private const val LATE_GEOMETRY_WAIT_MS = 2_000L
+
+    /** Start playback at this many seconds in, overriding resume-from-history. Set by snapshot jumps. */
+    const val EXTRA_START_POSITION_SECONDS = "start_position_seconds"
     private const val STATE_PLAYLIST_INDEX = "player_state_playlist_index"
     private const val STATE_PLAYLIST_STABLE_ID = "player_state_playlist_stable_id"
     private const val STATE_PLAYLIST_ORIGINAL_URI = "player_state_playlist_original_uri"
   }
 }
+
+/** Progress of the player shrinking itself into the mini player before it finishes. */
+private enum class SheetCollapse { NONE, RUNNING, ARRIVED }

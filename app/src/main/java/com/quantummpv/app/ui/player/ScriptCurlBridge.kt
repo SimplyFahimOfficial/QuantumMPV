@@ -9,9 +9,9 @@
 
 package com.quantummpv.app.ui.player
 
-import android.util.Log
 import com.quantummpv.app.network.SharedHttpClient
 import com.quantummpv.app.network.awaitResponse
+import com.quantummpv.app.utils.logging.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -306,7 +306,8 @@ class ScriptCurlBridge(
       when {
         method !in METHODS_WITH_BODY -> null
         else ->
-          (request.body ?: "").toByteArray()
+          (request.body ?: "")
+            .toByteArray()
             .toRequestBody(request.content_type.ifBlank { null }?.toMediaTypeOrNull())
       }
 

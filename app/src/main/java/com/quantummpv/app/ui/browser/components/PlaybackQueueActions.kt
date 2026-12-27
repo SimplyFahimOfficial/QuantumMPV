@@ -5,12 +5,12 @@
 package com.quantummpv.app.ui.browser.components
 
 import android.content.Context
-import android.widget.Toast
 import com.quantummpv.app.R
 import com.quantummpv.app.domain.media.model.Video
 import com.quantummpv.app.ui.player.PlaybackIdentity
 import com.quantummpv.app.ui.player.PlaybackItem
 import com.quantummpv.app.ui.player.PlaybackSession
+import com.quantummpv.app.ui.components.AppToast as Toast
 
 enum class QueueInsertion {
   PlayNext,
@@ -39,6 +39,9 @@ fun addVideosToPlaybackQueue(
             ?.let(PlaybackIdentity::forLocalPath),
         title = video.displayName.ifBlank { video.title },
         mimeType = video.mimeType,
+        durationSeconds = (video.duration / 1000L).toInt().takeIf { it > 0 },
+        videoWidth = video.width,
+        videoHeight = video.height,
       )
     }
   val added =

@@ -36,35 +36,39 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.core.graphics.alpha
-import androidx.core.graphics.blue
-import androidx.core.graphics.green
-import androidx.core.graphics.red
 import androidx.core.graphics.toColorInt
 import com.quantummpv.app.R
 import com.quantummpv.app.preferences.SubtitlesPreferences
 import com.quantummpv.app.preferences.preference.Preference
+import com.quantummpv.app.preferences.preference.collectAsState
 import com.quantummpv.app.preferences.preference.deleteAndGet
 import com.quantummpv.app.presentation.components.ExpandableCard
-import com.quantummpv.app.presentation.components.TintedSliderItem
+import com.quantummpv.app.presentation.components.SliderItem
+import com.quantummpv.app.ui.components.ExpressiveColorPicker
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
+import com.quantummpv.app.ui.player.FongMiMpv
 import com.quantummpv.app.ui.player.PlaybackSession
 import com.quantummpv.app.ui.player.PlayerViewModel
 import com.quantummpv.app.ui.player.applySubtitleLayout
 import com.quantummpv.app.ui.player.controls.CARDS_MAX_WIDTH
+import com.quantummpv.app.ui.player.controls.components.sheets.toFixed
 import com.quantummpv.app.ui.player.controls.panelCardsColors
+import com.quantummpv.app.ui.preferences.components.SwitchPreference
+import com.quantummpv.app.ui.theme.AppConnectedShapeTokens
 import com.quantummpv.app.ui.theme.spacing
 import com.quantummpv.app.ui.utils.currentMpvConfigOverrideOptions
+import me.zhanghai.compose.preference.ProvidePreferenceLocals
 import org.koin.compose.koinInject
 
 @Composable
 fun SubtitleSettingsColorsCard(
   viewModel: PlayerViewModel,
   modifier: Modifier = Modifier,
+  shape: Shape = MaterialTheme.shapes.large,
 ) {
   val preferences = koinInject<SubtitlesPreferences>()
   val configOwnedOptions = currentMpvConfigOverrideOptions()
@@ -82,79 +86,132 @@ fun SubtitleSettingsColorsCard(
     },
     modifier = modifier.widthIn(max = CARDS_MAX_WIDTH),
     colors = panelCardsColors(),
+    shape = shape,
   ) {
-    Column {
+    Column(verticalArrangement = Arrangement.spacedBy(AppConnectedShapeTokens.spacing)) {
       AssOverrideWarningBanner(viewModel = viewModel, preferences = preferences)
 
+      val colorTypes =
+        remember { SubColorType.entries.filter { it != SubColorType.Image || FongMiMpv.isBuildSupported } }
       var currentColorType by remember { mutableStateOf(SubColorType.Text) }
       var currentColor by remember { mutableIntStateOf(getCurrentMPVColor(currentColorType)) }
       LaunchedEffect(currentColorType) {
         currentColor = getCurrentMPVColor(currentColorType)
       }
-      val currentColorOptions = setOf(currentColorType.property)
+      val currentColorOptions =
+        setOf(
+          currentColorType.property,
+        )
       val colorEditingEnabled = currentColorOptions.none(configOwnedOptions::contains)
-      Row(
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-        modifier =
-          Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(start = MaterialTheme.spacing.extraSmall, end = MaterialTheme.spacing.medium),
-      ) {
-        SubColorType.entries.forEach { type ->
-          IconToggleButton(
-            checked = currentColorType == type,
-            onCheckedChange = { currentColorType = type },
-          ) {
-            Icon(
-              when (type) {
-                SubColorType.Text -> Icons.RoundedFilled.FormatColorText
-                SubColorType.Border -> Icons.RoundedFilled.BorderColor
-                SubColorType.Shadow -> Icons.RoundedFilled.Shadow
-              },
-              null,
-            )
-          }
-        }
-        Text(stringResource(currentColorType.titleRes))
-        Spacer(Modifier.weight(1f))
-        TextButton(
-          enabled = colorEditingEnabled,
-          onClick = {
-            resetColors(preferences, currentColorType)
-            currentColor = getCurrentMPVColor(currentColorType)
-          },
+      PanelConnectedTile(index = 0, itemCount = 5) {
+        Row(
+          horizontalArrangement = Arrangement.Center,
+          verticalAlignment = Alignment.CenterVertically,
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .horizontalScroll(rememberScrollState())
+              .padding(start = MaterialTheme.spacing.extraSmall, end = MaterialTheme.spacing.medium),
         ) {
-          Row(
-            horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall),
-            verticalAlignment = Alignment.CenterVertically,
+          colorTypes.forEach { type ->
+            IconToggleButton(
+              checked = currentColorType == type,
+              onCheckedChange = { currentColorType = type },
+            ) {
+              Icon(
+                when (type) {
+                  SubColorType.Text -> Icons.RoundedFilled.FormatColorText
+                  SubColorType.Border -> Icons.RoundedFilled.BorderColor
+                  SubColorType.Shadow -> Icons.RoundedFilled.Shadow
+                  SubColorType.Image -> Icons.RoundedFilled.Image
+                },
+                null,
+              )
+            }
+          }
+          Text(stringResource(currentColorType.titleRes))
+          Spacer(Modifier.weight(1f))
+          TextButton(
+            enabled = colorEditingEnabled,
+            onClick = {
+              resetColors(preferences, currentColorType)
+              currentColor = getCurrentMPVColor(currentColorType)
+            },
           ) {
-            Icon(Icons.RoundedFilled.FormatColorReset, null)
-            Text(stringResource(R.string.generic_reset))
+            Row(
+              horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Icon(Icons.RoundedFilled.FormatColorReset, null)
+              Text(stringResource(R.string.generic_reset))
+            }
           }
         }
       }
-      SubtitlesColorPicker(
+      ExpressiveColorPicker(
         currentColor,
+        attachedToHeader = true,
         enabled = colorEditingEnabled,
+        wheelMaxSize = 200.dp,
         onColorChange = {
           currentColor = it
           currentColorType.preference(preferences).set(it)
           val hexColor = it.toColorHexString()
           PlaybackSession.setPropertyString(currentColorType.property, hexColor)
+          // An image subtitle colour only shows while recolouring is on.
+          if (currentColorType == SubColorType.Image && !preferences.imageSubsOverride.get()) {
+            preferences.imageSubsOverride.set(true)
+            PlaybackSession.setPropertyString("image-subs-override", "yes")
+          }
         },
       )
+      if (currentColorType == SubColorType.Image) {
+        ImageSubtitleControls(preferences, configOwnedOptions)
+      }
     }
   }
 }
 
-fun Int.copyAsArgb(
-  alpha: Int = this.alpha,
-  red: Int = this.red,
-  green: Int = this.green,
-  blue: Int = this.blue,
-) = (alpha shl 24) or (red shl 16) or (green shl 8) or blue
+/** PGS, VobSub and DVB subtitles are pictures, so they get a recolour switch and brightness instead of styles. */
+@Composable
+private fun ImageSubtitleControls(
+  preferences: SubtitlesPreferences,
+  configOwnedOptions: Set<String>,
+) {
+  val recolor by preferences.imageSubsOverride.collectAsState()
+  val brightness by preferences.imageSubsBrightness.collectAsState()
+  ProvidePreferenceLocals {
+    SwitchPreference(
+      recolor,
+      groupIndex = 0,
+      groupSize = 2,
+      enabled = "image-subs-override" !in configOwnedOptions,
+      onValueChange = {
+        preferences.imageSubsOverride.set(it)
+        PlaybackSession.setPropertyString("image-subs-override", if (it) "yes" else "no")
+      },
+      title = { Text(stringResource(R.string.player_sheets_sub_image_recolor)) },
+    )
+  }
+  PanelConnectedTile(index = 1, itemCount = 2) {
+    SliderItem(
+      label = stringResource(R.string.player_sheets_sub_image_brightness),
+      value = brightness,
+      valueText = brightness.toFixed(2).toString(),
+      onChange = {
+        preferences.imageSubsBrightness.set(it)
+        PlaybackSession.setPropertyDouble("image-subs-brightness", it.toDouble())
+      },
+      max = 2f,
+      min = 0.5f,
+      // 0.05 steps between 0.5 and 2.0.
+      steps = 29,
+      enabled = "image-subs-brightness" !in configOwnedOptions,
+      hapticLandmarks = listOf(1f),
+      icon = { Icon(Icons.RoundedFilled.BrightnessMedium, null) },
+    )
+  }
+}
 
 fun Int.toColorHexString(): String {
   val a = (this shr 24 and 0xFF).toString(16).padStart(2, '0')
@@ -184,6 +241,13 @@ enum class SubColorType(
     "sub-shadow-color",
     preference = SubtitlesPreferences::shadowColor,
   ),
+
+  /** FongMi build only. */
+  Image(
+    R.string.player_sheets_subtitles_color_image,
+    "image-subs-color",
+    preference = SubtitlesPreferences::imageSubsColor,
+  ),
 }
 
 fun resetColors(
@@ -195,62 +259,21 @@ fun resetColors(
       SubColorType.Text -> preferences.textColor.deleteAndGet().toColorHexString()
       SubColorType.Border -> preferences.borderColor.deleteAndGet().toColorHexString()
       SubColorType.Shadow -> preferences.shadowColor.deleteAndGet().toColorHexString()
+      SubColorType.Image -> {
+        val recolor = preferences.imageSubsOverride.deleteAndGet()
+        PlaybackSession.setPropertyString("image-subs-override", if (recolor) "yes" else "no")
+        PlaybackSession.setPropertyDouble(
+          "image-subs-brightness",
+          preferences.imageSubsBrightness.deleteAndGet().toDouble(),
+        )
+        preferences.imageSubsColor.deleteAndGet().toColorHexString()
+      }
     }
   PlaybackSession.setPropertyString(type.property, hexColor)
 }
 
 val getCurrentMPVColor: (SubColorType) -> Int = {
   PlaybackSession.getPropertyString(it.property)?.uppercase()?.toColorInt() ?: 0xFFFFFFFF.toInt()
-}
-
-@Composable
-fun SubtitlesColorPicker(
-  color: Int,
-  onColorChange: (Int) -> Unit,
-  modifier: Modifier = Modifier,
-  enabled: Boolean = true,
-) {
-  Column(modifier) {
-    TintedSliderItem(
-      stringResource(R.string.player_sheets_sub_color_red),
-      color.red,
-      color.red.toString(),
-      onChange = { onColorChange(color.copyAsArgb(red = it)) },
-      max = 255,
-      tint = Color.Red,
-      enabled = enabled,
-    )
-
-    TintedSliderItem(
-      stringResource(R.string.player_sheets_sub_color_green),
-      color.green,
-      color.green.toString(),
-      onChange = { onColorChange(color.copyAsArgb(green = it)) },
-      max = 255,
-      tint = Color.Green,
-      enabled = enabled,
-    )
-
-    TintedSliderItem(
-      stringResource(R.string.player_sheets_sub_color_blue),
-      color.blue,
-      color.blue.toString(),
-      onChange = { onColorChange(color.copyAsArgb(blue = it)) },
-      max = 255,
-      tint = Color.Blue,
-      enabled = enabled,
-    )
-
-    TintedSliderItem(
-      stringResource(R.string.player_sheets_sub_color_alpha),
-      color.alpha,
-      color.alpha.toString(),
-      onChange = { onColorChange(color.copyAsArgb(alpha = it)) },
-      max = 255,
-      tint = Color.White,
-      enabled = enabled,
-    )
-  }
 }
 
 @Composable

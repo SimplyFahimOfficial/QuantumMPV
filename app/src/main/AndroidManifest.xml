@@ -4,14 +4,14 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!-- Opt-in floating lyrics only; a non-touchable window, granted by the user in system settings. -->
-    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="29"
@@ -23,13 +23,20 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
-
+    
+    <!-- RECORD_AUDIO supports optional audio visualization; multicast supports casting.
+         Neither permission should make its hardware a Google Play installation requirement. -->
+    <uses-feature
+        android:name="android.hardware.microphone"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.wifi"
+        android:required="false" />
     <uses-feature
         android:name="android.hardware.usb.host"
         android:required="false" />
@@ -37,11 +44,31 @@
         android:name="android.hardware.touchscreen"
         android:required="false" />
     <uses-feature
-        android:name="android.hardware.microphone"
-        android:required="false" />
-    <uses-feature
         android:name="android.software.leanback"
         android:required="false" />
+
+    <!-- Lets pickers check for a system document picker first; many TVs (Fire TV) ship none. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.OPEN_DOCUMENT" />
+            <data android:mimeType="*/*" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.OPEN_DOCUMENT_TREE" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.GET_CONTENT" />
+            <data android:mimeType="*/*" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.CREATE_DOCUMENT" />
+            <data android:mimeType="*/*" />
+        </intent>
+    </queries>
+
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
 
     <!-- Lets the Support My Work screen detect installed UPI apps (no permission needed). -->
     <queries>
@@ -55,19 +82,42 @@
         android:name=".App"
         android:appCategory="video"
         android:banner="@drawable/tv_banner"
-        android:enableOnBackInvokedCallback="false"
-        android:icon="@mipmap/ic_launcher"
+        android:enableOnBackInvokedCallback="true"
+        android:icon="@mipmap/ic_launcher_solid_purple"
         android:label="@string/app_name"
         android:requestLegacyExternalStorage="true"
-        android:roundIcon="@mipmap/ic_launcher_round"
+        android:roundIcon="@mipmap/ic_launcher_solid_purple_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.QuantumMPV"
         android:largeHeap="true"
         android:hardwareAccelerated="true"
         android:networkSecurityConfig="@xml/network_security_config"
-        android:dataExtractionRules="@xml/data_extraction_rules"
-        android:fullBackupContent="@xml/backup_rules"
         tools:targetApi="35">
+        <!-- Initialize WorkManager on demand, outside the startup rendering path. -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data android:name="androidx.work.WorkManagerInitializer" tools:node="remove" />
+        </provider>
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
+        <meta-data
+            android:name="com.samsung.android.support.ongoing_activity"
+            android:value="true" />
+        <!-- HyperOS on Xiaomi tablets draws a three-dot multitasking handle over every window
+             and keeps it visible over fullscreen video; there is no user setting to hide it
+             (#1139). HyperOS SystemUI reads this property and omits the handle when false.
+             Nothing else reads it: inert on non-Xiaomi devices and below API 31. Declared at
+             application level (the placement verified on HyperOS) and again on PlayerActivity
+             below for builds that key the decoration off the activity. -->
+        <property
+            android:name="miui.window.DOT_ENABLED"
+            android:value="false" />
+
         <service
             android:name="androidx.appcompat.app.AppLocalesMetadataHolderService"
             android:enabled="false"
@@ -77,21 +127,11 @@
                 android:value="true" />
         </service>
 
-        <service
-            android:name=".domain.download.YtdlpDownloadService"
-            android:exported="false"
-            android:foregroundServiceType="dataSync" />
 
         <service
             android:name=".domain.download.DirectDownloadService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
-
-        <!-- UpdateWorker promotes itself with a dataSync foreground notification. -->
-        <service
-            android:name="androidx.work.impl.foreground.SystemForegroundService"
-            android:foregroundServiceType="dataSync"
-            tools:node="merge" />
 
         <meta-data
             android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
@@ -101,18 +141,39 @@
             android:name="androidx.mediarouter.media.MediaTransferReceiver"
             android:exported="true" />
 
+        <receiver
+            android:name=".ui.player.MediaPlayerWidget"
+            android:exported="false"
+            android:label="@string/media_widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/media_player_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".ui.player.MediaPlayerPillWidget"
+            android:exported="false"
+            android:label="@string/media_widget_pill_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/media_player_pill_widget_info" />
+        </receiver>
+
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:enableOnBackInvokedCallback="true"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize"
             android:resizeableActivity="true"
-            android:supportsPictureInPicture="true"
-            android:theme="@style/Theme.QuantumMPV"
-            android:label="@string/app_name">
+            android:theme="@style/Theme.QuantumMPV">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
-
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
@@ -149,6 +210,57 @@
             </intent-filter>
         </activity>
 
+        <!-- Home-screen playback widget. Exported because the launcher binds it; it only accepts APPWIDGET_UPDATE. -->
+        <receiver
+            android:name=".ui.widget.MediaWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/media_widget_info" />
+        </receiver>
+
+        <service
+            android:name=".domain.download.YtdlpDownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+
+
+
+        <!-- The three aliases above and their TV twins are the pre-builder icons. They stay declared, off,
+             so LauncherIconManager can read a user's old choice once and move it to the matching builder alias. -->
+
+
+
+        <!-- Keep text/config file-open separate from PlayerActivity's media intents. -->
+        <activity
+            android:name=".ui.editor.ExternalTextEditorActivity"
+            android:exported="true"
+            android:theme="@style/Theme.QuantumMPV"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <action android:name="android.intent.action.EDIT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="text/xml" />
+                <data android:mimeType="application/xml" />
+                <data android:mimeType="application/json" />
+                <data android:mimeType="application/javascript" />
+                <data android:mimeType="application/x-javascript" />
+                <data android:mimeType="application/x-lua" />
+                <data android:mimeType="application/octet-stream" />
+            </intent-filter>
+        </activity>
+
+
+
         <activity
             android:name=".ui.player.PlayerActivity"
             android:windowSoftInputMode="adjustResize"
@@ -162,9 +274,12 @@
             android:documentLaunchMode="never"
             android:resizeableActivity="true"
             android:supportsPictureInPicture="true"
-            android:theme="@style/Theme.QuantumMPV.Player"
-            android:label="@string/app_name">
-            <!-- MIME-only discovery lets external-player pickers find QuantumMPV before they
+            android:theme="@style/Theme.QuantumMPV.Player">
+            <!-- Hide the HyperOS three-dot multitasking handle during playback (#1139). -->
+            <property
+                android:name="miui.window.DOT_ENABLED"
+                android:value="false" />
+            <!-- MIME-only discovery lets external-player pickers find mpvRx before they
                  attach the final stream URI. URI playback remains constrained below. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -186,12 +301,11 @@
 
                 <data android:mimeType="video/*" />
                 <data android:mimeType="audio/*" />
-                <!-- Android matches exact types and type/* only; a glob such as application/mpeg* or
-                     */mkv matches nothing. Standard 3GPP and Dolby audio/video types are covered by
-                     audio/* and video/* above (mpvRx 9b32eba35). -->
                 <data android:mimeType="application/rmvb" />
                 <data android:mimeType="application/avi" />
                 <data android:mimeType="application/mkv" />
+                <!-- Android supports type/*, not MIME prefix globs such as application/mpeg*.
+                     Standard 3GPP and Dolby audio/video types are covered by audio/* and video/*. -->
                 <data android:mimeType="application/3gpp" />
                 <data android:mimeType="application/3gpp2" />
                 <data android:mimeType="application/mp4" />
@@ -209,6 +323,8 @@
                 <data android:mimeType="application/vnd.rn-realmedia-vbr" />
                 <data android:mimeType="application/x-extension-mp4" />
                 <data android:mimeType="application/x-flac" />
+                <data android:mimeType="application/x-iso9660-image" />
+                <data android:mimeType="application/x-cd-image" />
                 <data android:mimeType="application/x-matroska" />
                 <data android:mimeType="application/x-mpegurl" />
                 <data android:mimeType="application/x-ogg" />
@@ -240,7 +356,6 @@
                 <data android:mimeType="video/*" />
                 <data android:mimeType="audio/*" />
                 <data android:mimeType="image/*" />
-                <data android:mimeType="text/plain" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -253,6 +368,8 @@
                 <data android:host="*"
                     tools:ignore="AppLinkUrlError" />
 
+                <!-- Generic media links intentionally accept any host. These are unverified
+                     deep links, not owned-domain App Links; do not enable autoVerify for *. -->
                 <!-- basically copied from mpv-android -->
                 <!-- the duplicate patterns below work around an Android bug: -->
                 <!-- http://stackoverflow.com/questions/3400072/#answer-8599921 -->
@@ -328,169 +445,23 @@
                 <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\.ogg" />
                 <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\.ogg" />
 
-                <data android:pathPattern=".*\\.m3u8*" />
-                <data android:pathPattern=".*\\..*\\.m3u8*" />
-                <data android:pathPattern=".*\\..*\\..*\\.m3u8*" />
-                <data android:pathPattern=".*\\..*\\..*\\..*\\.m3u8*" />
-                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\.m3u8*" />
-                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\.m3u8*" />
-                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\.m3u8*" />
+                <data android:pathPattern=".*\\.m3u" />
+                <data android:pathPattern=".*\\.m3u8" />
+                <data android:pathPattern=".*\\..*\\.m3u" />
+                <data android:pathPattern=".*\\..*\\.m3u8" />
+                <data android:pathPattern=".*\\..*\\..*\\.m3u" />
+                <data android:pathPattern=".*\\..*\\..*\\.m3u8" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.m3u" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.m3u8" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\.m3u" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\.m3u8" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\.m3u" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\.m3u8" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\.m3u" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\.m3u8" />
             </intent-filter>
 
-            <!-- Streaming-site link filters live on WebStreamLinksActivityAlias so they can be
-                 toggled off without touching direct media URL/MIME handling (issue #525). -->
-        </activity>
-
-        <activity-alias
-            android:name=".ui.player.WebStreamLinksActivityAlias"
-            android:targetActivity=".ui.player.PlayerActivity"
-            android:exported="true"
-            android:enabled="true"
-            android:label="@string/app_name">
-            <!-- various URL intent filters for popular youtube-dl extractors -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-
-                <data android:scheme="http" />
-                <data android:scheme="https" />
-                <data android:host="youtu.be" />
-                <data android:host="m.youtube.com" />
-                <data android:host="youtube.com" />
-                <data android:host="www.youtube.com" />
-                <data android:host="studio.youtube.com" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="http" />
-                <data android:scheme="https" />
-                <data android:host="www.vimeo.com" />
-                <data android:pathPattern=".*" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="http" />
-                <data android:scheme="https" />
-                <data android:host="vimeo.com" />
-                <data android:pathPattern=".*" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="http" />
-                <data android:scheme="https" />
-                <data android:host="twitch.tv" />
-                <data android:pathPattern=".*" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="http" />
-                <data android:scheme="https" />
-                <data android:host="m.twitch.tv" />
-                <data android:pathPattern=".*" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="http" />
-                <data android:scheme="https" />
-                <data android:host="clips.twitch.tv" />
-                <data android:pathPattern=".*" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="http" />
-                <data android:scheme="https" />
-                <data android:host="odysee.com" />
-                <data android:pathPattern="/@.*" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="http" />
-                <data android:scheme="https" />
-                <data android:host="bilibili.com" />
-                <data android:pathPattern=".*" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="http" />
-                <data android:scheme="https" />
-                <data android:host="*.bilibili.com" />
-                <data android:pathPattern=".*" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="http" />
-                <data android:scheme="https" />
-                <data android:host="b23.tv" />
-                <data android:pathPattern=".*" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity
-            android:name=".ui.torrent.TorrentSelectionActivity"
-            android:exported="true"
-            android:grantUriPermissions="true"
-            android:theme="@style/Theme.QuantumMPV"
-            android:label="@string/app_name">
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="magnet" />
-                <data android:scheme="torrent" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="content" />
-                <data android:scheme="file" />
-                <data android:scheme="http" />
-                <data android:scheme="https" />
-                <data android:mimeType="application/x-bittorrent" />
-                <data android:mimeType="application/x-torrent" />
-                <data android:mimeType="application/torrent" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="http" />
-                <data android:scheme="https" />
-                <data android:host="*" />
-                <data android:pathPattern=".*\\.torrent" />
-                <data android:pathPattern=".*\\..*\\.torrent" />
-                <data android:pathPattern=".*\\..*\\..*\\.torrent" />
-                <data android:pathPattern=".*\\..*\\..*\\..*\\.torrent" />
-                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\.torrent" />
-                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\.torrent" />
-                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\.torrent" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.SEND" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="application/x-bittorrent" />
-                <data android:mimeType="application/x-torrent" />
-                <data android:mimeType="application/torrent" />
-            </intent-filter>
+            <!-- Extractor-site handlers are declared only by the sideload manifest. -->
         </activity>
 
         <!-- singleTop, not singleTask: a launch must never finish a player opened above it. -->
@@ -514,11 +485,31 @@
             android:exported="false"
             android:launchMode="singleTask"
             android:theme="@style/Theme.QuantumMPV" />
-        <activity android:name=".presentation.crash.CrashActivity" />
+        <activity
+            android:name=".presentation.crash.CrashActivity"
+            android:process=":crash"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:theme="@style/Theme.QuantumMPV" />
+        <activity
+            android:name=".presentation.crash.DebugLogsActivity"
+            android:exported="false"
+            android:theme="@style/Theme.QuantumMPV" />
+        <provider
+            android:name=".presentation.crash.CrashReportProvider"
+            android:authorities="${applicationId}.crash-reports"
+            android:exported="false"
+            android:grantUriPermissions="true"
+            android:process=":crash">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/crash_report_paths" />
+        </provider>
 
         <activity
             android:name=".ui.mediainfo.MediaInfoActivity"
-            android:exported="false"
+            android:exported="true"
             android:theme="@style/Theme.QuantumMPV"
             android:label="@string/ui_media_info" />
 
@@ -531,6 +522,7 @@
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
+
                 <data android:mimeType="video/*" />
                 <data android:mimeType="audio/*" />
                 <data android:mimeType="image/*" />
@@ -550,8 +542,10 @@
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
+
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
+
                 <data android:scheme="content" />
                 <data android:scheme="file" />
                 <data android:mimeType="video/*" />
@@ -570,6 +564,7 @@
             android:name=".ui.player.MediaPlaybackService"
             android:enabled="true"
             android:exported="false"
+            android:stopWithTask="false"
             android:foregroundServiceType="mediaPlayback">
             <intent-filter>
                 <action android:name="android.intent.action.MEDIA_BUTTON" />
@@ -584,38 +579,29 @@
         </receiver>
 
         <!-- Media scan receiver to detect when new videos are added -->
-        <!-- Home-screen playback widget. Exported because the launcher binds it; it only accepts APPWIDGET_UPDATE. -->
-        <receiver
-            android:name=".ui.widget.MediaWidgetProvider"
-            android:exported="true"
-            android:label="@string/widget_label">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/media_widget_info" />
-        </receiver>
-
         <receiver
             android:name=".utils.media.MediaScanReceiver"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MEDIA_SCANNER_FINISHED" />
+                <action android:name="android.intent.action.MEDIA_SCANNER_SCAN_FILE" />
                 <data android:scheme="file" />
             </intent-filter>
         </receiver>
 
-        <receiver
-            android:name=".domain.update.UpdateActionReceiver"
-            android:exported="false" />
-
         <activity
-            android:name=".domain.update.UpdateInstallActivity"
-            android:exported="false"
-            android:excludeFromRecents="true"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
-
+            android:name=".ui.tv.TvPickerActivity"
+            android:exported="false" />
+        <provider
+            android:name=".ui.tv.TvDocumentsProvider"
+            android:authorities="${applicationId}.tvdocuments"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter>
+                <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+            </intent-filter>
+        </provider>
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.provider"
@@ -627,4 +613,3 @@
         </provider>
     </application>
 </manifest>
-

@@ -17,7 +17,8 @@ import android.os.Bundle
  * What the Cast notification and media controls open. The Cast SDK starts the notification target through a
  * TaskStackBuilder, which clears every activity in the target's task; aimed at the remote controller, it closed the
  * player and the rest of the app. This activity has a task of its own, so only it is cleared, and it hands over to the
- * remote controller in the app's task without closing a player opened above it.
+ * remote controller in the app's task. An existing remote controller moves to the front without closing a player
+ * that was opened above it.
  */
 class CastNotificationActivity : Activity() {
   override fun onCreate(savedInstanceState: Bundle?) {

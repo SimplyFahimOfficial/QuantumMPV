@@ -1,5 +1,10 @@
 /*
  * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published
+ * by the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
  */
 
 package com.quantummpv.app.data.network.client
@@ -23,11 +28,16 @@ internal data class DlnaDevice(
 internal data class DlnaEntry(
   val id: String,
   val title: String,
-  /** d folder, a audio, v video, i image. */
   val kind: Char,
   val mimeType: String?,
   val size: Long,
   val resource: HttpUrl?,
+  val durationMs: Long = 0L,
+  val artist: String? = null,
+  val album: String? = null,
+  val artworkUrl: HttpUrl? = null,
+  val trackNumber: Int = 0,
+  val year: Int = 0,
 )
 
 internal data class DlnaBrowsePage(
@@ -36,15 +46,9 @@ internal data class DlnaBrowsePage(
   val total: Int?,
 )
 
-/**
- * Parses UPnP device descriptions and ContentDirectory replies. Replies come from a device on the
- * local network, so size is bounded, DOCTYPEs are refused, and every URL a server hands back must
- * stay on the host the user connected to and carry no credentials. Otherwise a rogue device could
- * point the player at other hosts.
- */
+/** XML supplied by a LAN device is untrusted; do not resolve entities or read unbounded bodies. */
 internal object DlnaXml {
   private const val MAX_XML_BYTES = 8 * 1024 * 1024
-  private val contentDirectory = Regex("urn:schemas-upnp-org:service:ContentDirectory:[0-9]+", RegexOption.IGNORE_CASE)
 
   fun readBounded(input: InputStream): String {
     val output = ByteArrayOutputStream()
@@ -71,7 +75,7 @@ internal object DlnaXml {
     return factory.newDocumentBuilder().parse(xml.byteInputStream()).documentElement
   }
 
-  /** Android's bundled parser may not expose Apache-specific features; DOCTYPEs are already refused. */
+  /** Android's bundled parser may not expose Apache-specific features; DOCTYPEs are already rejected above. */
   private fun DocumentBuilderFactory.setFeatureSafely(
     name: String,
     value: Boolean,
@@ -99,22 +103,25 @@ internal object DlnaXml {
       }
     }
 
-  private fun HttpUrl.sameServer(base: HttpUrl): Boolean =
-    host.equals(base.host, ignoreCase = true) && username.isEmpty() && password.isEmpty()
-
   fun description(
     xml: String,
     location: HttpUrl,
   ): DlnaDevice {
     val root = parse(xml)
-    val base = root.text("URLBase")?.let(location::resolve)?.takeIf { it.sameServer(location) } ?: location
+    val base = root.text("URLBase")?.let(location::resolve) ?: location
     val service =
-      root.descendants("service").firstOrNull { it.text("serviceType")?.matches(contentDirectory) == true }
-        ?: throw IOException("Server has no DLNA ContentDirectory service")
+      root.descendants("service").firstOrNull {
+        it
+          .text(
+            "serviceType",
+          )?.matches(Regex("urn:schemas-upnp-org:service:ContentDirectory:[0-9]+", RegexOption.IGNORE_CASE)) ==
+          true
+      } ?: throw IOException("Server has no DLNA ContentDirectory service")
     val type = service.text("serviceType") ?: throw IOException("DLNA service type is missing")
     val control =
-      service.text("controlURL")?.let(base::resolve)?.takeIf { it.sameServer(location) }
+      service.text("controlURL")?.let(base::resolve)
         ?: throw IOException("DLNA control URL is invalid")
+    if (control.username.isNotEmpty() || control.password.isNotEmpty()) throw IOException("Invalid DLNA control URL")
     return DlnaDevice(root.text("friendlyName").orEmpty(), type, control, base)
   }
 
@@ -133,10 +140,12 @@ internal object DlnaXml {
         .replace("\"", "&quot;")
         .replace("'", "&apos;")
     val flag = if (metadata) "BrowseMetadata" else "BrowseDirectChildren"
-    return """<?xml version="1.0" encoding="utf-8"?>
-<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body>
-<u:Browse xmlns:u="$serviceType"><ObjectID>$id</ObjectID><BrowseFlag>$flag</BrowseFlag><Filter>*</Filter><StartingIndex>$start</StartingIndex><RequestedCount>$count</RequestedCount><SortCriteria></SortCriteria></u:Browse>
-</s:Body></s:Envelope>"""
+    return """
+      <?xml version="1.0" encoding="utf-8"?>
+      <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body>
+      <u:Browse xmlns:u="$serviceType"><ObjectID>$id</ObjectID><BrowseFlag>$flag</BrowseFlag><Filter>*</Filter><StartingIndex>$start</StartingIndex><RequestedCount>$count</RequestedCount><SortCriteria></SortCriteria></u:Browse>
+      </s:Body></s:Envelope>
+      """.trimIndent()
   }
 
   fun browseResponse(
@@ -150,72 +159,126 @@ internal object DlnaXml {
     val content = result.textContent.trim()
     val didl = result.children().firstOrNull() ?: content.takeIf { it.isNotEmpty() }?.let(::parse)
     if (didl == null) return DlnaBrowsePage(emptyList(), returnedValue ?: 0, total)
-    val entries = didl.children().mapNotNull { entry(it, base) }
+    val entries =
+      didl.children().mapNotNull { element ->
+        val elementName = element.localName ?: element.tagName
+        if (elementName != "container" && elementName != "item") return@mapNotNull null
+        val id = element.getAttribute("id").takeIf(String::isNotBlank) ?: return@mapNotNull null
+        val title = element.text("title").orEmpty().ifBlank { id }
+        val type = element.text("class").orEmpty().lowercase()
+        val artist = element.text("artist")?.takeIf(String::isNotBlank)
+        val album = element.text("album")?.takeIf(String::isNotBlank)
+        val artwork =
+          element.text("albumArtURI")?.let(base::resolve)?.takeIf {
+            it.username.isEmpty() && it.password.isEmpty()
+          }
+        if (elementName == "container") {
+          val ordered = type.contains("playlistcontainer") || type.contains("musicalbum")
+          return@mapNotNull DlnaEntry(
+            id,
+            title,
+            if (ordered) 'o' else 'd',
+            null,
+            0,
+            null,
+            artist = artist,
+            album = if (type.contains("musicalbum")) title else album,
+            artworkUrl = artwork,
+          )
+        }
+        val classKind =
+          when {
+            type.contains("audioitem") -> 'a'
+            type.contains("videoitem") -> 'v'
+            type.contains("imageitem") -> 'i'
+            else -> null
+          }
+        val resources =
+          element
+            .children()
+            .filter { (it.localName ?: it.tagName) == "res" }
+            .mapNotNull resource@{ res ->
+              val protocol = res.getAttribute("protocolInfo")
+              if (protocol.isNotBlank() && !protocol.startsWith("http-get:", true)) return@resource null
+              val url = base.resolve(res.textContent.trim()) ?: return@resource null
+              if (url.username.isNotEmpty() || url.password.isNotEmpty()) return@resource null
+              val mime =
+                protocol
+                  .split(':')
+                  .getOrNull(2)
+                  ?.substringBefore(';')
+                  ?.trim()
+                  ?.lowercase()
+                  ?.takeIf { it.isNotBlank() && it != "*" }
+              Triple(res, url, mime)
+            }
+        val expectedPrefix =
+          when (classKind) {
+            'a' -> "audio/"
+            'v' -> "video/"
+            'i' -> "image/"
+            else -> null
+          }
+        val matching = resources.filter { expectedPrefix != null && it.third?.startsWith(expectedPrefix) == true }
+        val generic = resources.filter { it.third == null || it.third == "application/octet-stream" }
+        val candidates = matching.ifEmpty { generic.ifEmpty { resources } }
+        // Prefer an original over a server-side transcoded resource when both are available.
+        val chosen =
+          candidates.firstOrNull { it.first.getAttribute("protocolInfo").contains("DLNA.ORG_CI=0", true) }
+            ?: candidates.firstOrNull() ?: return@mapNotNull null
+        val advertisedMime = chosen.third
+        val kind =
+          classKind ?: when {
+            advertisedMime?.startsWith("audio/") == true -> 'a'
+            advertisedMime?.startsWith("video/") == true -> 'v'
+            advertisedMime?.startsWith("image/") == true -> 'i'
+            else -> return@mapNotNull null
+          }
+        val mimePrefix =
+          when (kind) {
+            'a' -> "audio/"
+            'v' -> "video/"
+            else -> "image/"
+          }
+        val mime =
+          advertisedMime?.takeIf { it.startsWith(mimePrefix) }
+            ?: when (kind) {
+              'a' -> "audio/*"
+              'v' -> "video/*"
+              else -> null
+            }
+        DlnaEntry(
+          id,
+          title,
+          kind,
+          mime,
+          chosen.first
+            .getAttribute("size")
+            .toLongOrNull()
+            ?.takeIf { it > 0 } ?: -1L,
+          chosen.second,
+          durationMs = parseDuration(chosen.first.getAttribute("duration")),
+          artist = artist,
+          album = album,
+          artworkUrl = artwork,
+          trackNumber = element.text("originalTrackNumber")?.toIntOrNull()?.coerceAtLeast(0) ?: 0,
+          year =
+            element
+              .text("date")
+              ?.substringBefore('-')
+              ?.toIntOrNull()
+              ?.coerceAtLeast(0) ?: 0,
+        )
+      }
     return DlnaBrowsePage(entries, returnedValue ?: entries.size, total)
   }
 
-  private fun entry(
-    element: Element,
-    base: HttpUrl,
-  ): DlnaEntry? {
-    val elementName = element.localName ?: element.tagName
-    if (elementName != "container" && elementName != "item") return null
-    val id = element.getAttribute("id").takeIf(String::isNotBlank) ?: return null
-    val title = element.text("title").orEmpty().ifBlank { id }
-    if (elementName == "container") return DlnaEntry(id, title, 'd', null, 0, null)
-
-    val type = element.text("class").orEmpty().lowercase()
-    val classKind =
-      when {
-        type.contains("audioitem") -> 'a'
-        type.contains("videoitem") -> 'v'
-        type.contains("imageitem") -> 'i'
-        else -> null
-      }
-    val resources =
-      element
-        .children()
-        .filter { (it.localName ?: it.tagName) == "res" }
-        .mapNotNull resource@{ res ->
-          val protocol = res.getAttribute("protocolInfo")
-          if (protocol.isNotBlank() && !protocol.startsWith("http-get:", true)) return@resource null
-          val url = base.resolve(res.textContent.trim())?.takeIf { it.sameServer(base) } ?: return@resource null
-          // A playlist or HLS manifest names further URLs that would resolve against the opaque object path.
-          if (url.encodedPath.endsWith(".m3u8", true) ||
-            url.encodedPath.endsWith(".m3u", true) ||
-            protocol.contains("mpegurl", true)
-          ) {
-            return@resource null
-          }
-          val mime =
-            protocol
-              .split(':')
-              .getOrNull(2)
-              ?.substringBefore(';')
-              ?.trim()
-              ?.lowercase()
-              ?.takeIf { it.isNotBlank() && it != "*" }
-          Triple(res, url, mime)
-        }
-    val expectedPrefix = classKind?.let { mapOf('a' to "audio/", 'v' to "video/", 'i' to "image/")[it] }
-    val matching = resources.filter { expectedPrefix != null && it.third?.startsWith(expectedPrefix) == true }
-    val generic = resources.filter { it.third == null || it.third == "application/octet-stream" }
-    val candidates = matching.ifEmpty { generic.ifEmpty { resources } }
-    // Prefer an original over a server-side transcoded resource when both are available.
-    val chosen =
-      candidates.firstOrNull { it.first.getAttribute("protocolInfo").contains("DLNA.ORG_CI=0", true) }
-        ?: candidates.firstOrNull() ?: return null
-    val advertised = chosen.third
-    val kind =
-      classKind ?: when {
-        advertised?.startsWith("audio/") == true -> 'a'
-        advertised?.startsWith("video/") == true -> 'v'
-        advertised?.startsWith("image/") == true -> 'i'
-        else -> return null
-      }
-    val prefix = mapOf('a' to "audio/", 'v' to "video/", 'i' to "image/").getValue(kind)
-    val mime = advertised?.takeIf { it.startsWith(prefix) } ?: if (kind == 'i') null else "$prefix*"
-    val size = chosen.first.getAttribute("size").toLongOrNull()?.takeIf { it > 0 } ?: -1L
-    return DlnaEntry(id, title, kind, mime, size, chosen.second)
+  private fun parseDuration(value: String): Long {
+    val parts = value.split(':')
+    if (parts.size != 3) return 0L
+    val hours = parts[0].toLongOrNull()?.takeIf { it >= 0 } ?: return 0L
+    val minutes = parts[1].toIntOrNull()?.takeIf { it in 0..59 } ?: return 0L
+    val seconds = parts[2].toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 && it < 60 } ?: return 0L
+    return ((hours * 3600.0 + minutes * 60.0 + seconds) * 1000.0).toLong()
   }
 }

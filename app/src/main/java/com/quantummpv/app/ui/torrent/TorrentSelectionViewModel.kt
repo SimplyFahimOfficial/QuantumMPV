@@ -22,7 +22,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
-import java.net.URI
 
 data class TorrentSelectionInput(
   val source: String,
@@ -43,14 +42,6 @@ data class TorrentArtwork(
 
 sealed interface TorrentSelectionUiState {
   data object Loading : TorrentSelectionUiState
-
-  /**
-   * A torrent link from another app or a web page. Nothing touches the network (DHT, trackers,
-   * peers) until the user confirms, because joining a swarm publishes the device's IP address.
-   */
-  data class AwaitingConsent(
-    val displayName: String,
-  ) : TorrentSelectionUiState
 
   data class Ready(
     val catalog: TorrentCatalog,
@@ -86,24 +77,9 @@ class TorrentSelectionViewModel(
   private var activePreparationId: String? = null
   private var handedToPlayer = false
 
-  fun initialize(
-    value: TorrentSelectionInput,
-    requireConsent: Boolean = false,
-  ) {
+  fun initialize(value: TorrentSelectionInput) {
     if (input != null) return
-    if (requireConsent) {
-      input = value
-      _uiState.value = TorrentSelectionUiState.AwaitingConsent(consentDisplayName(value))
-    } else {
-      open(value)
-    }
-  }
-
-  /** The user agreed to connect to the BitTorrent network for the pending link. */
-  fun confirmConsent() {
-    val pending = input ?: return
-    if (_uiState.value !is TorrentSelectionUiState.AwaitingConsent) return
-    load(pending)
+    open(value)
   }
 
   /** Opens a new torrent in the same picker host, replacing any previous picker session. */
@@ -131,20 +107,6 @@ class TorrentSelectionViewModel(
       activePreparationId?.let(torrentStreamingEngine::discardPreparation)
     }
     activePreparationId = null
-  }
-
-  private fun consentDisplayName(value: TorrentSelectionInput): String {
-    value.title.safeText(MAX_TITLE_LENGTH)?.let { return it }
-    val source = value.source.trim()
-    if (source.startsWith("magnet:", ignoreCase = true)) {
-      Regex("[?&]dn=([^&]+)").find(source)?.groupValues?.get(1)?.let { encoded ->
-        runCatching { java.net.URLDecoder.decode(encoded, Charsets.UTF_8.name()) }.getOrNull()
-          .safeText(MAX_TITLE_LENGTH)
-          ?.let { return it }
-      }
-      return "magnet"
-    }
-    return runCatching { URI(source).host }.getOrNull()?.takeIf(String::isNotBlank) ?: source.take(MAX_TITLE_LENGTH)
   }
 
   private fun load(value: TorrentSelectionInput) {
@@ -181,9 +143,7 @@ class TorrentSelectionViewModel(
               isLookingUpArtwork = needsArtworkLookup && catalog.playableFiles.size > 1,
             )
 
-          if (catalog.playableFiles.size == 1) {
-            launch(catalog, catalog.playableFiles.single())
-          } else if (needsArtworkLookup) {
+          if (catalog.playableFiles.size > 1 && needsArtworkLookup) {
             launchArtworkLookup(catalog, initialArtwork)
           }
         } catch (cancellation: CancellationException) {
@@ -272,17 +232,18 @@ class TorrentSelectionViewModel(
           artwork = updatedArtwork,
           isLookingUpArtwork = false,
         )
-      runCatching {
-        streamEntryRepository.updateTorrentArtwork(
-          infoHash = catalog.infoHash,
-          title = updatedArtwork.title,
-          posterUrl = updatedArtwork.posterUrl,
-          backdropUrl = updatedArtwork.backdropUrl,
-          overview = updatedArtwork.description,
-          releaseYear = updatedArtwork.releaseYear,
-          mediaType = updatedArtwork.mediaType,
-        )
-      }
+      val _ =
+        runCatching {
+          streamEntryRepository.updateTorrentArtwork(
+            infoHash = catalog.infoHash,
+            title = updatedArtwork.title,
+            posterUrl = updatedArtwork.posterUrl,
+            backdropUrl = updatedArtwork.backdropUrl,
+            overview = updatedArtwork.description,
+            releaseYear = updatedArtwork.releaseYear,
+            mediaType = updatedArtwork.mediaType,
+          )
+        }
     }
   }
 
@@ -327,63 +288,6 @@ class TorrentSelectionViewModel(
           TorrentSelectionViewModel(torrentStreamingEngine, streamEntryRepository, wyzieSearchRepository) as T
       }
   }
-}
-
-private val seasonEpisodeRegex = Regex("(?i)\\bS\\d{1,2}[\\s.:_-]*E\\d{1,4}\\b")
-private val crossFormatRegex = Regex("(?i)\\b\\d{1,2}x\\d{1,4}\\b")
-private val episodeWordRegex = Regex("(?i)\\bep(?:isode)?[\\s.:_-]*\\d{1,4}\\b")
-private val seasonRegex = Regex("(?i)\\bS(?:eason)?[\\s.:_-]*\\d{1,2}\\b")
-private val knownExtensionRegex = Regex("(?i)\\.(?:torrent|mkv|mp4|m4v|webm|avi|mov|ts|m2ts|mp3|m4a|flac|ogg)$")
-private val releaseNoiseRegex =
-  Regex(
-    "(?i)\\b(?:2160p|1080p|720p|480p|uhd|hdr10?|dv|dolby[ ._-]*vision|bluray|brrip|" +
-      "web[ ._-]*dl|webrip|hdtv|x26[45]|hevc|av1|aac|dts|atmos|proper|repack)\\b.*$",
-  )
-
-private fun prettyTorrentTitle(value: String): String =
-  value
-    .substringAfterLast('/')
-    .replace(knownExtensionRegex, "")
-    .replace(seasonEpisodeRegex, " ")
-    .replace(crossFormatRegex, " ")
-    .replace(episodeWordRegex, " ")
-    .replace(seasonRegex, " ")
-    .replace(releaseNoiseRegex, " ")
-    .replace(Regex("[\\[\\]【】()（）]"), " ")
-    .replace(Regex("[._]+"), " ")
-    .replace(Regex("\\s+"), " ")
-    .trim(' ', '-', '_', ':', '.')
-    .ifBlank { "Torrent" }
-
-private fun cleanSearchTitle(value: String): String =
-  prettyTorrentTitle(value)
-    .replace(Regex("\\s+"), " ")
-    .trim()
-
-private fun tmdbImageUrl(
-  path: String?,
-  size: String,
-): String? {
-  val value = path?.trim()?.takeIf(String::isNotBlank) ?: return null
-  return when {
-    safeRemoteImageUrl(value) != null -> safeRemoteImageUrl(value)
-    value.startsWith('/') -> "https://image.tmdb.org/t/p/$size$value"
-    else -> "https://image.tmdb.org/t/p/$size/$value"
-  }
-}
-
-private fun safeRemoteImageUrl(value: String?): String? {
-  val candidate = value?.trim()?.takeIf(String::isNotBlank) ?: return null
-  return runCatching {
-    val uri = URI(candidate)
-    candidate.takeIf {
-      uri.scheme.equals("https", ignoreCase = true) &&
-        !uri.host.isNullOrBlank() &&
-        !uri.host.equals("localhost", ignoreCase = true) &&
-        uri.host != "127.0.0.1" &&
-        uri.host != "::1"
-    }
-  }.getOrNull()
 }
 
 private fun String?.safeText(maxLength: Int): String? =

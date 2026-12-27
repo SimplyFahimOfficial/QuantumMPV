@@ -11,14 +11,17 @@ package com.quantummpv.app.di
 
 import com.quantummpv.app.domain.download.AppDownloadManager
 import com.quantummpv.app.domain.download.DownloadLocations
+import com.quantummpv.app.domain.download.DownloadOutputReservations
 import com.quantummpv.app.domain.download.LinkDownloadCoordinator
 import com.quantummpv.app.domain.download.YtdlpDownloadEngine
+import com.quantummpv.app.domain.jellyfin.JellyfinOfflineSyncManager
 import org.koin.android.ext.koin.androidContext
 import org.koin.dsl.module
 
 val DownloadModule =
   module {
     single { DownloadLocations(androidContext(), get()) }
+    single { DownloadOutputReservations(get<com.quantummpv.app.database.MpvRxDatabase>().downloadItemDao()) }
     single {
       AppDownloadManager(
         androidContext(),
@@ -29,4 +32,12 @@ val DownloadModule =
     }
     single { YtdlpDownloadEngine(androidContext(), get(), get()) }
     single { LinkDownloadCoordinator(get(), get()) }
+    single {
+      JellyfinOfflineSyncManager(
+        androidContext(),
+        get<com.quantummpv.app.database.MpvRxDatabase>().downloadItemDao(),
+        get(),
+        get(),
+      )
+    }
   }

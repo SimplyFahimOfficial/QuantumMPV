@@ -35,6 +35,10 @@ enum class ResumePlaybackMode(
     R.string.pref_player_resume_mode_always,
     R.string.pref_player_resume_mode_always_summary,
   ),
+  MinimumDuration(
+    R.string.pref_player_resume_mode_min_duration,
+    R.string.pref_player_resume_mode_min_duration_summary,
+  ),
   Ask(
     R.string.pref_player_resume_mode_ask,
     R.string.pref_player_resume_mode_ask_summary,
@@ -48,9 +52,9 @@ enum class ResumePlaybackMode(
 enum class VideoAspect(
   @StringRes val titleRes: Int,
 ) {
-  Crop(R.string.player_aspect_crop),
   Fit(R.string.player_aspect_fit),
   Stretch(R.string.player_aspect_stretch),
+  Crop(R.string.player_aspect_crop),
 }
 
 enum class SingleActionGesture(
@@ -107,18 +111,23 @@ enum class AmbientStyle(
   /** Soft blurred projection of the whole frame, like YouTube's Ambient Mode. */
   YouTube(R.string.ambient_style_youtube),
 
-  // The styles below are mpv OUTPUT hook shaders ported from mpvRx's fx_ambient set.
+  // ── Fx ambient modes (ported from fx_ambient GLSL package) ──────────────────
+  // These modes run as mpv OUTPUT hook shaders with user-adjustable parameters.
 
-  /** Whole-frame soft projection extending into the bars; blur grows with bar depth. */
+  /** Whole-frame soft projection extending into bars, blur grows with bar depth.
+   *  Adapted from fx_ambient cinema(). */
   Cinema(R.string.ambient_cinema),
 
-  /** Edge-parallel smear that simulates light propagating outward. */
+  /** Edge-parallel spatial smear that simulates light propagating outward.
+   *  Inspired by fx_ambient echo(). */
   Echo(R.string.ambient_echo),
 
-  /** Reflected UV mirror of the video edge; blur grows with depth. */
+  /** Reflected / folded UV mirror of the video edge, blur grows with depth.
+   *  Adapted from fx_ambient mirror() — top bar is dimmer than bottom. */
   Mirror(R.string.ambient_mirror),
 
-  /** Each edge lights the dark beside it with two-phase emitter curves and B-spline diffusion. */
+  /** Authentic fx_ambient Glow (Ambilight) mode: each edge lights the dark beside it with
+   *  physical dual-phase emitter curves, vibrance, and bicubic B-spline diffusion. */
   Ambilight(R.string.ambient_ambilight),
 }
 
@@ -151,6 +160,8 @@ enum class Sheets {
   Chapters,
   Decoders,
   More,
+  SleepTimer,
+  MusicSleepTimer,
   VideoZoom,
   AspectRatios,
   Playlist,
@@ -158,14 +169,19 @@ enum class Sheets {
   FrameNavigation,
   Equalizer,
   AudioProperties,
-  AudioOutput,
   VisualizerStyle,
   Lyrics,
+  LyricsProvider,
   LyricsEditor,
   LyricsTranslate,
   Scopes,
+  PostProcessingConfig,
+  MotionInterpolation,
+  BookmarkEditor,
   AudiobookRewind,
   AudiobookSleepTimer,
+  MediaInfo,
+  AudioOutput,
 }
 
 enum class Panels {
@@ -177,8 +193,6 @@ enum class Panels {
   VideoFilters,
   LuaScripts,
   HdrScreenOutput,
-
-  /** QuantumMPV's settings pages over the playing video (mpvRx 26df448a). */
   PlayerSettings,
 }
 
@@ -197,11 +211,15 @@ sealed class PlayerUpdates {
 
   data class SubtitleZoom(
     val scale: Float,
+    val secondary: Boolean = false,
   ) : PlayerUpdates()
 
+  /**
+   * A horizontal swipe seek, published once when the swipe starts. The chip reads the live target
+   * from [PlayerViewModel.precisePosition], so finger moves never replace the player update.
+   */
   data class HorizontalSeek(
-    val currentTime: String,
-    val seekDelta: String,
+    val startPosition: Float,
   ) : PlayerUpdates()
 
   data class ShowText(
@@ -449,26 +467,4 @@ enum class DebandSettings(
     0,
     200,
   ),
-}
-
-/** Controls whether the playback service shows a notification, and which style it uses. */
-enum class NotificationStyle(
-  val displayName: String,
-) {
-  /** Do not show any playback notification. */
-  None("No Notification"),
-
-  /** Classic MediaStyle with transport controls rendered by the system. */
-  Media("Media Controls"),
-
-  /** Progress-centric style with chapter segment indicators (Android 16+ only). */
-  Progress("Progress with Chapters"),
-
-  ;
-
-  fun isSupportedOn(sdkInt: Int): Boolean =
-    when (this) {
-      Progress -> sdkInt >= 36
-      None, Media -> true
-    }
 }

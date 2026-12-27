@@ -10,6 +10,8 @@
 package com.quantummpv.app.preferences
 
 import com.quantummpv.app.domain.anime4k.Anime4KManager
+import com.quantummpv.app.domain.motion.MotionInterpolation
+import com.quantummpv.app.domain.motion.MotionTargetMode
 import com.quantummpv.app.preferences.preference.PreferenceStore
 import com.quantummpv.app.preferences.preference.getEnum
 import com.quantummpv.app.ui.player.Debanding
@@ -20,27 +22,21 @@ class DecoderPreferences(
 ) {
   val profile = preferenceStore.getString("mpv_profile", "fast")
   val tryHWDecoding = preferenceStore.getBoolean("try_hw_dec", true)
-  val gpuNext = preferenceStore.getBoolean("gpu_next")
+
+  /** vo=mediacodec_embed: MediaCodec draws every video straight to the screen, without mpv's renderer. */
+  val mediaCodecEmbed = preferenceStore.getBoolean("mediacodec_embed", false)
+  val gpuNext = preferenceStore.getBoolean("gpu_next", false)
   val useVulkan = preferenceStore.getBoolean("use_vulkan", false)
   val hdrScreenOutput = preferenceStore.getBoolean("hdr_screen_output", false)
+  val hdrScreenMode = preferenceStore.getEnum("hdr_screen_mode", HdrScreenMode.defaultMode)
+  val lastHdrMode = preferenceStore.getEnum("hdr_last_selected_mode", HdrScreenMode.defaultMode)
 
-  /** FongMi build only: let MediaCodec render Dolby Vision directly, with subtitles on an overlay. Off by default. */
+  /** FongMi build: let MediaCodec render Dolby Vision directly, with subtitles on an overlay. */
   val dolbyVisionDirect = preferenceStore.getBoolean("dolby_vision_direct", false)
-
-  /**
-   * FongMi build only: MediaCodec draws frames straight to the screen (vo=mediacodec_embed).
-   * Experimental and off by default: shaders, HDR modes, filters and live glass do not apply to it.
-   */
-  val mediaCodecEmbed = preferenceStore.getBoolean("mediacodec_embed", false)
-  val vulkanFrameImport = preferenceStore.getEnum("vulkan_frame_import", VulkanFrameImport.Auto)
   val doviProfile7 = preferenceStore.getEnum("dovi_profile7", DolbyVisionProfile7.Automatic)
 
-  /** FongMi build only: GPU motion interpolation. Off by default; target 0 follows the display. */
-  val motionInterpolation = preferenceStore.getBoolean("motion_interpolation_enabled", false)
-  val motionInterpolationTargetFps = preferenceStore.getInt("motion_interpolation_target_fps", 0)
-
-  val hdrScreenMode = preferenceStore.getEnum("hdr_screen_mode", HdrScreenMode.OFF)
-  val lastHdrMode = preferenceStore.getEnum("hdr_last_selected_mode", HdrScreenMode.BT_2020)
+  /** FongMi build: how hardware-decoded frames are imported into Vulkan. */
+  val vulkanFrameImport = preferenceStore.getEnum("vulkan_frame_import", VulkanFrameImport.Auto)
 
   /** Boost SDR content into the HDR range when using the Linear HDR pipeline. */
   val boostSdrToHdr = preferenceStore.getBoolean("boost_sdr_to_hdr", true)
@@ -76,4 +72,10 @@ class DecoderPreferences(
   val anime4kDarken = preferenceStore.getBoolean("anime4k_darken", false)
   val anime4kThin = preferenceStore.getBoolean("anime4k_thin", false)
   val anime4kDeblur = preferenceStore.getBoolean("anime4k_deblur", false)
+
+  // GPU motion interpolation (FongMi's mpv motion core, FongMi build only)
+  val motionInterpolationEnabled = preferenceStore.getBoolean("motion_interpolation_enabled", false)
+  val motionInterpolationMode = preferenceStore.getEnum("motion_interpolation_mode", MotionTargetMode.AUTO)
+  val motionInterpolationTargetFps =
+    preferenceStore.getInt("motion_interpolation_target_fps", MotionInterpolation.DEFAULT_TARGET_FPS)
 }

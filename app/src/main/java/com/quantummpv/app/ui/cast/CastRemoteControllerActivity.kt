@@ -14,15 +14,15 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.quantummpv.app.ui.theme.MpvrxTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 class CastRemoteControllerActivity : ComponentActivity() {
@@ -31,12 +31,12 @@ class CastRemoteControllerActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     // The session belongs to the process, not to the player that started it: this keeps working after that
-    // player has closed or Android has recreated QuantumMPV.
+    // player has closed or Android has recreated mpvRx.
     CastRemote.attach(this)
     // Runs while stopped too, so a remote left behind in the app's task closes once its session is over.
-    // Connection flows only: collecting state would keep the receiver poll running in the back stack.
     lifecycleScope.launch {
-      combine(CastRemote.isConnected, CastRemote.isConnecting) { connected, connecting -> connected to connecting }
+      CastRemote.state
+        .map { it.isConnected to it.isConnecting }
         .distinctUntilChanged()
         .collectLatest { (connected, connecting) ->
           when {
@@ -54,7 +54,7 @@ class CastRemoteControllerActivity : ComponentActivity() {
     setContent {
       MpvrxTheme {
         Surface(modifier = Modifier.fillMaxSize()) {
-          val castState by CastRemote.state.collectAsStateWithLifecycle()
+          val castState by CastRemote.state.collectAsState()
 
           CastRemoteControllerScreen(
             castState = castState,

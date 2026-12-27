@@ -10,8 +10,6 @@
 package com.quantummpv.app.ui.securefolder
 
 import android.app.Application
-import android.util.Log
-import androidx.annotation.StringRes
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -20,8 +18,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.quantummpv.app.R
 import com.quantummpv.app.database.entities.SecureMediaEntity
 import com.quantummpv.app.database.repository.SecureFolderRepository
-import com.quantummpv.app.preferences.SecureFolderCheck
 import com.quantummpv.app.preferences.SecureFolderPreferences
+import com.quantummpv.app.utils.logging.Log
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -65,7 +63,7 @@ class SecureFolderViewModel(
 
   private val _gateStep =
     MutableStateFlow(
-      if (preferences.isPinSet()) GateStep.ENTER_PIN else GateStep.SETUP
+      if (preferences.isPinSet()) GateStep.ENTER_PIN else GateStep.SETUP,
     )
   val gateStep: StateFlow<GateStep> = _gateStep.asStateFlow()
 
@@ -79,45 +77,11 @@ class SecureFolderViewModel(
   }
 
   /** Called from ENTER_PIN. On success the caller (Gate screen) navigates to the grid. */
-  fun verifyPin(pin: String): Boolean = report(preferences.checkPin(pin), R.string.secure_folder_error_incorrect_pin)
-
-  /** Message for an active lockout, or null when PIN entry is allowed right now. */
-  fun lockoutMessage(): String? =
-    preferences.lockoutRemainingMillis().takeIf { it > 0L }?.let(::lockoutText)
-
-  private fun report(
-    result: SecureFolderCheck,
-    @StringRes incorrectMessage: Int,
-  ): Boolean {
-    val app = getApplication<Application>()
+  fun verifyPin(pin: String): Boolean {
+    val ok = preferences.verifyPin(pin)
     _gateError.value =
-      when (result) {
-        SecureFolderCheck.Success -> null
-        is SecureFolderCheck.LockedOut -> lockoutText(result.remainingMillis)
-        is SecureFolderCheck.Incorrect ->
-          if (result.attemptsBeforeLockout in 1..2) {
-            app.getString(incorrectMessage) + "\n" +
-              app.resources.getQuantityString(
-                R.plurals.secure_folder_attempts_left,
-                result.attemptsBeforeLockout,
-                result.attemptsBeforeLockout,
-              )
-          } else {
-            app.getString(incorrectMessage)
-          }
-      }
-    return result == SecureFolderCheck.Success
-  }
-
-  private fun lockoutText(remainingMillis: Long): String {
-    val seconds = ((remainingMillis + 999) / 1000).toInt().coerceAtLeast(1)
-    val app = getApplication<Application>()
-    return if (seconds < 60) {
-      app.resources.getQuantityString(R.plurals.secure_folder_locked_seconds, seconds, seconds)
-    } else {
-      val minutes = (seconds + 59) / 60
-      app.resources.getQuantityString(R.plurals.secure_folder_locked_minutes, minutes, minutes)
-    }
+      if (ok) null else getApplication<Application>().getString(R.string.secure_folder_error_incorrect_pin)
+    return ok
   }
 
   /**
@@ -129,17 +93,16 @@ class SecureFolderViewModel(
     question: String,
     answer: String,
   ): Boolean {
-    if (pin.length != SecureFolderPreferences.PIN_LENGTH) {
-      _gateError.value = getApplication<Application>().getString(R.string.secure_folder_error_pin_min_digits)
+    if (pin.length !in SecureFolderPreferences.SUPPORTED_PIN_LENGTHS) {
+      _gateError.value = getApplication<Application>().getString(R.string.secure_folder_error_pin_incomplete)
+      return false
+    }
+    if (question.isBlank() || answer.isBlank()) {
+      _gateError.value = getApplication<Application>().getString(R.string.secure_folder_error_answer_question)
       return false
     }
     preferences.setPin(pin)
-    // The recovery question is optional: a blank answer means "recover with the screen lock only".
-    if (question.isNotBlank() && answer.isNotBlank()) {
-      preferences.setSecurityQuestion(question, answer)
-    } else {
-      preferences.clearSecurityQuestion()
-    }
+    preferences.setSecurityQuestion(question, answer)
     _gateError.value = null
     // Keep gateStep consistent with isPinSet() now that a PIN exists, in case this ViewModel
     // instance is revisited later (see refreshGateStep()) instead of being recreated.
@@ -147,80 +110,43 @@ class SecureFolderViewModel(
     return true
   }
 
-  /** Set only after the device screen lock was proven in the recovery flow. */
-  private var recoveryScreenLockProven = false
-
-  /** Set after the security answer matched, pending the mandatory screen-lock proof. */
-  private var questionRecoveryVerified = false
-
   fun startForgotPinFlow() {
-    recoveryScreenLockProven = false
-    questionRecoveryVerified = false
     _gateError.value = null
     _gateStep.value = GateStep.FORGOT_PIN_QUESTION
   }
 
   fun cancelForgotPinFlow() {
-    recoveryScreenLockProven = false
-    questionRecoveryVerified = false
     _gateError.value = null
     _gateStep.value = GateStep.ENTER_PIN
   }
 
-  /** Forgot-PIN flow's last step: persists the new 6-digit PIN after screen-lock proof. */
+  /** Forgot-PIN flow's last step: persists the new PIN directly, no security question re-ask needed. */
   fun finishForgotPinFlow(pin: String): Boolean {
-    if (!recoveryScreenLockProven) {
-      _gateError.value = getApplication<Application>().getString(R.string.secure_folder_recovery_requires_screen_lock)
-      return false
-    }
-    if (pin.length != SecureFolderPreferences.PIN_LENGTH) {
-      _gateError.value = getApplication<Application>().getString(R.string.secure_folder_error_pin_min_digits)
+    if (pin.length !in SecureFolderPreferences.SUPPORTED_PIN_LENGTHS) {
+      _gateError.value = getApplication<Application>().getString(R.string.secure_folder_error_pin_incomplete)
       return false
     }
     preferences.setPin(pin)
-    recoveryScreenLockProven = false
-    questionRecoveryVerified = false
     _gateError.value = null
     _gateStep.value = GateStep.ENTER_PIN
     return true
   }
 
-  /**
-   * The owner confirmed their device screen lock. This proof is required both when using the
-   * screen lock directly and after a security question answer matched.
-   */
-  fun recoveredWithScreenLock() {
-    recoveryScreenLockProven = true
-    questionRecoveryVerified = false
-    preferences.clearFailedAttempts()
-    _gateError.value = null
-    _gateStep.value = GateStep.FORGOT_PIN_NEW_PIN
-  }
-
   fun verifySecurityAnswerForRecovery(answer: String): Boolean {
-    val result = preferences.checkSecurityAnswer(answer)
-    val ok = result == SecureFolderCheck.Success
+    val ok = preferences.verifySecurityAnswer(answer)
     if (ok) {
-      // On a device with a screen lock the UI must still prove it before the new-PIN screen.
-      questionRecoveryVerified = true
+      // Don't clear the old PIN here — it stays valid until finishForgotPinFlow() successfully
+      // persists the new one via preferences.setPin(), which overwrites the old hash/salt
+      // atomically. Clearing it up front would leave isPinSet() == false if the user backs out
+      // or the app is killed on the new-PIN screen, letting anyone set a fresh PIN and open the
+      // existing Secure Folder contents.
       _gateError.value = null
+      _gateStep.value = GateStep.FORGOT_PIN_NEW_PIN
     } else {
-      report(result, R.string.secure_folder_error_recovery_no_match)
+      _gateError.value = getApplication<Application>().getString(R.string.secure_folder_error_recovery_no_match)
     }
     return ok
   }
-
-  /** A device with no screen lock has no second proof to give; refusing would lock the owner out of their files. */
-  fun recoverWithoutScreenLock() {
-    if (questionRecoveryVerified) recoveredWithScreenLock()
-  }
-
-  fun hasVerifiedRecoveryAnswer(): Boolean = questionRecoveryVerified
-
-  /** 4 for legacy accounts, 6 for new PINs. */
-  fun requiredPinLength(): Int = preferences.requiredPinLength()
-
-  fun usesLegacyPinLength(): Boolean = preferences.usesLegacyPinLength()
 
   // ============================================================================
   // Grid state (hidden media)
@@ -288,13 +214,33 @@ class SecureFolderViewModel(
     preferences.isBiometricEnabled.set(enabled)
   }
 
-  fun verifyBiometricPin(pin: String): Boolean {
-    return verifyPin(pin)
+  /** Sets whether the "Secure Folder Settings" entry point is hidden from the Preferences screen. */
+  fun setEntryPointHidden(hidden: Boolean) {
+    preferences.isEntryPointHidden.set(hidden)
   }
 
-  /** Toggles whether the "Secure Folder" entry point is hidden from the Preferences screen. */
-  fun toggleEntryPointHidden() {
-    preferences.isEntryPointHidden.set(!preferences.isEntryPointHidden.get())
+  /**
+   * Permanently deletes all secured videos and resets the PIN/question/flags. Preferences are
+   * only reset when every file was actually removed. [onFinished] receives the success flag.
+   */
+  fun destroySecureFolder(onFinished: (Boolean) -> Unit) {
+    if (_isBusy.value) return
+    viewModelScope.launch {
+      _isBusy.value = true
+      val success =
+        runCatching { repository.destroyAll(getApplication()) }
+          .getOrElse { Result.failure<Int>(it) }
+          .onFailure { Log.e(TAG, "Destroy failed", it) }
+          .isSuccess
+      if (success) {
+        preferences.resetAll()
+        _selectedIds.value = emptySet()
+        _gateError.value = null
+        _gateStep.value = GateStep.SETUP
+      }
+      _isBusy.value = false
+      onFinished(success)
+    }
   }
 
   fun restoreSelected() {
@@ -312,17 +258,26 @@ class SecureFolderViewModel(
             .onSuccess { batch ->
               _operationResult.value =
                 if (batch.failedIds.isEmpty()) {
-                  getApplication<Application>().getString(R.string.secure_folder_restored_success, batch.succeededIds.size)
+                  getApplication<Application>().getString(
+                    R.string.secure_folder_restored_success,
+                    batch.succeededIds.size,
+                  )
                 } else {
-                  getApplication<Application>().getString(R.string.secure_folder_restored_partial, batch.succeededIds.size, batch.failedIds.size)
+                  getApplication<Application>().getString(
+                    R.string.secure_folder_restored_partial,
+                    batch.succeededIds.size,
+                    batch.failedIds.size,
+                  )
                 }
             }.onFailure { e ->
               Log.e(TAG, "Restore failed", e)
-              _operationResult.value = getApplication<Application>().getString(R.string.secure_folder_restore_failed, e.message ?: "")
+              _operationResult.value =
+                getApplication<Application>().getString(R.string.secure_folder_restore_failed, e.message ?: "")
             }
         }.onFailure { e ->
           Log.e(TAG, "Restore threw", e)
-          _operationResult.value = getApplication<Application>().getString(R.string.secure_folder_restore_failed, e.message ?: "")
+          _operationResult.value =
+            getApplication<Application>().getString(R.string.secure_folder_restore_failed, e.message ?: "")
         }
         _selectedIds.value = emptySet()
         _isBusy.value = false
@@ -344,17 +299,26 @@ class SecureFolderViewModel(
             .onSuccess { batch ->
               _operationResult.value =
                 if (batch.failedIds.isEmpty()) {
-                  getApplication<Application>().getString(R.string.secure_folder_deleted_success, batch.succeededIds.size)
+                  getApplication<Application>().getString(
+                    R.string.secure_folder_deleted_success,
+                    batch.succeededIds.size,
+                  )
                 } else {
-                  getApplication<Application>().getString(R.string.secure_folder_deleted_partial, batch.succeededIds.size, batch.failedIds.size)
+                  getApplication<Application>().getString(
+                    R.string.secure_folder_deleted_partial,
+                    batch.succeededIds.size,
+                    batch.failedIds.size,
+                  )
                 }
             }.onFailure { e ->
               Log.e(TAG, "Delete failed", e)
-              _operationResult.value = getApplication<Application>().getString(R.string.secure_folder_delete_failed, e.message ?: "")
+              _operationResult.value =
+                getApplication<Application>().getString(R.string.secure_folder_delete_failed, e.message ?: "")
             }
         }.onFailure { e ->
           Log.e(TAG, "Delete threw", e)
-          _operationResult.value = getApplication<Application>().getString(R.string.secure_folder_delete_failed, e.message ?: "")
+          _operationResult.value =
+            getApplication<Application>().getString(R.string.secure_folder_delete_failed, e.message ?: "")
         }
         _selectedIds.value = emptySet()
         _isBusy.value = false
@@ -363,58 +327,5 @@ class SecureFolderViewModel(
 
   fun cancelCurrentOperation() {
     repository.cancelOperation()
-  }
-
-  // ============================================================================
-  // Destructive reset (requires device credential + explicit confirmation in UI)
-  // ============================================================================
-
-  private val _resetComplete = MutableStateFlow(false)
-  val resetComplete: StateFlow<Boolean> = _resetComplete.asStateFlow()
-
-  fun clearResetComplete() {
-    _resetComplete.value = false
-  }
-
-  fun resetSecureFolder() {
-    if (_isBusy.value) return
-    currentOperationJob =
-      viewModelScope.launch {
-        _isBusy.value = true
-        val result =
-          runCatching {
-            val all = repository.getAll()
-            // deleteForever refuses an empty list, and an empty folder must still be resettable.
-            if (all.isEmpty()) {
-              Result.success(SecureFolderRepository.BatchResult(emptyList(), emptyList()))
-            } else {
-              repository.deleteForever(all)
-            }
-          }
-        result
-          .onSuccess { deleteResult ->
-            deleteResult
-              .onSuccess { batch ->
-                if (batch.failedIds.isEmpty()) {
-                  preferences.resetAll()
-                  _resetComplete.value = true
-                } else {
-                  _operationResult.value =
-                    getApplication<Application>().getString(
-                      R.string.secure_folder_delete_failed,
-                      batch.failedIds.size.toString(),
-                    )
-                }
-              }.onFailure { e ->
-                Log.e(TAG, "Reset failed", e)
-                _operationResult.value = getApplication<Application>().getString(R.string.secure_folder_delete_failed, e.message ?: "")
-              }
-          }.onFailure { e ->
-            Log.e(TAG, "Reset threw", e)
-            _operationResult.value = getApplication<Application>().getString(R.string.secure_folder_delete_failed, e.message ?: "")
-          }
-        _selectedIds.value = emptySet()
-        _isBusy.value = false
-      }
   }
 }

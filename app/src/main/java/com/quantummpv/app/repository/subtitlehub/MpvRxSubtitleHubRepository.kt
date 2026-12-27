@@ -10,7 +10,6 @@
 package com.quantummpv.app.repository.subtitlehub
 
 import android.net.Uri
-import android.util.Log
 import com.quantummpv.app.preferences.SubtitlesPreferences
 import com.quantummpv.app.repository.subtitle.OnlineSubtitle
 import com.quantummpv.app.repository.subtitle.OnlineSubtitleFileStore
@@ -18,6 +17,7 @@ import com.quantummpv.app.repository.subtitle.OnlineSubtitleProvider
 import com.quantummpv.app.repository.subtitle.OnlineSubtitleSearchRequest
 import com.quantummpv.app.repository.subtitle.SubtitleProvider
 import com.quantummpv.app.repository.wyzie.WyzieLanguages
+import com.quantummpv.app.utils.logging.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -106,7 +106,7 @@ class MpvRxSubtitleHubRepository(
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
-        Log.e(TAG, "QuantumMPV SubtitleHub search failed", e)
+        Log.e(TAG, "mpvRx SubtitleHub search failed", e)
         Result.failure(e)
       }
     }
@@ -142,7 +142,7 @@ class MpvRxSubtitleHubRepository(
           Result.success(fileStore.save(response.body.bytes(), subtitle, mediaTitle))
         }
       } catch (e: Exception) {
-        Log.e(TAG, "QuantumMPV SubtitleHub download failed", e)
+        Log.e(TAG, "mpvRx SubtitleHub download failed", e)
         Result.failure(e)
       }
     }
@@ -835,12 +835,8 @@ class MpvRxSubtitleHubRepository(
   private fun String.codeEquals(other: String): Boolean = normalizeCode() == other.normalizeCode()
 
   private fun extensionFromName(value: String): String? =
-    value
-      .substringBefore("?")
-      .substringAfterLast("/")
-      .substringAfterLast(".", "")
-      .lowercase()
-      .takeIf { it.isNotBlank() && it.length <= 5 }
+    com.quantummpv.app.repository.subtitle.SubtitleArchiveExtractor
+      .extensionFromName(value)
 
   private data class ResolvedDownload(
     val url: String,

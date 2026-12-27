@@ -21,7 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -29,8 +29,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,9 +52,6 @@ import com.quantummpv.app.domain.jellyfin.JellyfinServer
 import com.quantummpv.app.domain.navidrome.NavidromeServer
 import com.quantummpv.app.domain.seerr.JellyseerrUser
 import com.quantummpv.app.preferences.AppearancePreferences
-import com.quantummpv.app.preferences.MediaServerPreferences
-import com.quantummpv.app.preferences.preference.collectAsState
-import com.quantummpv.app.presentation.Screen
 import com.quantummpv.app.presentation.components.RemoteImage
 import com.quantummpv.app.ui.browser.audiobooks.AddAudiobookshelfServerDialog
 import com.quantummpv.app.ui.browser.audiobooks.AudiobookshelfViewModel
@@ -68,28 +63,22 @@ import com.quantummpv.app.ui.browser.navidrome.AddNavidromeServerDialog
 import com.quantummpv.app.ui.browser.navidrome.NavidromeViewModel
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
-import com.quantummpv.app.ui.preferences.components.SwitchPreference
-import com.quantummpv.app.ui.theme.AppShapeScale
 import com.quantummpv.app.ui.utils.LocalBackStack
-import com.quantummpv.app.ui.utils.LocalShowSettingsBackArrow
 import com.quantummpv.app.ui.utils.popSafely
 import kotlinx.serialization.Serializable
-import me.zhanghai.compose.preference.Preference
-import me.zhanghai.compose.preference.ProvidePreferenceLocals
 import org.koin.compose.koinInject
 import com.quantummpv.app.presentation.components.AppDropdownMenu as DropdownMenu
 import com.quantummpv.app.presentation.components.AppDropdownMenuItem as DropdownMenuItem
+import com.quantummpv.app.ui.preferences.components.AppPreference as Preference
 
 @Serializable
-object MediaServersPreferencesScreen : Screen {
+object MediaServersPreferencesScreen : ScrollableSettingsScreen {
   @OptIn(ExperimentalMaterial3Api::class)
   @Composable
   override fun Content() {
     val context = LocalContext.current
     val backStack = LocalBackStack.current
     val appearancePreferences = koinInject<AppearancePreferences>()
-    val mediaServerPreferences = koinInject<MediaServerPreferences>()
-    val allowJellyfinHttp by mediaServerPreferences.allowJellyfinHttp.collectAsState()
 
     val jellyfinViewModel: JellyfinViewModel =
       viewModel(factory = JellyfinViewModel.factory(context.applicationContext as Application))
@@ -102,7 +91,9 @@ object MediaServersPreferencesScreen : Screen {
     val navidromeViewModel: NavidromeViewModel =
       viewModel(factory = NavidromeViewModel.factory(context.applicationContext as Application))
     val navidromeUiState by navidromeViewModel.uiState.collectAsStateWithLifecycle()
-    val audiobookshelfViewModel: AudiobookshelfViewModel = viewModel(factory = AudiobookshelfViewModel.factory(context.applicationContext as Application))
+
+    val audiobookshelfViewModel: AudiobookshelfViewModel =
+      viewModel(factory = AudiobookshelfViewModel.factory(context.applicationContext as Application))
     val audiobookshelfUiState by audiobookshelfViewModel.uiState.collectAsStateWithLifecycle()
 
     var isAddServerOpen by remember { mutableStateOf(false) }
@@ -112,39 +103,22 @@ object MediaServersPreferencesScreen : Screen {
     var navidromeServerToEdit by remember { mutableStateOf<NavidromeServer?>(null) }
     var isAddAudiobookshelfServerOpen by remember { mutableStateOf(false) }
     var audiobookshelfServerToEdit by remember { mutableStateOf<AudiobookshelfServer?>(null) }
-    var showJellyfinHttpWarning by remember { mutableStateOf(false) }
 
     Scaffold(
       topBar = {
-        TopAppBar(
-          title = {
-            Text(
-              text = stringResource(R.string.pref_media_servers_title),
-              style = MaterialTheme.typography.headlineSmall,
-              fontWeight = FontWeight.ExtraBold,
-              color = MaterialTheme.colorScheme.primary,
-            )
-          },
-          navigationIcon = {
-            if (LocalShowSettingsBackArrow.current) {
-              IconButton(onClick = { backStack.popSafely() }) {
-                Icon(
-                  Icons.RoundedFilled.ArrowBack,
-                  contentDescription = stringResource(R.string.back),
-                  tint = MaterialTheme.colorScheme.secondary,
-                )
-              }
-            }
-          },
+        SettingsTopAppBar(
+          title = stringResource(R.string.pref_media_servers_title),
+          onBack = { backStack.popSafely() },
         )
       },
     ) { padding ->
-      ProvidePreferenceLocals {
+      ProvideExpressivePreferenceLocals(horizontalSpacing = 24.dp) {
         val (settingsListState, settingsHighlight) =
           rememberSettingsSearchList(MediaServersPreferencesScreen, MaterialTheme.colorScheme.primary)
 
         LazyColumn(
           state = settingsListState,
+          contentPadding = settingsContentPadding(),
           modifier =
             Modifier
               .fillMaxSize()
@@ -154,6 +128,7 @@ object MediaServersPreferencesScreen : Screen {
           // --- JELLYFIN SECTION ---
           item {
             PreferenceSectionHeader(
+              position = PreferenceSectionPosition.First,
               title = stringResource(R.string.pref_jellyfin_title),
               modifier = Modifier.settingsSearchTarget(R.string.pref_media_servers_title),
             )
@@ -161,50 +136,12 @@ object MediaServersPreferencesScreen : Screen {
 
           item {
             PreferenceCard {
-              SwitchPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_jellyfin_allow_http),
-                value = allowJellyfinHttp,
-                onValueChange = { enabled ->
-                  if (enabled) {
-                    showJellyfinHttpWarning = true
-                  } else {
-                    mediaServerPreferences.allowJellyfinHttp.set(false)
-                  }
-                },
-                title = { Text(stringResource(R.string.pref_jellyfin_allow_http)) },
-                summary = { Text(stringResource(R.string.pref_jellyfin_allow_http_desc)) },
-                icon = {
-                  Icon(
-                    imageVector = Icons.RoundedFilled.Warning,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.size(24.dp),
-                  )
-                },
-              )
-            }
-          }
-
-          item {
-            PreferenceCard {
               if (jellyfinUiState.servers.isEmpty()) {
-                Preference(
+                ConnectMediaServerRow(
                   modifier = Modifier.settingsSearchTarget(R.string.pref_jellyfin_server_management),
-                  title = { Text(stringResource(R.string.pref_jellyfin_add_server)) },
-                  summary = {
-                    Text(
-                      text = stringResource(R.string.pref_jellyfin_add_server_desc),
-                      color = MaterialTheme.colorScheme.outline,
-                    )
-                  },
-                  icon = {
-                    Icon(
-                      painter = painterResource(R.drawable.ic_jellyfin),
-                      contentDescription = null,
-                      tint = MaterialTheme.colorScheme.primary,
-                      modifier = Modifier.size(24.dp),
-                    )
-                  },
+                  title = stringResource(R.string.pref_jellyfin_add_server),
+                  summary = stringResource(R.string.pref_jellyfin_add_server_desc),
+                  iconRes = R.drawable.ic_jellyfin,
                   onClick = {
                     serverToReauth = null
                     isAddServerOpen = true
@@ -217,7 +154,14 @@ object MediaServersPreferencesScreen : Screen {
                   }
                   val isActive = server.id == jellyfinUiState.activeServer?.id
                   ServerPreferenceItem(
-                    modifier = Modifier.settingsSearchTarget(R.string.pref_jellyfin_server_management),
+                    modifier =
+                      if (index ==
+                        0
+                      ) {
+                        Modifier.settingsSearchTarget(R.string.pref_jellyfin_server_management)
+                      } else {
+                        Modifier
+                      },
                     title = {
                       Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -232,7 +176,7 @@ object MediaServersPreferencesScreen : Screen {
                         )
                         if (isActive) {
                           Surface(
-                            shape = AppShapeScale.extraSmall,
+                            shape = RoundedCornerShape(6.dp),
                             color = MaterialTheme.colorScheme.primary,
                           ) {
                             Text(
@@ -247,7 +191,12 @@ object MediaServersPreferencesScreen : Screen {
                     },
                     summary = {
                       Text(
-                        text = if (server.username.isNotBlank()) "${server.username} • ${server.serverUrl}" else server.serverUrl,
+                        text =
+                          if (server.username.isNotBlank()) {
+                            "${server.username} • ${server.serverUrl}"
+                          } else {
+                            server.serverUrl
+                          },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.outline,
                         maxLines = 1,
@@ -274,7 +223,7 @@ object MediaServersPreferencesScreen : Screen {
                           onDismissRequest = { menuExpanded = false },
                         ) {
                           if (!isActive) {
-                            DropdownMenuItem(index = 0, itemCount = 3,
+                            DropdownMenuItem(
                               text = { Text(stringResource(R.string.pref_server_set_active)) },
                               leadingIcon = {
                                 Icon(
@@ -286,9 +235,11 @@ object MediaServersPreferencesScreen : Screen {
                                 menuExpanded = false
                                 jellyfinViewModel.selectServer(server)
                               },
+                              index = 0,
+                              itemCount = if (isActive) 2 else 3,
                             )
                           }
-                          DropdownMenuItem(index = if (isActive) 0 else 1, itemCount = if (isActive) 2 else 3,
+                          DropdownMenuItem(
                             text = { Text(stringResource(R.string.ui_edit)) },
                             leadingIcon = {
                               Icon(
@@ -301,8 +252,10 @@ object MediaServersPreferencesScreen : Screen {
                               serverToReauth = server
                               isAddServerOpen = true
                             },
+                            index = if (isActive) 0 else 1,
+                            itemCount = if (isActive) 2 else 3,
                           )
-                          DropdownMenuItem(index = if (isActive) 1 else 2, itemCount = if (isActive) 2 else 3,
+                          DropdownMenuItem(
                             text = {
                               Text(
                                 text = stringResource(R.string.ui_disconnect),
@@ -320,6 +273,8 @@ object MediaServersPreferencesScreen : Screen {
                               menuExpanded = false
                               jellyfinViewModel.deleteServer(server)
                             },
+                            index = if (isActive) 1 else 2,
+                            itemCount = if (isActive) 2 else 3,
                           )
                         }
                       }
@@ -333,34 +288,39 @@ object MediaServersPreferencesScreen : Screen {
                 }
 
                 PreferenceDivider()
-                Preference(
-                  title = { Text(stringResource(R.string.pref_jellyfin_add_another_server)) },
-                  summary = {
-                    Text(
-                      text = stringResource(R.string.pref_jellyfin_add_another_server_desc),
-                      color = MaterialTheme.colorScheme.outline,
-                    )
-                  },
-                  icon = {
-                    Icon(
-                      imageVector = Icons.RoundedFilled.Add,
-                      contentDescription = null,
-                      tint = MaterialTheme.colorScheme.primary,
-                      modifier = Modifier.size(24.dp),
-                    )
-                  },
-                  onClick = {
-                    serverToReauth = null
-                    isAddServerOpen = true
-                  },
-                )
+                ExpressivePreferenceItem {
+                  Preference(
+                    title = { Text(stringResource(R.string.pref_jellyfin_add_another_server)) },
+                    summary = {
+                      Text(
+                        text = stringResource(R.string.pref_jellyfin_add_another_server_desc),
+                        color = MaterialTheme.colorScheme.outline,
+                      )
+                    },
+                    icon = {
+                      Icon(
+                        imageVector = Icons.RoundedFilled.Add,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(24.dp),
+                      )
+                    },
+                    onClick = {
+                      serverToReauth = null
+                      isAddServerOpen = true
+                    },
+                  )
+                }
               }
             }
           }
 
           // --- SEERR SECTION ---
           item {
-            PreferenceSectionHeader(title = stringResource(R.string.pref_seerr_title))
+            PreferenceSectionHeader(
+              position = PreferenceSectionPosition.Middle,
+              title = stringResource(R.string.pref_seerr_title),
+            )
           }
 
           item {
@@ -386,7 +346,7 @@ object MediaServersPreferencesScreen : Screen {
                         overflow = TextOverflow.Ellipsis,
                       )
                       Surface(
-                        shape = AppShapeScale.extraSmall,
+                        shape = RoundedCornerShape(6.dp),
                         color = MaterialTheme.colorScheme.primary,
                       ) {
                         Text(
@@ -426,7 +386,7 @@ object MediaServersPreferencesScreen : Screen {
                         expanded = menuExpanded,
                         onDismissRequest = { menuExpanded = false },
                       ) {
-                        DropdownMenuItem(index = 0, itemCount = 2,
+                        DropdownMenuItem(
                           text = { Text(stringResource(R.string.ui_edit)) },
                           leadingIcon = {
                             Icon(
@@ -438,8 +398,10 @@ object MediaServersPreferencesScreen : Screen {
                             menuExpanded = false
                             isSeerrConnectionDialogOpen = true
                           },
+                          index = 0,
+                          itemCount = 2,
                         )
-                        DropdownMenuItem(index = 1, itemCount = 2,
+                        DropdownMenuItem(
                           text = {
                             Text(
                               text = stringResource(R.string.ui_disconnect),
@@ -457,6 +419,8 @@ object MediaServersPreferencesScreen : Screen {
                             menuExpanded = false
                             seerrViewModel.disconnect()
                           },
+                          index = 1,
+                          itemCount = 2,
                         )
                       }
                     }
@@ -464,23 +428,11 @@ object MediaServersPreferencesScreen : Screen {
                   onClick = { isSeerrConnectionDialogOpen = true },
                 )
               } else {
-                Preference(
+                ConnectMediaServerRow(
                   modifier = Modifier.settingsSearchTarget(R.string.pref_seerr_server_management),
-                  title = { Text(stringResource(R.string.pref_seerr_add_server)) },
-                  summary = {
-                    Text(
-                      text = stringResource(R.string.pref_seerr_add_server_desc),
-                      color = MaterialTheme.colorScheme.outline,
-                    )
-                  },
-                  icon = {
-                    Icon(
-                      painter = painterResource(R.drawable.ic_seerr_logo),
-                      contentDescription = null,
-                      tint = MaterialTheme.colorScheme.primary,
-                      modifier = Modifier.size(24.dp),
-                    )
-                  },
+                  title = stringResource(R.string.pref_seerr_add_server),
+                  summary = stringResource(R.string.pref_seerr_add_server_desc),
+                  iconRes = R.drawable.ic_seerr_logo,
                   onClick = { isSeerrConnectionDialogOpen = true },
                 )
               }
@@ -490,31 +442,19 @@ object MediaServersPreferencesScreen : Screen {
           // --- NAVIDROME SECTION ---
           item {
             PreferenceSectionHeader(
+              position = PreferenceSectionPosition.Middle,
               title = stringResource(R.string.pref_navidrome_title),
-              modifier = Modifier.settingsSearchTarget(R.string.pref_media_servers_title),
             )
           }
 
           item {
             PreferenceCard {
               if (navidromeUiState.servers.isEmpty()) {
-                Preference(
+                ConnectMediaServerRow(
                   modifier = Modifier.settingsSearchTarget(R.string.pref_navidrome_title),
-                  title = { Text(stringResource(R.string.pref_navidrome_add_server)) },
-                  summary = {
-                    Text(
-                      text = stringResource(R.string.pref_navidrome_add_server_desc),
-                      color = MaterialTheme.colorScheme.outline,
-                    )
-                  },
-                  icon = {
-                    Icon(
-                      painter = painterResource(R.drawable.ic_navidrome),
-                      contentDescription = null,
-                      tint = MaterialTheme.colorScheme.primary,
-                      modifier = Modifier.size(24.dp),
-                    )
-                  },
+                  title = stringResource(R.string.pref_navidrome_add_server),
+                  summary = stringResource(R.string.pref_navidrome_add_server_desc),
+                  iconRes = R.drawable.ic_navidrome,
                   onClick = {
                     navidromeServerToEdit = null
                     isAddNavidromeServerOpen = true
@@ -527,7 +467,14 @@ object MediaServersPreferencesScreen : Screen {
                   }
                   val isActive = server.id == navidromeUiState.activeServer?.id
                   ServerPreferenceItem(
-                    modifier = Modifier.settingsSearchTarget(R.string.pref_navidrome_title),
+                    modifier =
+                      if (index ==
+                        0
+                      ) {
+                        Modifier.settingsSearchTarget(R.string.pref_navidrome_title)
+                      } else {
+                        Modifier
+                      },
                     title = {
                       Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -542,7 +489,7 @@ object MediaServersPreferencesScreen : Screen {
                         )
                         if (isActive) {
                           Surface(
-                            shape = AppShapeScale.extraSmall,
+                            shape = RoundedCornerShape(6.dp),
                             color = MaterialTheme.colorScheme.primary,
                           ) {
                             Text(
@@ -557,7 +504,12 @@ object MediaServersPreferencesScreen : Screen {
                     },
                     summary = {
                       Text(
-                        text = if (server.username.isNotBlank()) "${server.username} • ${server.serverUrl}" else server.serverUrl,
+                        text =
+                          if (server.username.isNotBlank()) {
+                            "${server.username} • ${server.serverUrl}"
+                          } else {
+                            server.serverUrl
+                          },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.outline,
                         maxLines = 1,
@@ -584,7 +536,7 @@ object MediaServersPreferencesScreen : Screen {
                           onDismissRequest = { menuExpanded = false },
                         ) {
                           if (!isActive) {
-                            DropdownMenuItem(index = 0, itemCount = 3,
+                            DropdownMenuItem(
                               text = { Text(stringResource(R.string.pref_server_set_active)) },
                               leadingIcon = {
                                 Icon(
@@ -596,9 +548,11 @@ object MediaServersPreferencesScreen : Screen {
                                 menuExpanded = false
                                 navidromeViewModel.selectServer(server)
                               },
+                              index = 0,
+                              itemCount = if (isActive) 2 else 3,
                             )
                           }
-                          DropdownMenuItem(index = if (isActive) 0 else 1, itemCount = if (isActive) 2 else 3,
+                          DropdownMenuItem(
                             text = { Text(stringResource(R.string.ui_edit)) },
                             leadingIcon = {
                               Icon(
@@ -611,8 +565,10 @@ object MediaServersPreferencesScreen : Screen {
                               navidromeServerToEdit = server
                               isAddNavidromeServerOpen = true
                             },
+                            index = if (isActive) 0 else 1,
+                            itemCount = if (isActive) 2 else 3,
                           )
-                          DropdownMenuItem(index = if (isActive) 1 else 2, itemCount = if (isActive) 2 else 3,
+                          DropdownMenuItem(
                             text = {
                               Text(
                                 text = stringResource(R.string.delete),
@@ -630,6 +586,8 @@ object MediaServersPreferencesScreen : Screen {
                               menuExpanded = false
                               navidromeViewModel.deleteServer(server)
                             },
+                            index = if (isActive) 1 else 2,
+                            itemCount = if (isActive) 2 else 3,
                           )
                         }
                       }
@@ -643,106 +601,229 @@ object MediaServersPreferencesScreen : Screen {
 
                 PreferenceDivider()
 
-                Preference(
-                  modifier = Modifier.settingsSearchTarget(R.string.pref_navidrome_title),
-                  title = { Text(stringResource(R.string.pref_navidrome_add_another_server)) },
-                  summary = {
-                    Text(
-                      text = stringResource(R.string.pref_navidrome_add_another_server_desc),
-                      color = MaterialTheme.colorScheme.outline,
-                    )
-                  },
-                  icon = {
-                    Icon(
-                      imageVector = Icons.RoundedFilled.Add,
-                      contentDescription = null,
-                      tint = MaterialTheme.colorScheme.primary,
-                    )
-                  },
-                  onClick = {
-                    navidromeServerToEdit = null
-                    isAddNavidromeServerOpen = true
-                  },
-                )
+                ExpressivePreferenceItem {
+                  Preference(
+                    modifier = Modifier.settingsSearchTarget(R.string.pref_navidrome_title),
+                    title = { Text(stringResource(R.string.pref_navidrome_add_another_server)) },
+                    summary = {
+                      Text(
+                        text = stringResource(R.string.pref_navidrome_add_another_server_desc),
+                        color = MaterialTheme.colorScheme.outline,
+                      )
+                    },
+                    icon = {
+                      Icon(
+                        imageVector = Icons.RoundedFilled.Add,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                      )
+                    },
+                    onClick = {
+                      navidromeServerToEdit = null
+                      isAddNavidromeServerOpen = true
+                    },
+                  )
+                }
               }
             }
           }
+
           // --- AUDIOBOOKSHELF SECTION ---
-          item { PreferenceSectionHeader(title = stringResource(R.string.pref_audiobookshelf_title)) }
+          item {
+            PreferenceSectionHeader(
+              position = PreferenceSectionPosition.Last,
+              title = stringResource(R.string.pref_audiobookshelf_title),
+            )
+          }
+
           item {
             PreferenceCard {
               if (audiobookshelfUiState.servers.isEmpty()) {
-                Preference(
+                ConnectMediaServerRow(
                   modifier = Modifier.settingsSearchTarget(R.string.pref_audiobookshelf_title),
-                  title = { Text(stringResource(R.string.pref_audiobookshelf_add_server)) },
-                  summary = { Text(stringResource(R.string.pref_audiobookshelf_add_server_desc), color = MaterialTheme.colorScheme.outline) },
-                  icon = { Icon(painterResource(R.drawable.ic_audiobookshelf), contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp)) },
-                  onClick = { audiobookshelfServerToEdit = null; isAddAudiobookshelfServerOpen = true },
+                  title = stringResource(R.string.pref_audiobookshelf_add_server),
+                  summary = stringResource(R.string.pref_audiobookshelf_add_server_desc),
+                  iconRes = R.drawable.ic_audiobookshelf,
+                  onClick = {
+                    audiobookshelfServerToEdit = null
+                    isAddAudiobookshelfServerOpen = true
+                  },
                 )
               } else {
                 audiobookshelfUiState.servers.forEachIndexed { index, server ->
-                  if (index > 0) PreferenceDivider()
+                  if (index > 0) {
+                    PreferenceDivider()
+                  }
                   val isActive = server.id == audiobookshelfUiState.activeServer?.id
                   ServerPreferenceItem(
-                    modifier = Modifier.settingsSearchTarget(R.string.pref_audiobookshelf_title),
+                    modifier =
+                      if (index ==
+                        0
+                      ) {
+                        Modifier.settingsSearchTarget(R.string.pref_audiobookshelf_title)
+                      } else {
+                        Modifier
+                      },
                     title = {
-                      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(server.name, style = MaterialTheme.typography.titleMedium, fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (isActive) Surface(shape = AppShapeScale.extraSmall, color = MaterialTheme.colorScheme.primary) {
-                          Text(stringResource(R.string.pref_server_active), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                      Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                      ) {
+                        Text(
+                          text = server.name,
+                          style = MaterialTheme.typography.titleMedium,
+                          fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold,
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis,
+                        )
+                        if (isActive) {
+                          Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                          ) {
+                            Text(
+                              text = stringResource(R.string.pref_server_active),
+                              style = MaterialTheme.typography.labelSmall,
+                              color = MaterialTheme.colorScheme.onPrimary,
+                              modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                          }
                         }
                       }
                     },
-                    summary = { Text(if (server.username.isNotBlank()) "${server.username} • ${server.serverUrl}" else server.serverUrl, color = MaterialTheme.colorScheme.outline, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    icon = {
-                      Surface(shape = CircleShape, color = if (isActive) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.size(40.dp)) {
-                        Box(contentAlignment = Alignment.Center) { Icon(painterResource(R.drawable.ic_audiobookshelf), contentDescription = null, tint = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp)) }
+                    summary = {
+                      Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        if (server.username.isNotBlank()) {
+                          Text(
+                            text = server.username,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                          )
+                        }
+                        Text(
+                          text = server.serverUrl,
+                          style = MaterialTheme.typography.bodySmall,
+                          color = MaterialTheme.colorScheme.outline,
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis,
+                        )
                       }
+                    },
+                    icon = {
+                      AudiobookshelfServerAvatar(
+                        server = server,
+                        isActive = isActive,
+                      )
                     },
                     trailing = {
                       var menuExpanded by remember { mutableStateOf(false) }
                       Box {
-                        IconButton(onClick = { menuExpanded = true }) { Icon(Icons.RoundedFilled.MoreVert, contentDescription = stringResource(R.string.pref_server_more_options)) }
-                        DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                          if (!isActive) DropdownMenuItem(index = 0, itemCount = 3, text = { Text(stringResource(R.string.pref_server_set_active)) }, onClick = { menuExpanded = false; audiobookshelfViewModel.selectServer(server) })
-                          DropdownMenuItem(index = if (isActive) 0 else 1, itemCount = if (isActive) 2 else 3, text = { Text(stringResource(R.string.ui_edit)) }, onClick = { menuExpanded = false; audiobookshelfServerToEdit = server; isAddAudiobookshelfServerOpen = true })
-                          DropdownMenuItem(index = if (isActive) 1 else 2, itemCount = if (isActive) 2 else 3, text = { Text(stringResource(R.string.ui_disconnect), color = MaterialTheme.colorScheme.error) }, onClick = { menuExpanded = false; audiobookshelfViewModel.deleteServer(server) })
+                        IconButton(onClick = { menuExpanded = true }) {
+                          Icon(
+                            imageVector = Icons.RoundedFilled.MoreVert,
+                            contentDescription = stringResource(R.string.pref_server_more_options),
+                          )
+                        }
+                        DropdownMenu(
+                          expanded = menuExpanded,
+                          onDismissRequest = { menuExpanded = false },
+                        ) {
+                          if (!isActive) {
+                            DropdownMenuItem(
+                              text = { Text(stringResource(R.string.pref_server_set_active)) },
+                              leadingIcon = {
+                                Icon(
+                                  imageVector = Icons.RoundedFilled.Check,
+                                  contentDescription = null,
+                                )
+                              },
+                              onClick = {
+                                menuExpanded = false
+                                audiobookshelfViewModel.selectServer(server)
+                              },
+                              index = 0,
+                              itemCount = if (isActive) 2 else 3,
+                            )
+                          }
+                          DropdownMenuItem(
+                            text = { Text(stringResource(R.string.ui_edit)) },
+                            leadingIcon = {
+                              Icon(
+                                imageVector = Icons.RoundedFilled.Edit,
+                                contentDescription = null,
+                              )
+                            },
+                            onClick = {
+                              menuExpanded = false
+                              audiobookshelfServerToEdit = server
+                              isAddAudiobookshelfServerOpen = true
+                            },
+                            index = if (isActive) 0 else 1,
+                            itemCount = if (isActive) 2 else 3,
+                          )
+                          DropdownMenuItem(
+                            text = {
+                              Text(
+                                text = stringResource(R.string.delete),
+                                color = MaterialTheme.colorScheme.error,
+                              )
+                            },
+                            leadingIcon = {
+                              Icon(
+                                imageVector = Icons.RoundedFilled.Delete,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                              )
+                            },
+                            onClick = {
+                              menuExpanded = false
+                              audiobookshelfViewModel.deleteServer(server)
+                            },
+                            index = if (isActive) 1 else 2,
+                            itemCount = if (isActive) 2 else 3,
+                          )
                         }
                       }
                     },
-                    onClick = { if (!isActive) audiobookshelfViewModel.selectServer(server) },
+                    onClick = {
+                      audiobookshelfServerToEdit = server
+                      isAddAudiobookshelfServerOpen = true
+                    },
                   )
                 }
+
                 PreferenceDivider()
-                Preference(title = { Text(stringResource(R.string.pref_audiobookshelf_add_another_server)) }, summary = { Text(stringResource(R.string.pref_audiobookshelf_add_another_server_desc), color = MaterialTheme.colorScheme.outline) }, icon = { Icon(Icons.RoundedFilled.Add, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }, onClick = { audiobookshelfServerToEdit = null; isAddAudiobookshelfServerOpen = true })
+
+                ExpressivePreferenceItem {
+                  Preference(
+                    modifier = Modifier.settingsSearchTarget(R.string.pref_audiobookshelf_title),
+                    title = { Text(stringResource(R.string.pref_audiobookshelf_add_another_server)) },
+                    summary = {
+                      Text(
+                        text = stringResource(R.string.pref_audiobookshelf_add_another_server_desc),
+                        color = MaterialTheme.colorScheme.outline,
+                      )
+                    },
+                    icon = {
+                      Icon(
+                        imageVector = Icons.RoundedFilled.Add,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                      )
+                    },
+                    onClick = {
+                      audiobookshelfServerToEdit = null
+                      isAddAudiobookshelfServerOpen = true
+                    },
+                  )
+                }
               }
             }
           }
         }
       }
-    }
-
-    if (showJellyfinHttpWarning) {
-      AlertDialog(
-        onDismissRequest = { showJellyfinHttpWarning = false },
-        title = { Text(stringResource(R.string.pref_jellyfin_http_warning_title)) },
-        text = { Text(stringResource(R.string.pref_jellyfin_http_warning_message)) },
-        confirmButton = {
-          TextButton(
-            onClick = {
-              mediaServerPreferences.allowJellyfinHttp.set(true)
-              showJellyfinHttpWarning = false
-            },
-          ) {
-            Text(stringResource(R.string.pref_jellyfin_http_warning_enable))
-          }
-        },
-        dismissButton = {
-          TextButton(onClick = { showJellyfinHttpWarning = false }) {
-            Text(stringResource(R.string.generic_cancel))
-          }
-        },
-      )
     }
 
     // Add / Re-authenticate Jellyfin Server Dialog
@@ -766,11 +847,11 @@ object MediaServersPreferencesScreen : Screen {
           token = token,
           existingServerId = existingId,
           onSuccess = {
-            if (existingId == null) {
-              appearancePreferences.showJellyfinTab.set(true)
-            }
             isAddServerOpen = false
             serverToReauth = null
+            if (!appearancePreferences.showJellyfinTab.get()) {
+              appearancePreferences.showJellyfinTab.set(true)
+            }
           },
         )
       },
@@ -824,18 +905,56 @@ object MediaServersPreferencesScreen : Screen {
         )
       },
     )
+
+    // Add / Edit Audiobookshelf Server Dialog
     AddAudiobookshelfServerDialog(
       isOpen = isAddAudiobookshelfServerOpen,
       isLoading = audiobookshelfUiState.isConnectingServer,
       errorMessage = audiobookshelfUiState.connectServerError,
       initialServer = audiobookshelfServerToEdit,
-      onDismiss = { isAddAudiobookshelfServerOpen = false; audiobookshelfServerToEdit = null },
-      onConnect = { url, name, isToken, username, password, token ->
-        audiobookshelfViewModel.connectServer(url, name, isToken, username, password, token, audiobookshelfServerToEdit) {
-          isAddAudiobookshelfServerOpen = false
-          audiobookshelfServerToEdit = null
-        }
+      onDismiss = {
+        isAddAudiobookshelfServerOpen = false
+        audiobookshelfServerToEdit = null
       },
+      onConnect = { url, name, isToken, username, password, token ->
+        audiobookshelfViewModel.connectServer(
+          serverUrl = url,
+          serverName = name,
+          isToken = isToken,
+          username = username,
+          password = password,
+          token = token,
+          existingServer = audiobookshelfServerToEdit,
+          onSuccess = {
+            isAddAudiobookshelfServerOpen = false
+            audiobookshelfServerToEdit = null
+          },
+        )
+      },
+    )
+  }
+}
+
+@Composable
+private fun AudiobookshelfServerAvatar(
+  server: AudiobookshelfServer,
+  isActive: Boolean,
+  modifier: Modifier = Modifier,
+) {
+  Box(
+    modifier = modifier.size(40.dp),
+    contentAlignment = Alignment.Center,
+  ) {
+    Icon(
+      painter = painterResource(R.drawable.ic_audiobookshelf),
+      contentDescription = null,
+      tint =
+        if (isActive) {
+          MaterialTheme.colorScheme.primary
+        } else {
+          MaterialTheme.colorScheme.onSurfaceVariant
+        },
+      modifier = Modifier.size(36.dp),
     )
   }
 }
@@ -846,32 +965,21 @@ private fun NavidromeServerAvatar(
   isActive: Boolean,
   modifier: Modifier = Modifier,
 ) {
-  Surface(
-    shape = CircleShape,
-    color =
-      if (isActive) {
-        MaterialTheme.colorScheme.primaryContainer
-      } else {
-        MaterialTheme.colorScheme.surfaceContainerHighest
-      },
+  Box(
     modifier = modifier.size(40.dp),
+    contentAlignment = Alignment.Center,
   ) {
-    Box(
-      modifier = Modifier.fillMaxSize(),
-      contentAlignment = Alignment.Center,
-    ) {
-      Icon(
-        painter = painterResource(R.drawable.ic_navidrome),
-        contentDescription = null,
-        tint =
-          if (isActive) {
-            MaterialTheme.colorScheme.primary
-          } else {
-            MaterialTheme.colorScheme.onSurfaceVariant
-          },
-        modifier = Modifier.size(22.dp),
-      )
-    }
+    Icon(
+      painter = painterResource(R.drawable.ic_navidrome),
+      contentDescription = null,
+      tint =
+        if (isActive) {
+          MaterialTheme.colorScheme.primary
+        } else {
+          MaterialTheme.colorScheme.onSurfaceVariant
+        },
+      modifier = Modifier.size(36.dp),
+    )
   }
 }
 
@@ -881,12 +989,15 @@ private fun JellyfinServerAvatar(
   isActive: Boolean,
   modifier: Modifier = Modifier,
 ) {
-  val avatarUrl = remember(server.serverUrl, server.userId, server.accessToken) {
-    if (server.serverUrl.isNotBlank() && server.userId.isNotBlank()) {
-      val tokenParam = if (server.accessToken.isNotBlank()) "&api_key=${server.accessToken}" else ""
-      "${server.serverUrl.trimEnd('/')}/Users/${server.userId}/Images/Primary?maxWidth=120&quality=80$tokenParam"
-    } else null
-  }
+  val avatarUrl =
+    remember(server.serverUrl, server.userId, server.accessToken) {
+      if (server.serverUrl.isNotBlank() && server.userId.isNotBlank()) {
+        val tokenParam = if (server.accessToken.isNotBlank()) "&api_key=${server.accessToken}" else ""
+        "${server.serverUrl.trimEnd('/')}/Users/${server.userId}/Images/Primary?maxWidth=120&quality=80$tokenParam"
+      } else {
+        null
+      }
+    }
 
   Surface(
     shape = CircleShape,
@@ -902,7 +1013,11 @@ private fun JellyfinServerAvatar(
       modifier = Modifier.fillMaxSize(),
       contentAlignment = Alignment.Center,
     ) {
-      val initial = server.username.trim().take(1).uppercase()
+      val initial =
+        server.username
+          .trim()
+          .take(1)
+          .uppercase()
       if (initial.isNotBlank()) {
         Text(
           text = initial,
@@ -925,7 +1040,7 @@ private fun JellyfinServerAvatar(
             } else {
               MaterialTheme.colorScheme.onSurfaceVariant
             },
-          modifier = Modifier.size(22.dp),
+          modifier = Modifier.size(36.dp),
         )
       }
 
@@ -948,14 +1063,15 @@ private fun SeerrServerAvatar(
   modifier: Modifier = Modifier,
 ) {
   val rawAvatar = currentUser?.avatar
-  val avatarUrl = remember(rawAvatar, serverUrl) {
-    when {
-      rawAvatar.isNullOrBlank() -> null
-      rawAvatar.startsWith("http") -> rawAvatar
-      serverUrl.isNotBlank() -> "${serverUrl.trimEnd('/')}/${rawAvatar.trimStart('/')}"
-      else -> null
+  val avatarUrl =
+    remember(rawAvatar, serverUrl) {
+      when {
+        rawAvatar.isNullOrBlank() -> null
+        rawAvatar.startsWith("http") -> rawAvatar
+        serverUrl.isNotBlank() -> "${serverUrl.trimEnd('/')}/${rawAvatar.trimStart('/')}"
+        else -> null
+      }
     }
-  }
 
   Surface(
     shape = CircleShape,
@@ -979,7 +1095,7 @@ private fun SeerrServerAvatar(
           painter = painterResource(R.drawable.ic_seerr_logo),
           contentDescription = null,
           tint = MaterialTheme.colorScheme.primary,
-          modifier = Modifier.size(22.dp),
+          modifier = Modifier.size(36.dp),
         )
       }
 
@@ -992,6 +1108,49 @@ private fun SeerrServerAvatar(
         )
       }
     }
+  }
+}
+
+/**
+ * Uses the same fixed icon slot for disconnected and connected servers, keeping
+ * title/summary alignment stable for long and translated server descriptions.
+ */
+@Composable
+private fun ConnectMediaServerRow(
+  title: String,
+  summary: String,
+  iconRes: Int,
+  modifier: Modifier = Modifier,
+  onClick: () -> Unit,
+) {
+  ExpressivePreferenceItem {
+    ServerPreferenceItem(
+      title = {
+        Text(
+          text = title,
+          style = MaterialTheme.typography.bodyLarge,
+          fontWeight = FontWeight.SemiBold,
+        )
+      },
+      summary = {
+        Text(
+          text = summary,
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      },
+      icon = {
+        Icon(
+          painter = painterResource(iconRes),
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.primary,
+          modifier = Modifier.size(32.dp),
+        )
+      },
+      trailing = {},
+      modifier = modifier,
+      onClick = onClick,
+    )
   }
 }
 
@@ -1009,22 +1168,20 @@ private fun ServerPreferenceItem(
       modifier
         .fillMaxWidth()
         .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-        .padding(horizontal = 16.dp, vertical = 12.dp),
+        .padding(horizontal = 20.dp, vertical = 14.dp),
     verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(16.dp),
   ) {
     Box(
-      modifier = Modifier.padding(end = 16.dp),
+      modifier = Modifier.size(44.dp),
       contentAlignment = Alignment.Center,
     ) {
       icon()
     }
 
     Column(
-      modifier =
-        Modifier
-          .weight(1f)
-          .padding(end = 8.dp),
-      verticalArrangement = Arrangement.spacedBy(2.dp),
+      modifier = Modifier.weight(1f),
+      verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
       title()
       summary()

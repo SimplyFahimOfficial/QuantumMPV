@@ -9,10 +9,9 @@
 
 package com.quantummpv.app.repository
 
+import com.quantummpv.app.data.network.client.NetworkAuthenticationException
 import com.quantummpv.app.data.network.client.NetworkClient
 import com.quantummpv.app.data.network.client.NetworkClientFactory
-import com.quantummpv.app.data.network.client.SftpHostKeyException
-import com.quantummpv.app.data.network.client.SftpKnownHosts
 import com.quantummpv.app.data.network.credentials.NetworkCredentialCipher
 import com.quantummpv.app.data.network.credentials.NetworkCredentialStorageException
 import com.quantummpv.app.data.network.credentials.NetworkCredentialUnavailableException
@@ -20,7 +19,6 @@ import com.quantummpv.app.database.dao.NetworkConnectionDao
 import com.quantummpv.app.domain.network.ConnectionStatus
 import com.quantummpv.app.domain.network.NetworkConnection
 import com.quantummpv.app.domain.network.NetworkFile
-import com.quantummpv.app.domain.network.SftpHostKeyChallenge
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -42,11 +40,7 @@ import kotlin.coroutines.coroutineContext
 class NetworkRepository(
   private val dao: NetworkConnectionDao,
   private val credentialCipher: NetworkCredentialCipher,
-  private val sftpKnownHosts: SftpKnownHosts,
-  private val localRoute: (String) -> javax.net.SocketFactory? = { null },
-  private val clientFactory: (NetworkConnection) -> NetworkClient = {
-    NetworkClientFactory.createClient(it, sftpKnownHosts, localRoute)
-  },
+  private val clientFactory: (NetworkConnection) -> NetworkClient = NetworkClientFactory::createClient,
 ) {
   private val activeClients = ConcurrentHashMap<Long, NetworkClient>()
 
@@ -57,6 +51,21 @@ class NetworkRepository(
 
   private val _connectionStatuses = MutableStateFlow<Map<Long, ConnectionStatus>>(emptyMap())
   val connectionStatuses: StateFlow<Map<Long, ConnectionStatus>> = _connectionStatuses.asStateFlow()
+
+  /**
+   * Includes tombstones, for callers that must keep naming a share whose connection was deleted.
+   * Availability checks should use [getAllConnections] instead — a tombstone is not usable.
+   */
+  fun observeAllConnectionsIncludingDeleted(): Flow<List<NetworkConnection>> =
+    dao
+      .observeAllConnectionsIncludingDeleted()
+      .map { connections -> connections.map { redactAndMigrate(it) } }
+      .flowOn(Dispatchers.IO)
+
+  suspend fun getAllConnectionsIncludingDeleted(): List<NetworkConnection> =
+    withContext(Dispatchers.IO) {
+      dao.getAllConnectionsIncludingDeleted().map { redactAndMigrate(it) }
+    }
 
   /** UI-facing connection models are always password-redacted. */
   fun getAllConnections(): Flow<List<NetworkConnection>> =
@@ -75,6 +84,15 @@ class NetworkRepository(
       dao.getConnectionById(id)?.let { redactAndMigrate(it) }
     }
 
+  /**
+   * Returns the row even when it is a tombstone. For callers that need only the connection's
+   * identity — a cached thumbnail's key, for instance — which outlives its deletion.
+   */
+  suspend fun getConnectionIncludingDeleted(id: Long): NetworkConnection? =
+    withContext(Dispatchers.IO) {
+      dao.getConnectionByIdIncludingDeleted(id)?.let { redactAndMigrate(it) }
+    }
+
   suspend fun addConnection(connection: NetworkConnection): Long =
     withContext(Dispatchers.IO) {
       credentialMutex.withLock {
@@ -84,7 +102,18 @@ class NetworkRepository(
           } else {
             encryptForStorage(connection.password)
           }
-        dao.insert(connection.copy(password = password))
+        val candidate = connection.copy(password = password)
+
+        // Reviving a tombstone keeps its row id. Playlist entries identify a connection by that id,
+        // so re-creating the same share has to land on the same id — inserting a fresh row would
+        // leave every entry pointing at the old one permanently unreachable.
+        val tombstone = dao.getDeletedConnections().firstOrNull { it.hasSameConnectionSettings(candidate) }
+        if (tombstone != null) {
+          dao.update(candidate.copy(id = tombstone.id, isDeleted = false))
+          tombstone.id
+        } else {
+          dao.insert(candidate)
+        }
       }
     }
 
@@ -117,7 +146,8 @@ class NetworkRepository(
 
         val updated = connection.copy(password = storedPassword)
         reconnectRequired =
-          existing?.hasSameConnectionSettings(updated) != true || credentialChanged
+          existing?.hasSameConnectionSettings(updated) != true ||
+          credentialChanged
         dao.update(updated)
       }
       if (reconnectRequired) {
@@ -138,7 +168,8 @@ class NetworkRepository(
   suspend fun deleteConnection(connection: NetworkConnection) =
     withContext(Dispatchers.IO) {
       clientLifecycleMutex.withLock {
-        dao.deleteById(connection.id)
+        // Tombstoned rather than removed; see addConnection for why the row id must survive.
+        dao.markDeleted(connection.id)
         val oldClient = activeClients.remove(connection.id)
         _connectionStatuses.update { it - connection.id }
         oldClient?.let { closeClient(it) }
@@ -205,30 +236,12 @@ class NetworkRepository(
               connectionId = connection.id,
               isConnected = hasConnectedClient(connection.id),
               error = e.safeMessage(),
-              hostKeyChallenge = (e as? SftpHostKeyException)?.challenge,
             ),
           )
           Result.failure(e)
         }
       }
     }
-
-  /** Records the key the user confirmed for [challenge] and connects again. */
-  suspend fun trustSftpHostKey(
-    connection: NetworkConnection,
-    challenge: SftpHostKeyChallenge,
-  ): Result<Unit> {
-    sftpKnownHosts.trust(challenge.hostPort, challenge.presentedKey)
-    return connect(connection)
-  }
-
-  /** Clears a pending host-key prompt without trusting the key. */
-  fun dismissSftpHostKey(connectionId: Long) {
-    _connectionStatuses.update { statuses ->
-      val status = statuses[connectionId] ?: return@update statuses
-      statuses + (connectionId to status.copy(hostKeyChallenge = null))
-    }
-  }
 
   suspend fun disconnect(connection: NetworkConnection): Result<Unit> =
     withContext(Dispatchers.IO) {
@@ -304,7 +317,6 @@ class NetworkRepository(
               connectionId = connection.id,
               isConnected = hasConnectedClient(connection.id),
               error = e.safeMessage(),
-              hostKeyChallenge = (e as? SftpHostKeyException)?.challenge,
             ),
           )
           Result.failure(e)
@@ -312,9 +324,37 @@ class NetworkRepository(
       }
     }
 
-  fun getActiveClient(connectionId: Long): NetworkClient? = activeClients[connectionId]
-
   fun isConnected(connectionId: Long): Boolean = hasConnectedClient(connectionId)
+
+  /**
+   * Classifies whether [connection] is usable right now, without touching any particular file.
+   *
+   * An open session is *read through* rather than torn down and re-handshaken: [connect] closes the
+   * existing client before dialling, so a blip during the re-handshake would destroy a connection
+   * that was working. `hasConnectedClient` only selects the path — it is a local flag and is never
+   * trusted as the answer; the read that follows either succeeds or it does not.
+   *
+   * Credential rejections are only typed on the cold path, where the client's own connect()
+   * produces them; a failure against an already-open session reads as unreachable.
+   */
+  suspend fun probe(connection: NetworkConnection): NetworkProbeResult {
+    if (hasConnectedClient(connection.id)) {
+      return listFiles(connection, ROOT_PATH).fold(
+        onSuccess = { NetworkProbeResult.REACHABLE },
+        onFailure = { NetworkProbeResult.UNREACHABLE },
+      )
+    }
+    return connect(connection).fold(
+      onSuccess = { NetworkProbeResult.REACHABLE },
+      onFailure = { error ->
+        if (error.isAuthenticationFailure()) {
+          NetworkProbeResult.AUTHENTICATION_FAILED
+        } else {
+          NetworkProbeResult.UNREACHABLE
+        }
+      },
+    )
+  }
 
   suspend fun disconnectAll() =
     withContext(Dispatchers.IO) {
@@ -327,8 +367,8 @@ class NetworkRepository(
       }
     }
 
-  private suspend fun redactAndMigrate(connection: NetworkConnection): NetworkConnection {
-    return credentialMutex.withLock {
+  private suspend fun redactAndMigrate(connection: NetworkConnection): NetworkConnection =
+    credentialMutex.withLock {
       val latest = dao.getConnectionById(connection.id) ?: connection
       if (latest.password.isNotEmpty() && !credentialCipher.isEncrypted(latest.password)) {
         try {
@@ -341,7 +381,6 @@ class NetworkRepository(
       }
       latest.copy(password = "")
     }
-  }
 
   private suspend fun resolveCredential(connection: NetworkConnection): NetworkConnection =
     credentialMutex.withLock {
@@ -403,8 +442,7 @@ class NetworkRepository(
     _connectionStatuses.update { it + (connectionId to status) }
   }
 
-  private fun hasConnectedClient(connectionId: Long): Boolean =
-    activeClients[connectionId]?.isConnected() == true
+  private fun hasConnectedClient(connectionId: Long): Boolean = activeClients[connectionId]?.isConnected() == true
 
   private fun NetworkConnection.hasSameConnectionSettings(other: NetworkConnection): Boolean =
     protocol == other.protocol &&
@@ -414,6 +452,17 @@ class NetworkRepository(
       path == other.path &&
       isAnonymous == other.isAnonymous &&
       useHttps == other.useHttps
+
+  /**
+   * SMB and WebDAV classify credential rejections; the other clients surface them as
+   * generic failures, which read as "unreachable" — the safer of the two to be wrong about.
+   */
+  private companion object {
+    const val ROOT_PATH = "/"
+  }
+
+  private fun Throwable.isAuthenticationFailure(): Boolean =
+    generateSequence(this) { it.cause }.any { it is NetworkAuthenticationException }
 
   private fun Throwable.safeMessage(): String =
     if (
@@ -425,3 +474,6 @@ class NetworkRepository(
       message ?: "Connection failed"
     }
 }
+
+/** Outcome of [NetworkRepository.probe]. */
+enum class NetworkProbeResult { REACHABLE, AUTHENTICATION_FAILED, UNREACHABLE }

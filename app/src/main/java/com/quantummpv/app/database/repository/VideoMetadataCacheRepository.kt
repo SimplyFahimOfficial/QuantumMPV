@@ -11,19 +11,21 @@ package com.quantummpv.app.database.repository
 
 import android.content.Context
 import android.net.Uri
-import android.util.Log
 import com.quantummpv.app.database.dao.VideoMetadataDao
 import com.quantummpv.app.database.entities.VideoMetadataEntity
-import com.quantummpv.app.utils.FormatUtils
+import com.quantummpv.app.domain.media.model.Video
+import com.quantummpv.app.utils.logging.Log
 import com.quantummpv.app.utils.media.MediaInfoOps
+import com.quantummpv.app.utils.media.ScopedHiddenFolderScanner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.math.pow
 
 /**
  * Repository for caching video metadata with parallel processing support
@@ -35,15 +37,167 @@ class VideoMetadataCacheRepository(
 ) {
   companion object {
     private const val TAG = "VideoMetadataCache"
-    private const val PARALLEL_PROCESSING_LIMIT = 4
+    private const val PARALLEL_PROCESSING_LIMIT = 2
     private const val CACHE_VALIDITY_DAYS = 30L
     private const val MAINTENANCE_PREFS = "video_metadata_cache"
     private const val LAST_MAINTENANCE_MS = "last_maintenance_ms"
+    private const val METADATA_VERSION = "metadata_version"
     private const val MAINTENANCE_INTERVAL_MS = 7L * 24L * 60L * 60L * 1000L
+    private const val CONTENT_KEY_PREFIX = "content-metadata:"
   }
 
-  // A row without a duration came from an incomplete probe (mpvRx 5a5e8186a); probe again instead of trusting it.
-  private fun shouldRefreshCachedMetadata(cached: VideoMetadataEntity): Boolean = cached.duration <= 0L
+  // Folder totals, Library and individual folders can request the same document concurrently.
+  private val contentLocks = Array(64) { Mutex() }
+  private val metadataVersionLock = Mutex()
+
+  @Volatile private var metadataVersionChecked = false
+
+  private suspend fun ensureMetadataVersion() {
+    if (metadataVersionChecked) return
+    metadataVersionLock.withLock {
+      if (metadataVersionChecked) return@withLock
+      val prefs = context.getSharedPreferences(MAINTENANCE_PREFS, Context.MODE_PRIVATE)
+      if (prefs.getInt(METADATA_VERSION, 0) != MediaInfoOps.BASIC_METADATA_VERSION) {
+        dao.clearAll()
+        prefs.edit().putInt(METADATA_VERSION, MediaInfoOps.BASIC_METADATA_VERSION).apply()
+        Log.d(TAG, "Invalidated metadata cached before the current container probe")
+      }
+      metadataVersionChecked = true
+    }
+  }
+
+  private fun contentKey(
+    path: String,
+    uri: Uri,
+  ): String =
+    CONTENT_KEY_PREFIX + (
+      ScopedHiddenFolderScanner.localPathOf(uri)
+        ?: path.takeIf { it.startsWith("/") }
+        ?: ScopedHiddenFolderScanner.documentKey(uri)
+    )
+
+  private fun VideoMetadataEntity.toMetadata() =
+    MediaInfoOps.VideoMetadata(
+      sizeBytes = size,
+      durationMs = duration,
+      width = width,
+      height = height,
+      fps = fps,
+      hasEmbeddedSubtitles = hasEmbeddedSubtitles,
+      subtitleCodec = subtitleCodec,
+    )
+
+  /** Reuse metadata matching the size and modification time observed by the listing. */
+  suspend fun getCachedListingMetadata(
+    videos: List<Video>,
+    includeLocalFiles: Boolean = false,
+  ): Map<String, MediaInfoOps.VideoMetadata> =
+    withContext(Dispatchers.IO) {
+      ensureMetadataVersion()
+      val keys =
+        buildMap {
+          for (video in videos) {
+            when (video.uri.scheme) {
+              "content" -> put(video, contentKey(video.path, video.uri))
+              "file" -> if (includeLocalFiles) put(video, video.path)
+            }
+          }
+        }
+      val cached = readMetadataByKeys(keys.values)
+      buildMap {
+        for ((video, key) in keys) {
+          val entry = cached[key] ?: continue
+          if (entry.size == video.size && entry.dateModified == video.dateModified && entry.duration > 0L) {
+            put(video.path, entry.toMetadata())
+          }
+        }
+      }
+    }
+
+  private suspend fun readMetadataByKeys(keys: Collection<String>): Map<String, VideoMetadataEntity> =
+    keys
+      .distinct()
+      .chunked(900)
+      .flatMap { dao.getMetadataBatch(it) }
+      .associateBy { it.path }
+
+  /** A local file as a filesystem walk saw it; [modifiedSeconds] matches how the cache stores dates. */
+  data class FileStamp(
+    val path: String,
+    val size: Long,
+    val modifiedSeconds: Long,
+  )
+
+  /** Durations probed earlier for unchanged local files, by path. Nothing is extracted here. */
+  suspend fun getCachedDurations(files: Collection<FileStamp>): Map<String, Long> =
+    withContext(Dispatchers.IO) {
+      if (files.isEmpty()) return@withContext emptyMap()
+      ensureMetadataVersion()
+      val cached = readMetadataByKeys(files.map { it.path })
+      buildMap {
+        for (file in files) {
+          val entry = cached[file.path] ?: continue
+          if (entry.size == file.size && entry.dateModified == file.modifiedSeconds && entry.duration > 0L) {
+            put(file.path, entry.duration)
+          }
+        }
+      }
+    }
+
+  /**
+   * SAF and MediaStore content URIs use the provider's size/date, never File(content://...).
+   * The same external-storage document shares a key across grants and browser modes.
+   */
+  suspend fun getOrExtractContentMetadata(
+    video: Video,
+    includeVideoCodec: Boolean = false,
+  ): MediaInfoOps.VideoMetadata? =
+    withContext(Dispatchers.IO) {
+      ensureMetadataVersion()
+      val key = contentKey(video.path, video.uri)
+      val versionKey = "$key|${video.size}|${video.dateModified}"
+      contentLocks[(key.hashCode() and Int.MAX_VALUE) % contentLocks.size].withLock {
+        val cached = dao.getMetadata(key, video.dateModified, video.size)
+        if (cached != null && cached.duration > 0L) {
+          val metadata = cached.toMetadata()
+          if (!includeVideoCodec) return@withLock metadata
+          val codec = MediaInfoOps.extractVideoCodec(context, video.uri, video.displayName, versionKey)
+          return@withLock metadata.copy(videoCodec = codec.label, videoCodecMimeType = codec.mimeType)
+        }
+
+        val metadata =
+          MediaInfoOps
+            .extractBasicMetadata(context, video.uri, video.displayName, versionKey)
+            .getOrNull() ?: return@withLock null
+        // A failed/incomplete probe must not become a permanently cached zero duration.
+        if (metadata.durationMs > 0L) {
+          dao.insertMetadata(
+            VideoMetadataEntity(
+              path = key,
+              size = video.size,
+              dateModified = video.dateModified,
+              duration = metadata.durationMs,
+              width = metadata.width,
+              height = metadata.height,
+              fps = metadata.fps,
+              hasEmbeddedSubtitles = metadata.hasEmbeddedSubtitles,
+              subtitleCodec = metadata.subtitleCodec,
+              lastScanned = System.currentTimeMillis(),
+            ),
+          )
+        }
+        metadata
+      }
+    }
+
+  private fun shouldRefreshCachedMetadata(
+    file: File,
+    cached: VideoMetadataEntity,
+  ): Boolean {
+    val extension = file.extension.lowercase()
+    val transportStream = extension == "ts" || extension == "mts" || extension == "m2ts"
+    return transportStream && cached.duration <= 0L
+  }
 
   /**
    * Get metadata from cache or extract using MediaInfo
@@ -56,23 +210,25 @@ class VideoMetadataCacheRepository(
     includeVideoCodec: Boolean = false,
   ): MediaInfoOps.VideoMetadata? =
     withContext(Dispatchers.IO) {
+      ensureMetadataVersion()
       val path = file.absolutePath
       val size = file.length()
       val dateModified = file.lastModified() / 1000
 
       // Try cache first
       val cached = dao.getMetadata(path, dateModified, size)
-      if (cached != null && !shouldRefreshCachedMetadata(cached)) {
+      if (cached != null && !shouldRefreshCachedMetadata(file, cached)) {
         Log.d(TAG, "Cache hit for $displayName")
-        val metadata = MediaInfoOps.VideoMetadata(
-          sizeBytes = cached.size,
-          durationMs = cached.duration,
-          width = cached.width,
-          height = cached.height,
-          fps = cached.fps,
-          hasEmbeddedSubtitles = cached.hasEmbeddedSubtitles,
-          subtitleCodec = cached.subtitleCodec,
-        )
+        val metadata =
+          MediaInfoOps.VideoMetadata(
+            sizeBytes = cached.size,
+            durationMs = cached.duration,
+            width = cached.width,
+            height = cached.height,
+            fps = cached.fps,
+            hasEmbeddedSubtitles = cached.hasEmbeddedSubtitles,
+            subtitleCodec = cached.subtitleCodec,
+          )
         if (!includeVideoCodec) return@withContext metadata
 
         val codec = MediaInfoOps.extractVideoCodec(context, uri, displayName)
@@ -89,20 +245,22 @@ class VideoMetadataCacheRepository(
       result
         .onSuccess { metadata ->
           // Do not persist failed/incomplete probes as permanent cache hits.
-          if (metadata.durationMs > 0L) dao.insertMetadata(
-            VideoMetadataEntity(
-              path = path,
-              size = size,
-              dateModified = dateModified,
-              duration = metadata.durationMs,
-              width = metadata.width,
-              height = metadata.height,
-              fps = metadata.fps,
-              hasEmbeddedSubtitles = metadata.hasEmbeddedSubtitles,
-              subtitleCodec = metadata.subtitleCodec,
-              lastScanned = System.currentTimeMillis(),
-            ),
-          )
+          if (metadata.durationMs > 0L) {
+            dao.insertMetadata(
+              VideoMetadataEntity(
+                path = path,
+                size = size,
+                dateModified = dateModified,
+                duration = metadata.durationMs,
+                width = metadata.width,
+                height = metadata.height,
+                fps = metadata.fps,
+                hasEmbeddedSubtitles = metadata.hasEmbeddedSubtitles,
+                subtitleCodec = metadata.subtitleCodec,
+                lastScanned = System.currentTimeMillis(),
+              ),
+            )
+          }
         }.onFailure { error ->
           Log.w(TAG, "Failed to extract metadata for $displayName: ${error.message}")
         }
@@ -121,13 +279,13 @@ class VideoMetadataCacheRepository(
   ): Map<String, MediaInfoOps.VideoMetadata> =
     withContext(Dispatchers.IO) {
       if (files.isEmpty()) return@withContext emptyMap()
+      ensureMetadataVersion()
 
       val results = mutableMapOf<String, MediaInfoOps.VideoMetadata>()
 
       // Batch lookup from cache
       val paths = files.map { it.first.absolutePath }
-      val cachedEntries = dao.getMetadataBatch(paths)
-      val cachedMap = cachedEntries.associateBy { it.path }
+      val cachedMap = readMetadataByKeys(paths)
 
       // Separate cached and uncached files
       val cachedFiles = mutableListOf<Triple<String, File, VideoMetadataEntity>>()
@@ -142,7 +300,7 @@ class VideoMetadataCacheRepository(
         if (cached != null &&
           cached.dateModified == dateModified &&
           cached.size == size &&
-          !shouldRefreshCachedMetadata(cached)
+          !shouldRefreshCachedMetadata(file, cached)
         ) {
           // Cache hit - valid entry
           cachedFiles.add(Triple(path, file, cached))
@@ -185,23 +343,24 @@ class VideoMetadataCacheRepository(
                     val result = MediaInfoOps.extractBasicMetadata(context, uri, displayName)
                     result
                       .onSuccess { metadata ->
-                        if (metadata.durationMs > 0L) synchronized(extractedMetadata) {
-                          extractedMetadata.add(
-                            VideoMetadataEntity(
-                              path = path,
-                              size = size,
-                              dateModified = dateModified,
-                              duration = metadata.durationMs,
-                              width = metadata.width,
-                              height = metadata.height,
-                              fps = metadata.fps,
-                              hasEmbeddedSubtitles = metadata.hasEmbeddedSubtitles,
-                              subtitleCodec = metadata.subtitleCodec,
-                              lastScanned = System.currentTimeMillis(),
-                            ),
-                          )
+                        if (metadata.durationMs > 0L) {
+                          synchronized(extractedMetadata) {
+                            extractedMetadata.add(
+                              VideoMetadataEntity(
+                                path = path,
+                                size = size,
+                                dateModified = dateModified,
+                                duration = metadata.durationMs,
+                                width = metadata.width,
+                                height = metadata.height,
+                                fps = metadata.fps,
+                                hasEmbeddedSubtitles = metadata.hasEmbeddedSubtitles,
+                                subtitleCodec = metadata.subtitleCodec,
+                                lastScanned = System.currentTimeMillis(),
+                              ),
+                            )
+                          }
                         }
-                        path to metadata
                       }.onFailure { error ->
                         Log.w(TAG, "Failed to extract metadata for $displayName: ${error.message}")
                       }
@@ -231,80 +390,20 @@ class VideoMetadataCacheRepository(
         missingCodec.chunked(PARALLEL_PROCESSING_LIMIT).forEach { batch ->
           coroutineScope {
             val codecResults =
-              batch.mapNotNull { path ->
-                val source = sourceByPath[path] ?: return@mapNotNull null
-                async {
-                  val codec = MediaInfoOps.extractVideoCodec(context, source.second, source.third)
-                  path to results.getValue(path).copy(
-                    videoCodec = codec.label,
-                    videoCodecMimeType = codec.mimeType,
-                  )
-                }
-              }.awaitAll()
+              batch
+                .mapNotNull { path ->
+                  val source = sourceByPath[path] ?: return@mapNotNull null
+                  async {
+                    val codec = MediaInfoOps.extractVideoCodec(context, source.second, source.third)
+                    path to
+                      results.getValue(path).copy(
+                        videoCodec = codec.label,
+                        videoCodecMimeType = codec.mimeType,
+                      )
+                  }
+                }.awaitAll()
             results.putAll(codecResults)
           }
-        }
-      }
-
-      results
-    }
-
-  /**
-   * Extract metadata for multiple videos in parallel with progressive updates
-   * Emits results as they become available (progressive loading)
-   *
-   * @param videos List of (File, Uri, DisplayName) triples
-   * @return Flow that emits (path, metadata) pairs as each video is processed
-   */
-  fun extractMetadataProgressively(
-    videos: List<Triple<File, Uri, String>>,
-  ): Flow<Pair<String, MediaInfoOps.VideoMetadata?>> =
-    flow {
-      // Process videos in batches to limit concurrent operations
-      videos.chunked(PARALLEL_PROCESSING_LIMIT).forEach { batch ->
-        coroutineScope {
-          val results =
-            batch
-              .map { (file, uri, displayName) ->
-                async {
-                  val metadata = getOrExtractMetadata(file, uri, displayName)
-                  file.absolutePath to metadata
-                }
-              }.awaitAll()
-
-          // Emit each result as it completes
-          results.forEach { result ->
-            emit(result)
-          }
-        }
-      }
-    }
-
-  /**
-   * Batch extract metadata for videos without blocking UI
-   * Processes in parallel and returns all results at once
-   */
-  suspend fun extractMetadataBatch(videos: List<Triple<File, Uri, String>>): Map<String, MediaInfoOps.VideoMetadata> =
-    withContext(Dispatchers.IO) {
-      val results = mutableMapOf<String, MediaInfoOps.VideoMetadata>()
-
-      videos.chunked(PARALLEL_PROCESSING_LIMIT).forEach { batch ->
-        coroutineScope {
-          val batchResults =
-            batch
-              .map { (file, uri, displayName) ->
-                async {
-                  val metadata = getOrExtractMetadata(file, uri, displayName)
-                  if (metadata != null) {
-                    file.absolutePath to metadata
-                  } else {
-                    null
-                  }
-                }
-              }.awaitAll()
-              .filterNotNull()
-
-          results.putAll(batchResults)
         }
       }
 
@@ -333,7 +432,9 @@ class VideoMetadataCacheRepository(
 
       val stalePaths =
         cachedPaths.filterNot { path ->
-          File(path).exists()
+          // Provider-backed entries cannot be checked with File.exists(). Their version is
+          // validated on use; deleted/orphaned documents expire through clearOldCache().
+          path.startsWith(CONTENT_KEY_PREFIX) || File(path).exists()
         }
 
       if (stalePaths.isNotEmpty()) {
@@ -352,7 +453,7 @@ class VideoMetadataCacheRepository(
    */
   suspend fun invalidateVideo(path: String) {
     withContext(Dispatchers.IO) {
-      dao.deleteByPath(path)
+      dao.deleteByPaths(listOf(path, contentKey(path, Uri.parse(path))))
       Log.d(TAG, "Invalidated cache for: $path")
     }
   }
@@ -363,7 +464,9 @@ class VideoMetadataCacheRepository(
   suspend fun invalidateVideos(paths: List<String>) {
     withContext(Dispatchers.IO) {
       if (paths.isEmpty()) return@withContext
-      dao.deleteByPaths(paths)
+      paths.flatMap { listOf(it, contentKey(it, Uri.parse(it))) }.distinct().chunked(900).forEach {
+        dao.deleteByPaths(it)
+      }
       Log.d(TAG, "Invalidated cache for ${paths.size} videos")
     }
   }
@@ -418,9 +521,17 @@ class VideoMetadataCacheRepository(
       Log.d(
         TAG,
         "Cache maintenance completed in ${duration}ms. " +
-          "Entries: ${stats.totalEntries}, Size: ${FormatUtils.formatFileSize(stats.totalSizeBytes)}",
+          "Entries: ${stats.totalEntries}, Size: ${formatSize(stats.totalSizeBytes)}",
       )
     }
+  }
+
+  private fun formatSize(bytes: Long): String {
+    if (bytes <= 0) return "0 B"
+    val units = arrayOf("B", "KB", "MB", "GB")
+    val digitGroups = (kotlin.math.log10(bytes.toDouble()) / kotlin.math.log10(1024.0)).toInt()
+    val value = bytes / 1024.0.pow(digitGroups.toDouble())
+    return "%.1f %s".format(value, units[digitGroups])
   }
 
   data class CacheStats(

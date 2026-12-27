@@ -34,6 +34,7 @@ class RecentlyPlayedRepositoryImpl(
     height: Int,
     launchSource: String?,
     playlistId: Int?,
+    artworkUrl: String?,
   ) = addMutex.withLock {
     // Check if there's an existing entry for this file
     val existingEntry = recentlyPlayedDao.getByFilePath(filePath)
@@ -54,6 +55,7 @@ class RecentlyPlayedRepositoryImpl(
           // Preserve the original launch source when reopening the same file
           launchSource = existingEntry.launchSource,
           playlistId = playlistId ?: existingEntry.playlistId,
+          artworkUrl = artworkUrl ?: existingEntry.artworkUrl,
         )
       recentlyPlayedDao.insert(entity)
     } else {
@@ -70,6 +72,7 @@ class RecentlyPlayedRepositoryImpl(
           timestamp = System.currentTimeMillis(),
           launchSource = launchSource,
           playlistId = playlistId,
+          artworkUrl = artworkUrl,
         )
       recentlyPlayedDao.insert(entity)
     }
@@ -77,11 +80,12 @@ class RecentlyPlayedRepositoryImpl(
 
   override suspend fun getLastPlayed(): RecentlyPlayedEntity? = recentlyPlayedDao.getLastPlayed()
 
-  override suspend fun markLastPlayed(filePath: String, timestamp: Long) {
-    addMutex.withLock {
-      // The current DAO tracks launch history through insert/upsert; the legacy dedicated
-      // markLastPlayed query was removed during the database refactor.
-    }
+  override suspend fun markLastPlayed(
+    filePath: String,
+    timestamp: Long,
+  ) = addMutex.withLock {
+    val previousTimestamp = recentlyPlayedDao.getLastPlayed()?.timestamp ?: 0L
+    recentlyPlayedDao.markLastPlayed(filePath, maxOf(timestamp, previousTimestamp + 1L))
   }
 
   override fun observeLastPlayed(): Flow<RecentlyPlayedEntity?> = recentlyPlayedDao.observeLastPlayed()
@@ -117,20 +121,6 @@ class RecentlyPlayedRepositoryImpl(
     recentlyPlayedDao.deleteByPlaylistId(playlistId)
   }
 
-  override suspend fun snapshotEntries(
-    filePaths: List<String>,
-    playlistIds: List<Int>,
-  ): List<RecentlyPlayedEntity> {
-    // Chunked to stay under SQLite's bound-variable limit for large selections.
-    val byPath = filePaths.distinct().chunked(SNAPSHOT_CHUNK_SIZE).flatMap { recentlyPlayedDao.getByFilePaths(it) }
-    val byPlaylist = playlistIds.distinct().chunked(SNAPSHOT_CHUNK_SIZE).flatMap { recentlyPlayedDao.getByPlaylistIds(it) }
-    return (byPath + byPlaylist).distinctBy { it.id }
-  }
-
-  override suspend fun restoreEntries(entries: List<RecentlyPlayedEntity>) {
-    recentlyPlayedDao.restoreEntries(entries)
-  }
-
   override suspend fun updateFilePath(
     oldPath: String,
     newPath: String,
@@ -157,5 +147,3 @@ class RecentlyPlayedRepositoryImpl(
     recentlyPlayedDao.updateVideoMetadata(filePath, videoTitle, duration, fileSize, width, height)
   }
 }
-
-private const val SNAPSHOT_CHUNK_SIZE = 500

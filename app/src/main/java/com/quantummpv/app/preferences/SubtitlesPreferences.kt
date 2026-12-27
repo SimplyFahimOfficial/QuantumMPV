@@ -12,7 +12,6 @@ package com.quantummpv.app.preferences
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import com.quantummpv.app.preferences.preference.PreferenceStore
-import com.quantummpv.app.preferences.preference.encrypted
 import com.quantummpv.app.preferences.preference.getEnum
 import com.quantummpv.app.repository.subtitle.OnlineSubtitleSearchMode
 import com.quantummpv.app.repository.subtitlehub.MpvRxSubtitleHubSources
@@ -21,6 +20,7 @@ import com.quantummpv.app.ui.icons.Icons
 import com.quantummpv.app.ui.player.controls.components.panels.SubtitlesBorderStyle
 
 const val DEFAULT_SUBTITLE_FONT_FAMILY = "sans-serif"
+const val LEGACY_DEFAULT_SUBTITLE_FONT_FAMILY = "Google Sans Flex"
 
 class SubtitlesPreferences(
   preferenceStore: PreferenceStore,
@@ -44,21 +44,28 @@ class SubtitlesPreferences(
   val borderStyle = preferenceStore.getEnum("sub_border_style", SubtitlesBorderStyle.OutlineAndShadow)
   val shadowOffset = preferenceStore.getInt("sub_shadow_offset", 0)
 
-  /** Corner radius of the background box (mpvlib 1.1.8.8+, mpvRx ca5937fa); 0 keeps square corners. */
+  /** Corner radius of the background box, in the scaled pixels of [shadowOffset] (its padding). */
   val backgroundRadius = preferenceStore.getInt("sub_back_radius", 0)
   val backgroundColor = preferenceStore.getInt("sub_color_bg", Color.Transparent.toArgb())
   val shadowColor = preferenceStore.getInt("sub_color_shadow", Color.Black.toArgb())
 
   val justification = preferenceStore.getEnum("sub_justify", SubtitleJustification.Auto)
   val subPos = preferenceStore.getInt("sub_pos", 100)
+  val secondarySubPos = preferenceStore.getInt("secondary_sub_pos", 10)
 
-  /** A negative position preserves QuantumMPV's automatic anti-overlap placement. */
-  val secondarySubPos = preferenceStore.getInt("secondary_sub_pos", -1)
+  /** FongMi build: moves whole rendered tracks, image subtitles included, by % of the frame height. */
+  val subOffsetY = preferenceStore.getInt("sub_offset_y", 0)
+  val secondarySubOffsetY = preferenceStore.getInt("secondary_sub_offset_y", 0)
+
+  /** FongMi build: brightness and optional recolouring of image (PGS, VobSub, DVB) subtitles. */
+  val imageSubsBrightness = preferenceStore.getFloat("image_subs_brightness", 1f)
+  val imageSubsOverride = preferenceStore.getBoolean("image_subs_override", false)
+  val imageSubsColor = preferenceStore.getInt("image_subs_color", Color.White.toArgb())
+  val secondarySubPinchZoom = preferenceStore.getBoolean("secondary_sub_pinch_zoom", false)
 
   val overrideAssSubs = preferenceStore.getBoolean("sub_override_ass")
-  val scaleByWindow = preferenceStore.getBoolean("sub_scale_by_window", true)
+  val forceRtlSubtitles = preferenceStore.getBoolean("sub_force_ltr", false)
   val blendSubtitlesWithVideo = preferenceStore.getBoolean("sub_blend_with_video", false)
-  val forceRightToLeftSubtitles = preferenceStore.getBoolean("sub_force_rtl", false)
 
   val defaultSubDelay = preferenceStore.getInt("sub_default_delay")
   val defaultSubSpeed = preferenceStore.getFloat("sub_default_speed", 1f)
@@ -70,18 +77,18 @@ class SubtitlesPreferences(
   val subtitleSearchLanguages = subdlLanguages
   val onlineSubtitleSearchMode = preferenceStore.getOnlineSubtitleSearchMode()
   val subtitleHubSources = preferenceStore.getStringSet("subtitle_hub_sources", MpvRxSubtitleHubSources.DEFAULT)
-  val betaSeriesApiKey = preferenceStore.getString("betaseries_api_key", "").encrypted()
-  val jimakuApiKey = preferenceStore.getString("jimaku_api_key", "").encrypted()
-  val subDlApiKey = preferenceStore.getString("subdl_api_key", "").encrypted()
-  val subSourceApiKey = preferenceStore.getString("subsource_api_key", "").encrypted()
-  val subsRoApiKey = preferenceStore.getString("subs_ro_api_key", "").encrypted()
-  val subXApiKey = preferenceStore.getString("subx_api_key", "").encrypted()
+  val betaSeriesApiKey = preferenceStore.getString("betaseries_api_key", "")
+  val jimakuApiKey = preferenceStore.getString("jimaku_api_key", "")
+  val subDlApiKey = preferenceStore.getString("subdl_api_key", "")
+  val subSourceApiKey = preferenceStore.getString("subsource_api_key", "")
+  val subsRoApiKey = preferenceStore.getString("subs_ro_api_key", "")
+  val subXApiKey = preferenceStore.getString("subx_api_key", "")
 
   val wyzieSources = preferenceStore.getStringSet("wyzie_sources", setOf("all"))
   val wyzieFormats = preferenceStore.getStringSet("wyzie_formats", setOf("srt", "ass"))
   val wyzieEncodings = preferenceStore.getStringSet("wyzie_encodings", setOf("utf-8"))
   val wyzieHearingImpaired = preferenceStore.getBoolean("wyzie_hi", false)
-  val wyzieApiKey = preferenceStore.getString("wyzie_api_key", "").encrypted()
+  val wyzieApiKey = preferenceStore.getString("wyzie_api_key", "")
   val wyzieCachedSourcesJson = preferenceStore.getString("wyzie_cached_sources_json", "")
   val wyzieRelease = preferenceStore.getString("wyzie_release", "")
   val wyzieFile = preferenceStore.getString("wyzie_file", "")

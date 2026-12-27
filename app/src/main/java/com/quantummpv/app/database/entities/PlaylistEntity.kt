@@ -10,6 +10,7 @@
 package com.quantummpv.app.database.entities
 
 import androidx.room.Entity
+import androidx.room.Ignore
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
@@ -33,10 +34,8 @@ data class PlaylistEntity(
   val xtreamServerUrl: String? = null,
   val xtreamUsername: String? = null,
   val xtreamEncryptedPassword: String? = null,
-  /** Non-null for app-managed collections such as [KIND_FAVORITES]; user playlists keep null. */
-  val systemKind: String? = null,
 ) {
-  companion object {
-    const val KIND_FAVORITES = "favorites"
-  }
+  @get:Ignore
+  val isZipPlaylist: Boolean
+    get() = !isM3uPlaylist && m3uSourceUrl?.startsWith("mpvrx-zip://") == true
 }

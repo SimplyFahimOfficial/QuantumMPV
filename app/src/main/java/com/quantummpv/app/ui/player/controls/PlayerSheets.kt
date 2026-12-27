@@ -9,8 +9,13 @@
 
 package com.quantummpv.app.ui.player.controls
 
+import android.content.Context
+import android.content.Intent
 import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -18,42 +23,63 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import com.quantummpv.app.R
+import com.quantummpv.app.domain.download.AppDownloadManager
+import com.quantummpv.app.domain.download.DownloadLocations
+import com.quantummpv.app.domain.download.DownloadMetadata
+import com.quantummpv.app.domain.download.DownloadSources
+import com.quantummpv.app.domain.download.YtdlpDownloadEngine
 import com.quantummpv.app.preferences.AdvancedPreferences
 import com.quantummpv.app.preferences.MpvConfigControlledFeatures
 import com.quantummpv.app.preferences.MpvConfigOverride
 import com.quantummpv.app.preferences.preference.collectAsState
+import com.quantummpv.app.repository.subtitle.OnlineSubtitleSearchMode
+import com.quantummpv.app.ui.browser.dialogs.subtitlePickerExtensions
+import com.quantummpv.app.ui.mediainfo.PlaybackMediaInfoSheet
 import com.quantummpv.app.ui.player.Decoder
-import com.quantummpv.app.ui.player.MotionInterpolation
 import com.quantummpv.app.ui.player.Panels
+import com.quantummpv.app.ui.player.PlayerViewModel
 import com.quantummpv.app.ui.player.Sheets
-import com.quantummpv.app.ui.player.SubtitleSelectionSource
 import com.quantummpv.app.ui.player.TrackNode
 import com.quantummpv.app.ui.player.controls.components.MpvConfigOwnedSheet
 import com.quantummpv.app.ui.player.controls.components.sheets.AmbientSheet
 import com.quantummpv.app.ui.player.controls.components.sheets.AspectRatioSheet
+import com.quantummpv.app.ui.player.controls.components.sheets.AudioOutputSheet
+import com.quantummpv.app.ui.player.controls.components.sheets.AudioPropertiesSheet
 import com.quantummpv.app.ui.player.controls.components.sheets.AudioTracksSheet
-import com.quantummpv.app.ui.player.controls.components.sheets.AudiobookSheet
 import com.quantummpv.app.ui.player.controls.components.sheets.ChaptersSheet
 import com.quantummpv.app.ui.player.controls.components.sheets.DecodersSheet
 import com.quantummpv.app.ui.player.controls.components.sheets.FrameNavigationSheet
 import com.quantummpv.app.ui.player.controls.components.sheets.MoreSheet
+import com.quantummpv.app.ui.player.controls.components.sheets.MusicSleepTimerSheet
 import com.quantummpv.app.ui.player.controls.components.sheets.OnlineSubtitleSearchSheet
+import com.quantummpv.app.ui.player.controls.components.sheets.PlaybackBookmarkEditor
 import com.quantummpv.app.ui.player.controls.components.sheets.PlaybackSpeedSheet
 import com.quantummpv.app.ui.player.controls.components.sheets.PlaylistSheet
+import com.quantummpv.app.ui.player.controls.components.sheets.PostProcessingSheet
 import com.quantummpv.app.ui.player.controls.components.sheets.ScopesSheet
+import com.quantummpv.app.ui.player.controls.components.sheets.SleepTimerSheet
 import com.quantummpv.app.ui.player.controls.components.sheets.SubtitlesSheet
 import com.quantummpv.app.ui.player.controls.components.sheets.VideoQualitySheet
 import com.quantummpv.app.ui.player.controls.components.sheets.VideoZoomSheet
 import com.quantummpv.app.ui.player.controls.components.sheets.VisualizerStyleSheet
-import com.quantummpv.app.ui.player.setTrackSelectionId
+import com.quantummpv.app.ui.tv.TvDocumentUris
+import com.quantummpv.app.ui.tv.TvPickerActivity
 import com.quantummpv.app.utils.device.DeviceFormFactor
 import dev.vivvvek.seeker.Segment
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
+import java.io.File
+import java.io.IOException
 import androidx.compose.runtime.collectAsState as composeCollectAsState
+import com.quantummpv.app.ui.components.AppToast as Toast
 
 @Composable
 fun PlayerSheets(
@@ -83,19 +109,17 @@ fun PlayerSheets(
   onSpeedChange: (Float) -> Unit,
   onAddSpeedPreset: (Float) -> Unit,
   onRemoveSpeedPreset: (Float) -> Unit,
-  onResetSpeedPresets: () -> Unit,
-  onMakeDefaultSpeed: (Float) -> Unit,
-  onResetDefaultSpeed: () -> Unit,
   // More sheet
-  sleepTimerTimeRemaining: Int,
   onStartSleepTimer: (Int) -> Unit,
   onOpenPanel: (Panels) -> Unit,
   onShowSheet: (Sheets) -> Unit,
   onDismissRequest: () -> Unit,
-  // Controls that are not on the HUD, listed in More so nothing is unreachable.
-  moreControls: (@Composable () -> Unit)? = null,
+  // Statistics pages belong to the video layout only.
+  statisticsAvailable: Boolean = true,
 ) {
-  val isTelevision = DeviceFormFactor.isTelevision(LocalContext.current)
+  val context = LocalContext.current
+  val isTelevision = DeviceFormFactor.isTelevision(context)
+  val qualityDownloadAction = rememberQualityDownloadAction(viewModel)
   val advancedPreferences = koinInject<AdvancedPreferences>()
   val storedConfigOverrides by advancedPreferences.mpvConfOverrides.collectAsState()
   val configOwnedOptions =
@@ -115,24 +139,32 @@ fun PlayerSheets(
 
   when (sheetShown) {
     Sheets.None -> {}
-    Sheets.AudiobookRewind, Sheets.AudiobookSleepTimer -> {
-      AudiobookSheet(
-        sheet = sheetShown,
-        onChapterEnd = {},
-        onDismiss = onDismissRequest,
+    Sheets.MusicSleepTimer -> MusicSleepTimerSheet(onDismissRequest)
+    Sheets.MediaInfo -> PlaybackMediaInfoSheet(onDismissRequest)
+    Sheets.BookmarkEditor -> PlaybackBookmarkEditor(viewModel, { onShowSheet(Sheets.Chapters) }, onDismissRequest)
+    Sheets.AudiobookRewind,
+    Sheets.AudiobookSleepTimer,
+    ->
+      com.quantummpv.app.ui.player.controls.components.sheets.AudiobookSheet(
+        sheetShown,
+        viewModel::sleepAtCurrentChapterEnd,
+        onDismissRequest,
       )
-    }
     Sheets.SubtitleTracks -> {
-      val subtitlesPicker =
-        rememberLauncherForActivityResult(
-          ActivityResultContracts.OpenDocument(),
-        ) {
-          if (it == null) return@rememberLauncherForActivityResult
-          onAddSubtitle(it)
-        }
-
       val subtitlesPreferences = koinInject<com.quantummpv.app.preferences.SubtitlesPreferences>()
       val savedPickerPath = subtitlesPreferences.pickerPath.get()
+      val subtitlesPicker = rememberTrackFilePicker(onAddSubtitle) { subtitlesPreferences.pickerPath.set(it) }
+      val subtitleMimeTypes =
+        arrayOf(
+          "text/plain",
+          "text/srt",
+          "text/vtt",
+          "application/x-subrip",
+          "application/x-subtitle",
+          "text/x-ssa",
+          "*/*",
+        )
+      val openSystemSubtitlePicker = { subtitlesPicker.launch(TrackFileRequest(subtitleMimeTypes)) }
 
       val currentMediaTitle = viewModel.currentMediaTitle
       val matchToName =
@@ -161,17 +193,7 @@ fun PlayerSheets(
           },
           onSystemPickerRequest = {
             showFilePicker = false
-            subtitlesPicker.launch(
-              arrayOf(
-                "text/plain",
-                "text/srt",
-                "text/vtt",
-                "application/x-subrip",
-                "application/x-subtitle",
-                "text/x-ssa",
-                "*/*",
-              ),
-            )
+            openSystemSubtitlePicker()
           },
           matchToName = matchToName,
         )
@@ -208,7 +230,16 @@ fun PlayerSheets(
         },
         isSubtitleSelected = isSubtitleSelected,
         subtitleSelectionIndicator = subtitleSelectionIndicator,
-        onAddSubtitle = { showFilePicker = true },
+        onAddSubtitle = {
+          when {
+            isTelevision ->
+              subtitlesPicker.launch(
+                TrackFileRequest(subtitleMimeTypes, subtitlePickerExtensions, savedPickerPath, matchToName),
+              )
+            com.quantummpv.app.BuildConfig.SCOPED_STORAGE_ONLY -> openSystemSubtitlePicker()
+            else -> showFilePicker = true
+          }
+        },
         onRemoveSubtitle = onRemoveSubtitle,
         onOpenSubtitleSettings = { onOpenPanel(Panels.SubtitleSettings) },
         onOpenSubtitleDelay = { onOpenPanel(Panels.SubtitleDelay) },
@@ -237,9 +268,7 @@ fun PlayerSheets(
         realtimeSubsEnabled = realtimeSubsEnabled,
         subtitlesOff = subtitlesOff,
         onDisableSubtitles = {
-          setTrackSelectionId("sid", null, source = SubtitleSelectionSource.USER)
-          setTrackSelectionId("secondary-sid", null, source = SubtitleSelectionSource.USER)
-          subtitlesPreferences.autoEnableSubtitles.set(false)
+          viewModel.disableSubtitles()
           if (isTelevision) onDismissRequest()
         },
       )
@@ -274,7 +303,7 @@ fun PlayerSheets(
         isOnlineSectionExpanded = isOnlineSectionExpanded,
         onToggleOnlineSection = { viewModel.toggleOnlineSection() },
         mediaTitle = viewModel.currentMediaTitle,
-        showWyzieSelection = subtitleSearchMode != com.quantummpv.app.repository.subtitle.OnlineSubtitleSearchMode.SUBHUB,
+        showWyzieSelection = subtitleSearchMode != OnlineSubtitleSearchMode.SUBHUB,
         // Autocomplete & Series Selection
         mediaSearchResults = mediaResults.toImmutableList(),
         isSearchingMedia = isSearchingMedia,
@@ -293,16 +322,19 @@ fun PlayerSheets(
     }
 
     Sheets.AudioTracks -> {
-      val audioPicker =
-        rememberLauncherForActivityResult(
-          ActivityResultContracts.OpenDocument(),
-        ) {
-          if (it == null) return@rememberLauncherForActivityResult
-          onAddAudio(it)
-        }
-
       val audioPreferences = koinInject<com.quantummpv.app.preferences.AudioPreferences>()
       val savedPickerPath = audioPreferences.pickerPath.get()
+      val audioPicker = rememberTrackFilePicker(onAddAudio) { audioPreferences.pickerPath.set(it) }
+      val audioMimeTypes =
+        arrayOf(
+          "audio/*",
+          "application/ogg",
+          "application/x-flac",
+          "video/x-matroska",
+          "video/*",
+          "*/*",
+        )
+      val openSystemAudioPicker = { audioPicker.launch(TrackFileRequest(audioMimeTypes)) }
 
       val currentMediaTitle = viewModel.currentMediaTitle
       val matchToName =
@@ -318,25 +350,68 @@ fun PlayerSheets(
         remember {
           listOf(
             // Common compressed audio
-            "mp3", "m4a", "aac", "ogg", "oga", "opus", "wma",
+            "mp3",
+            "m4a",
+            "aac",
+            "ogg",
+            "oga",
+            "opus",
+            "wma",
             // Lossless audio
-            "flac", "alac", "wav", "wave", "ape", "tta", "tak", "aif", "aiff", "aifc",
+            "flac",
+            "alac",
+            "wav",
+            "wave",
+            "ape",
+            "tta",
+            "tak",
+            "aif",
+            "aiff",
+            "aifc",
             // Multichannel & surround / cinema formats
-            "ac3", "eac3", "dts", "dtshd", "dts-hd", "thd", "truehd", "mlp",
+            "ac3",
+            "eac3",
+            "dts",
+            "dtshd",
+            "dts-hd",
+            "thd",
+            "truehd",
+            "mlp",
             // Audio containers & video files with audio
-            "mka", "mkv", "mp4", "webm", "caf", "weba",
+            "mka",
+            "mkv",
+            "mp4",
+            "webm",
+            "caf",
+            "weba",
             // Voice / telephony
-            "amr", "awb", "spx", "3ga",
+            "amr",
+            "awb",
+            "spx",
+            "3ga",
             // High-resolution DSD
-            "dsf", "dff",
+            "dsf",
+            "dff",
             // Legacy / Tracker / Misc
-            "au", "snd", "ra", "mp1", "mp2", "mpa", "mpc", "mid", "midi",
+            "au",
+            "snd",
+            "ra",
+            "mp1",
+            "mp2",
+            "mpa",
+            "mpc",
+            "mid",
+            "midi",
           )
         }
 
       if (showAudioFilePicker) {
         com.quantummpv.app.ui.browser.dialogs.FilePickerDialog(
           isOpen = true,
+          title =
+            androidx.compose.ui.res.stringResource(
+              com.quantummpv.app.R.string.player_sheets_external_audio_tracks,
+            ),
           currentPath = savedPickerPath,
           onDismiss = { showAudioFilePicker = false },
           onPathChanged = { path ->
@@ -350,16 +425,7 @@ fun PlayerSheets(
           },
           onSystemPickerRequest = {
             showAudioFilePicker = false
-            audioPicker.launch(
-              arrayOf(
-                "audio/*",
-                "application/ogg",
-                "application/x-flac",
-                "video/x-matroska",
-                "video/*",
-                "*/*",
-              ),
-            )
+            openSystemAudioPicker()
           },
           matchToName = matchToName,
           allowedExtensions = audioAllowedExtensions,
@@ -372,10 +438,18 @@ fun PlayerSheets(
           onSelectAudio(track)
           if (isTelevision) onDismissRequest()
         },
-        onAddAudioTrack = { showAudioFilePicker = true },
+        onAddAudioTrack = {
+          when {
+            isTelevision ->
+              audioPicker.launch(
+                TrackFileRequest(audioMimeTypes, audioAllowedExtensions, savedPickerPath, matchToName),
+              )
+            com.quantummpv.app.BuildConfig.SCOPED_STORAGE_ONLY -> openSystemAudioPicker()
+            else -> showAudioFilePicker = true
+          }
+        },
         onOpenDelayPanel = { onOpenPanel(Panels.AudioDelay) },
         onOpenEqualizerSheet = { onShowSheet(Sheets.Equalizer) },
-        onOpenAudioOutputSheet = { onShowSheet(Sheets.AudioOutput) },
         delayControlEnabled = "audio-delay" !in configOwnedOptions,
         equalizerControlEnabled = "af" !in configOwnedOptions,
         audioChannelsEnabled = "audio-channels" !in configOwnedOptions,
@@ -387,49 +461,66 @@ fun PlayerSheets(
 
     Sheets.VideoQuality -> {
       val videoQualityTracks by viewModel.videoQualityTracks.collectAsState()
+      val playbackState by com.quantummpv.app.ui.player.PlaybackSession.state
+        .composeCollectAsState()
+      val selectionGeneration = playbackState.generation
       VideoQualitySheet(
         tracks = videoQualityTracks,
-        onSelect = viewModel::selectVideoQuality,
+        onSelect = { track -> viewModel.selectVideoQuality(track, selectionGeneration) },
+        onDownload = qualityDownloadAction,
         onDismissRequest = onDismissRequest,
       )
     }
 
     Sheets.Chapters -> {
-      ChaptersSheet(
-        chapters,
-        currentChapter = chapter,
-        onClick = { onSeekToChapter(chapters.indexOf(it)) },
-        onDismissRequest,
+      ChaptersSheetWithBookmarks(
+        viewModel = viewModel,
+        chapters = chapters,
+        chapter = chapter,
+        onSeekToChapter = onSeekToChapter,
+        onShowSheet = onShowSheet,
+        onDismissRequest = onDismissRequest,
       )
     }
 
     Sheets.Decoders -> {
-      val motion by viewModel.motionInterpolation.state.composeCollectAsState()
       DecodersSheet(
         selectedDecoder = decoder,
         onSelect = onUpdateDecoder,
         onDismissRequest,
-        motion = motion.takeIf { MotionInterpolation.isBuildSupported },
-        onToggleMotion = viewModel.motionInterpolation::toggle,
       )
     }
 
     Sheets.More -> {
       val anime4KUiState by viewModel.anime4KUiState.composeCollectAsState()
+      val isAudioOnly by viewModel.isAudioOnly.composeCollectAsState()
+      // Read here: an active sleep timer ticks every second, and collecting it in PlayerControls
+      // re-ran the entire controls tree on each tick even while this sheet was closed.
+      val sleepTimerTimeRemaining by viewModel.remainingTime.composeCollectAsState()
       MoreSheet(
         remainingTime = sleepTimerTimeRemaining,
-        onStartTimer = onStartSleepTimer,
+        onOpenSleepTimerSheet = { onShowSheet(Sheets.SleepTimer) },
         onDismissRequest = onDismissRequest,
         onEnterFiltersPanel = { onOpenPanel(Panels.VideoFilters) },
         onEnterLuaScriptsPanel = { onOpenPanel(Panels.LuaScripts) },
-        onEnterPlayerSettings = { onOpenPanel(Panels.PlayerSettings) },
+        onEnterSettingsPanel =
+          if (!isTelevision && !isAudioOnly) ({ onOpenPanel(Panels.PlayerSettings) }) else null,
         onEnterEqualizerSheet = { onShowSheet(Sheets.Equalizer) },
         anime4KUiState = anime4KUiState,
         onAnime4KModeSelected = viewModel::selectAnime4KMode,
         filtersEnabled = MpvConfigOverride.VIDEO_FILTERS.optionNames.any { it !in configOwnedOptions },
         equalizerEnabled = "af" !in configOwnedOptions,
         anime4KEnabled = MpvConfigControlledFeatures.ANIME4K.none(configOwnedOptions::contains),
-        controls = moreControls,
+        showStatistics = statisticsAvailable,
+      )
+    }
+
+    Sheets.SleepTimer -> {
+      val sleepTimerTimeRemaining by viewModel.remainingTime.composeCollectAsState()
+      SleepTimerSheet(
+        remainingTime = sleepTimerTimeRemaining,
+        onStartTimer = onStartSleepTimer,
+        onDismissRequest = onDismissRequest,
       )
     }
 
@@ -440,12 +531,10 @@ fun PlayerSheets(
         speedPresets = speedPresets,
         onAddSpeedPreset = onAddSpeedPreset,
         onRemoveSpeedPreset = onRemoveSpeedPreset,
-        onResetPresets = onResetSpeedPresets,
-        onMakeDefault = onMakeDefaultSpeed,
-        onResetDefault = onResetDefaultSpeed,
         onDismissRequest = onDismissRequest,
         speedControlEnabled = "speed" !in configOwnedOptions,
         pitchCorrectionEnabled = "audio-pitch-correction" !in configOwnedOptions,
+        skipSilenceEnabled = "af" !in configOwnedOptions,
       )
     }
 
@@ -454,6 +543,7 @@ fun PlayerSheets(
       VideoZoomSheet(
         videoZoom = videoZoom,
         onSetVideoZoom = viewModel::setVideoZoom,
+        snapVideoZoom = viewModel::snapVideoZoom,
         onResetVideoPan = viewModel::resetVideoPan,
         onDismissRequest = onDismissRequest,
         zoomControlEnabled = "video-zoom" !in configOwnedOptions,
@@ -464,9 +554,8 @@ fun PlayerSheets(
     Sheets.AspectRatios -> {
       val playerPreferences = koinInject<com.quantummpv.app.preferences.PlayerPreferences>()
       val customRatiosSet by playerPreferences.customAspectRatios.collectAsState()
-      val autoCropEnabled by playerPreferences.autoCropBlackBars.collectAsState()
       val currentRatio by viewModel.currentAspectRatio.composeCollectAsState()
-      val autoCropState by viewModel.autoCropState.composeCollectAsState()
+      val currentMode by viewModel.videoAspect.composeCollectAsState()
       val customRatios =
         customRatiosSet.mapNotNull { str ->
           val parts = str.split("|")
@@ -482,21 +571,11 @@ fun PlayerSheets(
         }
 
       AspectRatioSheet(
+        currentMode = currentMode,
         currentRatio = currentRatio,
         customRatios = customRatios,
-        autoCropEnabled = autoCropEnabled,
-        autoCropState = autoCropState,
-        autoCropControlEnabled = MpvConfigControlledFeatures.AUTO_CROP.none(configOwnedOptions::contains),
-        onAutoCropChanged = viewModel::setAutoCropBlackBars,
-        onSelectRatio = { ratio ->
-          if (ratio < 0) {
-            // Default selected - apply Fit mode
-            viewModel.changeVideoAspect(com.quantummpv.app.ui.player.VideoAspect.Fit)
-          } else {
-            // Custom ratio selected
-            viewModel.setCustomAspectRatio(ratio)
-          }
-        },
+        onSelectMode = { viewModel.changeVideoAspect(it) },
+        onSelectRatio = { viewModel.setCustomAspectRatio(it) },
         onAddCustomRatio = { label, ratio ->
           playerPreferences.customAspectRatios.set(customRatiosSet + "$label|$ratio")
           viewModel.setCustomAspectRatio(ratio)
@@ -536,36 +615,51 @@ fun PlayerSheets(
     }
 
     Sheets.Playlist -> {
-      // Observe playlist updates
-      val playlist by viewModel.playlistItems.collectAsState()
-      val isAudioOnly by viewModel.isAudioOnly.collectAsState()
-      val playerPreferences = koinInject<com.quantummpv.app.preferences.PlayerPreferences>()
-      val isPlaylistSwipeActive by viewModel.isPlaylistSwipeActive.collectAsState()
-      val playlistSwipeOffset by viewModel.playlistSwipeOffset.collectAsState()
-
-      val playlistImmutable = remember(playlist) { playlist.toImmutableList() }
-
-      if (playlistImmutable.isNotEmpty()) {
-        val totalCount = playlistImmutable.size
-        val isM3U = viewModel.isPlaylistM3U()
-        PlaylistSheet(
-          playlist = playlistImmutable,
+      val playbackState by com.quantummpv.app.ui.player.PlaybackSession.state
+        .composeCollectAsState()
+      if (playbackState.currentItem?.audiobook != null) {
+        ChaptersSheetWithBookmarks(
+          viewModel = viewModel,
+          chapters = chapters,
+          chapter = chapter,
+          onSeekToChapter = onSeekToChapter,
+          onShowSheet = onShowSheet,
           onDismissRequest = onDismissRequest,
-          onItemClick = { item ->
-            viewModel.playPlaylistItem(item.index)
-          },
-          onReorder = { from, to ->
-            viewModel.reorderPlaylistItem(from, to)
-          },
-          totalCount = totalCount,
-          isM3UPlaylist = isM3U,
-          playerPreferences = playerPreferences,
-          isSwipeActive = isPlaylistSwipeActive,
-          sleepTimerRemaining = sleepTimerTimeRemaining,
-          onStartSleepTimer = if (isAudioOnly) onStartSleepTimer else null,
-          swipeOffset = playlistSwipeOffset,
-          isAudioOnly = isAudioOnly,
         )
+      } else {
+        // Observe playlist updates
+        val playlist by viewModel.playlistItems.collectAsState()
+        val isAudioOnly by viewModel.isAudioOnly.collectAsState()
+        val playerPreferences = koinInject<com.quantummpv.app.preferences.PlayerPreferences>()
+        val isPlaylistSwipeActive by viewModel.isPlaylistSwipeActive.collectAsState()
+        val playlistSwipeOffset by viewModel.playlistSwipeOffset.collectAsState()
+
+        val playlistImmutable = remember(playlist) { playlist.toImmutableList() }
+
+        if (playlistImmutable.isNotEmpty()) {
+          val totalCount = playlistImmutable.size
+          val isM3U = viewModel.isPlaylistM3U()
+          PlaylistSheet(
+            playlist = playlistImmutable,
+            onDismissRequest = onDismissRequest,
+            onItemClick = { item ->
+              viewModel.playPlaylistItem(item.index)
+            },
+            onReorder = { from, to ->
+              viewModel.reorderPlaylistItem(from, to)
+            },
+            onRemove = { index ->
+              viewModel.removePlaylistItem(index)
+            },
+            totalCount = totalCount,
+            isM3UPlaylist = isM3U,
+            playerPreferences = playerPreferences,
+            isSwipeActive = isPlaylistSwipeActive,
+            swipeOffset = playlistSwipeOffset,
+            isAudioOnly = isAudioOnly,
+            onOpenSleepTimer = if (isAudioOnly) ({ onShowSheet(Sheets.MusicSleepTimer) }) else null,
+          )
+        }
       }
     }
 
@@ -576,29 +670,46 @@ fun PlayerSheets(
       )
     }
 
+    Sheets.PostProcessingConfig -> {
+      PostProcessingSheet(
+        viewModel = viewModel,
+        onDismissRequest = onDismissRequest,
+      )
+    }
+
+    Sheets.MotionInterpolation -> {
+      com.quantummpv.app.ui.player.controls.components.sheets.MotionInterpolationSheet(
+        controller = viewModel.motionInterpolation,
+        onDismissRequest = onDismissRequest,
+      )
+    }
+
     Sheets.Equalizer -> {
       val equalizerState by viewModel.equalizerState.collectAsState()
       com.quantummpv.app.ui.player.controls.components.sheets.EqualizerSheet(
         state = equalizerState,
         onEnabledChanged = viewModel::setEqualizerEnabled,
+        onModeChanged = viewModel::setEqualizerMode,
         onPresetSelected = viewModel::applyEqualizerPreset,
         onBandChanged = viewModel::setEqualizerBandGain,
+        onToneChanged = viewModel::setEqualizerTone,
+        onToneFocusChanged = viewModel::setEqualizerToneFocused,
         onVolumeBoostChanged = viewModel::setEqualizerVolumeBoost,
         onDismissRequest = onDismissRequest,
       )
     }
 
-    Sheets.AudioOutput -> {
-      com.quantummpv.app.ui.player.controls.components.sheets.AudioOutputSheet(onDismissRequest)
-    }
-
-    Sheets.AudioProperties -> {
-      val properties = remember { viewModel.getAudioPropertiesData() }
-      com.quantummpv.app.ui.player.controls.components.sheets.AudioPropertiesSheet(
-        properties = properties,
+    Sheets.AudioOutput ->
+      AudioOutputSheet(
         onDismissRequest = onDismissRequest,
+        onOpenAudioInfo = { onShowSheet(Sheets.AudioProperties) },
       )
-    }
+
+    Sheets.AudioProperties ->
+      AudioPropertiesSheet(
+        onDismissRequest = onDismissRequest,
+        onOpenOutput = { onShowSheet(Sheets.AudioOutput) },
+      )
 
     Sheets.VisualizerStyle -> {
       val audioPreferences = koinInject<com.quantummpv.app.preferences.AudioPreferences>()
@@ -610,12 +721,30 @@ fun PlayerSheets(
       )
     }
 
-    Sheets.LyricsTranslate -> {
-      com.quantummpv.app.ui.player.controls.components.sheets.LyricsTranslateSheet(viewModel, onDismissRequest)
-    }
-
     Sheets.Lyrics -> {
       com.quantummpv.app.ui.player.controls.components.sheets.LyricsSheet(
+        viewModel = viewModel,
+        onDismiss = onDismissRequest,
+        onOpenProviderSheet = {
+          viewModel.lyricsProviderSheetOrigin = Sheets.Lyrics
+          onShowSheet(Sheets.LyricsProvider)
+        },
+      )
+    }
+
+    Sheets.LyricsProvider -> {
+      com.quantummpv.app.ui.player.controls.components.sheets.LyricsProviderSheet(
+        viewModel = viewModel,
+        onDismissRequest = {
+          val origin = viewModel.lyricsProviderSheetOrigin
+          viewModel.lyricsProviderSheetOrigin = Sheets.None
+          onShowSheet(origin)
+        },
+      )
+    }
+
+    Sheets.LyricsTranslate -> {
+      com.quantummpv.app.ui.player.controls.components.sheets.LyricsTranslateDialog(
         viewModel = viewModel,
         onDismiss = onDismissRequest,
       )
@@ -624,10 +753,7 @@ fun PlayerSheets(
     Sheets.LyricsEditor -> {
       com.quantummpv.app.ui.player.controls.components.sheets.LyricsEditorSheet(
         viewModel = viewModel,
-        onDismiss = {
-          viewModel.finishLyricsEditing()
-          onShowSheet(Sheets.Lyrics)
-        },
+        onDismiss = { onShowSheet(viewModel.finishLyricsEditing()) },
       )
     }
 
@@ -640,4 +766,188 @@ fun PlayerSheets(
       )
     }
   }
+}
+
+private class TrackFileRequest(
+  val mimeTypes: Array<String>,
+  val extensions: List<String> = emptyList(),
+  val initialPath: String? = null,
+  val matchToName: String? = null,
+)
+
+private class TrackFileContract : ActivityResultContract<TrackFileRequest, Uri?>() {
+  private val openDocument = ActivityResultContracts.OpenDocument()
+
+  override fun createIntent(
+    context: Context,
+    input: TrackFileRequest,
+  ): Intent =
+    openDocument.createIntent(context, input.mimeTypes).apply {
+      if (input.extensions.isNotEmpty()) {
+        putExtra(TvPickerActivity.EXTRA_EXTENSIONS, input.extensions.toTypedArray())
+        putExtra(TvPickerActivity.EXTRA_INITIAL_PATH, input.initialPath)
+        putExtra(TvPickerActivity.EXTRA_MATCH_TO_NAME, input.matchToName)
+      }
+    }
+
+  override fun parseResult(
+    resultCode: Int,
+    intent: Intent?,
+  ): Uri? = openDocument.parseResult(resultCode, intent)
+}
+
+@Composable
+private fun rememberTrackFilePicker(
+  onPicked: (Uri) -> Unit,
+  onLocalFolderSelected: (String) -> Unit,
+): ActivityResultLauncher<TrackFileRequest> {
+  val context = LocalContext.current
+  val scope = rememberCoroutineScope()
+  val contract = remember { TrackFileContract() }
+  return rememberLauncherForActivityResult(contract) { uri ->
+    if (uri == null) return@rememberLauncherForActivityResult
+    if (uri.authority != TvDocumentUris.authority(context)) {
+      onPicked(uri)
+    } else {
+      scope.launch {
+        val localFile =
+          withContext(Dispatchers.IO) {
+            try {
+              TvDocumentUris.file(context, DocumentsContract.getDocumentId(uri)).takeIf(File::canRead)
+            } catch (_: IOException) {
+              null // Let the player report an unavailable document through its existing URI path.
+            }
+          }
+        localFile?.parent?.let(onLocalFolderSelected)
+        // Keep the real path for mpv formats with sidecar files (e.g. .idx + .sub).
+        onPicked(localFile?.let(Uri::fromFile) ?: uri)
+      }
+    }
+  }
+}
+
+@Composable
+private fun rememberQualityDownloadAction(viewModel: PlayerViewModel): ((TrackNode) -> Unit)? {
+  val context = LocalContext.current
+  val downloadManager = koinInject<AppDownloadManager>()
+  val ytdlpEngine = koinInject<YtdlpDownloadEngine>()
+  var pendingRequest by remember { mutableStateOf<PlayerViewModel.QualityDownloadRequest?>(null) }
+
+  val enqueueRequest: (PlayerViewModel.QualityDownloadRequest) -> Unit = enqueue@{ request ->
+    if (request.jellyfinItemId != null) {
+      downloadManager.enqueueVideo(
+        url = request.sourceUrl,
+        directory = downloadManager.locations.linksDir(),
+        fileName = "${DownloadLocations.sanitizeName(request.title)}.${request.fileExtension}",
+        meta =
+          DownloadMetadata(
+            source = DownloadSources.JELLYFIN,
+            title = request.title,
+            sourceUrl = request.sourceUrl,
+            jellyfinItemId = request.jellyfinItemId,
+          ),
+        headers = request.headers,
+      )
+    } else {
+      val formatSelector = request.formatSelector ?: return@enqueue
+      ytdlpEngine.enqueue(
+        url = request.sourceUrl,
+        title = request.title,
+        directory = downloadManager.locations.linksDir(),
+        formatSelector = formatSelector,
+        mergeSeparateStreams = request.mergeSeparateStreams,
+      )
+    }
+    Toast.makeText(context, R.string.downloads_queued, Toast.LENGTH_SHORT).show()
+  }
+  val locationPicker =
+    rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+      val request = pendingRequest
+      pendingRequest = null
+      if (uri == null || request == null) return@rememberLauncherForActivityResult
+
+      val _ =
+        runCatching {
+          context.contentResolver.takePersistableUriPermission(
+            uri,
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+          )
+        }
+      if (downloadManager.locations.setLocationFromTree(uri) == null) {
+        Toast.makeText(context, R.string.downloads_location_invalid, Toast.LENGTH_LONG).show()
+      } else {
+        enqueueRequest(request)
+      }
+    }
+
+  if (!viewModel.canDownloadCurrentVideoQuality()) return null
+  return download@{ track ->
+    val request = viewModel.qualityDownloadRequest(track) ?: return@download
+    if (downloadManager.locations.isUsingCustomLocation()) {
+      enqueueRequest(request)
+    } else {
+      pendingRequest = request
+      locationPicker.launch(null)
+    }
+  }
+}
+
+@Composable
+private fun ChaptersSheetWithBookmarks(
+  viewModel: com.quantummpv.app.ui.player.PlayerViewModel,
+  chapters: ImmutableList<Segment>,
+  chapter: Segment?,
+  onSeekToChapter: (Int) -> Unit,
+  onShowSheet: (Sheets) -> Unit,
+  onDismissRequest: () -> Unit,
+) {
+  val bookmarks by viewModel.playbackBookmarks.composeCollectAsState()
+  val mediaId by viewModel.bookmarkMediaId.composeCollectAsState()
+  val scope = rememberCoroutineScope()
+  val context = LocalContext.current
+  var deleting by remember(mediaId) { mutableStateOf(false) }
+  ChaptersSheet(
+    chapters = chapters,
+    currentChapter = chapter,
+    onClick = { onSeekToChapter(chapters.indexOf(it)) },
+    onDismissRequest = onDismissRequest,
+    itemActions = { segment ->
+      bookmarks
+        .firstOrNull {
+          it.mediaId == mediaId &&
+            it.title == segment.name &&
+            viewModel.bookmarkPositionMs(it) / 1000f == segment.start
+        }?.let { bookmark ->
+          androidx.compose.material3.IconButton(enabled = !deleting, onClick = {
+            if (viewModel.preparePlaybackBookmark(bookmark)) onShowSheet(Sheets.BookmarkEditor)
+          }) {
+            com.quantummpv.app.ui.icons.Icon(
+              com.quantummpv.app.ui.icons.Icons.RoundedFilled.Edit,
+              androidx.compose.ui.res
+                .stringResource(R.string.audiobook_bookmark_name),
+            )
+          }
+          androidx.compose.material3.IconButton(enabled = !deleting, onClick = {
+            deleting = true
+            scope.launch {
+              try {
+                viewModel.deletePlaybackBookmark(bookmark)
+              } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+              } catch (_: Exception) {
+                Toast.makeText(context, R.string.playback_bookmark_update_failed, Toast.LENGTH_SHORT).show()
+              } finally {
+                deleting = false
+              }
+            }
+          }) {
+            com.quantummpv.app.ui.icons.Icon(
+              com.quantummpv.app.ui.icons.Icons.RoundedFilled.Delete,
+              androidx.compose.ui.res
+                .stringResource(R.string.audiobook_delete_bookmark),
+            )
+          }
+        }
+    },
+  )
 }

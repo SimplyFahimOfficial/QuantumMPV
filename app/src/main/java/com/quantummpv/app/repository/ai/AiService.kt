@@ -10,9 +10,9 @@
 package com.quantummpv.app.repository.ai
 
 import android.content.Context
-import android.util.Log
 import com.quantummpv.app.preferences.AiPreferences
 import com.quantummpv.app.preferences.AiProvider
+import com.quantummpv.app.utils.logging.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -75,25 +75,32 @@ class AiService(
     withContext(Dispatchers.IO) {
       val apiKey = getApiKey(provider)
 
-      if (missingKey(provider, apiKey)) {
+      if (apiKey.isBlank() && provider != AiProvider.CUSTOM_OPENAI) {
         return@withContext Result.failure(Exception("API key not configured for $provider"))
       }
 
       val client = clients[provider] ?: return@withContext Result.failure(Exception("Unknown provider: $provider"))
       client.fetchModels(apiKey).mapCatching { fetched ->
         AiModelCapabilities
-          .normalize(fetched.filter { model -> AiModelCapabilities.isTextGenerationModel(model.id) })
-          .also { models -> check(models.isNotEmpty()) { "$provider returned no compatible text-generation models" } }
+          .normalize(
+            if (provider == AiProvider.CUSTOM_OPENAI) {
+              fetched
+            } else {
+              fetched.filter { model -> AiModelCapabilities.isTextGenerationModel(model.id) }
+            },
+          ).also { models -> check(models.isNotEmpty()) { "$provider returned no compatible text-generation models" } }
       }
     }
 
   suspend fun fetchSpeechModelsForProvider(provider: AiProvider): Result<List<AiModelInfo>> =
     withContext(Dispatchers.IO) {
       if (provider !in setOf(AiProvider.GROQ, AiProvider.OPENAI, AiProvider.OPENROUTER)) {
-        return@withContext Result.failure(IllegalArgumentException("$provider does not provide speech-to-text in mpvRx"))
+        return@withContext Result.failure(
+          IllegalArgumentException("$provider does not provide speech-to-text in mpvRx"),
+        )
       }
       val apiKey = getApiKey(provider)
-      if (missingKey(provider, apiKey)) {
+      if (apiKey.isBlank()) {
         return@withContext Result.failure(Exception("API key not configured for $provider"))
       }
       val client = clients[provider] ?: return@withContext Result.failure(Exception("Unknown provider: $provider"))
@@ -126,12 +133,10 @@ class AiService(
       else -> emptyList()
     }
 
-  suspend fun verifyKey(): Result<String> =
+  suspend fun verifyKey(provider: AiProvider = preferences.provider.get()): Result<String> =
     withContext(Dispatchers.IO) {
-      val provider = preferences.provider.get()
-
       val apiKey = getApiKey(provider)
-      if (missingKey(provider, apiKey)) {
+      if (apiKey.isBlank() && provider != AiProvider.CUSTOM_OPENAI) {
         return@withContext Result.failure(Exception("API key not configured for $provider"))
       }
 
@@ -158,7 +163,7 @@ class AiService(
       val customSubtitleTranslationPrompt = preferences.customSubtitleTranslationPrompt.get()
       val customSubtitleFormatPrompt = preferences.customSubtitleFormatPrompt.get()
 
-      if (missingKey(provider, apiKey)) {
+      if (apiKey.isBlank() && provider != AiProvider.CUSTOM_OPENAI) {
         return@withContext Result.failure(Exception("API key not configured for $provider"))
       }
       if (model.isBlank()) {
@@ -195,9 +200,10 @@ class AiService(
       if (targetLanguage.isBlank()) return@withContext Result.success(texts)
 
       val input =
-        texts.mapIndexed { index, text ->
-          "[CUE_$index] ${text.replace(Regex("\\s+"), " ").trim()}"
-        }.joinToString("\n")
+        texts
+          .mapIndexed { index, text ->
+            "[CUE_$index] ${text.replace(Regex("\\s+"), " ").trim()}"
+          }.joinToString("\n")
       val instruction =
         "TARGET LANGUAGE: $targetLanguage\n" +
           "Translate each cue independently. Return exactly one line per cue using the unchanged " +
@@ -263,15 +269,15 @@ class AiService(
       }
     }
 
-  suspend fun verifyModel(): Result<String> =
+  suspend fun verifyModel(provider: AiProvider = preferences.provider.get()): Result<String> =
     withContext(Dispatchers.IO) {
-      val provider = preferences.provider.get()
-
       val model = preferences.selectedModelFor(provider).get()
       if (model.isBlank()) return@withContext Result.failure(Exception("No model selected"))
 
       val apiKey = getApiKey(provider)
-      if (missingKey(provider, apiKey)) return@withContext Result.failure(Exception("API key not configured"))
+      if (apiKey.isBlank() && provider != AiProvider.CUSTOM_OPENAI) {
+        return@withContext Result.failure(Exception("API key not configured"))
+      }
 
       val stored = preferences.availableModelsFor(provider).get()
       val knownModels =
@@ -298,6 +304,9 @@ class AiService(
           "Connectivity check",
           AiGenerationOptions(maxTokens = 512, temperature = 0.0),
         )
+      if (provider == AiProvider.CUSTOM_OPENAI) {
+        return@withContext testResult.map { "API access working" }
+      }
       if (testResult.isSuccess) {
         sb.append("API access working")
       } else {
@@ -322,19 +331,6 @@ class AiService(
       }
       Result.success(sb.toString())
     }
-
-  suspend fun isConfigured(): Boolean {
-    val provider = preferences.provider.get()
-    val apiKey = getApiKey(provider)
-    val endpointOk = provider != AiProvider.CUSTOM_OPENAI || OpenAiClient.customEndpointProblem(preferences.customOpenAiBaseUrl.get()) == null
-    return preferences.enabled.get() && endpointOk && !missingKey(provider, apiKey) && preferences.selectedModelFor(provider).get().isNotBlank()
-  }
-
-  /** Local OpenAI-compatible servers (LM Studio, Ollama) usually take no key. */
-  private fun missingKey(
-    provider: AiProvider,
-    apiKey: String,
-  ): Boolean = apiKey.isBlank() && provider != AiProvider.CUSTOM_OPENAI
 
   fun getApiKey(provider: AiProvider): String =
     when (provider) {
@@ -546,9 +542,16 @@ class AiService(
   ): String {
     val provider = preferences.provider.get()
     val model = preferences.selectedModelFor(provider).get()
-    // A custom provider's model names are only unique per server.
-    val endpoint = if (provider == AiProvider.CUSTOM_OPENAI) preferences.customOpenAiBaseUrl.get().trim().trimEnd('/') else ""
-    val input = listOf(content, targetLanguage, format.orEmpty(), provider.name, model, endpoint).joinToString("\u001f")
+    val parts = mutableListOf(content, targetLanguage, format.orEmpty(), provider.name, model)
+    if (provider == AiProvider.CUSTOM_OPENAI) {
+      parts.add(
+        preferences.customOpenAiBaseUrl
+          .get()
+          .trim()
+          .trimEnd('/'),
+      )
+    }
+    val input = parts.joinToString("\u001f")
     val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray())
     return digest.joinToString("") { "%02x".format(it) }
   }

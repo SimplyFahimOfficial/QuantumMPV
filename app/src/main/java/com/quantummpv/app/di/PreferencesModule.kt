@@ -24,7 +24,6 @@ import com.quantummpv.app.preferences.PlayerPreferences
 import com.quantummpv.app.preferences.SecureFolderPreferences
 import com.quantummpv.app.preferences.SeerrPreferences
 import com.quantummpv.app.preferences.SettingsManager
-import com.quantummpv.app.preferences.SettingsPromoPreferences
 import com.quantummpv.app.preferences.SubtitlesPreferences
 import com.quantummpv.app.preferences.YtdlPreferences
 import com.quantummpv.app.preferences.preference.AndroidPreferenceStore
@@ -38,7 +37,7 @@ val PreferencesModule =
   module {
     single { AndroidPreferenceStore(androidContext()) }.bind(PreferenceStore::class)
 
-    single { AppearancePreferences(get()) }
+    single { AppearancePreferences(get(), androidContext()) }
     singleOf(::PlayerPreferences)
     singleOf(::GesturePreferences)
     singleOf(::DecoderPreferences)
@@ -50,51 +49,8 @@ val PreferencesModule =
     singleOf(::NetworkBookmarkPreferences)
     singleOf(::AiPreferences)
     singleOf(::YtdlPreferences)
-    single {
-      SettingsManager(
-        context = androidContext(),
-        preferenceStore = get(),
-        database = get(),
-        loadPreferenceDeclarations = {
-          // Resolving each holder registers its keys and types with the store, which is what
-          // settings import validates against.
-          get<AppearancePreferences>()
-          get<PlayerPreferences>()
-          get<GesturePreferences>()
-          get<DecoderPreferences>()
-          get<SubtitlesPreferences>()
-          get<AudioPreferences>()
-          get<AdvancedPreferences>()
-          get<BrowserPreferences>()
-          get<FoldersPreferences>()
-          get<NetworkBookmarkPreferences>()
-          get<AiPreferences>()
-          get<YtdlPreferences>()
-          get<SecureFolderPreferences>()
-          get<SeerrPreferences>()
-          get<MediaServerPreferences>()
-          get<DownloadPreferences>()
-        },
-      )
-    }
-    single {
-      // A separate file keeps the PIN state out of backups and out of reach of settings import.
-      val context = androidContext()
-      SecureFolderPreferences(
-        preferenceStore =
-          AndroidPreferenceStore(
-            context,
-            context.getSharedPreferences(SecureFolderPreferences.FILE_NAME, android.content.Context.MODE_PRIVATE),
-          ),
-        legacyStore = get(),
-      )
-    }
-    // Its own file, excluded from backups and from settings import/export.
-    single {
-      SettingsPromoPreferences(
-        androidContext().getSharedPreferences(SettingsPromoPreferences.FILE_NAME, android.content.Context.MODE_PRIVATE),
-      )
-    }
+    singleOf(::SettingsManager)
+    singleOf(::SecureFolderPreferences)
     singleOf(::SeerrPreferences)
     singleOf(::MediaServerPreferences)
     singleOf(::DownloadPreferences)

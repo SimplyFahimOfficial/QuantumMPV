@@ -10,21 +10,26 @@
 package com.quantummpv.app.ui.browser.cards
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,20 +39,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.quantummpv.app.domain.network.NetworkConnection
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
 import com.quantummpv.app.ui.theme.AppMotion
 import com.quantummpv.app.ui.theme.AppShapeScale
-import com.quantummpv.app.ui.theme.DesignTokens.LocalGlassConfig
-import com.quantummpv.app.ui.theme.DesignTokens.SurfaceStyle
-import com.quantummpv.app.ui.theme.GlassComponents
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun NetworkConnectionCard(
   connection: NetworkConnection,
@@ -66,18 +70,18 @@ fun NetworkConnectionCard(
   val targetScale = if (isPressed) 0.98f else 1.0f
   val scale by animateFloatAsState(
     targetValue = targetScale,
-    animationSpec = AppMotion.Spatial.Expressive,
+    animationSpec = if (AppMotion.shouldReduceMotion()) snap() else AppMotion.Spatial.Expressive,
     label = "NetworkConnectionCardScale",
   )
-  val surfaceStyle = LocalGlassConfig.current.style
-  val useGlassSurface = surfaceStyle != SurfaceStyle.CLASSIC && surfaceStyle != SurfaceStyle.MINIMAL
 
   Card(
     modifier =
       modifier
         .fillMaxWidth()
-        .graphicsLayer(scaleX = scale, scaleY = scale)
-        .pointerInput(Unit) {
+        .graphicsLayer {
+          scaleX = scale
+          scaleY = scale
+        }.pointerInput(Unit) {
           awaitPointerEventScope {
             while (true) {
               val event = awaitPointerEvent()
@@ -92,23 +96,15 @@ fun NetworkConnectionCard(
     shape = AppShapeScale.large,
     colors =
       CardDefaults.cardColors(
-        containerColor = if (useGlassSurface) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
       ),
   ) {
-    Box {
-      if (useGlassSurface) {
-        GlassComponents.GlassMediaCardSurface(
-          modifier = Modifier.matchParentSize(),
-          shape = AppShapeScale.large,
-        ) {}
-      }
-
-      Column(
-        modifier =
-          Modifier
-            .fillMaxWidth()
-            .padding(16.dp),
-      ) {
+    Column(
+      modifier =
+        Modifier
+          .fillMaxWidth()
+          .padding(16.dp),
+    ) {
       // Header with name and actions
       Row(
         modifier = Modifier.fillMaxWidth(),
@@ -118,8 +114,7 @@ fun NetworkConnectionCard(
         Column(modifier = Modifier.weight(1f)) {
           Text(
             text = connection.name,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.titleMediumEmphasized,
             color = MaterialTheme.colorScheme.onSurface,
           )
           Text(
@@ -176,6 +171,8 @@ fun NetworkConnectionCard(
           text = "Error: $error",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.error,
+          maxLines = 3,
+          overflow = TextOverflow.Ellipsis,
           modifier = Modifier.padding(top = 8.dp),
         )
       }
@@ -185,14 +182,23 @@ fun NetworkConnectionCard(
         modifier =
           Modifier
             .fillMaxWidth()
-            .padding(top = 12.dp),
+            .padding(top = 12.dp)
+            .clip(MaterialTheme.shapes.medium)
+            .toggleable(
+              value = connection.autoConnect,
+              role = Role.Checkbox,
+              onValueChange = { onAutoConnectChange(connection, it) },
+            )
+            // Keep the checkbox outline inside the row's rounded ripple clip, including at
+            // the lower-left corner. The top gap belongs outside that clip.
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Checkbox(
           checked = connection.autoConnect,
-          onCheckedChange = { checked ->
-            onAutoConnectChange(connection, checked)
-          },
+          onCheckedChange = null,
         )
         Text(
           text =
@@ -225,20 +231,20 @@ fun NetworkConnectionCard(
                 CircularProgressIndicator(
                   modifier = Modifier.size(16.dp),
                   strokeWidth = 2.dp,
-                  color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+                  color = LocalContentColor.current,
                 )
                 Text(
                   androidx.compose.ui.res
                     .stringResource(com.quantummpv.app.R.string.ui_connecting),
-                  color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
                 )
               }
             }
           }
 
           isConnected -> {
-            Row(
+            FlowRow(
               horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
               FilledTonalButton(
                 onClick = { onBrowse(connection) },
@@ -301,7 +307,6 @@ fun NetworkConnectionCard(
             }
           }
         }
-      }
       }
     }
   }

@@ -28,7 +28,12 @@ enum class MpvConfigOverride(
         "profile",
         "gpu-api",
         "gpu-context",
-      ),
+      ) +
+        if (com.quantummpv.app.BuildConfig.MPV_SUPPORTS_FONGMI_EXTENSIONS) {
+          setOf("android-keep-video-frame")
+        } else {
+          emptySet()
+        },
   ),
   DECODER(
     preferenceKey = "decoder",
@@ -38,13 +43,12 @@ enum class MpvConfigOverride(
         "hwdec-codecs",
         "vd-lavc-dr",
         "vd-lavc-film-grain",
-        // Background playback lowers it to keyframes only; an mpv.conf value is left alone.
-        "vd-lavc-skipframe",
-        // The FongMi-only Dolby Vision direct switch lives on the decoder screen.
-        "android-dolby-vision-output",
-        "demuxer-dovi-profile7",
-        "android-vulkan-aimagereader-backend",
-      ),
+      ) +
+        if (com.quantummpv.app.BuildConfig.MPV_SUPPORTS_FONGMI_EXTENSIONS) {
+          setOf("android-vulkan-aimagereader-backend")
+        } else {
+          emptySet()
+        },
   ),
   HDR_AND_SHADERS(
     preferenceKey = "hdr_and_shaders",
@@ -67,7 +71,13 @@ enum class MpvConfigOverride(
         "opengl-early-flush",
         "video-scale-x",
         "video-scale-y",
-      ),
+      ) +
+        // Only FongMi's mpv can send Dolby Vision straight to MediaCodec.
+        if (com.quantummpv.app.BuildConfig.MPV_SUPPORTS_DOLBY_VISION_DIRECT) {
+          setOf("android-dolby-vision-output", "demuxer-dovi-profile7")
+        } else {
+          emptySet()
+        },
   ),
   VIDEO_FILTERS(
     preferenceKey = "video_filters",
@@ -95,6 +105,7 @@ enum class MpvConfigOverride(
         "video-pan-x",
         "video-pan-y",
         "video-aspect-override",
+        "video-crop",
         "panscan",
       ),
   ),
@@ -104,12 +115,14 @@ enum class MpvConfigOverride(
       setOf(
         "alang",
         "audio-file-auto",
+        "cover-art-auto",
         "audio-display",
-        "ao",
-        "audio-spdif",
         "audio-delay",
         "audio-normalize-downmix",
         "volume-max",
+        "ao",
+        "audio-spdif",
+        "audio-crossfade",
       ),
   ),
   AUDIO_FILTERS(
@@ -153,9 +166,6 @@ enum class MpvConfigOverride(
         "sub-scale",
         "sub-pos",
         "sub-margin-x",
-        "sub-scale-by-window",
-        "sub-scale-with-window",
-        "sub-use-margins",
         "sub-ass-override",
         "sub-ass-justify",
         "sub-vsfilter-bidi-compat",
@@ -164,29 +174,41 @@ enum class MpvConfigOverride(
         "secondary-sub-pos",
         "secondary-sub-ass-override",
         "blend-subtitles",
-      ),
+      ) +
+        if (com.quantummpv.app.BuildConfig.MPV_SUPPORTS_FONGMI_EXTENSIONS) {
+          setOf(
+            "sub-offset-y",
+            "secondary-sub-offset-y",
+            "image-subs-brightness",
+            "image-subs-override",
+            "image-subs-color",
+          )
+        } else {
+          emptySet()
+        },
   ),
   PLAYBACK_TIMING(
     preferenceKey = "playback_timing",
     optionNames =
-      setOf(
-        "speed",
-        "audio-pitch-correction",
-        "hr-seek",
-        "hr-seek-framedrop",
-        "video-sync",
-        "framedrop",
-        // FongMi's motion core; display sync for it needs the refresh rate.
-        "motion-interpolation",
-        "display-fps-override",
-      ),
+      buildSet {
+        add("speed")
+        add("audio-pitch-correction")
+        add("hr-seek")
+        add("hr-seek-framedrop")
+        add("video-sync")
+        add("framedrop")
+        // Only FongMi's mpv has the motion core; display sync for it needs the refresh rate.
+        if (com.quantummpv.app.BuildConfig.MPV_SUPPORTS_MOTION_INTERPOLATION) {
+          add("motion-interpolation")
+          add("display-fps-override")
+        }
+      },
   ),
   NETWORK_BUFFERING(
     preferenceKey = "network_buffering",
     optionNames =
       setOf(
         "hls-bitrate",
-        "edition",
         "cache",
         "cache-pause",
         "cache-pause-wait",
@@ -216,8 +238,10 @@ enum class MpvConfigOverride(
   ;
 
   companion object {
-    private val byPreferenceKey = entries.associateBy(MpvConfigOverride::preferenceKey)
-    val allOptionNames: Set<String> = entries.flatMapTo(linkedSetOf()) { it.optionNames }
+    val availableGroups: List<MpvConfigOverride> =
+      entries.filter { it != YTDLP || com.quantummpv.app.BuildConfig.ENABLE_YTDLP }
+    private val byPreferenceKey = availableGroups.associateBy(MpvConfigOverride::preferenceKey)
+    val allOptionNames: Set<String> = availableGroups.flatMapTo(linkedSetOf()) { it.optionNames }
 
     fun resolveOptionNames(storedValues: Set<String>): Set<String> =
       storedValues.flatMapTo(linkedSetOf()) { value ->
@@ -225,7 +249,7 @@ enum class MpvConfigOverride(
       }
 
     fun groupsContaining(optionNames: Set<String>): Set<MpvConfigOverride> =
-      entries.filterTo(linkedSetOf()) { group -> group.optionNames.any(optionNames::contains) }
+      availableGroups.filterTo(linkedSetOf()) { group -> group.optionNames.any(optionNames::contains) }
   }
 }
 
@@ -264,6 +288,16 @@ object MpvConfigControlledFeatures {
       "glsl-shaders",
       "video-scale-x",
       "video-scale-y",
+      "video-zoom",
+      "video-pan-x",
+      "video-pan-y",
+      "blend-subtitles",
+      "keepaspect",
+      "video-unscaled",
+      "video-margin-ratio-left",
+      "video-margin-ratio-right",
+      "video-margin-ratio-top",
+      "video-margin-ratio-bottom",
     )
 
   val AUDIO_TRACK_SELECTION = setOf("alang")
@@ -272,28 +306,15 @@ object MpvConfigControlledFeatures {
 
   val SUBTITLE_DISCOVERY = setOf("sub-auto", "sub-file-paths", "subs-fallback")
 
-  // Margin placement can be owned by mpv.conf without locking the window-scaling switch (mpvRx d4c4edee).
-  val SUBTITLE_WINDOW_SCALING = setOf("sub-scale-by-window", "sub-scale-with-window")
-
   val VIDEO_ZOOM = setOf("video-zoom")
 
-  // Only the FongMi mpv build can send Dolby Vision straight to MediaCodec. Both names are also in
-  // MpvConfigOverride.DECODER, so mpv.conf can take them over.
-  val DOLBY_VISION_DIRECT = setOf("android-dolby-vision-output", "demuxer-dovi-profile7")
-
   val VIDEO_ASPECT = setOf("video-aspect-override", "panscan")
-
-  val AUTO_CROP = setOf("video-crop")
 
   val HARDWARE_DECODER = setOf("hwdec", "gpu-api", "gpu-context")
 }
 
 /** The ownership snapshot used by the active libmpv core. */
 object MpvConfigOverridePolicy {
-  @Volatile
-  private var overriddenOptionNames: Set<String> = emptySet()
-
-  // mpv accepts these names for the same option, so mpv.conf owning one must keep the app off the other (mpvRx b6e86ea5).
   private val aliases =
     listOf(
       setOf("sub-back-color", "sub-shadow-color"),
@@ -301,6 +322,9 @@ object MpvConfigOverridePolicy {
       setOf("sub-border-size", "sub-outline-size"),
       setOf("script-opts", "script-opts-append"),
     )
+
+  @Volatile
+  private var overriddenOptionNames: Set<String> = emptySet()
 
   fun configure(storedValues: Set<String>) {
     overriddenOptionNames = effectiveOptionNames(MpvConfigOverride.resolveOptionNames(storedValues))

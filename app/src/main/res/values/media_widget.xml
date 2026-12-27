@@ -6,6 +6,11 @@
     <color name="media_widget_pressed_light">#24171A1F</color>
     <color name="media_widget_background_dark">#1A1C21</color>
     <color name="media_widget_pressed_dark">#30FFFFFF</color>
+    <dimen name="media_widget_band_compact">88dp</dimen>
+    <dimen name="media_widget_band_wide">64dp</dimen>
+    <dimen name="media_widget_pill_height">72dp</dimen>
+    <dimen name="media_widget_pill_art">56dp</dimen>
+    <dimen name="media_widget_pill_button">34dp</dimen>
     <color name="media_widget_foreground_dark">#FFFFFFFF</color>
     <color name="media_widget_pill_art_frame_fill">#00FFFFFF</color>
     <color name="media_widget_pill_art_frame_stroke">#E6FFFFFF</color>
@@ -21,9 +26,4 @@
     <color name="media_widget_halo_light_center">#30000000</color>
     <color name="media_widget_halo_light_end">#00000000</color>
     <color name="media_widget_halo_light_stroke">#60000000</color>
-    <dimen name="media_widget_band_compact">88dp</dimen>
-    <dimen name="media_widget_band_wide">64dp</dimen>
-    <dimen name="media_widget_pill_height">72dp</dimen>
-    <dimen name="media_widget_pill_art">56dp</dimen>
-    <dimen name="media_widget_pill_button">34dp</dimen>
 </resources>

@@ -19,14 +19,14 @@ import androidx.compose.ui.unit.dp
  */
 val AppShapes =
   Shapes(
-    extraSmall = RoundedCornerShape(4.dp),
-    small = RoundedCornerShape(8.dp),
-    medium = RoundedCornerShape(12.dp),
-    large = RoundedCornerShape(16.dp),
-    largeIncreased = RoundedCornerShape(20.dp),
-    extraLarge = RoundedCornerShape(28.dp),
-    extraLargeIncreased = RoundedCornerShape(32.dp),
-    extraExtraLarge = RoundedCornerShape(48.dp),
+    extraSmall = AppShapeScale.extraSmall,
+    small = AppShapeScale.small,
+    medium = AppShapeScale.medium,
+    large = AppShapeScale.large,
+    largeIncreased = AppShapeScale.largeIncreased,
+    extraLarge = AppShapeScale.extraLarge,
+    extraLargeIncreased = AppShapeScale.extraLargeIncreased,
+    extraExtraLarge = AppShapeScale.extraExtraLarge,
   )
 
 /**
@@ -44,16 +44,4 @@ object AppShapeScale {
   val extraLargeIncreased = RoundedCornerShape(32.dp)
   val extraExtraLarge = RoundedCornerShape(48.dp)
   val full = RoundedCornerShape(50)
-
-  /** Asymmetric shapes — larger corners on the start side create visual flow. */
-  val expressiveStart =
-    RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp, topEnd = 12.dp, bottomEnd = 12.dp)
-
-  /** Asymmetric shapes — larger corners on the end side. */
-  val expressiveEnd =
-    RoundedCornerShape(topStart = 12.dp, bottomStart = 12.dp, topEnd = 28.dp, bottomEnd = 28.dp)
-
-  /** Asymmetric shapes — larger corners on top, grounded at bottom. */
-  val expressiveTop =
-    RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomStart = 12.dp, bottomEnd = 12.dp)
 }

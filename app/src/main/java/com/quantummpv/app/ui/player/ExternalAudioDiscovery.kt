@@ -8,9 +8,11 @@ import android.content.Context
 import android.net.Uri
 import android.system.ErrnoException
 import android.system.Os
-import android.util.Log
+import android.system.OsConstants
 import com.quantummpv.app.preferences.MpvConfigOverridePolicy
+import com.quantummpv.app.utils.logging.Log
 import com.quantummpv.app.utils.storage.FileTypeUtils
+import `is`.xyz.mpv.Utils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -18,15 +20,15 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 
-/**
- * Adds audio files that sit next to a local video under the same name (`Movie.mkv` + `Movie.mka`)
- * as unselected audio tracks. Adapted from mpvRx 45832909: it checks exact filenames and never
- * lists a directory, so it costs the same in a folder of ten files or ten thousand.
- */
+/** Checks exact companion filenames on accessible local storage; never lists a directory. */
 internal object ExternalAudioDiscovery {
   private const val TAG = "ExternalAudioDiscovery"
-
-  private val extensions = FileTypeUtils.AUDIO_EXTENSIONS.sorted().flatMap { listOf(it, it.uppercase(Locale.ROOT)) }
+  private val extensions =
+    FileTypeUtils.AUDIO_EXTENSIONS
+      .sorted()
+      .flatMap {
+        listOf(it, it.uppercase(Locale.ROOT))
+      }.distinct()
 
   suspend fun autoload(
     context: Context,
@@ -37,28 +39,32 @@ internal object ExternalAudioDiscovery {
       if (!PlaybackSession.isCurrentGeneration(generation)) return@withContext
       val item = PlaybackSession.state.value.currentItem ?: return@withContext
       if (item.audiobook != null || item.networkSource != null || item.isDefinitelyAudioOnly()) return@withContext
-      // A music file with cover art has an image "video" track; that is not a video.
-      if (TrackKeys.tracks("video").isEmpty() || PlaybackSession.getPropertyBoolean("current-tracks/video/image") == true) {
-        return@withContext
-      }
+      val hasVideo =
+        PlaybackSession.readLoadedMedia(generation) { properties ->
+          (0 until (properties.int("track-list/count") ?: 0)).any { index ->
+            properties.string("track-list/$index/type") == "video" &&
+              properties.string("track-list/$index/image") != "yes"
+          }
+        } ?: return@withContext
+      if (!hasVideo) return@withContext
+
       val mediaFile = localFile(context, item) ?: return@withContext
-      for (candidate in companionCandidates(mediaFile)) {
+      val directory = mediaFile.parentFile ?: return@withContext
+      val baseName = mediaFile.nameWithoutExtension
+      if (baseName.isBlank()) return@withContext
+      val seen = hashSetOf<Pair<Long, Long>>()
+      for (extension in extensions) {
         currentCoroutineContext().ensureActive()
+        if (!PlaybackSession.isCurrentGeneration(generation)) return@withContext
+        val candidate = File(directory, "$baseName.$extension")
+        if (!candidate.isFile || !candidate.canRead()) continue
+        val identity = fileIdentity(candidate.absolutePath) ?: continue
+        if (!seen.add(identity)) continue
         if (!addIfAbsent(candidate.absolutePath, generation, candidate.nameWithoutExtension)) return@withContext
       }
     }
 
-  /** Readable audio files named like [mediaFile], one per file even where names differ only by case. */
-  internal fun companionCandidates(mediaFile: File): List<File> {
-    val directory = mediaFile.parentFile ?: return emptyList()
-    val baseName = mediaFile.nameWithoutExtension.ifBlank { return emptyList() }
-    val seen = hashSetOf<Any>()
-    return extensions
-      .map { File(directory, "$baseName.$it") }
-      .filter { it != mediaFile && it.isFile && it.canRead() && seen.add(fileIdentity(it.absolutePath) ?: it.absolutePath) }
-  }
-
-  /** False when load [generation] is over. mpv's own track list is checked, so a file is never added twice. */
+  /** Native inspection avoids duplicates even before the UI track-list flow catches up. */
   fun addIfAbsent(
     path: String,
     generation: Long,
@@ -76,28 +82,30 @@ internal object ExternalAudioDiscovery {
   ): File? {
     val original = Uri.parse(item.originalUri)
     if (original.scheme?.lowercase(Locale.ROOT) !in setOf(null, "file", "content")) return null
-    return sequenceOf(item.originalUri, item.playableUri)
-      .mapNotNull { source -> if (source.startsWith('/')) source else Uri.parse(source).resolveLocalPath(context) }
-      .map(::File)
-      .firstOrNull(File::isAbsolute)
+    for (source in listOf(item.originalUri, item.playableUri)) {
+      val uri = Uri.parse(source)
+      val path = if (uri.scheme == null && source.startsWith('/')) source else uri.resolveLocalPath(context)
+      val file = path?.let(::File)
+      if (file?.isAbsolute == true) return file
+    }
+    return null
   }
 
-  /** Device and inode, so `/sdcard/a.mka`, `/storage/emulated/0/a.mka` and an open `fd://` compare equal. */
   private fun fileIdentity(path: String): Pair<Long, Long>? {
     val localPath =
       when {
         path.startsWith('/') -> path
         path.startsWith("file://") -> Uri.parse(path).path
-        path.startsWith("fd://") -> path.removePrefix("fd://").toIntOrNull()?.let { "/proc/self/fd/$it" }
+        path.startsWith("fd://") -> path.removePrefix("fd://").toIntOrNull()?.let { Utils.findRealPath(it) }
         else -> null
       } ?: return null
     return try {
-      Os.stat(localPath).let { it.st_dev to it.st_ino }
+      val stat = Os.stat(localPath)
+      stat.st_dev to stat.st_ino
     } catch (error: ErrnoException) {
-      Log.d(TAG, "Could not inspect external audio path", error)
-      null
-    } catch (_: RuntimeException) {
-      // Local unit tests run without android.system.Os.
+      if (error.errno != OsConstants.ENOENT && error.errno != OsConstants.ENOTDIR) {
+        Log.w(TAG, "Could not inspect external audio path: $localPath", error)
+      }
       null
     }
   }

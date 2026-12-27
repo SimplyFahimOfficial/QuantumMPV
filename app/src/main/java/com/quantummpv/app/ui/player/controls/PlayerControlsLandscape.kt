@@ -9,58 +9,37 @@
 
 package com.quantummpv.app.ui.player.controls
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.quantummpv.app.R
-import com.quantummpv.app.preferences.PlayerButton
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
-import com.quantummpv.app.ui.player.Panels
-import com.quantummpv.app.ui.player.PlayerActivity
 import com.quantummpv.app.ui.player.PlayerViewModel
 import com.quantummpv.app.ui.player.Sheets
-import com.quantummpv.app.ui.player.VideoAspect
 import com.quantummpv.app.ui.player.controls.components.ControlsButton
-import com.quantummpv.app.ui.player.controls.components.KeepControlsShownWhileScrolling
-import com.quantummpv.app.ui.player.controls.components.PlayerGlassSurface
-import com.quantummpv.app.ui.player.controls.components.fadingHorizontalScroll
-import com.quantummpv.app.ui.player.controls.components.playerButtonBorderColor
-import com.quantummpv.app.ui.player.controls.components.playerButtonContainerColor
+import com.quantummpv.app.ui.player.controls.components.PlayerTitlePill
 import com.quantummpv.app.ui.player.controls.components.playerButtonContentColor
-import com.quantummpv.app.ui.theme.controlColor
 import com.quantummpv.app.ui.theme.spacing
-import dev.vivvvek.seeker.Segment
 
 @Composable
 fun TopLeftPlayerControlsLandscape(
   mediaTitle: String?,
-  hideBackground: Boolean,
   onBackPress: () -> Unit,
   onOpenSheet: (Sheets) -> Unit,
   viewModel: PlayerViewModel,
@@ -71,9 +50,8 @@ fun TopLeftPlayerControlsLandscape(
   translationStatus: String = "",
   translatingTrackName: String = "",
 ) {
-  PlayerButtonTheme(hideBackground) {
+  PlayerButtonTheme {
     val playlistModeEnabled = viewModel.hasPlaylistSupport()
-    val clickEvent = LocalPlayerButtonsClickEvent.current
 
     Column(
       modifier = Modifier.width(IntrinsicSize.Max),
@@ -85,81 +63,26 @@ fun TopLeftPlayerControlsLandscape(
         ControlsButton(
           icon = Icons.RoundedFilled.ArrowBack,
           onClick = onBackPress,
-          color = if (hideBackground) controlColor else playerButtonContentColor(),
-          modifier = Modifier.size(45.dp),
+          color = playerButtonContentColor(),
+          modifier = Modifier.size(48.dp),
         )
 
-        Column {
-          val titleInteractionSource = remember { MutableInteractionSource() }
-
-          Box(
-            modifier =
-              Modifier
-                .height(45.dp)
-                .clip(CircleShape)
-                .clickable(
-                  interactionSource = titleInteractionSource,
-                  indication = ripple(bounded = true),
-                  enabled = playlistModeEnabled,
-                  onClick = {
-                    clickEvent()
-                    onOpenSheet(Sheets.Playlist)
-                  },
-                ),
-          ) {
-            PlayerGlassSurface(
-              shape = CircleShape,
-              color =
-                if (hideBackground) {
-                  Color.Transparent
-                } else {
-                  playerButtonContainerColor()
-                },
-              contentColor = if (hideBackground) controlColor else playerButtonContentColor(),
-              tonalElevation = 0.dp,
-              shadowElevation = 0.dp,
-              border =
-                if (hideBackground) {
-                  null
-                } else {
-                  BorderStroke(1.dp, playerButtonBorderColor())
-                },
-            ) {
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier =
-                  Modifier
-                    .padding(
-                      start = MaterialTheme.spacing.medium,
-                      end = MaterialTheme.spacing.medium,
-                      top = MaterialTheme.spacing.small,
-                      bottom = MaterialTheme.spacing.small,
-                    ),
-              ) {
-                Text(
-                  mediaTitle ?: "",
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                  style = MaterialTheme.typography.bodyMedium,
-                  modifier = Modifier.weight(1f, fill = false).playerTitleMarquee(),
-                )
-                viewModel.getPlaylistInfo()?.let { playlistInfo ->
-                  Text(
-                    " • $playlistInfo",
-                    maxLines = 1,
-                    overflow = TextOverflow.Visible,
-                    style = MaterialTheme.typography.bodySmall,
-                  )
-                }
+        PlayerTitlePill(
+          title = mediaTitle,
+          playlistInfo = viewModel.getPlaylistInfo(),
+          onOpenInfo = { onOpenSheet(Sheets.MediaInfo) },
+          onOpenPlaylist = if (playlistModeEnabled) ({ onOpenSheet(Sheets.Playlist) }) else null,
+          modifier =
+            Modifier.layout { measurable, constraints ->
+              if (constraints.maxWidth < 48.dp.roundToPx()) {
+                layout(0, 0) {}
+              } else {
+                val placeable = measurable.measure(constraints)
+                layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
               }
-            }
-          }
-        }
+            },
+        )
       }
-
-      com.quantummpv.app.ui.player.controls.components.PlaybackFormatBadgeRow(
-        modifier = Modifier.padding(start = MaterialTheme.spacing.medium, top = 6.dp),
-      )
 
       val syncplayManager = org.koin.compose.koinInject<com.quantummpv.app.domain.syncplay.SyncplayManager>()
       val syncplayState by syncplayManager.state.collectAsState()
@@ -214,7 +137,9 @@ fun TopLeftPlayerControlsLandscape(
           Text(
             text =
               if (isRealtimeSubsActive) {
-                "${stringResource(R.string.realtime_subtitles_label)}: ${realtimeSubsLanguage.ifBlank { "?" }} ${realtimeSubsStatus.ifBlank { "" }}"
+                "${stringResource(
+                  R.string.realtime_subtitles_label,
+                )}: ${realtimeSubsLanguage.ifBlank { "?" }} ${realtimeSubsStatus.ifBlank { "" }}"
               } else {
                 "Translating ${translatingTrackName.ifBlank { "subs" }} ${translationStatus.ifBlank { "" }}"
               },
@@ -224,163 +149,6 @@ fun TopLeftPlayerControlsLandscape(
             color = MaterialTheme.colorScheme.tertiary,
           )
         }
-      }
-    }
-  }
-}
-
-@Composable
-fun TopRightPlayerControlsLandscape(
-  buttons: List<PlayerButton>,
-  chapters: List<Segment>,
-  currentChapter: Int?,
-  isSpeedNonOne: Boolean,
-  currentZoom: Float,
-  aspect: VideoAspect,
-  mediaTitle: String?,
-  hideBackground: Boolean,
-  decoder: com.quantummpv.app.ui.player.Decoder,
-  playbackSpeed: Float,
-  onBackPress: () -> Unit,
-  onOpenSheet: (Sheets) -> Unit,
-  onOpenPanel: (Panels) -> Unit,
-  viewModel: PlayerViewModel,
-  activity: PlayerActivity,
-) {
-  PlayerButtonTheme(hideBackground) {
-    Row(
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall),
-    ) {
-      buttons.forEach { button ->
-        renderPlayerButton(
-          button = button,
-          chapters = chapters,
-          currentChapter = currentChapter,
-          isPortrait = false,
-          isSpeedNonOne = isSpeedNonOne,
-          currentZoom = currentZoom,
-          aspect = aspect,
-          mediaTitle = mediaTitle,
-          hideBackground = hideBackground,
-          decoder = decoder,
-          playbackSpeed = playbackSpeed,
-          onBackPress = onBackPress,
-          onOpenSheet = onOpenSheet,
-          onOpenPanel = onOpenPanel,
-          viewModel = viewModel,
-          activity = activity,
-          buttonSize = 45.dp,
-        )
-      }
-    }
-  }
-}
-
-@Composable
-fun BottomRightPlayerControlsLandscape(
-  buttons: List<PlayerButton>,
-  showVideoQualitySelector: Boolean,
-  chapters: List<Segment>,
-  currentChapter: Int?,
-  isSpeedNonOne: Boolean,
-  currentZoom: Float,
-  aspect: VideoAspect,
-  mediaTitle: String?,
-  hideBackground: Boolean,
-  decoder: com.quantummpv.app.ui.player.Decoder,
-  playbackSpeed: Float,
-  onBackPress: () -> Unit,
-  onOpenSheet: (Sheets) -> Unit,
-  onOpenPanel: (Panels) -> Unit,
-  viewModel: PlayerViewModel,
-  activity: PlayerActivity,
-) {
-  PlayerButtonTheme(hideBackground) {
-    Row(
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall),
-    ) {
-      buttons.forEach { button ->
-        renderPlayerButton(
-          button = button,
-          chapters = chapters,
-          currentChapter = currentChapter,
-          isPortrait = false,
-          isSpeedNonOne = isSpeedNonOne,
-          currentZoom = currentZoom,
-          aspect = aspect,
-          mediaTitle = mediaTitle,
-          hideBackground = hideBackground,
-          decoder = decoder,
-          playbackSpeed = playbackSpeed,
-          onBackPress = onBackPress,
-          onOpenSheet = onOpenSheet,
-          onOpenPanel = onOpenPanel,
-          viewModel = viewModel,
-          activity = activity,
-          buttonSize = 45.dp,
-        )
-      }
-      if (showVideoQualitySelector) {
-        ControlsButton(
-          icon = Icons.RoundedFilled.Hd,
-          onClick = { onOpenSheet(Sheets.VideoQuality) },
-          title = stringResource(R.string.player_video_quality_button),
-          modifier = Modifier.size(45.dp),
-        )
-      }
-    }
-  }
-}
-
-@Composable
-fun BottomLeftPlayerControlsLandscape(
-  buttons: List<PlayerButton>,
-  chapters: List<Segment>,
-  currentChapter: Int?,
-  isSpeedNonOne: Boolean,
-  currentZoom: Float,
-  aspect: VideoAspect,
-  mediaTitle: String?,
-  hideBackground: Boolean,
-  decoder: com.quantummpv.app.ui.player.Decoder,
-  playbackSpeed: Float,
-  onBackPress: () -> Unit,
-  onOpenSheet: (Sheets) -> Unit,
-  onOpenPanel: (Panels) -> Unit,
-  viewModel: PlayerViewModel,
-  activity: PlayerActivity,
-) {
-  PlayerButtonTheme(hideBackground) {
-    // This group takes the space left of the bottom-right group, so a long layout scrolls instead of being cut off.
-    val scrollState = rememberScrollState()
-    KeepControlsShownWhileScrolling(scrollState)
-    Row(
-      modifier = Modifier.fadingHorizontalScroll(scrollState),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall),
-    ) {
-      buttons.forEach { button ->
-        renderPlayerButton(
-          button = button,
-          chapters = chapters,
-          currentChapter = currentChapter,
-          isPortrait = false,
-          isSpeedNonOne = isSpeedNonOne,
-          currentZoom = currentZoom,
-          aspect = aspect,
-          mediaTitle = mediaTitle,
-          hideBackground = hideBackground,
-          decoder = decoder,
-          playbackSpeed = playbackSpeed,
-          onBackPress = onBackPress,
-          onOpenSheet = onOpenSheet,
-          onOpenPanel = onOpenPanel,
-          viewModel = viewModel,
-          activity = activity,
-          buttonSize = 45.dp,
-        )
       }
     }
   }

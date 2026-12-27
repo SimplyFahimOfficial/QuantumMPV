@@ -7,12 +7,9 @@
  * (at your option) any later version.
  */
 
-@file:Suppress("LocalContextGetResourceValueCall")
-
 package com.quantummpv.app.ui.browser.recentlyplayed
 
 import android.content.Intent
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -27,16 +24,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FloatingActionButtonMenu
 import androidx.compose.material3.FloatingActionButtonMenuItem
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Scaffold
@@ -53,6 +48,7 @@ import androidx.compose.material3.animateFloatingActionButton
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -63,13 +59,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -83,67 +76,54 @@ import com.quantummpv.app.preferences.BrowserPreferences
 import com.quantummpv.app.preferences.GesturePreferences
 import com.quantummpv.app.preferences.MediaLayoutMode
 import com.quantummpv.app.preferences.MediaLibraryType
+import com.quantummpv.app.preferences.RecentSortType
+import com.quantummpv.app.preferences.SortOrder
 import com.quantummpv.app.preferences.preference.collectAsState
 import com.quantummpv.app.presentation.Screen
 import com.quantummpv.app.presentation.components.ConfirmDialog
 import com.quantummpv.app.presentation.components.pullrefresh.PullRefreshBox
 import com.quantummpv.app.ui.browser.cards.FolderCard
+import com.quantummpv.app.ui.browser.cards.MediaSelectionGridGap
+import com.quantummpv.app.ui.browser.cards.MediaSelectionListGap
 import com.quantummpv.app.ui.browser.cards.VideoCard
 import com.quantummpv.app.ui.browser.cards.VideoCardUiConfig
+import com.quantummpv.app.ui.browser.cards.mediaSelectionNeighbors
 import com.quantummpv.app.ui.browser.components.BrowserTopBar
 import com.quantummpv.app.ui.browser.components.ExpressiveScrollBar
 import com.quantummpv.app.ui.browser.components.fastScrollGlyph
+import com.quantummpv.app.ui.browser.components.rememberSwipePlaybackInfo
+import com.quantummpv.app.ui.browser.components.rememberVideoSwipeActions
+import com.quantummpv.app.ui.browser.dialogs.RecentSortDialog
+import com.quantummpv.app.ui.browser.fab.FabPlacement
 import com.quantummpv.app.ui.browser.fab.FabScrollHelper
 import com.quantummpv.app.ui.browser.playlist.PlaylistDetailScreen
 import com.quantummpv.app.ui.browser.selection.rememberSelectionManager
 import com.quantummpv.app.ui.browser.sheets.PlayLinkSheet
 import com.quantummpv.app.ui.browser.states.EmptyState
-import com.quantummpv.app.ui.components.InlineSearchBar
 import com.quantummpv.app.ui.components.themedSegmentedButtonColors
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
+import com.quantummpv.app.ui.tv.focusableWhen
 import com.quantummpv.app.ui.utils.LocalBackStack
 import com.quantummpv.app.ui.utils.NavigationPager
-import com.quantummpv.app.ui.utils.appItemMotion
-import com.quantummpv.app.ui.utils.calculateResponsiveGridSpans
 import com.quantummpv.app.ui.utils.navigateTo
 import com.quantummpv.app.ui.utils.popSafely
 import com.quantummpv.app.ui.utils.rememberTabNavigation
 import com.quantummpv.app.utils.media.MediaUtils
+import com.quantummpv.app.utils.sort.SortUtils
+import com.quantummpv.app.utils.storage.FileTypeUtils
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import org.koin.compose.koinInject
+import com.quantummpv.app.ui.components.AppToast as Toast
 import com.quantummpv.app.ui.utils.NavigationBackHandler as BackHandler
 
 private fun isRecentlyPlayedItemAudio(item: RecentlyPlayedItem): Boolean =
   when (item) {
     is RecentlyPlayedItem.VideoItem -> item.video.isAudio
     is RecentlyPlayedItem.PlaylistItem -> item.playlist.isAudio
-  }
-
-/** Matches the current Recents tab without creating another search index or repository query. */
-internal fun RecentlyPlayedItem.matchesQuery(query: String): Boolean {
-  val normalized = query.trim()
-  return when (this) {
-    is RecentlyPlayedItem.VideoItem ->
-      video.displayName.contains(normalized, ignoreCase = true) ||
-        video.title.contains(normalized, ignoreCase = true) ||
-        video.path.contains(normalized, ignoreCase = true)
-
-    is RecentlyPlayedItem.PlaylistItem -> playlist.name.contains(normalized, ignoreCase = true)
-  }
-}
-
-/** Applies the same query to the selected Recents type and its pager page. */
-internal fun filterRecentlyPlayedItems(
-  items: List<RecentlyPlayedItem>,
-  isSearching: Boolean,
-  query: String,
-): List<RecentlyPlayedItem> =
-  if (!isSearching || query.isBlank()) {
-    items
-  } else {
-    items.filter { it.matchesQuery(query) }
   }
 
 @Serializable
@@ -156,30 +136,29 @@ object RecentlyPlayedScreen : Screen {
     val viewModel: RecentlyPlayedViewModel =
       viewModel(factory = RecentlyPlayedViewModel.factory(context.applicationContext as android.app.Application))
 
+    val browserPreferences = koinInject<BrowserPreferences>()
+    val sortType by browserPreferences.recentSortType.collectAsState()
+    val sortOrder by browserPreferences.recentSortOrder.collectAsState()
+    val mediaLayoutMode by browserPreferences.recentView.layoutMode.collectAsState()
+    var showSortDialog by rememberSaveable { mutableStateOf(false) }
+    var contentWidthDp by remember { mutableStateOf<Int?>(null) }
+    val density = LocalDensity.current
     val recentItems by viewModel.recentItems.collectAsState()
+    val sortedRecentItems =
+      remember(recentItems, sortType, sortOrder) {
+        sortRecentItems(recentItems, sortType, sortOrder)
+      }
     val isLoading by viewModel.isLoading.collectAsState()
     var recentlyPlayedFilter by rememberSaveable { mutableStateOf(MediaLibraryType.Video) }
     val videoItems =
-      remember(recentItems) {
-        recentItems.filterNot(::isRecentlyPlayedItemAudio)
+      remember(sortedRecentItems) {
+        sortedRecentItems.filterNot(::isRecentlyPlayedItemAudio)
       }
     val audioItems =
-      remember(recentItems) {
-        recentItems.filter(::isRecentlyPlayedItemAudio)
+      remember(sortedRecentItems) {
+        sortedRecentItems.filter(::isRecentlyPlayedItemAudio)
       }
-    val activeRecentItems = if (recentlyPlayedFilter == MediaLibraryType.Audio) audioItems else videoItems
-    var searchQuery by rememberSaveable { mutableStateOf("") }
-    var isSearching by rememberSaveable { mutableStateOf(false) }
-    val filteredRecentItems =
-      remember(activeRecentItems, isSearching, searchQuery) {
-        filterRecentlyPlayedItems(activeRecentItems, isSearching, searchQuery)
-      }
-    val keyboardController = LocalSoftwareKeyboardController.current
-    val searchFocusRequester = remember { FocusRequester() }
-    val topBarSearchAction =
-      com.quantummpv.app.ui.browser.mainTabSearchAction(isSearching) {
-        isSearching = true
-      }
+    val filteredRecentItems = if (recentlyPlayedFilter == MediaLibraryType.Audio) audioItems else videoItems
     val deleteDialogOpen = rememberSaveable { mutableStateOf(false) }
     val deleteFilesCheckbox = rememberSaveable { mutableStateOf(false) }
     val advancedPreferences = koinInject<AdvancedPreferences>()
@@ -187,7 +166,6 @@ object RecentlyPlayedScreen : Screen {
     val enableRecentlyPlayed by advancedPreferences.enableRecentlyPlayed.collectAsState()
     val showQuickPlayFab by appearancePreferences.showQuickPlayFab.collectAsState()
     val quickPlayFabDirect by appearancePreferences.quickPlayFabDirect.collectAsState()
-    val navigationBarHeight = com.quantummpv.app.ui.browser.LocalNavigationBarHeight.current
 
     // FAB visibility for scroll-based hiding
     val isFabVisible = remember { mutableStateOf(true) }
@@ -195,8 +173,6 @@ object RecentlyPlayedScreen : Screen {
     val showLinkDialog = remember { mutableStateOf(false) }
 
     val coroutineScope = rememberCoroutineScope()
-    val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
-    val resources = androidx.compose.ui.platform.LocalResources.current
 
     // Selection manager for all items (videos and playlists)
     val selectionManager =
@@ -209,9 +185,6 @@ object RecentlyPlayedScreen : Screen {
 
           var successCount = 0
           var failCount = 0
-          // History-only removals are reversible: keep the exact rows so Undo can put them back.
-          // Removals that also delete files are not, so they get a plain confirmation.
-          val undoSnapshot = if (deleteFiles) emptyList() else viewModel.snapshotHistory(videos, playlistIds)
 
           // Delete videos from history
           if (videos.isNotEmpty()) {
@@ -227,67 +200,17 @@ object RecentlyPlayedScreen : Screen {
             failCount += playlistFail
           }
 
-          if (successCount > 0) {
-            coroutineScope.launch {
-              snackbarHostState.currentSnackbarData?.dismiss()
-              val canUndo = undoSnapshot.isNotEmpty()
-              val result =
-                snackbarHostState.showSnackbar(
-                  message =
-                    if (canUndo) {
-                      resources.getQuantityString(R.plurals.recents_items_removed, successCount, successCount)
-                    } else {
-                      resources.getString(R.string.ui_deleted_successfully)
-                    },
-                  actionLabel = if (canUndo) resources.getString(R.string.generic_undo) else null,
-                  withDismissAction = canUndo,
-                  duration =
-                    if (canUndo) {
-                      androidx.compose.material3.SnackbarDuration.Long
-                    } else {
-                      androidx.compose.material3.SnackbarDuration.Short
-                    },
-                )
-              if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) {
-                viewModel.restoreHistory(undoSnapshot)
-              }
-            }
-          }
-
           Pair(successCount, failCount)
         },
         onRenameItem = null, // Cannot rename from history screen
         onOperationComplete = { },
-        // Results are confirmed by the snackbar above; failures still toast.
-        announceDeleteSuccess = false,
       )
 
-    // Synchronize the shared selection bar before handling local search/FAB Back presses.
-    com.quantummpv.app.ui.browser.NavigationBarSelectionEffect(selectionManager.isInSelectionMode)
-
-    LaunchedEffect(isSearching) {
-      if (isSearching) {
-        searchFocusRequester.requestFocus()
-        keyboardController?.show()
-      }
-    }
-
-    // Selection actions temporarily replace the search field; keep its query and filtered results.
-    LaunchedEffect(selectionManager.isInSelectionMode) {
-      if (selectionManager.isInSelectionMode && isSearching) keyboardController?.hide()
-    }
-
-    // Back dismisses the top-most layer first: FAB menu, selection actions, then search. Clearing a
-    // selection returns to the same search results instead of discarding the query.
-    BackHandler(enabled = isSearching || selectionManager.isInSelectionMode || isFabExpanded.value) {
+    // Selection actions live in the top bar; there is no bottom selection dock to reserve.
+    BackHandler(enabled = selectionManager.isInSelectionMode || isFabExpanded.value) {
       when {
         isFabExpanded.value -> isFabExpanded.value = false
         selectionManager.isInSelectionMode -> selectionManager.clear()
-        isSearching -> {
-          keyboardController?.hide()
-          isSearching = false
-          searchQuery = ""
-        }
       }
     }
 
@@ -297,12 +220,13 @@ object RecentlyPlayedScreen : Screen {
         contract = ActivityResultContracts.OpenDocument(),
       ) { uri ->
         uri?.let {
-          runCatching {
-            context.contentResolver.takePersistableUriPermission(
-              it,
-              Intent.FLAG_GRANT_READ_URI_PERMISSION,
-            )
-          }
+          val _ =
+            runCatching {
+              context.contentResolver.takePersistableUriPermission(
+                it,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION,
+              )
+            }
           MediaUtils.playFile(it.toString(), context, "open_file")
         }
       }
@@ -315,8 +239,6 @@ object RecentlyPlayedScreen : Screen {
     val audioGridState = remember { LazyGridState() }
     val listState = if (recentlyPlayedFilter == MediaLibraryType.Audio) audioListState else videoListState
     val gridState = if (recentlyPlayedFilter == MediaLibraryType.Audio) audioGridState else videoGridState
-    val browserPreferences = koinInject<BrowserPreferences>()
-    val mediaLayoutMode by browserPreferences.mediaLayoutMode.collectAsState()
     com.quantummpv.app.ui.browser.fab.FabScrollHelper.trackScrollForFabVisibility(
       listState = listState,
       gridState = if (mediaLayoutMode == MediaLayoutMode.GRID) gridState else null,
@@ -343,79 +265,56 @@ object RecentlyPlayedScreen : Screen {
     }
 
     Scaffold(
-      snackbarHost = {
-        // Sits above the floating dock, which overlays the bottom of every tab.
-        androidx.compose.material3.SnackbarHost(
-          snackbarHostState,
-          modifier = Modifier.padding(bottom = com.quantummpv.app.ui.browser.LocalNavigationBarHeight.current),
-        )
-      },
+      contentWindowInsets = FabPlacement.scaffoldInsets(),
+      modifier =
+        Modifier.onSizeChanged { size ->
+          contentWidthDp =
+            with(density) {
+              size.width
+                .toDp()
+                .value
+                .toInt()
+            }
+        },
+      containerColor =
+        com.quantummpv.app.ui.theme
+          .wallpaperAwareBackgroundColor(),
       topBar = {
-        // Recents has no bottom selection bar, so Delete, Select all and the count must stay visible
-        // while a search is active. The query keeps filtering the list until search is closed.
-        if (isSearching && !selectionManager.isInSelectionMode) {
-          InlineSearchBar(
-            query = searchQuery,
-            onQueryChange = { searchQuery = it },
-            onSearch = { keyboardController?.hide() },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            inputFieldModifier = Modifier.focusRequester(searchFocusRequester),
-            placeholder = {
-              Text(
-                stringResource(
-                  if (recentlyPlayedFilter == MediaLibraryType.Audio) R.string.ui_search_audio else R.string.ui_search_videos,
-                ),
-              )
+        BrowserTopBar(
+          title = stringResource(R.string.pref_advanced_enable_recently_played_title),
+          isInSelectionMode = selectionManager.isInSelectionMode,
+          selectedCount = selectionManager.selectedCount,
+          totalCount = filteredRecentItems.size,
+          onBackClick =
+            if (com.quantummpv.app.ui.browser.LocalIsMainTabPage.current) {
+              null
+            } else {
+              { backStack.popSafely() }
             },
-            leadingIcon = {
-              Icon(Icons.RoundedFilled.Search, contentDescription = stringResource(R.string.settings_search_title))
-            },
-            trailingIcon = {
-              IconButton(
-                onClick = {
-                  keyboardController?.hide()
-                  isSearching = false
-                  searchQuery = ""
-                },
-              ) {
-                Icon(Icons.RoundedFilled.Close, contentDescription = stringResource(R.string.generic_cancel))
-              }
-            },
-            shape = RoundedCornerShape(28.dp),
-            tonalElevation = 6.dp,
-          )
-        } else {
-          BrowserTopBar(
-            title = stringResource(R.string.pref_advanced_enable_recently_played_title),
-            isInSelectionMode = selectionManager.isInSelectionMode,
-            selectedCount = selectionManager.selectedCount,
-            totalCount = filteredRecentItems.size,
-            onBackClick = if (com.quantummpv.app.ui.browser.LocalIsMainTabPage.current) null else ({ backStack.popSafely() }),
-            onCancelSelection = { selectionManager.clear() },
-            onSortClick = null,
-            onSearchClick = topBarSearchAction,
-            onSettingsClick = {
-              backStack.navigateTo(com.quantummpv.app.ui.preferences.PreferencesScreen)
-            },
-            isSingleSelection = selectionManager.isSingleSelection,
-            onInfoClick = null,
-            onShareClick = null,
-            onPlayClick = null,
-            onSelectAll = { selectionManager.selectAll() },
-            onInvertSelection = { selectionManager.invertSelection() },
-            onDeselectAll = { selectionManager.clear() },
-            onDeleteClick = { deleteDialogOpen.value = true },
-          )
-        }
+          onCancelSelection = { selectionManager.clear() },
+          onSortClick = { showSortDialog = true },
+          onSettingsClick = {
+            backStack.navigateTo(com.quantummpv.app.ui.preferences.PreferencesScreen)
+          },
+          isSingleSelection = selectionManager.isSingleSelection,
+          onInfoClick = null, // No info in recently played
+          onShareClick = null,
+          onPlayClick = null,
+          onSelectAll = { selectionManager.selectAll() },
+          onInvertSelection = { selectionManager.invertSelection() },
+          onDeselectAll = { selectionManager.clear() },
+          onDeleteClick = { deleteDialogOpen.value = true },
+        )
       },
       floatingActionButton = {
         val isFabShouldBeVisible =
-          showQuickPlayFab && !selectionManager.isInSelectionMode && isFabVisible.value && filteredRecentItems.isNotEmpty()
+          showQuickPlayFab &&
+            !selectionManager.isInSelectionMode &&
+            isFabVisible.value &&
+            filteredRecentItems.isNotEmpty()
 
         FloatingActionButtonMenu(
-          modifier =
-            Modifier
-              .padding(bottom = (navigationBarHeight - 16.dp).coerceAtLeast(0.dp)),
+          modifier = FabPlacement.scaffoldMenu(),
           expanded = isFabExpanded.value && !quickPlayFabDirect,
           button = {
             TooltipBox(
@@ -443,7 +342,7 @@ object RecentlyPlayedScreen : Screen {
                     .animateFloatingActionButton(
                       visible = isFabShouldBeVisible,
                       alignment = Alignment.BottomEnd,
-                    ),
+                    ).focusableWhen(isFabShouldBeVisible),
                 checked = isFabExpanded.value && !quickPlayFabDirect,
                 onCheckedChange = {
                   if (quickPlayFabDirect) {
@@ -469,7 +368,13 @@ object RecentlyPlayedScreen : Screen {
               ) {
                 val imageVector by remember {
                   derivedStateOf {
-                    if (checkedProgress > 0.5f && !quickPlayFabDirect) Icons.RoundedFilled.Close else Icons.RoundedFilled.PlayArrow
+                    if (checkedProgress > 0.5f &&
+                      !quickPlayFabDirect
+                    ) {
+                      Icons.RoundedFilled.Close
+                    } else {
+                      Icons.RoundedFilled.PlayArrow
+                    }
                   }
                 }
                 Icon(
@@ -485,7 +390,7 @@ object RecentlyPlayedScreen : Screen {
             FloatingActionButtonMenuItem(
               onClick = {
                 isFabExpanded.value = false
-                filePicker.launch(arrayOf("video/*"))
+                filePicker.launch(FileTypeUtils.videoPickerMimeTypes())
               },
               icon = { Icon(Icons.RoundedFilled.FileOpen, contentDescription = null) },
               text = {
@@ -551,166 +456,198 @@ object RecentlyPlayedScreen : Screen {
             .fillMaxSize()
             .padding(padding),
       ) {
-      Column(
-        modifier = Modifier.fillMaxSize(),
-      ) {
-        if (enableRecentlyPlayed) {
-          SingleChoiceSegmentedButtonRow(
+        Column(
+          modifier = Modifier.fillMaxSize(),
+        ) {
+          if (enableRecentlyPlayed) {
+            SingleChoiceSegmentedButtonRow(
+              modifier =
+                Modifier
+                  .fillMaxWidth()
+                  .padding(horizontal = 16.dp, vertical = 8.dp),
+            ) {
+              MediaLibraryType.entries.forEachIndexed { index, type ->
+                SegmentedButton(
+                  selected = recentlyPlayedFilter == type,
+                  onClick = {
+                    if (recentlyPlayedFilter != type) {
+                      selectionManager.clear()
+                      recentlyPlayedFilter = type
+                    }
+                  },
+                  shape = SegmentedButtonDefaults.itemShape(index, MediaLibraryType.entries.size),
+                  colors = themedSegmentedButtonColors(),
+                ) {
+                  Text(
+                    text =
+                      if (type == MediaLibraryType.Audio) {
+                        stringResource(R.string.ui_audio_tab)
+                      } else {
+                        stringResource(R.string.ui_videos)
+                      },
+                  )
+                }
+              }
+            }
+          }
+
+          Box(
             modifier =
               Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .weight(1f),
           ) {
-            MediaLibraryType.entries.forEachIndexed { index, type ->
-              SegmentedButton(
-                selected = recentlyPlayedFilter == type,
-                onClick = {
-                  if (recentlyPlayedFilter != type) {
-                    selectionManager.clear()
-                    recentlyPlayedFilter = type
-                  }
-                },
-                shape = SegmentedButtonDefaults.itemShape(index, MediaLibraryType.entries.size),
-                colors = themedSegmentedButtonColors(),
-              ) {
-                Text(
-                  text =
-                    if (type == MediaLibraryType.Audio) {
-                      stringResource(R.string.ui_audio_tab)
-                    } else {
-                      stringResource(R.string.ui_videos)
-                    },
-                )
+            when {
+              !enableRecentlyPlayed -> {
+                Box(
+                  modifier = Modifier.fillMaxSize(),
+                  contentAlignment = Alignment.Center,
+                ) {
+                  EmptyState(
+                    icon = Icons.RoundedFilled.History,
+                    title = stringResource(R.string.ui_recently_played_disabled),
+                    message = stringResource(R.string.ui_recently_played_disabled_message),
+                  )
+                }
               }
-            }
-          }
-        }
 
-        Box(
-          modifier =
-            Modifier
-              .fillMaxWidth()
-              .weight(1f),
-        ) {
-        when {
-          !enableRecentlyPlayed -> {
-            Box(
-              modifier = Modifier.fillMaxSize(),
-              contentAlignment = Alignment.Center,
-            ) {
-            EmptyState(
-              icon = Icons.RoundedFilled.History,
-              title = stringResource(R.string.ui_recently_played_disabled),
-              message = stringResource(R.string.recents_disabled_message),
-              actionLabel = stringResource(R.string.ui_enable_history),
-              onAction = { advancedPreferences.enableRecentlyPlayed.set(true) },
-            )
-          }
-        }
-
-        isLoading && recentItems.isEmpty() -> {
-          com.quantummpv.app.ui.browser.states.LoadingState(
-            icon = Icons.RoundedFilled.History,
-            title = stringResource(R.string.loading_state_history_title),
-            message = null,
-          )
-        }
-
-        else -> {
-          NavigationPager(
-            state = pagerState,
-            modifier = Modifier.fillMaxSize(),
-          ) { page ->
-            val pageType = MediaLibraryType.entries.getOrNull(page) ?: MediaLibraryType.Video
-            val pageIsAudio = pageType == MediaLibraryType.Audio
-            val pageSourceItems = if (pageIsAudio) audioItems else videoItems
-            val pageItems =
-              remember(pageSourceItems, isSearching, searchQuery) {
-                filterRecentlyPlayedItems(pageSourceItems, isSearching, searchQuery)
+              isLoading && recentItems.isEmpty() -> {
+                Box(
+                  modifier = Modifier.fillMaxSize(),
+                  contentAlignment = Alignment.Center,
+                ) {
+                  CircularProgressIndicator(
+                    modifier = Modifier.size(48.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                  )
+                }
               }
-            val pageListState = if (pageIsAudio) audioListState else videoListState
-            val pageGridState = if (pageIsAudio) audioGridState else videoGridState
 
-            if (pageItems.isEmpty()) {
-              Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center,
-              ) {
-                EmptyState(
-                  icon = Icons.RoundedFilled.History,
-                  title =
-                    if (pageIsAudio) {
-                      stringResource(R.string.ui_no_audio_found)
-                    } else {
-                      stringResource(R.string.ui_no_recently_played_videos)
-                    },
-                  message = "Items you play will appear here",
-                )
-              }
-            } else {
-              RecentItemsContent(
-                recentItems = pageItems,
-                selectionManager = selectionManager,
-                onVideoClick = { video ->
-                  coroutineScope.launch {
-                    val playableVideo = viewModel.resolvePlayableRecentVideo(video)
-                    if (playableVideo != null) {
-                      // Always play individual videos without creating a playlist.
-                      MediaUtils.playFile(playableVideo, context, "recently_played")
-                    } else {
-                      Toast
-                        .makeText(
-                          context,
-                          context.getString(com.quantummpv.app.R.string.ui_recent_file_no_longer_exists),
-                          Toast.LENGTH_SHORT,
-                        ).show()
+              else -> {
+                NavigationPager(
+                  state = pagerState,
+                  modifier = Modifier.fillMaxSize(),
+                  allowNestedSwipes = true,
+                ) { page ->
+                  val pageType = MediaLibraryType.entries.getOrNull(page) ?: MediaLibraryType.Video
+                  val pageIsAudio = pageType == MediaLibraryType.Audio
+                  val pageItems = if (pageIsAudio) audioItems else videoItems
+                  val pageListState = if (pageIsAudio) audioListState else videoListState
+                  val pageGridState = if (pageIsAudio) audioGridState else videoGridState
+
+                  if (pageItems.isEmpty()) {
+                    Box(
+                      modifier = Modifier.fillMaxSize(),
+                      contentAlignment = Alignment.Center,
+                    ) {
+                      EmptyState(
+                        icon = Icons.RoundedFilled.History,
+                        title =
+                          if (pageIsAudio) {
+                            stringResource(R.string.ui_no_audio_found)
+                          } else {
+                            stringResource(R.string.ui_no_recently_played_videos)
+                          },
+                        message = "Items you play will appear here",
+                      )
                     }
+                  } else {
+                    RecentItemsContent(
+                      onChanged = { coroutineScope.launch { viewModel.refresh() } },
+                      onRefresh = viewModel::refresh,
+                      recentItems = pageItems,
+                      selectionManager = selectionManager,
+                      onVideoClick = { video ->
+                        coroutineScope.launch {
+                          val playableVideo = viewModel.resolvePlayableRecentVideo(video)
+                          if (playableVideo != null) {
+                            // Always play individual videos without creating a playlist.
+                            MediaUtils.playFile(playableVideo, context, "recently_played")
+                          } else {
+                            Toast
+                              .makeText(
+                                context,
+                                context.getString(com.quantummpv.app.R.string.ui_recent_file_no_longer_exists),
+                                Toast.LENGTH_SHORT,
+                              ).show()
+                          }
+                        }
+                      },
+                      onPlaylistClick = { playlistItem ->
+                        // Navigate to playlist detail screen
+                        backStack.navigateTo(PlaylistDetailScreen(playlistItem.playlist.id))
+                      },
+                      modifier = Modifier,
+                      isInSelectionMode = selectionManager.isInSelectionMode,
+                      isAudioTab = pageIsAudio,
+                      listState = pageListState,
+                      gridState = pageGridState,
+                      availableWidthDp = contentWidthDp,
+                    )
                   }
-                },
-                onPlaylistClick = { playlistItem ->
-                  // Navigate to playlist detail screen
-                  backStack.navigateTo(PlaylistDetailScreen(playlistItem.playlist.id))
-                },
-                modifier = Modifier,
-                isInSelectionMode = selectionManager.isInSelectionMode,
-                isAudioTab = pageIsAudio,
-                listState = pageListState,
-                gridState = pageGridState,
-              )
+                }
+              }
             }
           }
         }
-      }
-      }
-      }
 
-      // Delete confirmation dialog
-      if (deleteDialogOpen.value && selectionManager.isInSelectionMode) {
-        // Remove selected items from history
-        val itemCount = selectionManager.selectedCount
-        // Playlist history rows have no file of their own, so file deletion only applies to videos.
-        val canDeleteFiles = selectionManager.getSelectedItems().any { it is RecentlyPlayedItem.VideoItem }
-        val deleteFiles = deleteFilesCheckbox.value && canDeleteFiles
+        RecentSortDialog(
+          isOpen = showSortDialog,
+          onDismiss = { showSortDialog = false },
+          isAudioTab = recentlyPlayedFilter == MediaLibraryType.Audio,
+          availableWidthDp = contentWidthDp,
+        )
 
-        val title =
-          if (deleteFiles) {
-            pluralStringResource(R.plurals.recents_delete_files_title, itemCount, itemCount)
-          } else {
-            pluralStringResource(R.plurals.recents_remove_title, itemCount, itemCount)
-          }
+        // Delete confirmation dialog
+        if (deleteDialogOpen.value && selectionManager.isInSelectionMode) {
+          // Remove selected items from history
+          val itemCount = selectionManager.selectedCount
+          val itemText = if (itemCount == 1) "item" else "items"
+          val deleteFiles = deleteFilesCheckbox.value
 
-        val subtitle =
-          stringResource(
-            if (deleteFiles) R.string.recents_delete_files_message else R.string.recents_remove_message,
-          )
+          val title =
+            if (deleteFiles) {
+              "Delete $itemCount $itemText?"
+            } else {
+              "Remove $itemCount $itemText from history?"
+            }
 
-        ConfirmDialog(
-          title = title,
-          subtitle = subtitle,
-          customContent = {
-            if (canDeleteFiles) {
+          val subtitle =
+            buildString {
+              if (deleteFiles) {
+                append("This will permanently delete the original video file(s) from your device storage.\n\n")
+                append("This action cannot be undone.")
+              } else {
+                append("This will remove the selected $itemText from your recently played list. ")
+                append("The original video files will not be deleted.")
+              }
+            }
+
+          ConfirmDialog(
+            title = title,
+            subtitle = subtitle,
+            confirmContent =
+              if (deleteFiles) {
+                {
+                  com.quantummpv.app.presentation.components.DeleteSizeButton(
+                    paths =
+                      selectionManager.getSelectedItems().filterIsInstance<RecentlyPlayedItem.VideoItem>().map {
+                        it.video.uri.toString()
+                      },
+                    onClick = {
+                      selectionManager.deleteSelected(true)
+                      deleteDialogOpen.value = false
+                      deleteFilesCheckbox.value = false
+                    },
+                  )
+                }
+              } else {
+                null
+              },
+            customContent = {
               androidx.compose.foundation.layout.Row(
                 modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
               ) {
                 androidx.compose.material3.Checkbox(
@@ -728,34 +665,33 @@ object RecentlyPlayedScreen : Screen {
                   style = MaterialTheme.typography.bodyMedium,
                 )
               }
-            }
-          },
-          onConfirm = {
-            selectionManager.deleteSelected(deleteFiles)
-            deleteDialogOpen.value = false
-            deleteFilesCheckbox.value = false
-          },
-          onCancel = {
-            deleteDialogOpen.value = false
-            deleteFilesCheckbox.value = false
-          },
+            },
+            onConfirm = {
+              selectionManager.deleteSelected(deleteFilesCheckbox.value)
+              deleteDialogOpen.value = false
+              deleteFilesCheckbox.value = false
+            },
+            onCancel = {
+              deleteDialogOpen.value = false
+              deleteFilesCheckbox.value = false
+            },
+          )
+        }
+
+        // Link dialog
+        PlayLinkSheet(
+          isOpen = showLinkDialog.value,
+          onDismiss = { showLinkDialog.value = false },
+          onPlayLink = { url -> MediaUtils.playFile(url, context, "play_link") },
+        )
+
+        FabScrollHelper.FabScrim(
+          visible = isFabExpanded.value && !quickPlayFabDirect,
+          onDismiss = { isFabExpanded.value = false },
         )
       }
-
-      // Link dialog
-      PlayLinkSheet(
-        isOpen = showLinkDialog.value,
-        onDismiss = { showLinkDialog.value = false },
-        onPlayLink = { url -> MediaUtils.playFile(url, context, "play_link") },
-      )
-
-      FabScrollHelper.FabScrim(
-        visible = isFabExpanded.value && !quickPlayFabDirect,
-        onDismiss = { isFabExpanded.value = false },
-      )
     }
   }
-}
 }
 
 @Composable
@@ -769,49 +705,61 @@ private fun RecentItemsContent(
   isAudioTab: Boolean = false,
   listState: LazyListState,
   gridState: LazyGridState,
+  onChanged: () -> Unit,
+  onRefresh: suspend () -> Unit,
+  availableWidthDp: Int? = null,
 ) {
+  val swipeActions = rememberVideoSwipeActions(onChanged = onChanged)
+  val swipePlaybackInfo =
+    rememberSwipePlaybackInfo(
+      recentItems.filterIsInstance<RecentlyPlayedItem.VideoItem>().map { it.video },
+    )
   val gesturePreferences = koinInject<GesturePreferences>()
   val browserPreferences = koinInject<com.quantummpv.app.preferences.BrowserPreferences>()
+  val viewPreferences = browserPreferences.recentView
   val appearancePreferences = koinInject<AppearancePreferences>()
   val thumbnailRepository = koinInject<ThumbnailRepository>()
   val density = LocalDensity.current
   val tapThumbnailToSelect by gesturePreferences.tapThumbnailToSelect.collectAsState()
-  val showSubtitleIndicator by browserPreferences.showSubtitleIndicator.collectAsState()
-  val showVideoThumbnails by browserPreferences.showVideoThumbnails.collectAsState()
-  val unlimitedNameLines by appearancePreferences.unlimitedNameLines.collectAsState()
-  val showSizeChip by browserPreferences.showSizeChip.collectAsState()
-  val showResolutionChip by browserPreferences.showResolutionChip.collectAsState()
-  val showFramerateInResolution by browserPreferences.showFramerateInResolution.collectAsState()
-  val showProgressBar by browserPreferences.showProgressBar.collectAsState()
-  val grayscaleWatchedThumbnails by browserPreferences.grayscaleWatchedThumbnails.collectAsState()
-  val showDateChip by browserPreferences.showDateChip.collectAsState()
-  val showCodecSupportIndicator by browserPreferences.showCodecSupportIndicator.collectAsState()
+  val showSubtitleIndicator by viewPreferences.showSubtitleIndicator.collectAsState()
+  val showVideoThumbnails by viewPreferences.showThumbnails.collectAsState()
+  val showNetworkThumbnails by appearancePreferences.showNetworkThumbnails.collectAsState()
+  val unlimitedNameLines by viewPreferences.unlimitedNameLines.collectAsState()
+  val showSizeChip by viewPreferences.showSizeChip.collectAsState()
+  val showResolutionChip by viewPreferences.showResolutionChip.collectAsState()
+  val showFramerateInResolution by viewPreferences.showFramerateInResolution.collectAsState()
+  val showProgressBar by viewPreferences.showProgressBar.collectAsState()
+  val grayscaleWatchedThumbnails by viewPreferences.grayscaleWatchedThumbnails.collectAsState()
+  val showDateChip by viewPreferences.showDateChip.collectAsState()
+  val showCodecSupportIndicator by viewPreferences.showCodecSupportIndicator.collectAsState()
   val showUnplayedOldVideoLabel by appearancePreferences.showUnplayedOldVideoLabel.collectAsState()
   val unplayedOldVideoDays by appearancePreferences.unplayedOldVideoDays.collectAsState()
-  val mediaLayoutMode by browserPreferences.mediaLayoutMode.collectAsState()
-  val showExtensionField by browserPreferences.showExtensionField.collectAsState()
-  val showDurationField by browserPreferences.showDurationField.collectAsState()
-  val centerGridTitles by browserPreferences.centerGridTitles.collectAsState()
-  val thumbnailQuality by browserPreferences.thumbnailQuality.collectAsState()
+  val mediaLayoutMode by viewPreferences.layoutMode.collectAsState()
+  val showExtensionField by viewPreferences.showExtensionField.collectAsState()
+  val showDurationField by viewPreferences.showDurationField.collectAsState()
+  val centerGridTitles by viewPreferences.centerGridTitles.collectAsState()
   val thumbnailGenerator by browserPreferences.thumbnailGenerator.collectAsState()
-  val manualGridColumnsEnabled by browserPreferences.manualGridColumnsEnabled.collectAsState()
-  val videoGridColumnsPortrait by browserPreferences.videoGridColumnsPortrait.collectAsState()
-  val videoGridColumnsLandscape by browserPreferences.videoGridColumnsLandscape.collectAsState()
-  val musicCoverArtSize by browserPreferences.musicCoverArtSize.collectAsState()
+  val swipeLeft by browserPreferences.videoSwipeLeft.collectAsState()
+  val swipeRight by browserPreferences.videoSwipeRight.collectAsState()
+  val manualGridColumnsEnabled by viewPreferences.manualGridColumnsEnabled.collectAsState()
+  val videoGridColumnsPortrait by viewPreferences.gridColumnsPortrait.collectAsState()
+  val videoGridColumnsLandscape by viewPreferences.gridColumnsLandscape.collectAsState()
+  val audioCoverArtSize by viewPreferences.audioCoverArtSize.collectAsState()
   val configuration = androidx.compose.ui.platform.LocalConfiguration.current
   val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-  val screenWidthDp = configuration.screenWidthDp.dp
+  val screenWidthDp = (availableWidthDp ?: configuration.screenWidthDp).dp
   val contentHorizontalPadding = 8.dp
   val itemSpacing = 2.dp
-  val usableWidth = screenWidthDp - (contentHorizontalPadding * 2) - itemSpacing
-  val videoMinWidth = 130.dp
+  val isTelevision =
+    com.quantummpv.app.utils.device.DeviceFormFactor
+      .isTelevision(LocalContext.current)
   val videoGridColumnsPref = if (isLandscape) videoGridColumnsLandscape else videoGridColumnsPortrait
   val computedVideoColumns =
-    if (manualGridColumnsEnabled) {
-      videoGridColumnsPref.coerceAtLeast(1)
-    } else {
-      (usableWidth / videoMinWidth).toInt().coerceAtLeast(1)
-    }
+    recentGridColumns(
+      screenWidthDp.value.toInt(),
+      if (manualGridColumnsEnabled) videoGridColumnsPref else 0,
+      isTelevision,
+    )
 
   val isGridMode = mediaLayoutMode == MediaLayoutMode.GRID
 
@@ -820,15 +768,22 @@ private fun RecentItemsContent(
 
   val thumbWidthDp =
     if (isGridMode) {
-      (screenWidthDp / computedVideoColumns)
+      val cellWidth =
+        (screenWidthDp - contentHorizontalPadding * 2 - itemSpacing * (computedVideoColumns - 1)) / computedVideoColumns
+      (cellWidth - 8.dp).coerceAtLeast(1.dp)
     } else if (isAudioTab) {
-      // List mode for the Audio tab uses the configurable cover-art size instead of the
-      // fixed video thumbnail width, so the Music sort dialog's slider has an effect here too.
-      musicCoverArtSize.dp
+      audioCoverArtSize.dp
     } else {
       160.dp
     }
-  val aspect = 16f / 9f
+  val aspect =
+    if (isAudioTab) {
+      1f
+    } else if (isGridMode) {
+      16f / 10f
+    } else {
+      16f / 9f
+    }
   val thumbWidthPx = with(density) { thumbWidthDp.roundToPx() }
   val thumbHeightPx = (thumbWidthPx / aspect).toInt()
   val videoCardUiConfig =
@@ -847,8 +802,9 @@ private fun RecentItemsContent(
       showExtensionField,
       showDurationField,
       centerGridTitles,
-      thumbnailQuality,
       thumbnailGenerator,
+      swipeLeft,
+      swipeRight,
     ) {
       VideoCardUiConfig(
         unlimitedNameLines = unlimitedNameLines,
@@ -865,8 +821,9 @@ private fun RecentItemsContent(
         showExtensionField = showExtensionField,
         showDurationField = showDurationField,
         centerGridTitles = centerGridTitles,
-        thumbnailQuality = thumbnailQuality,
         thumbnailGenerator = thumbnailGenerator,
+        swipeLeft = swipeLeft,
+        swipeRight = swipeRight,
       )
     }
 
@@ -877,20 +834,45 @@ private fun RecentItemsContent(
 
   // Unified thumbnail generation - starts with initial batch and continues as needed
   // This avoids the overhead of multiple conflicting LaunchedEffect calls
-  LaunchedEffect(showVideoThumbnails, thumbWidthPx, thumbHeightPx, recentItems.size, thumbnailGenerator) {
+  LaunchedEffect(
+    showVideoThumbnails,
+    showNetworkThumbnails,
+    thumbnailGenerator,
+    thumbWidthPx,
+    thumbHeightPx,
+    recentItems.size,
+    mediaLayoutMode,
+  ) {
     if (showVideoThumbnails && recentVideos.isNotEmpty()) {
-      // Start with all videos - the ThumbnailRepository will handle batching internally
-      // This avoids redundant job restarts when scrolling
       val allVideos =
         recentItems
           .filterIsInstance<RecentlyPlayedItem.VideoItem>()
           .map { it.video }
-      thumbnailRepository.startFolderThumbnailGeneration(
-        folderId = "recently_played",
-        videos = allVideos,
-        widthPx = thumbWidthPx,
-        heightPx = thumbHeightPx,
-      )
+      try {
+        snapshotFlow {
+          if (mediaLayoutMode == MediaLayoutMode.GRID) {
+            gridState.isScrollInProgress
+          } else {
+            listState.isScrollInProgress
+          }
+        }.collectLatest { scrolling ->
+          // Visible cards have priority: bulk generation resumes only after the scroll
+          // settles (same pattern as VideoListScreen) instead of competing with the fling.
+          // The ThumbnailRepository still batches internally.
+          thumbnailRepository.pauseFolderThumbnailGeneration("recently_played")
+          if (!scrolling) {
+            delay(1_500L)
+            thumbnailRepository.startFolderThumbnailGeneration(
+              folderId = "recently_played",
+              videos = allVideos,
+              widthPx = thumbWidthPx,
+              heightPx = thumbHeightPx,
+            )
+          }
+        }
+      } finally {
+        thumbnailRepository.cancelFolderThumbnailGeneration("recently_played")
+      }
     }
   }
 
@@ -906,36 +888,38 @@ private fun RecentItemsContent(
     label = "scrollbarAlpha",
   )
 
+  val bottomClearance = com.quantummpv.app.ui.browser.LocalNavigationBarHeight.current
+
   PullRefreshBox(
     isRefreshing = isRefreshing,
-    onRefresh = { },
+    onRefresh = onRefresh,
     listState = listState,
     modifier = modifier.fillMaxSize(),
   ) {
     if (isGridMode) {
-      val navigationBarHeight = com.quantummpv.app.ui.browser.LocalNavigationBarHeight.current
       BoxWithConstraints(
         modifier =
           Modifier
             .fillMaxSize(),
       ) {
-        val spansInfo =
-          calculateResponsiveGridSpans(
-            maxWidth = maxWidth,
-            isGridMode = true,
+        val columns =
+          recentGridColumns(
+            maxWidth.value.toInt(),
+            if (manualGridColumnsEnabled) videoGridColumnsPref else 0,
+            isTelevision,
           )
         LazyVerticalGrid(
-          columns = GridCells.Fixed(spansInfo.spans),
+          columns = GridCells.Fixed(columns),
           state = gridState,
           modifier = Modifier.fillMaxSize(),
           contentPadding =
             PaddingValues(
               start = 8.dp,
               end = 8.dp,
-              bottom = if (isInSelectionMode) 88.dp else navigationBarHeight,
+              bottom = bottomClearance + 8.dp,
             ),
-          horizontalArrangement = Arrangement.spacedBy(4.dp),
-          verticalArrangement = Arrangement.spacedBy(4.dp),
+          horizontalArrangement = Arrangement.spacedBy(MediaSelectionGridGap),
+          verticalArrangement = Arrangement.spacedBy(MediaSelectionGridGap),
         ) {
           items(
             count = recentItems.size,
@@ -946,25 +930,23 @@ private fun RecentItemsContent(
                 is RecentlyPlayedItem.PlaylistItem -> "playlist_item"
               }
             },
-            span = { index ->
-              val item = recentItems[index]
-              val itemSpan =
-                when (item) {
-                  is RecentlyPlayedItem.PlaylistItem -> spansInfo.folderSpan
-                  is RecentlyPlayedItem.VideoItem -> spansInfo.videoSpan
-                }
-              GridItemSpan(itemSpan)
-            },
           ) { index ->
+            val neighbors =
+              mediaSelectionNeighbors(index, recentItems.size, columns) { n ->
+                selectionManager.isSelected(recentItems[n])
+              }
             when (val item = recentItems[index]) {
               is RecentlyPlayedItem.VideoItem -> {
                 VideoCard(
                   video = item.video,
+                  isWatched = swipePlaybackInfo[item.video.path]?.isWatched == true,
+                  isOldAndUnplayed = swipePlaybackInfo[item.video.path]?.isOldAndUnplayed == true,
                   progressPercentage = null,
                   isSelected = selectionManager.isSelected(item),
+                  selectionNeighbors = neighbors,
                   onClick = {
                     if (selectionManager.isInSelectionMode) {
-                      selectionManager.toggle(item)
+                      selectionManager.toggleFromUser(item)
                     } else {
                       onVideoClick(item.video)
                     }
@@ -972,21 +954,20 @@ private fun RecentItemsContent(
                   onLongClick = { selectionManager.handleLongClick(item) },
                   onThumbClick =
                     if (tapThumbnailToSelect) {
-                      { selectionManager.toggle(item) }
+                      { selectionManager.toggleFromUser(item) }
                     } else {
                       {
                         if (selectionManager.isInSelectionMode) {
-                          selectionManager.toggle(item)
+                          selectionManager.toggleFromUser(item)
                         } else {
                           onVideoClick(item.video)
                         }
                       }
                     },
                   isGridMode = true,
-                  gridColumns = spansInfo.spans,
+                  gridColumns = columns,
                   showSubtitleIndicator = showSubtitleIndicator,
                   uiConfig = videoCardUiConfig,
-                  modifier = appItemMotion(),
                 )
               }
 
@@ -1004,10 +985,11 @@ private fun RecentItemsContent(
                 FolderCard(
                   folder = folderModel,
                   isSelected = selectionManager.isSelected(item),
+                  selectionNeighbors = neighbors,
                   isRecentlyPlayed = false,
                   onClick = {
                     if (selectionManager.isInSelectionMode) {
-                      selectionManager.toggle(item)
+                      selectionManager.toggleFromUser(item)
                     } else {
                       coroutineScope.launch {
                         onPlaylistClick(item)
@@ -1017,10 +999,10 @@ private fun RecentItemsContent(
                   onLongClick = { selectionManager.handleLongClick(item) },
                   onThumbClick = {
                     if (tapThumbnailToSelect) {
-                      selectionManager.toggle(item)
+                      selectionManager.toggleFromUser(item)
                     } else {
                       if (selectionManager.isInSelectionMode) {
-                        selectionManager.toggle(item)
+                        selectionManager.toggleFromUser(item)
                       } else {
                         coroutineScope.launch {
                           onPlaylistClick(item)
@@ -1029,9 +1011,9 @@ private fun RecentItemsContent(
                     }
                   },
                   customIcon = Icons.RoundedFilled.PlaylistPlay,
-                  modifier = appItemMotion(),
                   showDateModified = true,
                   isGridMode = true,
+                  viewPreferences = viewPreferences,
                 )
               }
             }
@@ -1052,13 +1034,12 @@ private fun RecentItemsContent(
             modifier =
               Modifier
                 .align(Alignment.CenterEnd)
-                .padding(end = 2.dp, top = 6.dp, bottom = navigationBarHeight + 6.dp)
+                .padding(end = 2.dp, top = 6.dp, bottom = bottomClearance + 6.dp)
                 .graphicsLayer { alpha = scrollbarAlpha },
           )
         }
       }
     } else {
-      val navigationBarHeight = com.quantummpv.app.ui.browser.LocalNavigationBarHeight.current
       Box(
         modifier =
           Modifier
@@ -1067,11 +1048,12 @@ private fun RecentItemsContent(
         LazyColumn(
           state = listState,
           modifier = Modifier.fillMaxSize(),
+          verticalArrangement = Arrangement.spacedBy(MediaSelectionListGap),
           contentPadding =
             PaddingValues(
               start = 8.dp,
               end = 8.dp,
-              bottom = if (isInSelectionMode) 88.dp else navigationBarHeight,
+              bottom = bottomClearance + 8.dp,
             ),
         ) {
           items(
@@ -1084,15 +1066,20 @@ private fun RecentItemsContent(
               }
             },
           ) { index ->
+            val neighbors =
+              mediaSelectionNeighbors(index, recentItems.size, 1) { n ->
+                selectionManager.isSelected(recentItems[n])
+              }
             when (val item = recentItems[index]) {
               is RecentlyPlayedItem.VideoItem -> {
                 VideoCard(
                   video = item.video,
                   progressPercentage = null,
                   isSelected = selectionManager.isSelected(item),
+                  selectionNeighbors = neighbors,
                   onClick = {
                     if (selectionManager.isInSelectionMode) {
-                      selectionManager.toggle(item)
+                      selectionManager.toggleFromUser(item)
                     } else {
                       onVideoClick(item.video)
                     }
@@ -1100,22 +1087,25 @@ private fun RecentItemsContent(
                   onLongClick = { selectionManager.handleLongClick(item) },
                   onThumbClick =
                     if (tapThumbnailToSelect) {
-                      { selectionManager.toggle(item) }
+                      { selectionManager.toggleFromUser(item) }
                     } else {
                       {
                         if (selectionManager.isInSelectionMode) {
-                          selectionManager.toggle(item)
+                          selectionManager.toggleFromUser(item)
                         } else {
                           onVideoClick(item.video)
                         }
                       }
                     },
                   isGridMode = false,
-                  thumbnailWidthPx = if (isAudioTab) with(density) { musicCoverArtSize.dp.roundToPx() } else null,
-                  thumbnailHeightPx = if (isAudioTab) with(density) { musicCoverArtSize.dp.roundToPx() } else null,
+                  onSwipeAction =
+                    swipeActions.video.takeUnless { selectionManager.isInSelectionMode || isInSelectionMode },
+                  isWatched = swipePlaybackInfo[item.video.path]?.isWatched == true,
+                  isOldAndUnplayed = swipePlaybackInfo[item.video.path]?.isOldAndUnplayed == true,
+                  thumbnailWidthPx = if (isAudioTab) with(density) { audioCoverArtSize.dp.roundToPx() } else null,
+                  thumbnailHeightPx = if (isAudioTab) with(density) { audioCoverArtSize.dp.roundToPx() } else null,
                   showSubtitleIndicator = showSubtitleIndicator,
                   uiConfig = videoCardUiConfig,
-                  modifier = appItemMotion(),
                 )
               }
 
@@ -1133,10 +1123,11 @@ private fun RecentItemsContent(
                 FolderCard(
                   folder = folderModel,
                   isSelected = selectionManager.isSelected(item),
+                  selectionNeighbors = neighbors,
                   isRecentlyPlayed = false,
                   onClick = {
                     if (selectionManager.isInSelectionMode) {
-                      selectionManager.toggle(item)
+                      selectionManager.toggleFromUser(item)
                     } else {
                       coroutineScope.launch {
                         onPlaylistClick(item)
@@ -1146,10 +1137,10 @@ private fun RecentItemsContent(
                   onLongClick = { selectionManager.handleLongClick(item) },
                   onThumbClick = {
                     if (tapThumbnailToSelect) {
-                      selectionManager.toggle(item)
+                      selectionManager.toggleFromUser(item)
                     } else {
                       if (selectionManager.isInSelectionMode) {
-                        selectionManager.toggle(item)
+                        selectionManager.toggleFromUser(item)
                       } else {
                         coroutineScope.launch {
                           onPlaylistClick(item)
@@ -1158,9 +1149,9 @@ private fun RecentItemsContent(
                     }
                   },
                   customIcon = Icons.RoundedFilled.PlaylistPlay,
-                  modifier = appItemMotion(),
                   showDateModified = true,
                   isGridMode = false,
+                  viewPreferences = viewPreferences,
                 )
               }
             }
@@ -1181,13 +1172,43 @@ private fun RecentItemsContent(
             modifier =
               Modifier
                 .align(Alignment.CenterEnd)
-                .padding(end = 2.dp, top = 6.dp, bottom = navigationBarHeight + 6.dp)
+                .padding(end = 2.dp, top = 6.dp, bottom = bottomClearance + 6.dp)
                 .graphicsLayer { alpha = scrollbarAlpha },
           )
         }
       }
     }
   }
+}
+
+internal fun recentGridColumns(
+  availableWidthDp: Int,
+  requestedColumns: Int = 0,
+  isTelevision: Boolean = false,
+): Int {
+  val minimumWidth = if (isTelevision) 240 else 130
+  val maximumColumns = ((availableWidthDp - 16 + 2) / (minimumWidth + 2)).coerceIn(1, 8)
+  return if (requestedColumns > 0) requestedColumns.coerceIn(1, maximumColumns) else maximumColumns
+}
+
+private fun sortRecentItems(
+  items: List<RecentlyPlayedItem>,
+  type: RecentSortType,
+  order: SortOrder,
+): List<RecentlyPlayedItem> {
+  val comparator =
+    when (type) {
+      RecentSortType.LastPlayed -> compareBy { item: RecentlyPlayedItem -> item.timestamp }
+      RecentSortType.Name ->
+        compareBy<RecentlyPlayedItem, String>(SortUtils.NaturalOrderComparator.DEFAULT) { item ->
+          when (item) {
+            is RecentlyPlayedItem.VideoItem -> item.video.displayName
+            is RecentlyPlayedItem.PlaylistItem -> item.playlist.name
+          }
+        }
+    }
+  val ordered = if (order.isAscending) comparator else comparator.reversed()
+  return items.sortedWith(ordered.thenBy(::recentlyPlayedItemKey))
 }
 
 private fun recentlyPlayedItemKey(item: RecentlyPlayedItem): String =

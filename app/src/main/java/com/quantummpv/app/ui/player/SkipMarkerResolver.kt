@@ -9,9 +9,9 @@
 
 package com.quantummpv.app.ui.player
 
+import com.quantummpv.app.repository.IntroDbSegment
 import java.text.Normalizer
 import java.util.Locale
-import kotlin.math.abs
 
 internal data class ChapterSkipMarker(
   val title: String?,
@@ -26,22 +26,30 @@ internal data class ProviderSkipMarker(
 
 /** Shared, deterministic skip-marker rules kept independent from mpv and Android lifecycle state. */
 internal object SkipMarkerResolver {
-  private const val DUPLICATE_TOLERANCE_SECONDS = 0.001
   private const val EOF_SEEK_GUARD_SECONDS = 0.25
   private val MARKER_SEPARATORS = Regex("""[\p{P}\p{Z}\s_]+""")
   private val LATIN_DIACRITICS = Regex("""(?<=[A-Za-z])\p{M}+""")
   private val CAMEL_CASE_SEPARATOR = Regex("""(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])""")
   private val OPENING_CREDITS_TITLE = Regex("""(?:^|\s)opening\s+credits?(?:\s|$)""")
-  private val POST_CREDITS_SCENE = Regex("""(?:^|\s)(?:(?:post|after|mid)\s+credits?|bonus\s+scene|easter\s+egg|stinger)(?:\s|$)""")
+  private val POST_CREDITS_SCENE =
+    Regex("""(?:^|\s)(?:(?:post|after|mid)\s+credits?|bonus\s+scene|easter\s+egg|stinger)(?:\s|$)""")
   private val POST_CREDITS_LABELS =
     listOf(
-      "エンドロール後", "クレジット後", "片尾彩蛋", "片尾字幕后", "片尾字幕後",
-      "после титров", "після титрів", "مشهد بعد النهاية", "مشهد ما بعد النهاية",
-      "postcréditos", "scène post-générique", "nach dem abspann",
+      "エンドロール後",
+      "クレジット後",
+      "片尾彩蛋",
+      "片尾字幕后",
+      "片尾字幕後",
+      "после титров",
+      "після титрів",
+      "مشهد بعد النهاية",
+      "مشهد ما بعد النهاية",
+      "postcréditos",
+      "scène post-générique",
+      "nach dem abspann",
       "क्रेडिट के बाद",
     )
 
-  // NFKD + dropping Latin marks folds accents and full-width forms; NFKC recomposes non-Latin scripts.
   private fun normalizeMarkerText(value: String): String =
     Normalizer
       .normalize(
@@ -71,7 +79,14 @@ internal object SkipMarkerResolver {
     val normalizedLatin = lowered.replace(Regex("""[^a-z0-9]+"""), " ").trim()
     if (POST_CREDITS_SCENE.containsMatchIn(normalizedLatin)) return null
     val compactRaw = lowered.replace(MARKER_SEPARATORS, "")
-    if (POST_CREDITS_LABELS.any { compactRaw.contains(normalizeMarkerText(it).replace(MARKER_SEPARATORS, "")) }) return null
+    if (POST_CREDITS_LABELS.any {
+        compactRaw.contains(
+          normalizeMarkerText(it).replace(MARKER_SEPARATORS, ""),
+        )
+      }
+    ) {
+      return null
+    }
 
     fun hasKeyword(keywords: List<String>): Boolean =
       keywords.any { rawKeyword ->
@@ -143,38 +158,22 @@ internal object SkipMarkerResolver {
     durationSeconds: Double,
     source: String,
   ): SkipSegment? {
-    val finiteStart = startSeconds?.takeIf { it.isFinite() }
-    val finiteEnd = endSeconds?.takeIf { it.isFinite() }
-    if (finiteStart == null && finiteEnd == null) return null
-    val start = finiteStart?.coerceAtLeast(0.0) ?: 0.0
-    val end =
-      finiteEnd
-        ?: durationSeconds.takeIf { it.isFinite() && it > start }
-        ?: return null
-    val normalizedEnd =
-      if (durationSeconds.isFinite() && durationSeconds > 0.0) {
-        end.coerceAtMost(durationSeconds)
-      } else {
-        end
-      }
-    if (normalizedEnd <= start) return null
-
-    val loweredType = segmentType?.lowercase(Locale.ROOT).orEmpty().trim()
+    val marker =
+      IntroDbSegment(segmentType = segmentType, start = startSeconds, end = endSeconds)
+        .validatedForDuration(durationSeconds) ?: return null
     val type =
-      when {
-        "recap" in loweredType || "summary" in loweredType -> SkipSegmentType.RECAP
-        "credit" in loweredType -> SkipSegmentType.CREDITS
-        "preview" in loweredType || "next" in loweredType -> SkipSegmentType.PREVIEW
-        "out" in loweredType ||
-          "ending" in loweredType ||
-          "ed" == loweredType ||
-          "mixed-ed" in loweredType -> SkipSegmentType.OUTRO
-        else -> SkipSegmentType.INTRO
+      when (marker.segmentType) {
+        "intro" -> SkipSegmentType.INTRO
+        "recap" -> SkipSegmentType.RECAP
+        "outro" -> SkipSegmentType.OUTRO
+        "credits" -> SkipSegmentType.CREDITS
+        "preview" -> SkipSegmentType.PREVIEW
+        else -> return null
       }
     return SkipSegment(
       type = type,
-      startSeconds = start,
-      endSeconds = normalizedEnd,
+      startSeconds = marker.normalizedStart,
+      endSeconds = marker.normalizedEnd,
       source = source,
     )
   }
@@ -183,31 +182,16 @@ internal object SkipMarkerResolver {
     markers: List<ProviderSkipMarker>,
     durationSeconds: Double,
     source: String,
-  ): List<SkipSegment> {
-    val ordered =
-      markers
-        .filter { marker ->
-          marker.startSeconds?.isFinite() == true || marker.endSeconds?.isFinite() == true
-        }.sortedBy { marker -> marker.startSeconds?.takeIf { it.isFinite() } ?: 0.0 }
-
-    return ordered.mapIndexedNotNull { index, marker ->
-      val start = marker.startSeconds?.takeIf { it.isFinite() }?.coerceAtLeast(0.0) ?: 0.0
-      val nextStart =
-        ordered
-          .asSequence()
-          .drop(index + 1)
-          .mapNotNull(ProviderSkipMarker::startSeconds)
-          .filter { it.isFinite() }
-          .firstOrNull { it > start }
+  ): List<SkipSegment> =
+    markers.mapNotNull { marker ->
       resolveProviderSegment(
         segmentType = marker.type,
         startSeconds = marker.startSeconds,
-        endSeconds = marker.endSeconds ?: nextStart,
+        endSeconds = marker.endSeconds,
         durationSeconds = durationSeconds,
         source = source,
       )
     }
-  }
 
   fun merge(segments: Iterable<SkipSegment>): List<SkipSegment> {
     val merged = mutableListOf<SkipSegment>()
@@ -218,19 +202,17 @@ internal object SkipMarkerResolver {
           segment.startSeconds >= 0.0 &&
           segment.isValid
       }.sortedWith(
-        compareBy<SkipSegment>(SkipSegment::startSeconds)
-          .thenBy(SkipSegment::endSeconds)
+        compareBy<SkipSegment> { it.endSeconds - it.startSeconds }
+          .thenBy(SkipSegment::startSeconds)
           .thenBy { it.type.ordinal },
       ).forEach { candidate ->
-        val duplicate =
+        val overlaps =
           merged.any { existing ->
-            existing.type == candidate.type &&
-              abs(existing.startSeconds - candidate.startSeconds) <= DUPLICATE_TOLERANCE_SECONDS &&
-              abs(existing.endSeconds - candidate.endSeconds) <= DUPLICATE_TOLERANCE_SECONDS
+            existing.startSeconds < candidate.endSeconds && candidate.startSeconds < existing.endSeconds
           }
-        if (!duplicate) merged += candidate
+        if (!overlaps) merged += candidate
       }
-    return merged
+    return merged.sortedBy(SkipSegment::startSeconds)
   }
 
   /** Avoids seeking to mpv's exact EOF while still allowing a final marker to be skipped. */

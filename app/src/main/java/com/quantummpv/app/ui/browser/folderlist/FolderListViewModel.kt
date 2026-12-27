@@ -10,37 +10,52 @@
 package com.quantummpv.app.ui.browser.folderlist
 
 import android.app.Application
-import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.quantummpv.app.database.entities.PlaybackStateEntity
+import com.quantummpv.app.domain.media.model.Video
 import com.quantummpv.app.domain.media.model.VideoFolder
 import com.quantummpv.app.domain.playbackstate.repository.PlaybackStateRepository
 import com.quantummpv.app.preferences.AppearancePreferences
 import com.quantummpv.app.preferences.FoldersPreferences
+import com.quantummpv.app.preferences.HiddenScanScope
 import com.quantummpv.app.repository.MediaFileRepository
 import com.quantummpv.app.ui.browser.base.BaseBrowserViewModel
-import com.quantummpv.app.ui.player.PlaybackIdentity
+import com.quantummpv.app.utils.history.RecentlyPlayedOps
+import com.quantummpv.app.utils.logging.Log
 import com.quantummpv.app.utils.media.MediaLibraryEvents
 import com.quantummpv.app.utils.media.MetadataRetrieval
+import com.quantummpv.app.utils.media.PlaybackStateEvents
+import com.quantummpv.app.utils.media.ScopedHiddenFolderScanner
 import com.quantummpv.app.utils.permission.PermissionUtils.StorageOps
-import com.quantummpv.app.utils.storage.FolderViewScanner
+import com.quantummpv.app.utils.storage.MediaIndexing
+import com.quantummpv.app.utils.storage.MediaStoreGenerationGuard
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
+import java.io.File
 import java.util.Locale
 
 data class FolderWithNewCount(
@@ -58,9 +73,15 @@ class FolderListViewModel(
   private val browserPreferences: com.quantummpv.app.preferences.BrowserPreferences by inject()
   private val playbackStateRepository: PlaybackStateRepository by inject()
 
-  private val _allVideoFolders = MutableStateFlow<List<VideoFolder>>(emptyList())
+  private val allVideoFoldersState = MutableStateFlow<List<VideoFolder>>(emptyList())
+  private val pendingFolderDeletionKeys = MutableStateFlow<Set<String>>(emptySet())
+  private val completedFolderDeletionKeys = MutableStateFlow<Set<String>>(emptySet())
   private val _videoFolders = MutableStateFlow<List<VideoFolder>>(emptyList())
   val videoFolders: StateFlow<List<VideoFolder>> = _videoFolders.asStateFlow()
+  val recentlyPlayedFilePath =
+    RecentlyPlayedOps
+      .observeLastPlayedFolderPath(videoFolders, browserPreferences.includeAudioBrowser.changes(), audioOnly)
+      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
   private val _foldersWithNewCount = MutableStateFlow<List<FolderWithNewCount>>(emptyList())
   val foldersWithNewCount: StateFlow<List<FolderWithNewCount>> = _foldersWithNewCount.asStateFlow()
@@ -71,10 +92,6 @@ class FolderListViewModel(
 
   // Track if initial load has completed to prevent empty state flicker
   private val _hasCompletedInitialLoad = MutableStateFlow(false)
-
-  /** True when the last load threw before producing any folders, so the UI can offer a retry. */
-  private val _loadFailed = MutableStateFlow(false)
-  val loadFailed: StateFlow<Boolean> = _loadFailed.asStateFlow()
   val hasCompletedInitialLoad: StateFlow<Boolean> = _hasCompletedInitialLoad.asStateFlow()
 
   // Track if folders were deleted leaving list empty
@@ -90,59 +107,26 @@ class FolderListViewModel(
   private val _scanStatus = MutableStateFlow<String?>(null)
   val scanStatus: StateFlow<String?> = _scanStatus.asStateFlow()
 
-  private val _isEnriching = MutableStateFlow(false)
-  val isEnriching: StateFlow<Boolean> = _isEnriching.asStateFlow()
 
   // Track the current scan job to prevent concurrent scans
   private var currentScanJob: Job? = null
 
-  // Identifies the newest scan. An older scan that is cancelled mid-flight must not write shared
-  // loading/status state after its replacement has started.
-  @Volatile private var scanGeneration = 0
-  private var newCountJob: Job? = null
+  @Volatile private var currentListingReady: CompletableDeferred<Unit>? = null
   private var cacheWriteJob: Job? = null
+  private var lastHiddenMarkerSnapshot: Map<String, Boolean>? = null
+  private var lastExternalFolderRecheckAt = android.os.SystemClock.elapsedRealtime()
+  private val folderContentRevision = MutableStateFlow(0L)
 
-    companion object {
+  /**
+   * MediaStore generation observed by the scan that produced the list currently on screen, or null
+   * when the on-screen list was not re-validated against MediaStore (a cold-boot reuse pass, or no
+   * token because the device is below API 30). Written to the cache alongside the list so the next
+   * cold boot knows whether that list is still trustworthy.
+   */
+  private var observedMediaStoreGeneration: String? = null
+
+  companion object {
     private const val TAG = "FolderListViewModel"
-
-    internal fun serializeFoldersToJson(folders: List<VideoFolder>): String {
-      // Simple JSON serialization
-      return folders.joinToString(separator = "|") { folder ->
-        "${folder.bucketId}::${folder.name}::${folder.path}::${folder.videoCount}::${folder.totalSize}::${folder.totalDuration}::${folder.lastModified}::${folder.isHidden}"
-      }
-    }
-
-    internal fun parseFoldersFromJson(json: String): List<VideoFolder> =
-      try {
-        json.split("|").mapNotNull { item ->
-          val parts = item.split("::")
-          // The format has no escaping, so a name or path containing "::" must not parse as another folder:
-          // the numeric fields and the flag are validated, and an entry that fails is dropped and rescanned.
-          // Entries saved before the hidden flag have 7 parts.
-          val numbers = parts.drop(3).take(4)
-          val flag = parts.getOrNull(7)
-          val valid =
-            (parts.size == 7 || (parts.size == 8 && (flag == "true" || flag == "false"))) &&
-              numbers.size == 4 && numbers.all { it.toLongOrNull() != null }
-          if (valid) {
-            VideoFolder(
-              bucketId = parts[0],
-              name = parts[1],
-              path = parts[2],
-              videoCount = parts[3].toIntOrNull() ?: 0,
-              totalSize = parts[4].toLongOrNull() ?: 0L,
-              totalDuration = parts[5].toLongOrNull() ?: 0L,
-              lastModified = parts[6].toLongOrNull() ?: 0L,
-              isHidden = flag == "true",
-            )
-          } else {
-            null
-          }
-        }
-      } catch (e: Exception) {
-        Log.e(TAG, "Error parsing cached folders", e)
-        emptyList()
-      }
     private const val MEDIA_LIBRARY_REFRESH_DEBOUNCE_MS = 750L
 
     fun factory(
@@ -158,51 +142,102 @@ class FolderListViewModel(
     // Load cached folders instantly for immediate display
     val hasCachedData = loadCachedFolders()
 
-    // If no cached data (first launch), scan immediately. Otherwise defer to not slow down app launch
-    if (!hasCachedData) {
-      loadVideoFolders()
-    } else {
-      viewModelScope.launch(Dispatchers.IO) {
-        kotlinx.coroutines.delay(2000) // Wait 2 seconds before refreshing
-        loadVideoFolders()
+    // Token checks query MediaStore, so they run off the main thread.
+    viewModelScope.launch(Dispatchers.IO) {
+      if (!hasCachedData) {
+        loadVideoFolders(silent = false)
+        return@launch
       }
+      // MediaStore has not changed since this cache was written, so re-querying it could only
+      // rebuild an identical list. Hidden .nomedia folders are still walked: MediaStore cannot see
+      // those files, so its generation says nothing about them. Nor about files only a folder grant
+      // adds to a folder MediaStore lists, so a list holding those is always rebuilt.
+      val unchanged =
+        !MediaFileRepository.hasFolderGrants() &&
+          MediaStoreGenerationGuard.isUnchangedSinceLastScan(getApplication())
+      if (unchanged) Log.d(TAG, "MediaStore unchanged, reusing cached folder list")
+      loadVideoFolders(silent = true, skipMediaStoreScan = unchanged)
     }
 
     // Refresh on media events and every preference that changes scan/index semantics. Settings UI
-    // may emit both; collectLatest plus the debounce collapses them into one refresh.
+    // may emit both. Conflate bursts without restarting the delay for every scanner row.
     viewModelScope.launch(Dispatchers.IO) {
       val scanPreferenceChanges =
         combine(
           foldersPreferences.includeNoMediaFolders.changes(),
+          foldersPreferences.foldersHiddenScanEnabled.changes(),
           foldersPreferences.hiddenFolderMarkerNames.changes(),
+          foldersPreferences.sharedScanMarkedFolders.changes(),
+          foldersPreferences.sharedScanDotFolders.changes(),
+          foldersPreferences.sharedIgnoredMarkers.changes(),
           browserPreferences.includeAudioBrowser.changes(),
           browserPreferences.minimumAudioDurationSeconds.changes(),
-        ) { _, _, _, _ -> Unit }
+          // Scans leave blacklisted media out of folder counts, so a change has to rescan.
+          foldersPreferences.blacklistedFolders.changes(),
+          foldersPreferences.blacklistedAudioFolders.changes(),
+        ) { _ -> Unit }
           .drop(1)
 
-      merge(MediaLibraryEvents.changes, scanPreferenceChanges).collectLatest {
+      merge(
+        MediaLibraryEvents.changes.map { true },
+        scanPreferenceChanges.map { false },
+      ).conflate().collect { mediaChanged ->
         delay(MEDIA_LIBRARY_REFRESH_DEBOUNCE_MS)
+        // Let an in-flight basic listing publish even during a continuous scanner burst.
+        // This does not wait for hidden discovery or optional metadata enrichment.
+        currentListingReady?.await()
         // A media event affects the MediaStore snapshot, not the tree cache or persisted
         // .nomedia fingerprints. Known hidden roots will be checked incrementally below.
         MediaFileRepository.invalidateFolderCache()
+        // Whatever prompted this, the library has to be re-read; make sure the cold-boot
+        // fast path cannot reuse the cache afterwards.
+        if (mediaChanged) {
+          MediaStoreGenerationGuard.invalidate(getApplication())
+        } else {
+          MediaStoreGenerationGuard.forgetLastScan(getApplication())
+        }
         loadVideoFolders()
       }
     }
 
-    // Filter folders based on blacklist (video vs audio scope)
-    val blacklistFlow = if (audioOnly) {
-      foldersPreferences.blacklistedAudioFolders.changes()
-    } else {
-      foldersPreferences.blacklistedFolders.changes()
-    }
+    // Hides a newly blacklisted folder at once, until the rescan above recounts without it. Like the
+    // scan, a folder blacklisted for video still shows while it has audio that the browser includes.
+    val blacklistFlow =
+      combine(
+        foldersPreferences.blacklistedFolders.changes(),
+        foldersPreferences.blacklistedAudioFolders.changes(),
+        browserPreferences.includeAudioBrowser.changes(),
+      ) { videoBlacklist, audioBlacklist, includeAudio ->
+        { path: String ->
+          val audioHidden =
+            audioBlacklist.any {
+              com.quantummpv.app.utils.storage
+                .isMediaPathInFolder(path, it)
+            }
+          if (audioOnly) {
+            audioHidden
+          } else {
+            (!includeAudio || audioHidden) &&
+              videoBlacklist.any {
+                com.quantummpv.app.utils.storage
+                  .isMediaPathInFolder(path, it)
+              }
+          }
+        }
+      }
 
     viewModelScope.launch {
-      combine(_allVideoFolders, blacklistFlow) { folders, blacklist ->
+      combine(
+        allVideoFoldersState,
+        blacklistFlow,
+        foldersPreferences.whitelistChanges(),
+        pendingFolderDeletionKeys,
+      ) { folders, isBlacklisted, (whitelistEnabled, whitelist), pendingDeletions ->
         folders.filter { folder ->
-          blacklist.none { blacklisted ->
-            folder.path.equals(blacklisted, ignoreCase = true) ||
-              folder.path.startsWith(if (blacklisted.endsWith("/")) blacklisted else "$blacklisted/", ignoreCase = true)
-          }
+          folderKey(folder) !in pendingDeletions &&
+            com.quantummpv.app.utils.storage
+              .isWhitelistedMediaPath(folder.path, whitelistEnabled, whitelist) &&
+            !isBlacklisted(folder.path)
         }
       }.collectLatest { filteredFolders ->
         // Check if folders became empty after having folders
@@ -218,11 +253,54 @@ class FolderListViewModel(
         previousFolderCount = filteredFolders.size
 
         _videoFolders.value = filteredFolders
-        // Calculate new video counts for each folder
-        calculateNewVideoCounts(filteredFolders)
+        if (_foldersWithNewCount.value.isEmpty() && filteredFolders.isNotEmpty()) {
+          _foldersWithNewCount.value = filteredFolders.map { FolderWithNewCount(it, 0) }
+        }
 
-        // Save to cache for next app launch (save unfiltered list)
-        saveFoldersToCache(_allVideoFolders.value)
+        // Pending deletions must not leak back into the next launch through the cache.
+        val pendingDeletions = pendingFolderDeletionKeys.value
+        saveFoldersToCache(allVideoFoldersState.value.filterNot { folderKey(it) in pendingDeletions })
+      }
+    }
+
+    viewModelScope.launch(Dispatchers.IO) {
+      val folderVideos = mutableMapOf<VideoFolder, List<Video>>()
+      var cachedRevision = -1L
+      // Built by each complete count. A playback save then recounts only the folders holding that
+      // item: the full pass hashed every video's identities and ran every few seconds in playback.
+      var identityIndex: FolderIdentityIndex? = null
+      val badgeInputs =
+        combine(
+          _videoFolders,
+          appearancePreferences.showUnplayedOldVideoLabel.changes(),
+          appearancePreferences.unplayedOldVideoDays.changes(),
+          browserPreferences.watchedThreshold.changes(),
+          folderContentRevision,
+        ) { _, _, _, _, revision -> Pair<Long, String?>(revision, null) }
+      val playbackChanges =
+        PlaybackStateEvents.changes.map { identifier ->
+          Pair<Long, String?>(folderContentRevision.value, identifier.takeIf(String::isNotBlank))
+        }
+
+      merge(badgeInputs, playbackChanges).collectLatest { (revision, mediaIdentifier) ->
+        if (cachedRevision != revision) {
+          folderVideos.clear()
+          cachedRevision = revision
+          identityIndex = null
+        }
+        val index = identityIndex
+        if (mediaIdentifier != null && index != null) {
+          // Saves for anything outside the library (network streams, music) change no badge.
+          val affectedFolders = index.foldersFor(mediaIdentifier)
+          if (affectedFolders.isEmpty()) return@collectLatest
+          delay(400)
+          recountNewVideos(affectedFolders, folderVideos)
+          return@collectLatest
+        }
+        // A cancelled pass leaves no index, so the next request counts everything again.
+        identityIndex = null
+        delay(400)
+        identityIndex = calculateNewVideoCounts(_videoFolders.value, folderVideos)
       }
     }
   }
@@ -236,14 +314,16 @@ class FolderListViewModel(
     if (cachedJson != null) {
       try {
         // Parse JSON and restore folders
-        val folders = parseFoldersFromJson(cachedJson)
+        val folders =
+          parseFoldersFromJson(cachedJson).filterNot {
+            ScopedHiddenFolderScanner.isScopedFolder(it.bucketId) && it.videoCount == 0
+          }
         if (folders.isNotEmpty()) {
           Log.d(TAG, "Loaded ${folders.size} folders from cache instantly")
           hasCachedData = true
-          viewModelScope.launch(Dispatchers.IO) {
-            _allVideoFolders.value = folders
-            _hasCompletedInitialLoad.value = true
-          }
+          allVideoFoldersState.value = folders
+          _hasCompletedInitialLoad.value = true
+          _isLoading.value = false
         }
       } catch (e: Exception) {
         Log.e(TAG, "Error loading cached folders", e)
@@ -263,6 +343,10 @@ class FolderListViewModel(
             getApplication<Application>().getSharedPreferences("folder_cache", android.content.Context.MODE_PRIVATE)
           val json = serializeFoldersToJson(folders)
           prefs.edit().putString(currentFolderCacheKey(), json).apply()
+          // Only now, with a list a real scan produced, is it safe to record the MediaStore state
+          // that scan observed. Remembering after the fact would bless a newer MediaStore than the
+          // data was built from, and the next cold boot would keep a stale list.
+          MediaStoreGenerationGuard.remember(getApplication(), observedMediaStoreGeneration)
           Log.d(TAG, "Saved ${folders.size} folders to cache")
         } catch (e: Exception) {
           Log.e(TAG, "Error saving folders to cache", e)
@@ -271,132 +355,355 @@ class FolderListViewModel(
   }
 
   private fun currentFolderCacheKey(): String =
-    "folders_${if (audioOnly) "audioOnly" else "video"}" +
+    "folders_v3_${if (audioOnly) "audioOnly" else "video"}" +
       "_${if (foldersPreferences.includeNoMediaFolders.get()) "with_nomedia" else "exclude_nomedia"}" +
-      "_audio_${browserPreferences.includeAudioBrowser.get()}_${browserPreferences.minimumAudioDurationSeconds.get()}"
+      "_enabled${foldersPreferences.foldersHiddenScanEnabled.get()}" +
+      "_m${foldersPreferences.sharedScanMarkedFolders.get()}_d${foldersPreferences.sharedScanDotFolders.get()}" +
+      "_markers${foldersPreferences.hiddenFolderMarkerNames.get().sorted().joinToString(",")}" +
+      "_ignore${foldersPreferences.sharedIgnoredMarkers.get().sorted().joinToString(",")}" +
+      "_audio_${browserPreferences.includeAudioBrowser.get()}_${browserPreferences.minimumAudioDurationSeconds.get()}" +
+      "_${MediaFileRepository.currentScanOptions().mediaFilterKey}" +
+      "_${MediaFileRepository.currentScanOptions().blacklistKey}"
 
-  private fun calculateNewVideoCounts(folders: List<VideoFolder>) {
-    newCountJob?.cancel()
-    newCountJob =
-      viewModelScope.launch(Dispatchers.IO) {
-        delay(400)
-        try {
-          val showLabel = appearancePreferences.showUnplayedOldVideoLabel.get()
-          if (!showLabel) {
-            // If feature is disabled, just return folders with 0 count
-            _foldersWithNewCount.value = folders.map { FolderWithNewCount(it, 0) }
-            return@launch
-          }
+  private fun serializeFoldersToJson(folders: List<VideoFolder>): String {
+    // Simple JSON serialization
+    return folders.joinToString(separator = "|") { folder ->
+      "${folder.bucketId}::${folder.name}::${folder.path}::${folder.videoCount}::${folder.totalSize}::${folder.totalDuration}::${folder.lastModified}::${if (folder.isHidden) 1 else 0}"
+    }
+  }
 
-          val thresholdDays = appearancePreferences.unplayedOldVideoDays.get()
-          val thresholdMillis = thresholdDays * 24 * 60 * 60 * 1000L
-          val watchedThreshold = browserPreferences.watchedThreshold.get()
-          val currentTime = System.currentTimeMillis()
-
-          val foldersWithCounts =
-            folders.map { folder ->
-              try {
-                // Get all videos in this folder
-                val videos =
-                  com.quantummpv.app.repository.MediaFileRepository
-                    .getVideosInFolder(getApplication(), folder.bucketId)
-
-                // Count new unplayed videos
-                val newCount =
-                  videos.count { video ->
-                    // Check if video was modified within threshold days
-                    val videoAge = currentTime - (video.dateModified * 1000)
-                    val isRecent = videoAge <= thresholdMillis
-
-                    // A video counts as "unplayed" until it has been watched to the
-                    // configured threshold. Threshold 0 ("Infinitely") keeps it unplayed.
-                    val playbackState = playbackStateRepository.getVideoDataByTitle(PlaybackIdentity.forLocalPath(video.path))
-                      ?: playbackStateRepository.getVideoDataByTitle(PlaybackIdentity.forUri(video.uri.toString()))
-                      ?: playbackStateRepository.getVideoDataByTitle(PlaybackIdentity.forUri(video.path))
-                      ?: playbackStateRepository.getVideoDataByTitle(PlaybackIdentity.forUri("file://${video.path}"))
-                    val isUnplayed =
-                      if (playbackState != null && video.duration > 0) {
-                        val durationSeconds = video.duration / 1000
-                        val watched = durationSeconds - playbackState.timeRemaining.toLong()
-                        val progressValue =
-                          (watched.toFloat() / durationSeconds.toFloat()).coerceIn(0f, 1f)
-                        watchedThreshold <= 0 || progressValue < (watchedThreshold / 100f)
-                      } else {
-                        playbackState == null
-                      }
-
-                    isRecent && isUnplayed
-                  }
-
-                FolderWithNewCount(folder, newCount)
-              } catch (e: Exception) {
-                Log.e(TAG, "Error counting new videos for folder ${folder.name}", e)
-                FolderWithNewCount(folder, 0)
-              }
-            }
-
-          _foldersWithNewCount.value = foldersWithCounts
-        } catch (e: Exception) {
-          Log.e(TAG, "Error calculating new video counts", e)
-          _foldersWithNewCount.value = folders.map { FolderWithNewCount(it, 0) }
+  private fun parseFoldersFromJson(json: String): List<VideoFolder> =
+    try {
+      json.split("|").mapNotNull { item ->
+        val parts = item.split("::")
+        // Entries saved before the hidden flag have 7 fields.
+        if (parts.size == 7 || parts.size == 8) {
+          VideoFolder(
+            bucketId = parts[0],
+            name = parts[1],
+            path = parts[2],
+            videoCount = parts[3].toIntOrNull() ?: 0,
+            totalSize = parts[4].toLongOrNull() ?: 0L,
+            totalDuration = parts[5].toLongOrNull() ?: 0L,
+            lastModified = parts[6].toLongOrNull() ?: 0L,
+            isHidden = parts.getOrNull(7) == "1",
+          )
+        } else {
+          null
         }
       }
+    } catch (e: Exception) {
+      Log.e(TAG, "Error parsing cached folders", e)
+      emptyList()
+    }
+
+  /** Counts every folder and returns the index that lets playback saves recount just one. */
+  private suspend fun calculateNewVideoCounts(
+    folders: List<VideoFolder>,
+    folderVideos: MutableMap<VideoFolder, List<Video>>,
+  ): FolderIdentityIndex? {
+    folderVideos.keys.retainAll(folders.toSet())
+    try {
+      val parameters = newBadgeParameters()
+      if (parameters == null) {
+        folderVideos.clear()
+        _foldersWithNewCount.value = folders.map { FolderWithNewCount(it, 0) }
+        // Badges are off, so playback saves have nothing to update.
+        return FolderIdentityIndex.EMPTY
+      }
+      // One snapshot per pass: per-video lookups issued up to four Room queries for every video in
+      // every folder, which mostly miss because most videos were never played.
+      val playbackByIdentifier = playbackStateRepository.getAllPlaybackStates().associateBy { it.mediaTitle }
+      val indexBuilder = FolderIdentityIndex.Builder(folders)
+
+      val foldersWithCounts =
+        folders.mapIndexed { folderIndex, folder ->
+          try {
+            val videos =
+              folderVideos[folder] ?: MediaFileRepository
+                .getVideosInFolder(
+                  context = getApplication(),
+                  bucketId = folder.bucketId,
+                  forceFileSystemCheck = false,
+                ).also {
+                  currentCoroutineContext().ensureActive()
+                  folderVideos[folder] = it
+                }
+
+            val newCount =
+              countNewVideos(videos, parameters) { identifiers ->
+                indexBuilder.add(identifiers, folderIndex)
+                identifiers.firstNotNullOfOrNull(playbackByIdentifier::get)
+              }
+
+            FolderWithNewCount(folder, newCount)
+          } catch (cancellation: CancellationException) {
+            throw cancellation
+          } catch (e: Exception) {
+            Log.e(TAG, "Error counting new videos for folder ${folder.name}", e)
+            FolderWithNewCount(folder, 0)
+          }
+        }
+
+      currentCoroutineContext().ensureActive()
+      _foldersWithNewCount.value = foldersWithCounts
+      return indexBuilder.build()
+    } catch (cancellation: CancellationException) {
+      throw cancellation
+    } catch (e: Exception) {
+      Log.e(TAG, "Error calculating new video counts", e)
+      _foldersWithNewCount.value = folders.map { FolderWithNewCount(it, 0) }
+      return null
+    }
+  }
+
+  /** Recounts the given folders from their cached video lists, leaving every other badge as is. */
+  private suspend fun recountNewVideos(
+    folders: List<VideoFolder>,
+    folderVideos: Map<VideoFolder, List<Video>>,
+  ) {
+    val parameters = newBadgeParameters() ?: return
+    val recounted =
+      folders
+        .mapNotNull { folder ->
+          val videos = folderVideos[folder] ?: return@mapNotNull null
+          folder to
+            countNewVideos(videos, parameters) { identifiers ->
+              identifiers.firstNotNullOfOrNull { playbackStateRepository.getVideoDataByTitle(it) }
+            }
+        }.toMap()
+    if (recounted.isEmpty()) return
+    currentCoroutineContext().ensureActive()
+    _foldersWithNewCount.update { current ->
+      current.map { entry -> recounted[entry.folder]?.let { entry.copy(newVideoCount = it) } ?: entry }
+    }
+  }
+
+  private class NewBadgeParameters(
+    val currentTime: Long,
+    val thresholdMillis: Long,
+    val newLabelDays: Int,
+    val watchedThreshold: Int,
+  )
+
+  /** Null while the NEW label is turned off. */
+  private fun newBadgeParameters(): NewBadgeParameters? {
+    if (!appearancePreferences.showUnplayedOldVideoLabel.get()) return null
+    val thresholdDays = appearancePreferences.unplayedOldVideoDays.get()
+    return NewBadgeParameters(
+      currentTime = System.currentTimeMillis(),
+      thresholdMillis = thresholdDays * 24 * 60 * 60 * 1000L,
+      newLabelDays = thresholdDays,
+      watchedThreshold = browserPreferences.watchedThreshold.get(),
+    )
+  }
+
+  private suspend fun countNewVideos(
+    videos: List<Video>,
+    parameters: NewBadgeParameters,
+    playbackStateFor: suspend (identifiers: Set<String>) -> PlaybackStateEntity?,
+  ): Int =
+    videos.count { video ->
+      if (video.isAudio) return@count false
+      val videoAge = parameters.currentTime - (video.dateModified * 1000)
+      val isRecent = videoAge <= parameters.thresholdMillis
+      val playbackState =
+        playbackStateFor(
+          com.quantummpv.app.ui.browser.videolist
+            .videoPlaybackIdentifiers(video),
+        )
+
+      if (com.quantummpv.app.BuildConfig.SCOPED_STORAGE_ONLY) {
+        return@count com.quantummpv.app.ui.browser.videolist
+          .buildVideoWithPlaybackInfo(
+            video,
+            playbackState,
+            parameters.currentTime,
+            parameters.newLabelDays,
+            parameters.watchedThreshold,
+          ).isOldAndUnplayed
+      }
+      val isUnplayed =
+        if (playbackState != null && video.duration > 0) {
+          val durationSeconds = video.duration / 1000
+          val watched = durationSeconds - playbackState.timeRemaining.toLong()
+          val progressValue =
+            (watched.toFloat() / durationSeconds.toFloat()).coerceIn(0f, 1f)
+          parameters.watchedThreshold <= 0 || progressValue < (parameters.watchedThreshold / 100f)
+        } else {
+          playbackState == null
+        }
+
+      playbackState?.hasBeenWatched != true &&
+        (playbackState?.newLabelOverride ?: (isRecent && isUnplayed))
+    }
+
+  /**
+   * Which folders hold a video with a given playback identity. Stores identity hashes, since the
+   * identity strings would cost megabytes for a large library; a rare collision only recounts an
+   * extra folder.
+   */
+  private class FolderIdentityIndex private constructor(
+    private val folders: List<VideoFolder>,
+    // Sorted pairs packed as (identity hash shl 32) or folder index.
+    private val entries: LongArray,
+  ) {
+    fun foldersFor(identifier: String): List<VideoFolder> {
+      val hash = identifier.hashCode()
+      val lowestKey = hash.toLong() shl 32
+      var low = 0
+      var high = entries.size
+      while (low < high) {
+        val middle = (low + high) ushr 1
+        if (entries[middle] < lowestKey) low = middle + 1 else high = middle
+      }
+      val result = ArrayList<VideoFolder>(1)
+      while (low < entries.size && (entries[low] shr 32).toInt() == hash) {
+        folders.getOrNull(entries[low].toInt())?.let { if (it !in result) result.add(it) }
+        low++
+      }
+      return result
+    }
+
+    class Builder(
+      private val folders: List<VideoFolder>,
+    ) {
+      private var entries = LongArray(256)
+      private var size = 0
+
+      fun add(
+        identifiers: Collection<String>,
+        folderIndex: Int,
+      ) {
+        for (identifier in identifiers) {
+          if (size == entries.size) entries = entries.copyOf(size * 2)
+          entries[size++] = (identifier.hashCode().toLong() shl 32) or (folderIndex.toLong() and 0xffffffffL)
+        }
+      }
+
+      fun build(): FolderIdentityIndex = FolderIdentityIndex(folders, entries.copyOf(size).apply { sort() })
+    }
+
+    companion object {
+      val EMPTY = FolderIdentityIndex(emptyList(), LongArray(0))
+    }
+  }
+
+  fun beginFolderDeletion(folders: List<VideoFolder>) {
+    val keys = folders.mapTo(mutableSetOf(), ::folderKey)
+    if (keys.isEmpty()) return
+    completedFolderDeletionKeys.update { it - keys }
+    pendingFolderDeletionKeys.update { it + keys }
+    allVideoFoldersState.update { current -> current.filterNot { folderKey(it) in keys } }
+    folderContentRevision.update { it + 1 }
+  }
+
+  fun finishFolderDeletion(
+    requestedFolders: List<VideoFolder>,
+    failedFolders: List<VideoFolder>,
+  ) {
+    val requestedKeys = requestedFolders.mapTo(mutableSetOf(), ::folderKey)
+    val failedKeys = failedFolders.mapTo(mutableSetOf(), ::folderKey)
+    val successfulKeys = requestedKeys - failedKeys
+
+    if (failedFolders.isNotEmpty()) {
+      allVideoFoldersState.update { current -> mergeFolders(current, failedFolders) }
+      pendingFolderDeletionKeys.update { it - failedKeys }
+    }
+    // Successful keys remain hidden until a complete scan confirms they disappeared.
+    completedFolderDeletionKeys.update { (it - requestedKeys) + successfulKeys }
+    folderContentRevision.update { it + 1 }
   }
 
   override fun refresh() {
-    startRefresh()
-  }
+    Log.d(TAG, "Refreshing folder list and MediaStore snapshot")
 
-  /**
-   * Pull-to-refresh entry point. Returns once this refresh's own scan has published its first
-   * refreshed folder list (including an empty one), or has failed or been superseded. The scan
-   * itself keeps running in [viewModelScope] if the caller stops waiting.
-   */
-  suspend fun refreshAndAwait() {
-    startRefresh().await()
-  }
-
-  private fun startRefresh(): CompletableDeferred<Unit> {
-    Log.d(TAG, "Hard refreshing folder list")
-
-    // Set loading state
-    _isLoading.value = true
-
-    // Clear all caches to force fresh data from filesystem
-    MediaFileRepository.clearCache()
-    FolderViewScanner.clearCache()
-
-    // Force the direct hidden index first; MediaScanner cannot see .nomedia trees.
-    val published = CompletableDeferred<Unit>()
-    loadVideoFolders(forceFileSystemCheck = true, published = published)
-
-    // Preserve full Refresh semantics for ordinary files copied by other apps. Completion emits a
-    // debounced MediaLibraryEvents update, while this asynchronous pass never blocks hidden results.
-    triggerMediaScan()
-    return published
-  }
-
-  private fun triggerMediaScan() {
-    try {
-      val externalStorage = android.os.Environment.getExternalStorageDirectory()
-      android.media.MediaScannerConnection.scanFile(
-        getApplication(),
-        arrayOf(externalStorage.absolutePath),
-        null,
-      ) { path, uri ->
-        Log.d(TAG, "Media scan completed for: $path -> $uri")
-      }
-    } catch (error: Exception) {
-      Log.e(TAG, "Failed to trigger media scan", error)
+    // Keep the last published folders visible while MediaStore is refreshed. A full recursive
+    // filesystem walk and MediaScanner.scanFile(storageRoot) do not belong on the interactive
+    // refresh path: both can take tens of seconds and overlap the folder query.
+    if (allVideoFoldersState.value.isEmpty()) _isLoading.value = true
+    MediaFileRepository.invalidateFolderCache()
+    MediaStoreGenerationGuard.invalidate(getApplication())
+    viewModelScope.launch(Dispatchers.IO) {
+      loadVideoFolders()
+      com.quantummpv.app.utils.storage.UnindexedVideoDiscovery
+        .refresh(getApplication(), force = true)
+    }
+    // A finished download the scanner has not reached yet used to need several refreshes (#1032).
+    viewModelScope.launch(Dispatchers.IO) {
+      MediaIndexing.indexAndNotify(getApplication(), MediaIndexing.recentPlayableFiles())
     }
   }
 
   /**
-   * Recalculate new video counts without refreshing the entire folder list
-   * Useful when returning to the screen after playing videos
+   * Folder/Tree Home must notice externally added/removed .nomedia markers without first
+   * visiting the Library tab. Check only indexed roots and visible folders, on IO, while this
+   * page is resumed. Perform the expensive forced filesystem pass only on a change or when
+   * an old device is revisited after a while (Android 10 has no MediaStore generation token).
    */
-  fun recalculateNewVideoCounts() {
-    calculateNewVideoCounts(_videoFolders.value)
+  suspend fun checkExternalFolderChanges(onResume: Boolean) {
+    if (audioOnly ||
+      currentScanJob?.isActive == true ||
+      !foldersPreferences.hiddenScanEnabled(HiddenScanScope.FOLDERS)
+    ) {
+      return
+    }
+
+    val markerNames =
+      (foldersPreferences.hiddenFolderMarkerNames.get() - foldersPreferences.sharedIgnoredMarkers.get())
+        .map { it.trim() }
+        .filter { it.isNotEmpty() && '/' !in it && '\\' !in it }
+        .map { if (it.startsWith(".")) it else ".$it" }
+    val roots = MediaFileRepository.getIndexedNoMediaRootPaths()
+    val directories = (roots + allVideoFoldersState.value.map { it.path }).distinct()
+    val markerSnapshot =
+      directories.associateWith { path ->
+        val directory = File(path)
+        (foldersPreferences.scanDotFolders(HiddenScanScope.FOLDERS) && directory.name.startsWith(".")) ||
+          (
+            foldersPreferences.scanMarkedFolders(
+              HiddenScanScope.FOLDERS,
+            ) &&
+              markerNames.any { File(directory, it).isFile }
+          )
+      }
+    val previous = lastHiddenMarkerSnapshot
+    lastHiddenMarkerSnapshot = markerSnapshot
+
+    val staleHiddenRoot =
+      roots.any { root ->
+        val directory = File(root)
+        !directory.isDirectory ||
+          !directory.name.startsWith(".") &&
+          markerNames.none { File(directory, it).isFile }
+      }
+    // Only marker-state transitions matter; scanning new ordinary folders must not
+    // bounce us into a second expensive filesystem pass.
+    val markersChanged =
+      previous?.any { (path, wasHidden) ->
+        val isHidden = markerSnapshot[path]
+        isHidden != null && isHidden != wasHidden
+      } == true
+    val now = android.os.SystemClock.elapsedRealtime()
+    val foregroundRefreshInterval = if (android.os.Build.VERSION.SDK_INT < 30) 20_000L else 60_000L
+    val needsForegroundCheck = onResume && now - lastExternalFolderRecheckAt >= foregroundRefreshInterval
+    if (!staleHiddenRoot && !markersChanged && !needsForegroundCheck) return
+
+    lastExternalFolderRecheckAt = now
+    Log.d(TAG, "Folder mode checking external folder markers; refreshing independently of Library")
+    MediaFileRepository.invalidateFolderCache()
+    if (staleHiddenRoot || markersChanged) {
+      // A confirmed hidden-root change also invalidates Tree's snapshot.
+      MediaStoreGenerationGuard.invalidate(getApplication())
+    } else {
+      // Periodic health checks must not delete an otherwise valid Tree snapshot.
+      MediaStoreGenerationGuard.forgetLastScan(getApplication())
+    }
+    // A periodic foreground verification is incremental; only changed hidden markers need
+    // the forced filesystem/discovery fallback.
+    viewModelScope.launch(Dispatchers.IO) {
+      loadVideoFolders(forceFileSystemCheck = staleHiddenRoot || markersChanged, silent = true)
+    }
   }
 
   suspend fun renameFolder(
@@ -410,105 +717,167 @@ class FolderListViewModel(
     return ok
   }
 
-  /** Publishes MediaStore immediately, then merges indexed .nomedia folders in the background. */
-  @Synchronized
+  /** Publishes MediaStore immediately if empty, then silently merges indexed .nomedia folders in the background. */
   private fun loadVideoFolders(
     forceFileSystemCheck: Boolean = false,
-    published: CompletableDeferred<Unit>? = null,
+    silent: Boolean = false,
+    skipMediaStoreScan: Boolean = false,
   ) {
     currentScanJob?.cancel()
-    val generation = ++scanGeneration
-    _loadFailed.value = false
+    val listingReady = CompletableDeferred<Unit>()
+    currentListingReady = listingReady
+    folderContentRevision.update { it + 1 }
+    // Reassigned per pass, not set once: a later real scan must be able to record the generation
+    // again, otherwise the cold-boot fast path would stay off for the rest of the session.
+    // Read *before* the scan — reading it afterwards would record a MediaStore state newer than the
+    // one the scan observed, which is exactly how a stale cache gets blessed. A reuse pass has no
+    // fresh observation to record, so it clears the value.
+    observedMediaStoreGeneration =
+      if (skipMediaStoreScan) null else MediaStoreGenerationGuard.currentToken(getApplication())
 
     if (audioOnly) {
       currentScanJob =
         viewModelScope.launch(Dispatchers.IO) {
           try {
-            _isLoading.value = _allVideoFolders.value.isEmpty()
-            _scanStatus.value = "Reading music library..."
+            val hasExistingData = allVideoFoldersState.value.isNotEmpty()
+            if (!hasExistingData && !silent) {
+              _isLoading.value = true
+              _scanStatus.value = "Reading music library..."
+            }
             val folders =
               MediaFileRepository.getAllAudioFolders(
                 context = getApplication(),
                 minimumAudioDurationSeconds = browserPreferences.minimumAudioDurationSeconds.get(),
               )
             ensureActive()
-            _allVideoFolders.value = folders
+            if (allVideoFoldersState.value != folders) {
+              publishFinalFolders(folders)
+            }
             _isLoading.value = false
             _hasCompletedInitialLoad.value = true
-            published?.complete(Unit)
-          } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
+            listingReady.complete(Unit)
+            if (MetadataRetrieval.isFolderMetadataNeeded(browserPreferences)) {
+              enrichDeferredFolderDurations(folders, emptySet())
+            }
+          } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
           } catch (e: Exception) {
+            ensureActive()
             Log.e(TAG, "Error loading audio folders", e)
-            _loadFailed.value = _allVideoFolders.value.isEmpty()
             _hasCompletedInitialLoad.value = true
           } finally {
-            if (generation == scanGeneration) {
+            listingReady.complete(Unit)
+            if (isActive) {
               _isLoading.value = false
-              _isEnriching.value = false
               _scanStatus.value = null
             }
           }
         }
-      completeWhenDone(currentScanJob, published)
       return
     }
 
     currentScanJob =
       viewModelScope.launch(Dispatchers.IO) {
         try {
-          val hasExistingData = _allVideoFolders.value.isNotEmpty()
-          if (!hasExistingData) {
+          val hasExistingData = allVideoFoldersState.value.isNotEmpty()
+          if (!hasExistingData && !silent) {
             _isLoading.value = true
             _scanStatus.value = "Reading media library..."
           }
 
-          val previousFolders = _allVideoFolders.value.associateBy(::folderKey)
-          val mediaStoreFolders =
-            MediaFileRepository.getAllVideoFoldersFast(
-              context = getApplication(),
-              onProgress = { count ->
-                if (!hasExistingData) _scanStatus.value = "Found $count folders"
-              },
-              forceFileSystemCheck = forceFileSystemCheck,
-              includeAudioOverride = browserPreferences.includeAudioBrowser.get(),
-            )
-          // This is the important latency boundary: never wait for a filesystem walk.
+          val previousFolders = allVideoFoldersState.value.associateBy(::folderKey)
+          val indexedFolders = MediaFileRepository.getIndexedNoMediaFolders()
           ensureActive()
-          _allVideoFolders.value = mediaStoreFolders
-          _isLoading.value = false
-          _hasCompletedInitialLoad.value = true
-          published?.complete(Unit)
 
-          val indexedFolders = MediaFileRepository.getIndexedNoMediaFolders().map { it.copy(isHidden = true) }
-          var visibleFolders = mergeFolders(mediaStoreFolders, indexedFolders)
-          _allVideoFolders.value = visibleFolders
-          Log.d(TAG, "Published ${mediaStoreFolders.size} MediaStore and ${indexedFolders.size} indexed folders")
+          // A cold boot with an unchanged MediaStore reuses the cached list instead of re-querying
+          // it. The cached list is the *published* one, so it also contains .nomedia folders; those
+          // must be excluded here or a folder the index has since dropped would survive as a
+          // phantom, since indexedFolders is the only authority on them and merging cannot remove.
+          val indexedKeys = indexedFolders.mapTo(hashSetOf(), ::folderKey)
+          val mediaStoreFolders =
+            if (skipMediaStoreScan && hasExistingData) {
+              Log.d(TAG, "Reusing cached MediaStore folders, generation unchanged")
+              previousFolders.values
+                .filterNot { folderKey(it) in indexedKeys || ScopedHiddenFolderScanner.isScopedFolder(it.bucketId) }
+                .sortedBy { it.name.lowercase(Locale.getDefault()) }
+            } else {
+              MediaFileRepository.getAllVideoFoldersFast(
+                context = getApplication(),
+                onProgress = { count ->
+                  if (!hasExistingData && !silent) _scanStatus.value = "Found $count folders"
+                },
+                forceFileSystemCheck = forceFileSystemCheck,
+                includeAudioOverride = browserPreferences.includeAudioBrowser.get(),
+              )
+            }
+          ensureActive()
 
-          if (foldersPreferences.includeNoMediaFolders.get()) {
-            _scanStatus.value =
-              if (forceFileSystemCheck || indexedFolders.isEmpty()) {
-                "Discovering hidden folders..."
-              } else {
-                "Checking hidden folders..."
-              }
+          // If there is no existing data, publish immediately so the screen isn't empty.
+          // If cached data is already visible, do NOT overwrite with partial mediaStore results!
+          if (!hasExistingData) {
+            allVideoFoldersState.value = mediaStoreFolders
+            _isLoading.value = false
+            _hasCompletedInitialLoad.value = true
+          }
+
+          val scopedFolders =
+            if (skipMediaStoreScan) {
+              ScopedHiddenFolderScanner.withoutLocalDuplicates(
+                mediaStoreFolders + indexedFolders,
+                MediaFileRepository.getScopedHiddenVideoFolders(
+                  getApplication(),
+                  includeAudioOverride = if (audioOnly) true else null,
+                ),
+              )
+            } else {
+              emptyList()
+            }
+          var visibleFolders = mergeFolders(mediaStoreFolders, indexedFolders, scopedFolders)
+          // This already includes the last hidden-folder index. Publish new ordinary folders now,
+          // rather than holding them behind hidden discovery and optional metadata enrichment.
+          if (allVideoFoldersState.value != visibleFolders) {
+            allVideoFoldersState.value = visibleFolders
+          }
+          listingReady.complete(Unit)
+          Log.d(TAG, "Scanned ${mediaStoreFolders.size} MediaStore and ${indexedFolders.size} indexed folders")
+
+          var hiddenFolderKeys: Set<String> = indexedKeys
+          if (foldersPreferences.hiddenScanEnabled(HiddenScanScope.FOLDERS)) {
+            if (!hasExistingData && !silent) {
+              _scanStatus.value =
+                if (forceFileSystemCheck || indexedFolders.isEmpty()) {
+                  "Discovering hidden folders..."
+                } else {
+                  "Checking hidden folders..."
+                }
+            }
             MediaFileRepository
               .scanNoMediaFoldersIncrementally(
                 context = getApplication(),
                 forceDiscovery = forceFileSystemCheck,
               ).collect { batch ->
-                visibleFolders = mergeFolders(visibleFolders, batch.map { it.copy(isHidden = true) })
-                _allVideoFolders.value = visibleFolders
-                _scanStatus.value = "Found ${visibleFolders.size} folders"
+                ensureActive()
+                visibleFolders = mergeFolders(visibleFolders, batch)
+                if (!hasExistingData) {
+                  allVideoFoldersState.value = visibleFolders
+                  if (!silent) _scanStatus.value = "Found ${visibleFolders.size} folders"
+                }
               }
 
             // Replace the old indexed snapshot after the scan, removing deleted/stale folders.
-            visibleFolders =
-              mergeFolders(mediaStoreFolders, MediaFileRepository.getIndexedNoMediaFolders().map { it.copy(isHidden = true) })
-            _allVideoFolders.value = visibleFolders
+            val indexedAfterScan = MediaFileRepository.getIndexedNoMediaFolders()
+            hiddenFolderKeys = indexedAfterScan.mapTo(hashSetOf(), ::folderKey)
+            visibleFolders = mergeFolders(mediaStoreFolders, indexedAfterScan, scopedFolders)
+            ensureActive()
+            if (!hasExistingData) {
+              allVideoFoldersState.value = visibleFolders
+            }
           }
 
-          if (visibleFolders.isEmpty()) return@launch
+          if (visibleFolders.isEmpty()) {
+            publishFinalFolders(emptyList())
+            return@launch
+          }
 
           var needsEnrichment = false
           val foldersForEnrichment =
@@ -517,66 +886,132 @@ class FolderListViewModel(
               val cachedIsComplete = cached != null && (cached.videoCount == 0 || cached.totalDuration > 0)
               if (cached != null &&
                 cached.videoCount == folder.videoCount &&
+                cached.totalSize == folder.totalSize &&
                 cached.lastModified == folder.lastModified &&
                 cachedIsComplete
               ) {
-                // Metadata comes from the cache; the hidden flag from this scan.
+                // Only the learned duration is reused; whether the folder is hidden is always fresh.
                 cached.copy(isHidden = folder.isHidden)
               } else {
                 needsEnrichment = true
                 folder
               }
             }
-          _allVideoFolders.value = foldersForEnrichment
 
-          val needsDurationEnrichment = needsEnrichment && MetadataRetrieval.isFolderMetadataNeeded(browserPreferences)
-          if (!needsDurationEnrichment) return@launch
+          // Render the fresh folder list before potentially slow file-by-file metadata retrieval.
+          // A running enrichment job can be cancelled by the next refresh; it must never hold
+          // back visible Library updates. Cache and file metadata are reused above when unchanged.
+          if (allVideoFoldersState.value != foldersForEnrichment) {
+            allVideoFoldersState.value = foldersForEnrichment
+          }
+          _isLoading.value = false
+          _hasCompletedInitialLoad.value = true
 
-          _isEnriching.value = true
-          _scanStatus.value = "Processing metadata..."
-          val enrichedFolders =
-            MetadataRetrieval.enrichFoldersIfNeeded(
-              context = getApplication(),
-              folders = foldersForEnrichment,
-              browserPreferences = browserPreferences,
-              metadataCache = metadataCache,
-              onProgress = { processed, total ->
-                _scanStatus.value = "Processing metadata $processed/$total"
-              },
-            )
+          val needsDurationEnrichment =
+            needsEnrichment &&
+              foldersForEnrichment.isNotEmpty() &&
+              MetadataRetrieval.isFolderMetadataNeeded(browserPreferences)
 
-          _allVideoFolders.value = enrichedFolders
+          val finalFolders =
+            if (needsDurationEnrichment) {
+              if (!silent) {
+                _scanStatus.value = "Processing metadata..."
+              }
+              val enrichedFolders =
+                MetadataRetrieval.enrichFoldersIfNeeded(
+                  context = getApplication(),
+                  folders = foldersForEnrichment.filterNot { isDeferredDurationFolder(it, hiddenFolderKeys) },
+                  browserPreferences = browserPreferences,
+                  metadataCache = metadataCache,
+                  onProgress = { processed, total ->
+                    if (!silent) _scanStatus.value = "Processing metadata $processed/$total"
+                  },
+                )
+              ensureActive()
+              val enrichedByKey = enrichedFolders.associateBy(::folderKey)
+              foldersForEnrichment.map { enrichedByKey[folderKey(it)] ?: it }
+            } else {
+              foldersForEnrichment
+            }
+
+          // Only publish if the list has actually changed from what is currently displayed
+          if (allVideoFoldersState.value != finalFolders) {
+            publishFinalFolders(finalFolders)
+          }
+
+          if (MetadataRetrieval.isFolderMetadataNeeded(browserPreferences)) {
+            _scanStatus.value = null
+            enrichDeferredFolderDurations(finalFolders, hiddenFolderKeys)
+          }
         } catch (e: kotlinx.coroutines.CancellationException) {
           Log.d(TAG, "Scan cancelled (new scan started)")
           throw e
         } catch (e: Exception) {
+          ensureActive()
           Log.e(TAG, "Error loading video folders", e)
-          _loadFailed.value = _allVideoFolders.value.isEmpty()
           _hasCompletedInitialLoad.value = true
         } finally {
-          if (generation == scanGeneration) {
+          listingReady.complete(Unit)
+          if (isActive) {
             _isLoading.value = false
-            _isEnriching.value = false
             _scanStatus.value = null
           }
         }
       }
-    completeWhenDone(currentScanJob, published)
   }
 
-  /** Completion handlers also run when a job is cancelled before its body starts, where `finally` never does. */
-  private fun completeWhenDone(
-    job: Job?,
-    published: CompletableDeferred<Unit>?,
+  /**
+   * Play Store and hidden folders are listed at once, so their totals are filled in here, one folder
+   * at a time, after the list is visible. Play Store totals reuse the shared per-document cache, and
+   * hidden folders reuse the metadata cache. A positive total can still be partial, so it must not
+   * prevent missing durations being filled.
+   */
+  private suspend fun enrichDeferredFolderDurations(
+    folders: List<VideoFolder>,
+    hiddenKeys: Set<String>,
   ) {
-    if (published != null) job?.invokeOnCompletion { published.complete(Unit) }
+    val pending =
+      folders.filter {
+        isDeferredDurationFolder(it, hiddenKeys) && it.videoCount > 0
+      }
+    for (folder in pending) {
+      currentCoroutineContext().ensureActive()
+      val totalDuration =
+        MetadataRetrieval
+          .enrichFolderIfNeeded(getApplication(), folder, browserPreferences, metadataCache, audioOnly = audioOnly)
+          .totalDuration
+      val key = folderKey(folder)
+      allVideoFoldersState.update { current ->
+        current.map { if (folderKey(it) == key) it.copy(totalDuration = totalDuration) else it }
+      }
+    }
   }
+
+  /** Folders listed without a blocking metadata pass: Play Store grants and indexed hidden folders. */
+  private fun isDeferredDurationFolder(
+    folder: VideoFolder,
+    hiddenKeys: Set<String>,
+  ): Boolean = ScopedHiddenFolderScanner.isScopedFolder(folder.bucketId) || folderKey(folder) in hiddenKeys
 
   private fun folderKey(folder: VideoFolder): String =
-    folder.path
-      .replace('\\', '/')
-      .trimEnd('/')
-      .lowercase(Locale.ROOT)
+    if (ScopedHiddenFolderScanner.isScopedFolder(folder.path)) {
+      folder.path
+    } else {
+      folder.path
+        .replace('\\', '/')
+        .trimEnd('/')
+        .lowercase(Locale.ROOT)
+    }
+
+  private fun publishFinalFolders(folders: List<VideoFolder>) {
+    val incomingKeys = folders.mapTo(mutableSetOf(), ::folderKey)
+    val confirmedDeletionKeys = completedFolderDeletionKeys.value - incomingKeys
+    if (confirmedDeletionKeys.isNotEmpty()) {
+      pendingFolderDeletionKeys.update { it - confirmedDeletionKeys }
+      completedFolderDeletionKeys.update { it - confirmedDeletionKeys }
+    }
+    allVideoFoldersState.value = folders
+  }
 
   private fun mergeFolders(vararg groups: List<VideoFolder>): List<VideoFolder> {
     val merged = linkedMapOf<String, VideoFolder>()

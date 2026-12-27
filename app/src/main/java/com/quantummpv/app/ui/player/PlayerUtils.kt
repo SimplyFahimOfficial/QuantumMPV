@@ -14,10 +14,10 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.MediaStore
-import android.util.Log
 import com.quantummpv.app.domain.network.NetworkPlaybackUri
 import com.quantummpv.app.domain.network.XtreamPlaybackUri
 import com.quantummpv.app.ui.player.PlayerActivity.Companion.TAG
+import com.quantummpv.app.utils.logging.Log
 import `is`.xyz.mpv.MPVNode
 import `is`.xyz.mpv.Utils
 import kotlinx.serialization.json.Json
@@ -33,17 +33,6 @@ private object StoragePaths {
   const val EXTERNAL_STORAGE = "/storage"
   const val MEDIA_RW = "/mnt/media_rw"
 }
-
-/**
- * Resolves content:// URIs to paths MPV can play.
- *
- * Tries multiple resolution strategies because Android's storage system varies by:
- * - Android version (pre-10, 10+, 11+ with scoped storage)
- * - Storage type (internal, external SD, SAF documents)
- * - Content provider implementation
- *
- * Falls back to file descriptor if real path cannot be determined.
- */
 
 /**
  * Extracts a direct local filesystem path from a content:// URI if it exists.
@@ -65,38 +54,23 @@ internal fun Uri.extractLocalPath(): String? {
   return null
 }
 
+/** Resolves a content URI to a path or file descriptor MPV can play. */
 internal fun Uri.openContentFd(
   context: Context,
   allowFdFallback: Boolean = true,
 ): String? =
-  extractLocalPath()?.unlessAppPrivate(context)
+  extractLocalPath()
     ?: tryFileDescriptorPath(context, allowFdFallback)
-    ?: tryMediaStoreQuery(context)?.unlessAppPrivate(context)
-    ?: tryDocumentUriParsing(context)?.unlessAppPrivate(context)
+    ?: tryMediaStoreQuery(context)
+    ?: tryDocumentUriParsing(context)
     ?: (if (allowFdFallback) tryFileDescriptorFallback(context) else null)
 
 /** Resolves identity only; unlike [openContentFd], this never detaches a file descriptor. */
 internal fun Uri.resolveLocalPath(context: Context): String? =
   when (scheme?.lowercase()) {
     "file" -> path
-    "content" ->
-      extractLocalPath()?.unlessAppPrivate(context)
-        ?: tryMediaStoreQuery(context)?.unlessAppPrivate(context)
-        ?: tryDocumentUriParsing(context)?.unlessAppPrivate(context)
+    "content" -> extractLocalPath() ?: tryMediaStoreQuery(context) ?: tryDocumentUriParsing(context)
     else -> null
-  }
-
-/**
- * Paths parsed from a URI string, a provider's DATA column or a document ID are controlled by
- * whoever supplied the URI (e.g. `content://other/storage/../data/user/0/<pkg>/files/...`).
- * Never let them resolve into this app's private storage; the descriptor-based strategy is
- * unaffected because a foreign provider cannot open our private files.
- */
-private fun String.unlessAppPrivate(context: Context): String? =
-  takeUnless { path ->
-    PlayerIntentSanitizer.policyFor(context).isPrivatePath(path).also { blocked ->
-      if (blocked) Log.w(TAG, "Ignoring content URI path that resolves into private storage")
-    }
   }
 
 /**
@@ -264,7 +238,7 @@ internal fun Uri.resolveUri(
       openContentFd(context, allowFdFallback = allowFdFallback)
         ?: if (allowFdFallback) null else toString()
     "data" -> "data://$schemeSpecificPart"
-    "magnet", "torrent" -> toString()
+    "archive", "magnet", "torrent" -> toString()
     NetworkPlaybackUri.SCHEME, XtreamPlaybackUri.SCHEME -> toString()
     in Utils.PROTOCOLS -> toString()
     else -> {

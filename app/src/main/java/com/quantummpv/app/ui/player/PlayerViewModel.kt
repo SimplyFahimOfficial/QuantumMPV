@@ -9,80 +9,86 @@
 
 package com.quantummpv.app.ui.player
 
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ActivityInfo
-import android.graphics.Bitmap
 import android.media.AudioManager
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.BatteryManager
-import android.os.Build
-import android.os.SystemClock
+import android.os.PowerManager
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.util.DisplayMetrics
-import android.util.Log
-import android.util.LruCache
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import android.webkit.MimeTypeMap
-import android.widget.Toast
 import androidx.core.net.toUri
-import androidx.core.view.WindowInsetsCompat
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.quantummpv.app.R
+import com.quantummpv.app.data.network.client.NetworkMimeTypes
+import com.quantummpv.app.data.network.proxy.NetworkStreamingProxy
 import com.quantummpv.app.domain.anime4k.Anime4KManager
-import com.quantummpv.app.domain.autocrop.AutoCropAnalyzer
-import com.quantummpv.app.domain.autocrop.AutoCropEdges
 import com.quantummpv.app.domain.hdr.HdrToysManager
+import com.quantummpv.app.domain.lyrics.LyricsDraft
+import com.quantummpv.app.domain.lyrics.LyricsSourceType
 import com.quantummpv.app.domain.network.NetworkPlaybackUri
+import com.quantummpv.app.domain.network.XtreamPlaybackUri
 import com.quantummpv.app.domain.syncplay.SyncplayFile
 import com.quantummpv.app.domain.syncplay.SyncplayPlaybackState
 import com.quantummpv.app.domain.torrent.TorrentStreamingState
-import com.quantummpv.app.domain.torrent.formatTorrentSpeed
 import com.quantummpv.app.preferences.AdvancedPreferences
 import com.quantummpv.app.preferences.AudioChannels
+import com.quantummpv.app.preferences.AudioPassthrough
 import com.quantummpv.app.preferences.AudioPreferences
 import com.quantummpv.app.preferences.DecoderPreferences
-import com.quantummpv.app.preferences.EqualizerSettingsCodec
 import com.quantummpv.app.preferences.GesturePreferences
 import com.quantummpv.app.preferences.IntroSegmentProvider
 import com.quantummpv.app.preferences.MpvConfigControlledFeatures
 import com.quantummpv.app.preferences.MpvConfigOverridePolicy
 import com.quantummpv.app.preferences.PlayerPreferences
 import com.quantummpv.app.preferences.SubtitlesPreferences
+import com.quantummpv.app.preferences.YtdlPreferences
 import com.quantummpv.app.repository.IntroDbLookupOutcome
 import com.quantummpv.app.repository.IntroDbLookupRequest
 import com.quantummpv.app.repository.IntroDbRepository
 import com.quantummpv.app.repository.ai.RealtimeMediaInput
 import com.quantummpv.app.repository.ai.RealtimeSubtitleRequest
 import com.quantummpv.app.repository.ai.SubtitleGenerationService
+import com.quantummpv.app.repository.lyrics.PlaybackLyricsSnapshot
 import com.quantummpv.app.repository.subtitle.OnlineSubtitle
 import com.quantummpv.app.repository.subtitle.OnlineSubtitleOrchestrator
 import com.quantummpv.app.repository.subtitle.OnlineSubtitleSearchMode
 import com.quantummpv.app.repository.subtitle.OnlineSubtitleSearchRequest
 import com.quantummpv.app.repository.wyzie.WyzieSearchRepository
+import com.quantummpv.app.ui.player.ScriptCurlBridge
 import com.quantummpv.app.ui.player.anime4k.Anime4KUiState
 import com.quantummpv.app.ui.player.anime4k.applyAnime4KShaderChain
 import com.quantummpv.app.ui.player.anime4k.applyAnime4KStabilityOptions
 import com.quantummpv.app.ui.player.anime4k.clearAnime4KShaders
 import com.quantummpv.app.ui.player.anime4k.selectRuntimeStableAnime4K
-import com.quantummpv.app.ui.player.controls.components.offer
+import com.quantummpv.app.ui.player.controls.components.panels.toColorHexString
 import com.quantummpv.app.ui.player.controls.components.sheets.EQ_MAX_DB
 import com.quantummpv.app.ui.player.controls.components.sheets.EQ_MIN_DB
+import com.quantummpv.app.ui.player.controls.components.sheets.EQ_TONE_STEPS
+import com.quantummpv.app.ui.player.controls.components.sheets.EqualizerFilterKind
+import com.quantummpv.app.ui.player.controls.components.sheets.EqualizerMode
 import com.quantummpv.app.ui.player.controls.components.sheets.EqualizerPreset
 import com.quantummpv.app.ui.player.controls.components.sheets.EqualizerState
+import com.quantummpv.app.ui.player.controls.components.sheets.activeFilters
+import com.quantummpv.app.ui.player.controls.components.sheets.recommendedPreampDb
 import com.quantummpv.app.ui.player.screenshot.ScreenshotSaver
 import com.quantummpv.app.ui.player.screenshot.ScreenshotSettings
 import com.quantummpv.app.ui.player.ytdlp.YtdlpManager
+import com.quantummpv.app.ui.player.ytdlp.YtdlpOptionSettings
 import com.quantummpv.app.ui.preferences.CustomButton
 import com.quantummpv.app.ui.preferences.CustomButtonScriptLanguage
+import com.quantummpv.app.utils.logging.Log
 import com.quantummpv.app.utils.media.ChecksumUtils
+import com.quantummpv.app.utils.media.HttpUtils
 import com.quantummpv.app.utils.media.MediaInfoParser
 import com.quantummpv.app.utils.media.ParsedMediaInfo
 import com.quantummpv.app.utils.media.SubtitleHashUtils
@@ -95,8 +101,7 @@ import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -106,15 +111,20 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -129,35 +139,41 @@ import java.io.File
 import java.io.FileOutputStream
 import java.lang.ref.WeakReference
 import java.security.MessageDigest
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.properties.ReadOnlyProperty
-import kotlin.random.Random
 import kotlin.reflect.KProperty
+import com.quantummpv.app.ui.components.AppToast as Toast
 
-enum class AutoCropState {
-  IDLE,
-  ANALYZING,
-  APPLIED,
-  NO_BARS,
-  UNSUPPORTED,
-  ERROR,
-}
+// ~45% opaque charcoal (#AARRGGBB): visible on bright scenes without hiding the video like solid black.
+private const val SUBTITLE_GESTURE_HIGHLIGHT_COLOR = "#73202429"
+private const val SUBTITLE_GESTURE_HIGHLIGHT_PADDING = 8f
 
+private data class SubtitleGestureBoxStyle(
+  val borderStyle: String?,
+  val backgroundColor: String?,
+  val shadowOffset: String?,
+)
+
+/**
+ * @param hostedInBrowser the in-app music sheet adopts a core owned by [MediaPlaybackService]. It
+ * never claims process-wide bindings (Syncplay, ambient/post-processing shaders, subtitle styling)
+ * and only reads the core between [attachToDetachedPlayback] and [detachFromDetachedPlayback].
+ */
 @Suppress("TooManyFunctions")
-class PlayerViewModel : ViewModel(),
+class PlayerViewModel(
+  private val hostedInBrowser: Boolean = false,
+) : ViewModel(),
   KoinComponent {
   private var hostReference = WeakReference<PlayerHost>(null)
-  private val host: PlayerHost
-    get() = checkNotNull(hostReference.get()) { "Player host is not attached" }
-
-  /**
-   * The host for work that can outlive it (coroutines, Syncplay and focus callbacks). After
-   * [detachHost] these calls become no-ops instead of crashing the process.
-   */
-  private val hostOrNull: PlayerHost?
+  private val host: PlayerHost?
     get() = hostReference.get()
+
+  fun minimizeToMiniPlayer(): Boolean = hostReference.get()?.minimizeToMiniPlayer() == true
 
   fun attachHost(host: PlayerHost) {
     hostReference = WeakReference(host)
@@ -166,6 +182,7 @@ class PlayerViewModel : ViewModel(),
   fun detachHost(host: PlayerHost) {
     if (hostReference.get() === host) hostReference.clear()
   }
+
   enum class IntroDbStatusState {
     IDLE,
     LOOKING_UP,
@@ -198,13 +215,14 @@ class PlayerViewModel : ViewModel(),
   private val gesturePreferences: GesturePreferences by inject()
   private val audioPreferences: AudioPreferences by inject()
   private val subtitlesPreferences: SubtitlesPreferences by inject()
+  private val ytdlPreferences: YtdlPreferences by inject()
   private val aiPreferences: com.quantummpv.app.preferences.AiPreferences by inject()
   private val advancedPreferences: AdvancedPreferences by inject()
   private val decoderPreferences: DecoderPreferences by inject()
   private val anime4kManager: Anime4KManager by inject()
   private val hdrToysManager: HdrToysManager by inject()
   private val json: Json by inject()
-  private val playbackStateDao: com.quantummpv.app.database.dao.PlaybackStateDao by inject()
+  private val playbackBookmarkDao: com.quantummpv.app.database.dao.PlaybackBookmarkDao by inject()
   private val aiService: com.quantummpv.app.repository.ai.AiService by inject()
   private val subtitleGenerationService: SubtitleGenerationService by inject()
   private val realtimeSubtitleService: com.quantummpv.app.repository.ai.RealtimeSubtitleService by inject()
@@ -272,23 +290,6 @@ class PlayerViewModel : ViewModel(),
     _playlistItems
       .asStateFlow()
 
-  private val _postProcessingPreset = MutableStateFlow(PostProcessingPreset.None)
-  val postProcessingPreset: StateFlow<PostProcessingPreset> = _postProcessingPreset.asStateFlow()
-  private val _postProcessingParams = MutableStateFlow(PostProcessingParams())
-  val postProcessingParams: StateFlow<PostProcessingParams> = _postProcessingParams.asStateFlow()
-
-  fun setPostProcessingPreset(preset: PostProcessingPreset) {
-    _postProcessingPreset.value = preset
-  }
-
-  fun updatePostProcessingParams(params: PostProcessingParams) {
-    _postProcessingParams.value = params
-  }
-
-  fun resetPostProcessingParams() {
-    _postProcessingParams.value = PostProcessingParams()
-  }
-
   private val _onlineSubtitleSearchResults = MutableStateFlow<List<OnlineSubtitle>>(emptyList())
   val onlineSubtitleSearchResults: StateFlow<List<OnlineSubtitle>> = _onlineSubtitleSearchResults.asStateFlow()
 
@@ -355,6 +356,7 @@ class PlayerViewModel : ViewModel(),
   private var introDbSegments: List<com.quantummpv.app.repository.IntroDbSegment> = emptyList()
   private var introDbSourceKey: String = IntroSegmentProvider.INTRO_DB.sourceKey
   private var introLookupJob: Job? = null
+  private var introLookupGeneration = 0L
   private val introKeywordPatterns =
     listOf(
       // English/general
@@ -365,9 +367,27 @@ class PlayerViewModel : ViewModel(),
       "title song",
       "creditless opening",
       "clean opening",
-      "cold open",
-      "prologue",
-      "prelude",
+      "opening credits",
+      "main titles",
+      "vorspann",
+      "titelmelodie",
+      "cabecera",
+      "créditos iniciales",
+      "générique de début",
+      "générique d'ouverture",
+      "abertura",
+      "créditos iniciais",
+      "начальные титры",
+      "початкові титри",
+      "заставка",
+      "شارة البداية",
+      "تتر البداية",
+      "ओपनिंग",
+      "आरंभिक क्रेडिट",
+      "片头",
+      "片頭",
+      "开场字幕",
+      "開場字幕",
       "op",
       "op1",
       "op2",
@@ -386,7 +406,6 @@ class PlayerViewModel : ViewModel(),
       "ノンクレop",
       "前期op",
       "後期op",
-      "冒頭",
     )
 
   private val outroKeywordPatterns =
@@ -398,8 +417,20 @@ class PlayerViewModel : ViewModel(),
       "end credits",
       "credits",
       "credit roll",
-      "epilogue",
-      "postlude",
+      "abspann",
+      "créditos finales",
+      "tema de cierre",
+      "générique de fin",
+      "thème de fin",
+      "encerramento",
+      "créditos finais",
+      "конечные титры",
+      "кінцеві титри",
+      "شارة النهاية",
+      "تتر النهاية",
+      "एंडिंग",
+      "अंतिम क्रेडिट",
+      "片尾",
       "ed",
       "ed1",
       "ed2",
@@ -433,6 +464,25 @@ class PlayerViewModel : ViewModel(),
       "last time",
       "digest",
       "catch up",
+      "rückblick",
+      "bisher bei",
+      "anteriormente",
+      "resumen",
+      "précédemment",
+      "récapitulatif",
+      "anteriormente em",
+      "resumo",
+      "в предыдущих сериях",
+      "ранее в сериале",
+      "у попередніх серіях",
+      "раніше в серіалі",
+      "في الحلقة السابقة",
+      "في الحلقات السابقة",
+      "पिछले एपिसोड में",
+      "अब तक की कहानी",
+      "前情回顾",
+      "前情回顧",
+      "剧情回顾",
       "振り返り",
       "前回まで",
       "これまで",
@@ -447,6 +497,19 @@ class PlayerViewModel : ViewModel(),
       "credit roll",
       "rolling credits",
       "staff roll",
+      "abspann",
+      "créditos finales",
+      "générique de fin",
+      "crédits",
+      "créditos finais",
+      "конечные титры",
+      "кінцеві титри",
+      "شارة النهاية",
+      "تتر النهاية",
+      "अंतिम क्रेडिट",
+      "片尾字幕",
+      "制作人员",
+      "製作人員",
       "エンドロール",
       "クレジット",
     )
@@ -458,6 +521,21 @@ class PlayerViewModel : ViewModel(),
       "next week on",
       "up next",
       "teaser",
+      "vorschau",
+      "nächste folge",
+      "próximo episodio",
+      "avance",
+      "prochain épisode",
+      "à suivre",
+      "próximo episódio",
+      "в следующей серии",
+      "у наступній серії",
+      "في الحلقة القادمة",
+      "في الحلقة المقبلة",
+      "अगले एपिसोड में",
+      "अगली कड़ी",
+      "下集预告",
+      "下集預告",
       "次回予告",
       "予告",
       "次回",
@@ -485,7 +563,6 @@ class PlayerViewModel : ViewModel(),
         )
       },
     )
-  val introDbStatus: StateFlow<IntroDbStatus> = _introDbStatus.asStateFlow()
 
   // Media Search / Autocomplete
   private val _mediaSearchResults =
@@ -525,39 +602,6 @@ class PlayerViewModel : ViewModel(),
   private val metadataCache = object : android.util.LruCache<String, Pair<String, String>>(100) {}
   private val playbackStateDispatcher = Dispatchers.Default.limitedParallelism(1)
   private val renderPrepDispatcher = Dispatchers.Default.limitedParallelism(1)
-  private var autoCropJob: Job? = null
-  private var autoCropReadinessJob: Job? = null
-  private var autoCropRetryJob: Job? = null
-  private var autoCropRetriedGeneration = -1L
-  private var autoCropAnalyzedGeneration = -1L
-  private var autoCropApplied = false
-
-  // Memory-only analysis cache. This is not playback history and does not enable auto-crop.
-  private val autoCropResultCache = LruCache<String, AutoCropEdges>(AUTO_CROP_CACHE_CAPACITY)
-  private val _autoCropState = MutableStateFlow(AutoCropState.IDLE)
-  val autoCropState: StateFlow<AutoCropState> = _autoCropState.asStateFlow()
-
-  private data class AutoCropSamples(
-    val edges: List<AutoCropEdges>,
-    val framesWereRotated: Boolean,
-  )
-
-  private sealed interface AutoCropAnalysisResult {
-    data class Detected(
-      val edges: AutoCropEdges,
-    ) : AutoCropAnalysisResult
-
-    data object NoBars : AutoCropAnalysisResult
-
-    data object Unavailable : AutoCropAnalysisResult
-  }
-
-  private data class AutoCropMetadata(
-    val width: Int,
-    val height: Int,
-    val x: Int,
-    val y: Int,
-  )
 
   private fun updateMetadataCache(
     key: String,
@@ -576,10 +620,10 @@ class PlayerViewModel : ViewModel(),
   private val _duration = MutableStateFlow<Int?>(null)
   val duration: Int? get() = _duration.value
 
-  private val _volumeBoostCap = MutableStateFlow<Int?>(null)
-  val volumeBoostCap: Int? get() = _volumeBoostCap.value
+  private val volumeBoostCapState = MutableStateFlow<Int?>(null)
+  private val volumeBoostCap: Int? get() = volumeBoostCapState.value
 
-  private val isMpvCoreReadyFlow = MutableStateFlow(false)
+  private val mpvCoreReadyState = MutableStateFlow(false)
   private var mpvStateCollectorsJob: Job? = null
 
   // High-precision position and duration for smooth seekbar
@@ -616,6 +660,10 @@ class PlayerViewModel : ViewModel(),
       val codecDesc = PlaybackSession.getPropertyString("track-list/$i/codec-desc")
       val hlsBitrate = PlaybackSession.getPropertyInt("track-list/$i/hls-bitrate")?.toLong()
       val programId = PlaybackSession.getPropertyInt("track-list/$i/program-id")?.toLong()
+      val programIds =
+        runCatching {
+          PlaybackSession.getPropertyNode("track-list/$i/program-ids")?.toObject<List<Long>>(json)
+        }.getOrNull()
       val demuxW = PlaybackSession.getPropertyInt("track-list/$i/demux-w")?.toLong()
       val demuxH = PlaybackSession.getPropertyInt("track-list/$i/demux-h")?.toLong()
       val demuxFps = PlaybackSession.getPropertyDouble("track-list/$i/demux-fps")
@@ -637,6 +685,7 @@ class PlayerViewModel : ViewModel(),
           codecDesc = codecDesc,
           hlsBitrate = hlsBitrate,
           programId = programId,
+          programIds = programIds,
           demuxW = demuxW,
           demuxH = demuxH,
           demuxFps = demuxFps,
@@ -672,89 +721,220 @@ class PlayerViewModel : ViewModel(),
       PlaybackSession.state,
       PlaybackSession.propNode["edition-list"],
       PlaybackSession.propInt["current-edition"],
-      PlaybackSession.propString["file-format"],
-    ) { tracks, session, editionList, activeEdition, fileFormat ->
-      val item = session.currentItem
-      val isNetworkStream =
-        sequenceOf(item?.originalUri, item?.playableUri)
-          .filterNotNull()
-          .any { uri -> uri.startsWith("http://", true) || uri.startsWith("https://", true) }
-      if (!isNetworkStream) {
+    ) { tracks, session, editionListNode, activeEdition ->
+      if (session.phase != PlaybackPhase.READY && session.phase != PlaybackPhase.BACKGROUND) {
+        return@combine persistentListOf()
+      }
+      if (!supportsOnlineVideoQualitySelection(session.currentItem)) {
         return@combine persistentListOf()
       }
 
-      val qualityTracks = tracks
-        .asSequence()
-        .filter { track -> track.isVideo && !track.isAlbumArtwork }
-        .sortedByDescending(TrackNode::isSelected)
-        .distinctBy { track ->
-          listOf(
-            track.programId,
-            track.programIds,
-            track.demuxW,
-            track.demuxH,
-            track.demuxFps,
-            track.effectiveBitrate,
-            track.codec,
-            track.effectiveTitle,
+      val qualityTracks =
+        tracks
+          .asSequence()
+          .filter { track -> track.isVideo && !track.isAlbumArtwork }
+          .distinctBy(TrackNode::id)
+          .sortedWith(
+            compareByDescending<TrackNode>(::videoQualityDimension)
+              .thenByDescending(::videoPixelCount)
+              .thenByDescending { track -> track.demuxFps ?: 0.0 }
+              .thenByDescending { track -> track.effectiveBitrate ?: 0L },
+          ).toList()
+      if (qualityTracks.size > 1) {
+        return@combine qualityTracks.toImmutableList()
+      }
+
+      // mpv 0.42+ exposes HLS variants / TS programs as editions and only lists the selected
+      // variant's tracks, so track-list alone cannot offer a quality choice. Turn the edition list
+      // into the same quality entries the sheet already knows how to render and select.
+      val editions =
+        runCatching { editionListNode?.toObject<List<EditionQualityNode>>(json) }
+          .getOrNull()
+          .orEmpty()
+      if (editions.size <= 1) return@combine persistentListOf()
+      editions
+        .mapIndexed { index, edition ->
+          val editionIndex = edition.id?.toInt() ?: index
+          TrackNode(
+            id = -(editionIndex + 1),
+            type = "video",
+            title = edition.title?.takeIf(String::isNotBlank) ?: "Quality ${index + 1}",
+            hlsBitrate = editionQualityBitrate(edition.title),
+            selected = editionIndex == activeEdition,
+            editionIndex = editionIndex,
           )
-        }.sortedWith(
-          compareByDescending<TrackNode>(::videoQualityDimension)
-            .thenByDescending(::videoPixelCount)
-            .thenByDescending { track -> track.demuxFps ?: 0.0 }
-            .thenByDescending { track -> track.effectiveBitrate ?: 0L },
-        ).toList()
-      // Matroska editions are not qualities, so only a variant or program stream may offer them.
-      val isVariantStream = fileFormat?.split(',')?.any { it == "hls" || it == "mpegts" } == true
-      if (qualityTracks.size > 1 || !isVariantStream) return@combine qualityTracks.toImmutableList()
-      val editions = runCatching { editionList?.toObject<List<EditionNode>>(json) }.getOrNull().orEmpty()
-      editionQualityTracks(editions, activeEdition, session.generation).ifEmpty { qualityTracks }.toImmutableList()
+        }.toImmutableList()
     }.stateIn(viewModelScope, SharingStarted.Eagerly, persistentListOf())
 
+  private fun editionQualityBitrate(title: String?): Long? {
+    if (title.isNullOrBlank()) return null
+    val match = EDITION_BITRATE_REGEX.find(title) ?: return null
+    val value = match.groupValues.getOrNull(1)?.toDoubleOrNull() ?: return null
+    val unit = match.groupValues.getOrNull(2)
+    val factor = if (unit.equals("Mbps", ignoreCase = true)) 1_000_000L else 1_000L
+    return (value * factor).toLong().takeIf { it > 0L }
+  }
+
   val showVideoQualitySelector: StateFlow<Boolean> =
-    combine(videoQualityTracks, PlaybackSession.state) { qualityTracks, session ->
-      if (qualityTracks.isEmpty()) return@combine false
+    videoQualityTracks
+      .map { tracks -> tracks.isNotEmpty() }
+      .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
-      val item = session.currentItem
-      val isYtdlpPage =
-        sequenceOf(item?.originalUri, item?.playableUri)
-          .filterNotNull()
-          .any(YtdlpManager::requiresYtdlp)
-      isYtdlpPage || qualityTracks.size > 1
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+  data class QualityDownloadRequest(
+    val sourceUrl: String,
+    val title: String,
+    val formatSelector: String? = null,
+    val mergeSeparateStreams: Boolean = false,
+    val headers: Map<String, String> = emptyMap(),
+    val jellyfinItemId: String? = null,
+    val fileExtension: String = "mkv",
+  )
 
-  fun selectVideoQuality(track: TrackNode) {
-    track.editionIndex?.let { editionIndex ->
-      track.editionGeneration?.let { generation -> PlaybackSession.selectEdition(generation, editionIndex) }
+  fun canDownloadCurrentVideoQuality(): Boolean = currentYouTubeSource() != null || currentJellyfinVideoSource() != null
+
+  fun qualityDownloadRequest(track: TrackNode): QualityDownloadRequest? {
+    val itemTitle =
+      PlaybackSession.state.value.currentItem
+        ?.title
+        ?.trim()
+        ?.takeIf(String::isNotBlank)
+    val jellyfinSource = currentJellyfinVideoSource()
+    if (jellyfinSource != null) {
+      val qualityLabel = videoQualityLabel(track)
+      val baseTitle = itemTitle ?: "Jellyfin"
+      return QualityDownloadRequest(
+        sourceUrl = jellyfinSource.sourceUrl,
+        title = if (qualityLabel.isBlank()) baseTitle else "$qualityLabel - $baseTitle",
+        headers = jellyfinSource.headers,
+        jellyfinItemId = jellyfinSource.itemId,
+        fileExtension = currentVideoContainerExtension(),
+      )
+    }
+
+    val sourceUrl = currentYouTubeSource() ?: return null
+    val selectedAudio =
+      pairedYtdlTrack(track, TrackNode::isAudio)
+        ?: allTracks.value.firstOrNull { candidate -> candidate.isAudio && candidate.isSelected }
+    val downloadSelection = buildYtdlDownloadSelection(videoTrack = track, audioTrack = selectedAudio) ?: return null
+    val fallbackTitle =
+      runCatching { HttpUtils.extractYouTubeVideoId(Uri.parse(sourceUrl)) }
+        .getOrNull()
+        ?.takeIf(String::isNotBlank)
+        ?: "YouTube"
+    val qualityLabel = videoQualityLabel(track)
+    val baseTitle = itemTitle ?: fallbackTitle
+    return QualityDownloadRequest(
+      sourceUrl = sourceUrl,
+      title = if (qualityLabel.isBlank()) baseTitle else "$qualityLabel - $baseTitle",
+      formatSelector = downloadSelection.formatSelector,
+      mergeSeparateStreams = downloadSelection.mergeSeparateStreams,
+    )
+  }
+
+  private fun videoQualityLabel(track: TrackNode): String =
+    buildList {
+      videoQualityDimension(track).takeIf { it > 0L }?.let { dimension -> add("${dimension}p") }
+      track.demuxFps
+        ?.takeIf { it > 0.0 }
+        ?.toInt()
+        ?.let { fps -> add("${fps}fps") }
+      track.codec
+        ?.trim()
+        ?.takeIf(String::isNotBlank)
+        ?.uppercase(Locale.ROOT)
+        ?.let(::add)
+    }.joinToString(" ")
+
+  private data class JellyfinVideoSource(
+    val sourceUrl: String,
+    val headers: Map<String, String>,
+    val itemId: String,
+  )
+
+  private fun currentJellyfinVideoSource(): JellyfinVideoSource? {
+    val item = PlaybackSession.state.value.currentItem ?: return null
+    val sourceUrl = item.playableUri.trim().takeIf(String::isNotBlank) ?: return null
+    val uri = runCatching { Uri.parse(sourceUrl) }.getOrNull() ?: return null
+    val videoSegmentIndex = uri.pathSegments.indexOfFirst { it.equals("Videos", ignoreCase = true) }
+    val itemId = uri.pathSegments.getOrNull(videoSegmentIndex + 1)?.takeIf(String::isNotBlank) ?: return null
+    val isStaticStream =
+      runCatching { uri.getQueryParameter("static")?.equals("true", ignoreCase = true) }.getOrNull() == true
+    val hasAuthentication =
+      item.headers.any { (name, value) -> name.equals("X-Emby-Token", ignoreCase = true) && value.isNotBlank() } ||
+        runCatching { !uri.getQueryParameter("api_key").isNullOrBlank() }.getOrDefault(false)
+    return if (videoSegmentIndex >= 0 && isStaticStream && hasAuthentication) {
+      JellyfinVideoSource(sourceUrl = sourceUrl, headers = item.headers, itemId = itemId)
+    } else {
+      null
+    }
+  }
+
+  private fun currentVideoContainerExtension(): String {
+    val format = PlaybackSession.getPropertyString("file-format")?.lowercase(Locale.ROOT).orEmpty()
+    return when {
+      "matroska" in format -> "mkv"
+      "webm" in format -> "webm"
+      "mp4" in format || "mov" in format -> "mp4"
+      "mpegts" in format -> "ts"
+      "avi" in format -> "avi"
+      else -> "mkv"
+    }
+  }
+
+  fun selectVideoQuality(
+    track: TrackNode,
+    expectedGeneration: Long,
+  ) {
+    val session = PlaybackSession.state.value
+    if (session.generation != expectedGeneration ||
+      session.phase !in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND) ||
+      videoQualityTracks.value.none { candidate -> candidate == track }
+    ) {
       return
     }
+
+    val editionIndex = track.editionIndex
+    if (editionIndex != null) {
+      PlaybackSession.selectEdition(expectedGeneration, editionIndex)
+      return
+    }
+
     if (currentItemRequiresYtdlp() && !MpvConfigOverridePolicy.isOwnedByMpvConf("ytdl-format")) {
-      val selectedAudio = pairedYtdlTrack(track, TrackNode::isAudio)
-        ?: allTracks.value.firstOrNull { candidate -> candidate.isAudio && candidate.isSelected }
+      val selectedAudio =
+        pairedYtdlTrack(track, TrackNode::isAudio)
+          ?: allTracks.value.firstOrNull { candidate -> candidate.isAudio && candidate.isSelected }
       val selector = buildYtdlFormatSelector(videoTrack = track, audioTrack = selectedAudio)
-      if (selector != null && host.reloadCurrentYtdlFormat(selector)) return
+      if (selector != null && host?.reloadCurrentYtdlFormat(selector) == true) return
     }
 
     val selectedProgramIds = track.effectiveProgramIds.toSet()
-    if (selectedProgramIds.isNotEmpty()) {
+    val currentAudio = allTracks.value.firstOrNull { candidate -> candidate.isAudio && candidate.isSelected }
+    val matchingAudio =
       allTracks.value
         .asSequence()
         .filter(TrackNode::isAudio)
         .filter { audioTrack -> audioTrack.effectiveProgramIds.any(selectedProgramIds::contains) }
-        .sortedByDescending(TrackNode::isSelected)
-        .firstOrNull()
-        ?.let { audioTrack -> PlaybackSession.setPropertyInt("aid", audioTrack.id) }
-    }
-    PlaybackSession.setPropertyInt("vid", track.id)
+        .sortedWith(
+          compareByDescending<TrackNode> { candidate -> candidate.id == currentAudio?.id }
+            .thenByDescending { candidate ->
+              currentAudio?.effectiveLang?.equals(candidate.effectiveLang, ignoreCase = true) == true
+            }.thenByDescending { candidate -> candidate.default == true },
+        ).firstOrNull()
+    PlaybackSession.selectVideoTracks(expectedGeneration, track.id, matchingAudio?.id)
   }
 
   fun selectAudioTrack(track: TrackNode) {
-    // The one place a user picks an audio track by hand, so the one place a manual mark is made.
-    val session = PlaybackSession.state.value
-    val identifier = session.currentItem?.stableId.orEmpty()
+    // This is the one place a user picks an audio track by hand, so this is the one place
+    // a manual-selection mark is created. The mark is keyed by the item's stable id (the
+    // playback-state key) and binds the exact track id picked; toggling the current track
+    // off is a manual pick of "no audio" and is marked as 0.
+    val identifier =
+      PlaybackSession.state.value.currentItem
+        ?.stableId
+        .orEmpty()
     if (getTrackSelectionId("aid") == track.id) {
       setTrackSelectionId("aid", null)
-      ManualAudioSelectionTracker.mark(identifier, 0, session.generation)
+      ManualAudioSelectionTracker.mark(identifier, 0)
       return
     }
 
@@ -762,18 +942,20 @@ class PlayerViewModel : ViewModel(),
       !MpvConfigOverridePolicy.isOwnedByMpvConf("ytdl-format") &&
       ytdlFormatId(track) != null
     ) {
-      val selectedVideo = pairedYtdlTrack(track, TrackNode::isVideo)
-        ?: allTracks.value.firstOrNull { candidate -> candidate.isVideo && candidate.isSelected }
+      val selectedVideo =
+        pairedYtdlTrack(track, TrackNode::isVideo)
+          ?: allTracks.value.firstOrNull { candidate -> candidate.isVideo && candidate.isSelected }
       val selector = buildYtdlFormatSelector(videoTrack = selectedVideo, audioTrack = track)
-      if (selector != null && host.reloadCurrentYtdlFormat(selector)) {
-        // The reload renumbers the tracks; the restore resolves this to the track it selected.
+      if (selector != null && host?.reloadCurrentYtdlFormat(selector) == true) {
+        // The reload renumbers the tracks, so the picked id cannot be marked yet. The
+        // restore path resolves this pending mark to the track the reload selected.
         ManualAudioSelectionTracker.markReloadPending(identifier)
         return
       }
     }
 
     setTrackSelectionId("aid", track.id)
-    ManualAudioSelectionTracker.mark(identifier, track.id, session.generation)
+    ManualAudioSelectionTracker.mark(identifier, track.id)
   }
 
   private fun currentItemRequiresYtdlp(): Boolean {
@@ -781,6 +963,47 @@ class PlayerViewModel : ViewModel(),
     return sequenceOf(item?.originalUri, item?.playableUri)
       .filterNotNull()
       .any(YtdlpManager::requiresYtdlp)
+  }
+
+  private fun supportsOnlineVideoQualitySelection(item: PlaybackItem?): Boolean {
+    item ?: return false
+    val sources =
+      sequenceOf(item.originalUri, item.playableUri)
+        .map(String::trim)
+        .filter(String::isNotBlank)
+        .toList()
+    if (sources.any(YtdlpManager::requiresYtdlp)) return true
+    if (M3uPlaybackPolicy.looksLikeM3uForPlayback(
+        item.playableUri,
+        item.originalUri,
+        item.title.orEmpty(),
+        item.mimeType,
+      )
+    ) {
+      return true
+    }
+    if (item.networkSource != null ||
+      sources.any { NetworkPlaybackUri.parse(it) != null || XtreamPlaybackUri.parse(it) != null }
+    ) {
+      return true
+    }
+    return sources.any { source ->
+      runCatching {
+        val scheme = Uri.parse(source).scheme?.lowercase(Locale.ROOT)
+        scheme != null && scheme in VIDEO_QUALITY_STREAM_SCHEMES
+      }.getOrDefault(false)
+    }
+  }
+
+  private fun currentYouTubeSource(): String? {
+    if (!com.quantummpv.app.BuildConfig.ENABLE_YTDLP) return null
+    val item = PlaybackSession.state.value.currentItem ?: return null
+    return sequenceOf(item.originalUri, item.playableUri)
+      .map(String::trim)
+      .filter(String::isNotBlank)
+      .firstOrNull { source ->
+        runCatching { HttpUtils.isYouTubeUrl(Uri.parse(source)) }.getOrDefault(false)
+      }
   }
 
   private fun pairedYtdlTrack(
@@ -820,6 +1043,29 @@ class PlayerViewModel : ViewModel(),
     }
   }
 
+  private fun buildYtdlDownloadSelection(
+    videoTrack: TrackNode,
+    audioTrack: TrackNode?,
+  ): YtdlDownloadSelection? {
+    val videoFormatId = ytdlFormatId(videoTrack)
+    val audioFormatId = audioTrack?.let(::ytdlFormatId)
+    val videoSelector =
+      videoFormatId
+        ?: videoQualityDimension(videoTrack)
+          .takeIf { it > 0L }
+          ?.let { dimension -> "bestvideo[height<=?$dimension]" }
+        ?: return null
+    val isMuxedFormat = videoFormatId != null && videoFormatId == audioFormatId
+    return if (isMuxedFormat) {
+      YtdlDownloadSelection(formatSelector = "$videoSelector/best", mergeSeparateStreams = false)
+    } else {
+      YtdlDownloadSelection(
+        formatSelector = "$videoSelector,${audioFormatId ?: "bestaudio"}",
+        mergeSeparateStreams = true,
+      )
+    }
+  }
+
   private fun ytdlFormatId(track: TrackNode): String? = track.ytdlFormatId
 
   private fun videoQualityDimension(track: TrackNode): Long {
@@ -829,12 +1075,46 @@ class PlayerViewModel : ViewModel(),
       width != null && height != null -> minOf(width, height)
       height != null -> height
       width != null -> width
-      else -> QUALITY_HEIGHT_REGEX.find(track.effectiveTitle.orEmpty())?.groupValues?.getOrNull(1)?.toLongOrNull() ?: 0L
+      else ->
+        QUALITY_HEIGHT_REGEX
+          .find(track.effectiveTitle.orEmpty())
+          ?.groupValues
+          ?.getOrNull(1)
+          ?.toLongOrNull() ?: 0L
     }
   }
 
   private fun videoPixelCount(track: TrackNode): Long =
     (track.demuxW ?: 0L).coerceAtLeast(0L) * (track.demuxH ?: 0L).coerceAtLeast(0L)
+
+  private data class YtdlDownloadSelection(
+    val formatSelector: String,
+    val mergeSeparateStreams: Boolean,
+  )
+
+  private val _playerPresentation = MutableStateFlow<Boolean?>(null)
+  val playerPresentation: StateFlow<Boolean?> = _playerPresentation.asStateFlow()
+
+  fun setAudioPlayerPresentation(audio: Boolean) {
+    _playerPresentation.value = audio
+    showControls()
+  }
+
+  fun resetPlayerPresentation() {
+    _playerPresentation.value = null
+  }
+
+  private val _defaultAudioLayout = MutableStateFlow<Boolean?>(null)
+
+  /** The layout the current media opens in, as the player controls resolved it; null before that. */
+  val defaultAudioLayout: StateFlow<Boolean?> = _defaultAudioLayout.asStateFlow()
+
+  fun onDefaultPlayerLayoutResolved(audio: Boolean) {
+    _defaultAudioLayout.value = audio
+  }
+
+  /** The music player is on screen (instead of the video player); null before the controls show. */
+  fun audioLayoutShown(): Boolean? = _playerPresentation.value ?: _defaultAudioLayout.value
 
   val isAudioOnly: StateFlow<Boolean> =
     combine(
@@ -849,10 +1129,9 @@ class PlayerViewModel : ViewModel(),
         DeclaredPlaybackMediaKind.VIDEO -> false
         DeclaredPlaybackMediaKind.AUDIO -> true
         DeclaredPlaybackMediaKind.UNKNOWN -> {
-          if (
-            session.phase !in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND) ||
-              currentPath == null ||
-              currentPath !in listOf(queuedItem.originalUri, queuedItem.playableUri)
+          if (session.phase !in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND) ||
+            currentPath == null ||
+            currentPath !in listOf(queuedItem.originalUri, queuedItem.playableUri)
           ) {
             return@combine false
           }
@@ -867,6 +1146,16 @@ class PlayerViewModel : ViewModel(),
     }.distinctUntilChanged()
       .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
+  /** FongMi build: mpv reports a live broadcast (HLS/DASH live, RTSP, endless streams). */
+  val isLiveMedia: StateFlow<Boolean> =
+    if (FongMiMpv.isBuildSupported) {
+      PlaybackSession.propBoolean[FongMiMpv.MEDIA_LIVE]
+        .map { it == true }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    } else {
+      MutableStateFlow(false)
+    }
+
   val hasAlbumArt: StateFlow<Boolean> =
     allTracks
       .map { tracks -> tracks.any { it.isAlbumArtwork } }
@@ -879,18 +1168,160 @@ class PlayerViewModel : ViewModel(),
           ?: persistentListOf()
       }.stateIn(viewModelScope, SharingStarted.Eagerly, persistentListOf())
 
-  // Audio player UI state
-  val albumArtBounds = MutableStateFlow<android.graphics.Rect?>(null)
+  private fun bookmarkMediaId(item: PlaybackItem?): String? =
+    item?.audiobook?.let {
+      com.quantummpv.app.database.entities.PlaybackBookmarkEntity
+        .audiobookMediaId(it.bookId)
+    } ?: item?.stableId
+
+  val bookmarkMediaId: StateFlow<String?> =
+    PlaybackSession.state
+      .map { bookmarkMediaId(it.currentItem) }
+      .distinctUntilChanged()
+      .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+  @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+  val playbackBookmarks: StateFlow<List<com.quantummpv.app.database.entities.PlaybackBookmarkEntity>> =
+    bookmarkMediaId
+      .flatMapLatest { mediaId ->
+        if (mediaId == null) flowOf(emptyList()) else playbackBookmarkDao.observe(mediaId).onStart { emit(emptyList()) }
+      }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+  /**
+   * Chapters that come from the media itself: mpv's chapter list, or the book's own track
+   * chapters for audiobooks. Saved bookmarks are deliberately excluded, so anything deriving a
+   * chapter name from this can't feed a bookmark's own title back into the next one.
+   */
+  private val sourceChapters: StateFlow<List<dev.vivvvek.seeker.Segment>> =
+    combine(
+      chapters,
+      AudiobookPlayback.book,
+      AudiobookPlayback.chapters,
+      PlaybackSession.state,
+    ) { native, book, bookChapters, state ->
+      val item = state.currentItem
+      if (item?.audiobook == null) {
+        native
+      } else if (book?.book?.id != item.audiobook.bookId) {
+        emptyList()
+      } else {
+        bookChapters.map { dev.vivvvek.seeker.Segment(it.title, it.bookStartMs / 1000f) }
+      }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, persistentListOf())
+
+  val playbackChapters: StateFlow<List<dev.vivvvek.seeker.Segment>> =
+    combine(
+      sourceChapters,
+      playbackBookmarks,
+      AudiobookPlayback.book,
+      PlaybackSession.state,
+    ) { sourceChapters, bookmarks, book, state ->
+      val item = state.currentItem
+      val mediaId = bookmarkMediaId(item)
+      val currentBook = book?.takeIf { it.book.id == item?.audiobook?.bookId }
+      val customChapters =
+        bookmarks.filter { it.mediaId == mediaId }.mapNotNull { bookmark ->
+          val positionMs =
+            if (bookmark.bookTrackId == null) {
+              bookmark.positionMs
+            } else {
+              currentBook
+                ?.takeIf { book -> book.tracks.any { it.id == bookmark.bookTrackId } }
+                ?.positionInBook(bookmark.bookTrackId, bookmark.positionMs) ?: return@mapNotNull null
+            }
+          dev.vivvvek.seeker.Segment(bookmark.title, positionMs / 1000f)
+        }
+      val customStarts = customChapters.mapTo(hashSetOf()) { (it.start * 1000).toLong() }
+      (
+        customChapters +
+          sourceChapters
+            .distinctBy {
+              (it.start * 1000).toLong()
+            }.filter { (it.start * 1000).toLong() !in customStarts }
+      ).filter { it.start.isFinite() && it.start >= 0 }
+        .sortedBy { it.start }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+  fun seekAudioTo(positionSeconds: Float) {
+    if (!positionSeconds.isFinite()) return
+    if (PlaybackSession.state.value.currentItem
+        ?.audiobook !=
+      null
+    ) {
+      AudiobookPlayback.seekInBook((positionSeconds * 1000).toLong())
+    } else {
+      seekFromScrub(positionSeconds)
+    }
+  }
+
+  internal suspend fun resolveMusicBestPart(
+    generation: Long,
+    durationMs: Long,
+  ): MusicBestPart? {
+    val session = PlaybackSession.state.value
+    if (!canJumpToBestPart(session, generation)) return null
+    val item = session.currentItem ?: return null
+    val videoId =
+      if (com.quantummpv.app.BuildConfig.ENABLE_YTDLP && HttpUtils.isYouTubeUrl(item.originalUri)) {
+        HttpUtils.extractYouTubeVideoId(Uri.parse(item.originalUri))
+      } else {
+        null
+      }
+    val replayStart =
+      videoId?.let {
+        com.quantummpv.app.data.lyrics.providers
+          .fetchYouTubeReplayPeak(it, durationMs)
+      }
+    if (!canJumpToBestPart(PlaybackSession.state.value, generation)) return null
+    val lyrics = lyricsUiState.value.takeIf { lyricsStateGeneration == generation }
+    val timed =
+      lyrics
+        ?.lyrics
+        ?.takeUnless { it.timing() == com.quantummpv.app.domain.lyrics.LyricsTiming.PLAIN }
+        ?.synced
+        .orEmpty()
+    return chooseMusicBestPart(durationMs, timed, lyrics?.syncOffsetMs ?: 0, replayStart)
+  }
+
+  internal fun jumpToBestPart(
+    generation: Long,
+    bestPart: MusicBestPart,
+  ): Boolean {
+    if (!canJumpToBestPart(PlaybackSession.state.value, generation) ||
+      PlaybackSession.propBoolean["seekable"].value != true
+    ) {
+      return false
+    }
+    seekAudioTo(bestPart.timeMs / 1_000f)
+    return true
+  }
+
+  private fun canJumpToBestPart(
+    session: PlaybackSessionState,
+    generation: Long,
+  ): Boolean =
+    session.generation == generation &&
+      (session.phase == PlaybackPhase.READY || session.phase == PlaybackPhase.BACKGROUND) &&
+      session.currentItem?.let { it.audiobook == null } == true &&
+      !isLiveMedia.value &&
+      (_abLoopState.value.a == null || _abLoopState.value.b == null)
 
   // The style and artwork/visualizer display choice are persisted via audioPreferences.
   val showVisualizerInAudioPlayer = MutableStateFlow(audioPreferences.showAudioVisualizer.get())
+  private val restoredEqualizerBands = audioPreferences.equalizerBands.get()
   val equalizerState =
     MutableStateFlow(
-      EqualizerSettingsCodec.decode(
-        enabled = audioPreferences.equalizerEnabled.get(),
-        presetName = audioPreferences.equalizerPreset.get().name,
-        bandsCsv = audioPreferences.equalizerBands.get(),
-        volumeBoostDb = audioPreferences.equalizerVolumeBoost.get(),
+      EqualizerState(
+        isEnabled = audioPreferences.equalizerEnabled.get(),
+        mode =
+          runCatching { EqualizerMode.valueOf(audioPreferences.equalizerMode.get()) }
+            .getOrDefault(EqualizerMode.DYNAMIC),
+        currentPreset = EqualizerPreset.matching(restoredEqualizerBands),
+        bandGains = restoredEqualizerBands,
+        toneX = audioPreferences.equalizerToneX.get().coerceIn(-EQ_TONE_STEPS, EQ_TONE_STEPS),
+        toneY = audioPreferences.equalizerToneY.get().coerceIn(-EQ_TONE_STEPS, EQ_TONE_STEPS),
+        toneFocused = audioPreferences.equalizerFocused.get(),
+        volumeBoostDb = audioPreferences.equalizerVolumeBoost.get().coerceIn(0, 10),
       ),
     )
   private var equalizerMpvDebounceJob: Job? = null
@@ -905,19 +1336,42 @@ class PlayerViewModel : ViewModel(),
     val embeddedLyrics: com.quantummpv.app.domain.lyrics.Lyrics? = null,
     val onlineLyrics: com.quantummpv.app.domain.lyrics.Lyrics? = null,
     val activeLineIndex: Int = -1,
-    val selectedSource: com.quantummpv.app.domain.lyrics.LyricsSourceType = com.quantummpv.app.domain.lyrics.LyricsSourceType.EMBEDDED,
-    val availableSources: List<com.quantummpv.app.domain.lyrics.LyricsSourceType> = emptyList(),
+    val selectedSource: LyricsSourceType = LyricsSourceType.EMBEDDED,
+    val availableSources: List<LyricsSourceType> = emptyList(),
+    /** Which provider the current online lyrics actually came from. */
+    val onlineProvider: com.quantummpv.app.domain.lyrics.LyricsProvider? = null,
+    /** What the picker is set to, or null for the automatic lookup. */
+    val preferredProvider: com.quantummpv.app.domain.lyrics.LyricsProvider? = null,
+    /** Every provider that has answered for this track, for the source sheet. */
+    val fetchedProviders: Set<com.quantummpv.app.domain.lyrics.LyricsProvider> = emptySet(),
+    /** How well each answering provider's lyrics are timed, for the source sheet. */
+    val providerTimings:
+      Map<com.quantummpv.app.domain.lyrics.LyricsProvider, com.quantummpv.app.domain.lyrics.LyricsTiming> =
+      emptyMap(),
+    /** Providers asked for this track that came back empty. */
+    val missingProviders: Set<com.quantummpv.app.domain.lyrics.LyricsProvider> = emptySet(),
+    /** Providers asked for this track that errored out or timed out. */
+    val failedProviders: Set<com.quantummpv.app.domain.lyrics.LyricsProvider> = emptySet(),
+    /** Whether this item may be looked up online at all (false for audiobooks). */
+    val onlineEnabled: Boolean = false,
     val syncOffsetMs: Int = 0,
     val errorMessage: String? = null,
     val hasSavedEdits: Boolean = false,
   )
 
   val lyricsUiState = MutableStateFlow(LyricsUiState())
+  private val lyricsPublisher = Any()
+  private var lyricsPublisherActive = false
 
-  /** The track and lyrics a lyric edit belongs to; kept even if playback moves to another track. */
+  private fun releaseLyricsPublisher() {
+    if (lyricsPublisherActive) {
+      lyricsRepository.releasePlaybackLyrics(lyricsPublisher)
+      lyricsPublisherActive = false
+    }
+  }
+
   data class LyricsEditTarget(
     val mediaPath: String,
-    val editKey: String,
     val title: String,
     val lyrics: com.quantummpv.app.domain.lyrics.Lyrics?,
     val hasSavedEdits: Boolean,
@@ -931,105 +1385,101 @@ class PlayerViewModel : ViewModel(),
   )
 
   val lyricsEditTarget = MutableStateFlow<LyricsEditTarget?>(null)
-  val lyricsEditDraft = MutableStateFlow(com.quantummpv.app.domain.lyrics.LyricsDraft.from(null))
-
-  /** The draft has the player's sync correction applied; the correction is cleared only once the edit is saved. */
-  val lyricsSyncBaked = MutableStateFlow(false)
+  val lyricsEditDraft = MutableStateFlow(LyricsDraft.from(null))
+  val lyricsEditPasteText = MutableStateFlow("")
   val lyricsEditUiState = MutableStateFlow(LyricsEditUiState())
+  private var lyricsEditorSheetOrigin = Sheets.None
 
-  private fun currentLyricsPath(): String? =
-    (PlaybackSession.getPropertyString("path") ?: PlaybackSession.getPropertyString("stream-open-filename"))
-      ?.takeIf { it.isNotBlank() }
-
-  /** fd:// and memory:// paths are reused or renumbered between opens, so edits follow the source URI. */
-  private fun currentLyricsEditKey(): String? =
-    currentLyricsPath()?.takeUnless { it.startsWith("fd://") || it.startsWith("memory://") }
-      ?: PlaybackSession.state.value.currentItem?.originalUri?.takeIf(String::isNotBlank)
-      ?: currentLyricsPath()
-
-  fun openLyricsEditor() {
+  fun openLyricsEditor(origin: Sheets = Sheets.None) {
     val path = currentLyricsPath()
-    val state = lyricsUiState.value
     val session = PlaybackSession.state.value
-    if (path.isNullOrBlank() || path != lastLyricsLoadRequest?.path || state.isLoading ||
-      lyricsEditUiState.value.isSaving || session.currentItem?.audiobook != null
+    val state = lyricsUiState.value
+    if (path.isNullOrBlank() ||
+      path != lyricsStatePath ||
+      state.isLoading ||
+      lyricsEditUiState.value.isSaving ||
+      session.currentItem?.audiobook != null ||
+      session.phase !in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND)
     ) {
+      Log.w(TAG, "Lyrics editing is unavailable until the current music track has loaded.")
       Toast.makeText(appContext, appContext.getString(R.string.lyrics_editor_unavailable), Toast.LENGTH_SHORT).show()
       return
     }
-    val title = currentMediaTitle.ifBlank { path.substringAfterLast('/') }
-    lyricsEditTarget.value = LyricsEditTarget(path, currentLyricsEditKey() ?: path, title, state.originalLyrics, state.hasSavedEdits)
-    lyricsEditDraft.value = com.quantummpv.app.domain.lyrics.LyricsDraft.from(state.originalLyrics)
+    lyricsEditTarget.value = LyricsEditTarget(path, currentLyricsTitle(), state.originalLyrics, state.hasSavedEdits)
+    lyricsEditDraft.value = LyricsDraft.from(state.originalLyrics)
+    lyricsEditPasteText.value = ""
     lyricsEditUiState.value = LyricsEditUiState()
+    lyricsEditorSheetOrigin = origin
     sheetShown.value = Sheets.LyricsEditor
   }
 
   fun isLyricsEditTrackCurrent(target: LyricsEditTarget): Boolean = currentLyricsPath() == target.mediaPath
 
-  /** Exact-position seek for timing a lyric line. */
-  fun seekToLyricTime(timeMs: Int) {
-    PlaybackSession.command("seek", (timeMs / 1000.0).toString(), "absolute+exact")
-  }
-
-  fun saveEditedLyrics(draft: com.quantummpv.app.domain.lyrics.LyricsDraft) {
+  fun saveEditedLyrics(draft: LyricsDraft) {
     if (draft.validationError() != null) {
-      lyricsEditUiState.value = LyricsEditUiState(errorMessage = appContext.getString(R.string.lyrics_editor_invalid_draft))
+      Log.w(TAG, "An invalid lyrics draft was rejected.")
+      lyricsEditUiState.value =
+        LyricsEditUiState(errorMessage = appContext.getString(R.string.lyrics_editor_invalid_draft))
       return
     }
     val lyrics = draft.toLyrics()
-    persistLyricsEdit(R.string.lyrics_editor_save_failed, restoredOriginal = false) { target ->
-      lyricsRepository.saveEditedLyrics(target.editKey, lyrics)
+    persistLyricsEdit(R.string.lyrics_editor_save_failed, restoredOriginal = false) { path ->
+      lyricsRepository.saveEditedLyrics(path, lyrics)
     }
   }
 
   fun restoreOriginalLyrics() {
-    persistLyricsEdit(R.string.lyrics_editor_restore_failed, restoredOriginal = true) { target ->
-      lyricsRepository.removeEditedLyrics(target.editKey)
-    }
+    persistLyricsEdit(
+      R.string.lyrics_editor_restore_failed,
+      restoredOriginal = true,
+      action = lyricsRepository::removeEditedLyrics,
+    )
   }
 
   private fun persistLyricsEdit(
     @androidx.annotation.StringRes failureMessage: Int,
     restoredOriginal: Boolean,
-    action: suspend (LyricsEditTarget) -> Unit,
+    action: suspend (String) -> Unit,
   ) {
     if (lyricsEditUiState.value.isSaving) return
     val target = lyricsEditTarget.value
     if (target == null) {
-      lyricsEditUiState.value = LyricsEditUiState(errorMessage = appContext.getString(R.string.lyrics_editor_unavailable))
+      Log.w(TAG, "A lyrics edit operation was requested without a track.")
+      lyricsEditUiState.value =
+        LyricsEditUiState(errorMessage = appContext.getString(R.string.lyrics_editor_unavailable))
       return
     }
     lyricsEditUiState.value = LyricsEditUiState(isSaving = true, restoredOriginal = restoredOriginal)
     viewModelScope.launch {
       if (isLyricsEditTrackCurrent(target)) {
-        // A load for the old text must not land after the edit.
         lyricsLoadJob?.cancel()
         lyricsTranslateJob?.cancel()
         lastLyricsLoadRequest = null
         lyricsUiState.value = lyricsUiState.value.copy(isLoading = false, isTranslating = false)
       }
       try {
-        action(target)
+        action(target.mediaPath)
       } catch (error: java.io.IOException) {
         Log.e(TAG, "Unable to persist lyric edits.", error)
-        // Reload anyway: the failed save leaves lastLyricsLoadRequest cleared, which blocks reopening the editor.
-        if (isLyricsEditTrackCurrent(target)) loadLyricsForCurrentTrack(forceRefresh = true)
         lyricsEditUiState.value = LyricsEditUiState(errorMessage = appContext.getString(failureMessage))
         return@launch
       }
-      if (lyricsSyncBaked.value && !restoredOriginal && isLyricsEditTrackCurrent(target)) resetLyricsSyncOffset()
-      lyricsSyncBaked.value = false
-      // forceRefresh replaces a load that started during the save instead of returning on the matching request.
-      if (isLyricsEditTrackCurrent(target)) loadLyricsForCurrentTrack(forceRefresh = true)
+      if (isLyricsEditTrackCurrent(target)) {
+        lastLyricsLoadRequest = null
+        loadLyricsForCurrentTrack()
+      }
       lyricsEditUiState.value = LyricsEditUiState(completed = true, restoredOriginal = restoredOriginal)
     }
   }
 
-  fun finishLyricsEditing() {
+  fun finishLyricsEditing(): Sheets {
+    val origin = lyricsEditorSheetOrigin
+    lyricsEditorSheetOrigin = Sheets.None
     lyricsEditTarget.value = null
-    lyricsEditDraft.value = com.quantummpv.app.domain.lyrics.LyricsDraft.from(null)
-    lyricsSyncBaked.value = false
+    lyricsEditDraft.value = LyricsDraft.from(null)
+    lyricsEditPasteText.value = ""
     lyricsEditUiState.value = LyricsEditUiState()
+    return origin
   }
 
   private val _mediaScopesUiState =
@@ -1087,24 +1537,51 @@ class PlayerViewModel : ViewModel(),
     val title: String,
     val artist: String,
     val durationSeconds: Int,
+    val allowOnline: Boolean,
+    val autoFetchOnline: Boolean,
+    val album: String?,
+    val isrc: String?,
   )
 
   private var lyricsLoadJob: Job? = null
   private var lyricsTranslateJob: Job? = null
   private var lastLyricsLoadRequest: LyricsLoadRequest? = null
 
-  private fun persistEqualizerState(state: EqualizerState) {
-    audioPreferences.equalizerEnabled.set(state.isEnabled)
-    audioPreferences.equalizerPreset.set(state.currentPreset)
-    audioPreferences.equalizerBands.set(
-      EqualizerSettingsCodec.encodeBands(state.bandGains),
-    )
-    audioPreferences.equalizerVolumeBoost.set(state.volumeBoostDb)
+  /** The file the lyrics state on screen belongs to, so a track change nobody saw is noticed. */
+  private var lyricsStatePath: String? = null
+  private var lyricsStateGeneration = 0L
+
+  /**
+   * Brings the lyrics back in line with what is actually playing.
+   *
+   * Lyrics are normally reloaded by [onVideoLoadCompleted], which only runs while the player
+   * screen is alive. With the app in the background the queue keeps advancing, so on return
+   * the panel still held the previous song's lyrics. This is called when the track changes
+   * and when the screen resumes, and does nothing if the lyrics already belong to this file.
+   */
+  fun syncLyricsWithPlayback() {
+    // A collapsed in-app sheet must not fetch lyrics for playback it is not showing.
+    if (hostedInBrowser && !mpvCoreReadyState.value) return
+    if (!isAudioOnly.value) return
+    val path = currentLyricsPath() ?: return
+    if (path == lyricsStatePath) return
+    lyricsLoadJob?.cancel()
+    lyricsTranslateJob?.cancel()
+    lastLyricsLoadRequest = null
+    lyricsUiState.value = LyricsUiState()
+    loadLyricsForCurrentTrack()
   }
 
   fun setEqualizerEnabled(enabled: Boolean) {
     equalizerState.value = equalizerState.value.copy(isEnabled = enabled)
-    persistEqualizerState(equalizerState.value)
+    audioPreferences.equalizerEnabled.set(enabled)
+    applyEqualizerMpvFilters(immediate = true)
+  }
+
+  fun setEqualizerMode(mode: EqualizerMode) {
+    if (equalizerState.value.mode == mode) return
+    equalizerState.value = equalizerState.value.copy(mode = mode)
+    audioPreferences.equalizerMode.set(mode.name)
     applyEqualizerMpvFilters(immediate = true)
   }
 
@@ -1115,59 +1592,123 @@ class PlayerViewModel : ViewModel(),
         currentPreset = preset,
         bandGains = preset.gains,
       )
-    persistEqualizerState(equalizerState.value)
+    audioPreferences.equalizerBands.set(preset.gains)
     applyEqualizerMpvFilters(immediate = true)
   }
 
   fun setEqualizerBandGain(
     index: Int,
-    gainDb: Int,
+    gainDb: Float,
   ) {
     val currentGains = equalizerState.value.bandGains.toMutableList()
     if (index in currentGains.indices && currentGains[index] != gainDb) {
       currentGains[index] = gainDb.coerceIn(EQ_MIN_DB, EQ_MAX_DB)
       equalizerState.value =
         equalizerState.value.copy(
-          currentPreset = EqualizerPreset.CUSTOM,
+          currentPreset = EqualizerPreset.matching(currentGains),
           bandGains = currentGains,
         )
-      persistEqualizerState(equalizerState.value)
+      audioPreferences.equalizerBands.set(currentGains)
       applyEqualizerMpvFilters(immediate = false)
     }
   }
 
-  fun loadLyricsForCurrentTrack(forceRefresh: Boolean = false) {
-    val path = PlaybackSession.getPropertyString("path") ?: PlaybackSession.getPropertyString("stream-open-filename") ?: return
-    if (path.isBlank()) return
+  fun setEqualizerTone(
+    x: Int,
+    y: Int,
+  ) {
+    val boundedX = x.coerceIn(-EQ_TONE_STEPS, EQ_TONE_STEPS)
+    val boundedY = y.coerceIn(-EQ_TONE_STEPS, EQ_TONE_STEPS)
+    val current = equalizerState.value
+    if (current.toneX == boundedX && current.toneY == boundedY) return
+    equalizerState.value = current.copy(toneX = boundedX, toneY = boundedY)
+    audioPreferences.equalizerToneX.set(boundedX)
+    audioPreferences.equalizerToneY.set(boundedY)
+    applyEqualizerMpvFilters(immediate = false)
+  }
 
-    val title = currentMediaTitle.takeIf { it.isNotBlank() }
-      ?: PlaybackSession.getPropertyString("metadata/by-key/Title")
-      ?: PlaybackSession.getPropertyString("media-title")
-      ?: ""
+  fun setEqualizerToneFocused(focused: Boolean) {
+    if (equalizerState.value.toneFocused == focused) return
+    equalizerState.value = equalizerState.value.copy(toneFocused = focused)
+    audioPreferences.equalizerFocused.set(focused)
+    applyEqualizerMpvFilters(immediate = true)
+  }
 
-    val artist = PlaybackSession.getPropertyString("metadata/by-key/Artist")
+  private fun currentLyricsPath(): String? =
+    PlaybackSession.state.value.currentItem
+      ?.originalUri
+      ?.takeIf(String::isNotBlank)
+      ?: PlaybackSession.getPropertyString("path") ?: PlaybackSession.getPropertyString("stream-open-filename")
+
+  /** Queue song metadata is stable across track changes; native/display tags can lag behind. */
+  private fun currentLyricsTitle(): String =
+    PlaybackSession.state.value.currentItem
+      ?.title
+      ?.takeIf { it.isNotBlank() }
+      ?: PlaybackSession.getPropertyString("metadata/by-key/Title")?.takeIf { it.isNotBlank() }
+      ?: currentMediaTitle.takeIf { it.isNotBlank() }
+      ?: PlaybackSession.getPropertyString("media-title").orEmpty()
+
+  private fun currentLyricsArtist(): String =
+    PlaybackSession.state.value.currentItem
+      ?.artist
+      ?.takeIf { it.isNotBlank() }
+      ?: PlaybackSession.getPropertyString("metadata/by-key/Artist")
       ?: PlaybackSession.getPropertyString("metadata/by-key/ARTIST")
       ?: PlaybackSession.getPropertyString("metadata/by-key/album_artist")
       ?: ""
 
-    val duration = PlaybackSession.getPropertyDouble("duration")?.toInt() ?: 0
-    val request = LyricsLoadRequest(path, title, artist, duration)
-    if (!forceRefresh && request == lastLyricsLoadRequest) {
-      // The same file loaded again is a new generation: the player follows the shared offset, which starts at zero
-      // for it, so the player and floating lyrics never disagree.
-      val offset = com.quantummpv.app.ui.player.floating.LyricsSyncOffset.forGeneration(PlaybackSession.state.value.generation)
-      if (offset != lyricsUiState.value.syncOffsetMs) {
-        lyricsUiState.value = lyricsUiState.value.copy(syncOffsetMs = offset)
-        updateLyricsActiveLine()
-      }
-      return
-    }
-    lastLyricsLoadRequest = request
+  fun loadLyricsForCurrentTrack(
+    forceRefresh: Boolean = false,
+    titleOverride: String? = null,
+    forceOnline: Boolean = false,
+  ) {
+    val session = PlaybackSession.state.value
+    // Do not send the previous song's native tags to online providers during file loading.
+    if (session.phase != PlaybackPhase.READY && session.phase != PlaybackPhase.BACKGROUND) return
+    val allowOnline = session.currentItem?.audiobook == null
+    val path = currentLyricsPath() ?: return
+    if (path.isBlank()) return
+    if (forceRefresh) lyricsRepository.invalidate(path, allowOnline)
+    val generation = session.generation
 
-    lyricsUiState.value = lyricsUiState.value.copy(isLoading = true, errorMessage = null, syncOffsetMs = 0)
-    // The overlay drops the correction with the player, so both show the same line.
-    com.quantummpv.app.ui.player.floating.LyricsSyncOffset
-      .set(PlaybackSession.state.value.generation, 0)
+    val title = titleOverride ?: currentLyricsTitle()
+    val artist = currentLyricsArtist()
+    val duration =
+      session.currentItem?.durationSeconds?.takeIf { it > 0 }
+        ?: PlaybackSession.getPropertyDouble("duration")?.toInt() ?: 0
+    val album =
+      PlaybackSession.getPropertyString("metadata/by-key/Album")
+        ?: PlaybackSession.getPropertyString("metadata/by-key/album")
+    val isrc = PlaybackSession.getPropertyString("metadata/by-key/isrc")
+    val request =
+      LyricsLoadRequest(
+        path,
+        title,
+        artist,
+        duration,
+        allowOnline,
+        audioPreferences.lyricsAutoFetchOnline.get(),
+        album,
+        isrc,
+      )
+    if (!forceRefresh && !forceOnline && request == lastLyricsLoadRequest) return
+    lastLyricsLoadRequest = request
+    val isNewTrack = lyricsStatePath != path
+    lyricsStatePath = path
+    lyricsStateGeneration = generation
+
+    lyricsUiState.value =
+      if (isNewTrack) {
+        LyricsUiState(isLoading = true, onlineEnabled = allowOnline)
+      } else {
+        lyricsUiState.value.copy(
+          isLoading = true,
+          errorMessage = null,
+          syncOffsetMs = 0,
+          onlineEnabled = allowOnline,
+        )
+      }
 
     // Cancel any in-flight lyrics load/translate for the previous track, otherwise a slow
     // fetch for the old song can resolve after the new song's fetch and overwrite it with
@@ -1175,128 +1716,226 @@ class PlayerViewModel : ViewModel(),
     lyricsLoadJob?.cancel()
     lyricsTranslateJob?.cancel()
 
-    lyricsLoadJob = viewModelScope.launch(Dispatchers.IO) {
-      val result = lyricsRepository.loadLyricsForTrack(
-        mediaPath = path,
-        title = title,
-        artist = artist,
-        durationSeconds = duration,
-        forceRefresh = forceRefresh,
-        editKey = currentLyricsEditKey() ?: path,
-      )
+    lyricsLoadJob =
+      viewModelScope.launch(Dispatchers.IO) {
+        val result =
+          try {
+            lyricsRepository.loadLyricsForTrack(
+              mediaPath = path,
+              title = title,
+              artist = artist,
+              durationSeconds = duration,
+              forceRefresh = forceRefresh,
+              allowOnline = allowOnline,
+              forceOnline = forceOnline,
+              album = album,
+              isrc = isrc,
+            )
+          } catch (error: java.io.IOException) {
+            Log.e(TAG, "Unable to load lyrics; saved edits have been retained.", error)
+            if (PlaybackSession.isCurrentGeneration(generation) && currentLyricsPath() == path) {
+              lyricsUiState.value =
+                lyricsUiState.value.copy(
+                  isLoading = false,
+                  errorMessage = appContext.getString(R.string.lyrics_editor_load_failed),
+                  hasSavedEdits = lyricsRepository.hasEditedLyrics(path),
+                )
+            }
+            return@launch
+          }
 
-      // The track may have changed again while this fetch was in-flight; only apply the
-      // result if we're still on the same track (extra guard on top of job cancellation).
-      val stillCurrentPath = PlaybackSession.getPropertyString("path")
-        ?: PlaybackSession.getPropertyString("stream-open-filename")
-      if (stillCurrentPath != path) return@launch
+        ensureActive()
+        // The track may have changed again while this fetch was in-flight; only apply the
+        // result if we're still on the same track (extra guard on top of job cancellation).
+        val stillCurrentPath = currentLyricsPath()
+        if (!PlaybackSession.isCurrentGeneration(generation) || stillCurrentPath != path) return@launch
 
-      val activeIndex = com.quantummpv.app.utils.media.LyricsUtils.getActiveLineIndex(
-        syncedLines = result.activeLyrics?.synced,
-        positionMs = (precisePosition.value * 1000).toLong(),
-        offsetMs = 0,
-      )
-      val autoTranslate = audioPreferences.lyricsAutoTranslate.get()
-      val defaultTargetLang = audioPreferences.lyricsTargetLanguage.get().ifBlank { "en" }
+        val activeIndex =
+          com.quantummpv.app.utils.media.LyricsUtils.getActiveLineIndex(
+            syncedLines = result.activeLyrics?.synced,
+            positionMs = (precisePosition.value * 1000).toLong(),
+            offsetMs = 0,
+          )
+        val autoTranslate = allowOnline && audioPreferences.lyricsAutoTranslate.get()
+        val defaultTargetLang = audioPreferences.lyricsTargetLanguage.get().ifBlank { "en" }
 
-      lyricsUiState.value = lyricsUiState.value.copy(
-        isLoading = false,
-        isTranslationActive = false,
-        targetLanguage = defaultTargetLang,
-        lyrics = result.activeLyrics,
-        originalLyrics = result.activeLyrics,
-        embeddedLyrics = result.embeddedLyrics,
-        onlineLyrics = result.onlineLyrics,
-        activeLineIndex = activeIndex,
-        selectedSource = result.selectedSource,
-        availableSources = result.availableSources,
-        syncOffsetMs = 0,
-        hasSavedEdits = result.hasSavedEdits,
-      )
-      com.quantummpv.app.ui.player.floating.LyricsSyncOffset
-        .set(PlaybackSession.state.value.generation, 0)
+        lyricsUiState.value =
+          lyricsUiState.value.copy(
+            isLoading = false,
+            isTranslationActive = false,
+            targetLanguage = defaultTargetLang,
+            lyrics = result.activeLyrics,
+            originalLyrics = result.activeLyrics,
+            embeddedLyrics = result.embeddedLyrics,
+            onlineLyrics = result.onlineLyrics,
+            activeLineIndex = activeIndex,
+            selectedSource = result.selectedSource,
+            availableSources = result.availableSources,
+            onlineProvider = result.onlineProvider,
+            preferredProvider = result.preferredOnlineProvider,
+            fetchedProviders = result.onlineByProvider.keys,
+            providerTimings = result.onlineByProvider.mapValues { it.value.timing() },
+            missingProviders = result.missingProviders,
+            failedProviders = result.failedProviders,
+            onlineEnabled = allowOnline,
+            syncOffsetMs = 0,
+            hasSavedEdits = result.hasSavedEdits,
+          )
 
-      val hasSynced = result.activeLyrics?.synced?.isNotEmpty() == true
-
-      if (autoTranslate && hasSynced) {
-        translateLyrics(defaultTargetLang)
-      }
-    }
-  }
-
-  fun switchLyricsSource(sourceType: com.quantummpv.app.domain.lyrics.LyricsSourceType) {
-    val path = PlaybackSession.getPropertyString("path") ?: PlaybackSession.getPropertyString("stream-open-filename") ?: return
-    if (path.isBlank()) return
-
-    val current = lyricsUiState.value
-    val autoTranslate = audioPreferences.lyricsAutoTranslate.get()
-    val defaultTargetLang = audioPreferences.lyricsTargetLanguage.get().ifBlank { "en" }
-
-    if (sourceType == com.quantummpv.app.domain.lyrics.LyricsSourceType.ONLINE && current.onlineLyrics == null) {
-      lyricsUiState.value = current.copy(isLoading = true)
-      lyricsLoadJob?.cancel()
-      lyricsTranslateJob?.cancel()
-      lyricsLoadJob = viewModelScope.launch(Dispatchers.IO) {
-        val title = currentMediaTitle.takeIf { it.isNotBlank() }
-          ?: PlaybackSession.getPropertyString("metadata/by-key/Title")
-          ?: PlaybackSession.getPropertyString("media-title")
-          ?: ""
-        val artist = PlaybackSession.getPropertyString("metadata/by-key/Artist")
-          ?: PlaybackSession.getPropertyString("metadata/by-key/ARTIST")
-          ?: PlaybackSession.getPropertyString("metadata/by-key/album_artist")
-          ?: ""
-        val duration = PlaybackSession.getPropertyDouble("duration")?.toInt() ?: 0
-
-        val online = lyricsRepository.fetchOnlineLyrics(title, artist, duration)
-
-        val stillCurrentPath = PlaybackSession.getPropertyString("path")
-          ?: PlaybackSession.getPropertyString("stream-open-filename")
-        if (stillCurrentPath != path) return@launch
-
-        val updatedSources = (current.availableSources + com.quantummpv.app.domain.lyrics.LyricsSourceType.ONLINE).distinct()
-        val activeLyrics = online ?: current.embeddedLyrics
-        val activeIndex = com.quantummpv.app.utils.media.LyricsUtils.getActiveLineIndex(
-          syncedLines = activeLyrics?.synced,
-          positionMs = (precisePosition.value * 1000).toLong(),
-          offsetMs = current.syncOffsetMs,
-        )
-        val hasSynced = activeLyrics?.synced?.isNotEmpty() == true
-
-        lyricsUiState.value = current.copy(
-          isLoading = false,
-          isTranslationActive = false,
-          onlineLyrics = online,
-          lyrics = activeLyrics,
-          originalLyrics = activeLyrics,
-          selectedSource = if (online != null) com.quantummpv.app.domain.lyrics.LyricsSourceType.ONLINE else current.selectedSource,
-          availableSources = updatedSources,
-          activeLineIndex = activeIndex,
-        )
+        val hasSynced = result.activeLyrics?.synced?.isNotEmpty() == true
 
         if (autoTranslate && hasSynced) {
           translateLyrics(defaultTargetLang)
         }
       }
+  }
+
+  /**
+   * The "Search Online" action behind an empty panel.
+   *
+   * The automatic load can come back empty because the query mpv publishes for
+   * the track had not landed yet, and that empty answer sits in the cache. This
+   * drops the cached answer and searches again, using the file name when the
+   * metadata is still missing, so the first tap always asks the providers.
+   */
+  fun searchLyricsOnline() {
+    val path = currentLyricsPath() ?: return
+    loadLyricsForCurrentTrack(forceRefresh = true, titleOverride = trackSearchTitle(path), forceOnline = true)
+  }
+
+  /** What to search for when mpv has not published a title for [mediaPath] yet. */
+  private fun trackSearchTitle(mediaPath: String): String {
+    val fromMetadata = currentLyricsTitle().takeIf { it.isNotBlank() }
+    if (!fromMetadata.isNullOrBlank()) return fromMetadata
+    return mediaPath
+      .substringAfterLast('/')
+      .substringBefore('?')
+      .substringBeforeLast('.')
+      .replace(Regex("""[._]+"""), " ")
+      .trim()
+  }
+
+  fun switchLyricsSource(sourceType: LyricsSourceType) {
+    val allowOnline =
+      PlaybackSession.state.value.currentItem
+        ?.audiobook == null
+    if (!allowOnline && sourceType == LyricsSourceType.ONLINE) return
+    val path = currentLyricsPath() ?: return
+    if (path.isBlank()) return
+
+    if (lyricsStatePath != path) return
+    val current = lyricsUiState.value
+    val autoTranslate = allowOnline && audioPreferences.lyricsAutoTranslate.get()
+    val defaultTargetLang = audioPreferences.lyricsTargetLanguage.get().ifBlank { "en" }
+
+    if (sourceType == LyricsSourceType.ONLINE && current.onlineLyrics == null) {
+      lyricsUiState.value = current.copy(isLoading = true)
+      lyricsLoadJob?.cancel()
+      lyricsTranslateJob?.cancel()
+      val generation = PlaybackSession.state.value.generation
+      lyricsLoadJob =
+        viewModelScope.launch(Dispatchers.IO) {
+          val title = currentLyricsTitle()
+          val artist = currentLyricsArtist()
+          val duration =
+            PlaybackSession.state.value.currentItem
+              ?.durationSeconds
+              ?.takeIf { it > 0 }
+              ?: PlaybackSession.getPropertyDouble("duration")?.toInt() ?: 0
+          val album =
+            PlaybackSession.getPropertyString("metadata/by-key/Album")
+              ?: PlaybackSession.getPropertyString("metadata/by-key/album")
+
+          val fetched =
+            lyricsRepository.fetchOnlineLyrics(
+              rawTitle = title,
+              rawArtist = artist,
+              durationSeconds = duration,
+              provider = lyricsRepository.preferredProvider,
+              album = album,
+              mediaPath = path,
+            )
+
+          ensureActive()
+          if (!PlaybackSession.isCurrentGeneration(generation) ||
+            currentLyricsPath() != path ||
+            lyricsStatePath != path
+          ) {
+            return@launch
+          }
+
+          val updated = lyricsRepository.mergeOnline(path, fetched, allowOnline)
+          val online = updated?.onlineLyrics ?: fetched.lyrics
+          val updatedSources =
+            if (online != null) {
+              (current.availableSources + LyricsSourceType.ONLINE).distinct()
+            } else {
+              current.availableSources
+            }
+          val activeLyrics = online ?: current.embeddedLyrics
+          val activeIndex =
+            com.quantummpv.app.utils.media.LyricsUtils.getActiveLineIndex(
+              syncedLines = activeLyrics?.synced,
+              positionMs = (precisePosition.value * 1000).toLong(),
+              offsetMs = current.syncOffsetMs,
+            )
+          val hasSynced = activeLyrics?.synced?.isNotEmpty() == true
+
+          lyricsUiState.value =
+            current.copy(
+              isLoading = false,
+              isTranslationActive = false,
+              onlineLyrics = online,
+              lyrics = activeLyrics,
+              originalLyrics = activeLyrics,
+              selectedSource =
+                if (online !=
+                  null
+                ) {
+                  LyricsSourceType.ONLINE
+                } else {
+                  current.selectedSource
+                },
+              availableSources = updatedSources,
+              onlineProvider = updated?.onlineProvider ?: fetched.provider,
+              preferredProvider = updated?.preferredOnlineProvider ?: if (fetched.raced) null else fetched.provider,
+              fetchedProviders = (updated?.onlineByProvider ?: fetched.byProvider).keys,
+              providerTimings = (updated?.onlineByProvider ?: fetched.byProvider).mapValues { it.value.timing() },
+              missingProviders = updated?.missingProviders ?: fetched.missing,
+              failedProviders = updated?.failedProviders ?: fetched.failed,
+              activeLineIndex = activeIndex,
+            )
+
+          if (autoTranslate && hasSynced) {
+            translateLyrics(defaultTargetLang)
+          }
+        }
       return
     }
 
-    val updatedResult = lyricsRepository.switchSource(currentLyricsEditKey() ?: path, sourceType)
+    val updatedResult = lyricsRepository.switchSource(path, sourceType, allowOnline)
     if (updatedResult != null) {
       val activeLyrics = updatedResult.activeLyrics
-      val activeIndex = com.quantummpv.app.utils.media.LyricsUtils.getActiveLineIndex(
-        syncedLines = activeLyrics?.synced,
-        positionMs = (precisePosition.value * 1000).toLong(),
-        offsetMs = current.syncOffsetMs,
-      )
+      val activeIndex =
+        com.quantummpv.app.utils.media.LyricsUtils.getActiveLineIndex(
+          syncedLines = activeLyrics?.synced,
+          positionMs = (precisePosition.value * 1000).toLong(),
+          offsetMs = current.syncOffsetMs,
+        )
       val hasSynced = activeLyrics?.synced?.isNotEmpty() == true
 
-      lyricsUiState.value = current.copy(
-        lyrics = activeLyrics,
-        originalLyrics = activeLyrics,
-        isTranslationActive = false,
-        selectedSource = updatedResult.selectedSource,
-        activeLineIndex = activeIndex,
-      )
+      lyricsUiState.value =
+        current.copy(
+          lyrics = activeLyrics,
+          originalLyrics = activeLyrics,
+          isTranslationActive = false,
+          selectedSource = updatedResult.selectedSource,
+          activeLineIndex = activeIndex,
+          fetchedProviders = updatedResult.onlineByProvider.keys,
+          providerTimings = updatedResult.onlineByProvider.mapValues { it.value.timing() },
+          missingProviders = updatedResult.missingProviders,
+          failedProviders = updatedResult.failedProviders,
+        )
 
       if (autoTranslate && hasSynced) {
         translateLyrics(defaultTargetLang)
@@ -1304,19 +1943,150 @@ class PlayerViewModel : ViewModel(),
     }
   }
 
+  /**
+   * Moves the online half of the panel onto [provider], or back onto the
+   * automatic lookup when it is null.
+   *
+   * An answer already fetched for this track is reused; only a source the
+   * track has not been asked yet costs a request, and a source that misses
+   * falls through to the automatic lookup rather than blanking the panel.
+   */
+  fun switchLyricsProvider(provider: com.quantummpv.app.domain.lyrics.LyricsProvider?) {
+    val allowOnline =
+      PlaybackSession.state.value.currentItem
+        ?.audiobook == null
+    if (!allowOnline) return
+    val path = currentLyricsPath() ?: return
+    if (path.isBlank() || lyricsStatePath != path) return
+    val generation = PlaybackSession.state.value.generation
+
+    val current = lyricsUiState.value
+    val autoTranslate = audioPreferences.lyricsAutoTranslate.get()
+    val defaultTargetLang = audioPreferences.lyricsTargetLanguage.get().ifBlank { "en" }
+
+    lyricsLoadJob?.cancel()
+    lyricsTranslateJob?.cancel()
+    val cached = lyricsRepository.switchProvider(path, provider, allowOnline)
+    if (cached != null && cached.onlineLyrics != null) {
+      val activeLyrics = cached.onlineLyrics
+      lyricsUiState.value =
+        current.copy(
+          isLoading = false,
+          lyrics = activeLyrics,
+          originalLyrics = activeLyrics,
+          onlineLyrics = activeLyrics,
+          isTranslationActive = false,
+          selectedSource = LyricsSourceType.ONLINE,
+          onlineProvider = cached.onlineProvider,
+          preferredProvider = cached.preferredOnlineProvider,
+          fetchedProviders = cached.onlineByProvider.keys,
+          providerTimings = cached.onlineByProvider.mapValues { it.value.timing() },
+          missingProviders = cached.missingProviders,
+          failedProviders = cached.failedProviders,
+          activeLineIndex = currentActiveLineIndex(activeLyrics, current.syncOffsetMs),
+          availableSources =
+            (current.availableSources + LyricsSourceType.ONLINE)
+              .distinct(),
+          errorMessage = null,
+        )
+      if (autoTranslate && activeLyrics.synced?.isNotEmpty() == true) translateLyrics(defaultTargetLang)
+      return
+    }
+
+    lyricsUiState.value = current.copy(isLoading = true, errorMessage = null, preferredProvider = provider)
+    lyricsLoadJob =
+      viewModelScope.launch(Dispatchers.IO) {
+        val title = currentLyricsTitle()
+        val artist = currentLyricsArtist()
+        val duration =
+          PlaybackSession.state.value.currentItem
+            ?.durationSeconds
+            ?.takeIf { it > 0 }
+            ?: PlaybackSession.getPropertyDouble("duration")?.toInt() ?: 0
+        val album =
+          PlaybackSession.getPropertyString("metadata/by-key/Album")
+            ?: PlaybackSession.getPropertyString("metadata/by-key/album")
+
+        val fetched =
+          lyricsRepository.fetchOnlineLyrics(
+            rawTitle = title,
+            rawArtist = artist,
+            durationSeconds = duration,
+            provider = provider,
+            album = album,
+            mediaPath = path,
+          )
+
+        ensureActive()
+        if (!PlaybackSession.isCurrentGeneration(generation) || currentLyricsPath() != path) return@launch
+
+        val updated = lyricsRepository.mergeOnline(path, fetched, allowOnline)
+        val online = updated?.onlineLyrics ?: fetched.lyrics
+        val activeLyrics = online ?: current.embeddedLyrics
+        val hasSynced = activeLyrics?.synced?.isNotEmpty() == true
+        val answeredLyrics = updated?.onlineByProvider ?: fetched.byProvider
+        val answered = answeredLyrics.keys
+        val failed =
+          updated?.failedProviders ?: ((current.failedProviders - answered - fetched.missing) + fetched.failed)
+        val missing =
+          updated?.missingProviders ?: ((current.missingProviders - answered - fetched.failed) + fetched.missing)
+
+        lyricsUiState.value =
+          current.copy(
+            isLoading = false,
+            isTranslationActive = false,
+            onlineLyrics = online,
+            lyrics = activeLyrics,
+            originalLyrics = activeLyrics,
+            selectedSource =
+              if (online == null) {
+                current.selectedSource
+              } else {
+                LyricsSourceType.ONLINE
+              },
+            availableSources =
+              if (online == null) {
+                current.availableSources
+              } else {
+                (current.availableSources + LyricsSourceType.ONLINE).distinct()
+              },
+            onlineProvider = updated?.onlineProvider ?: fetched.provider,
+            preferredProvider = updated?.preferredOnlineProvider ?: if (fetched.raced) null else fetched.provider,
+            fetchedProviders = answered,
+            providerTimings = answeredLyrics.mapValues { it.value.timing() },
+            missingProviders = missing,
+            failedProviders = failed,
+            activeLineIndex = currentActiveLineIndex(activeLyrics, current.syncOffsetMs),
+            errorMessage =
+              if (online == null && provider != null) {
+                appContext.getString(R.string.lyrics_provider_not_found, provider.label)
+              } else {
+                null
+              },
+          )
+
+        if (autoTranslate && hasSynced) translateLyrics(defaultTargetLang)
+      }
+  }
+
+  private fun currentActiveLineIndex(
+    lyrics: com.quantummpv.app.domain.lyrics.Lyrics?,
+    offsetMs: Int,
+  ): Int =
+    com.quantummpv.app.utils.media.LyricsUtils.getActiveLineIndex(
+      syncedLines = lyrics?.synced,
+      positionMs = (precisePosition.value * 1000).toLong(),
+      offsetMs = offsetMs,
+    )
+
   fun adjustLyricsSyncOffset(deltaMs: Int) {
     val newOffset = lyricsUiState.value.syncOffsetMs + deltaMs
     lyricsUiState.value = lyricsUiState.value.copy(syncOffsetMs = newOffset)
-    // Floating lyrics run in the playback service and follow the same correction.
-    com.quantummpv.app.ui.player.floating.LyricsSyncOffset
-      .set(PlaybackSession.state.value.generation, newOffset)
     updateLyricsActiveLine()
   }
 
   fun resetLyricsSyncOffset() {
     lyricsUiState.value = lyricsUiState.value.copy(syncOffsetMs = 0)
-    com.quantummpv.app.ui.player.floating.LyricsSyncOffset
-      .set(PlaybackSession.state.value.generation, 0)
     updateLyricsActiveLine()
   }
 
@@ -1324,76 +2094,83 @@ class PlayerViewModel : ViewModel(),
     val state = lyricsUiState.value
     val synced = state.lyrics?.synced ?: return
     val posMs = (precisePosition.value * 1000).toLong()
-    val index = com.quantummpv.app.utils.media.LyricsUtils.getActiveLineIndex(synced, posMs, state.syncOffsetMs)
+    val index =
+      com.quantummpv.app.utils.media.LyricsUtils
+        .getActiveLineIndex(synced, posMs, state.syncOffsetMs)
     if (index != state.activeLineIndex) {
       lyricsUiState.value = state.copy(activeLineIndex = index)
     }
   }
 
   fun translateLyrics(targetLang: String? = null) {
+    // Play builds omit translation: it relies on Google Translate's unofficial web endpoint.
+    if (com.quantummpv.app.BuildConfig.IS_PLAY_STORE_BUILD) return
     val current = lyricsUiState.value
     val baseLyrics = current.originalLyrics ?: current.lyrics ?: return
     val lang = targetLang ?: audioPreferences.lyricsTargetLanguage.get().ifBlank { "en" }
-    val path = PlaybackSession.getPropertyString("path") ?: PlaybackSession.getPropertyString("stream-open-filename") ?: ""
+    val path = currentLyricsPath() ?: return
+    if (lyricsStatePath != path) return
+    val generation = PlaybackSession.state.value.generation
 
     audioPreferences.lyricsAutoTranslate.set(true)
     audioPreferences.lyricsTargetLanguage.set(lang)
 
-    lyricsUiState.value = current.copy(
-      isTranslating = true,
-      targetLanguage = lang,
-      originalLyrics = current.originalLyrics ?: current.lyrics,
-      errorMessage = null,
-    )
+    lyricsUiState.value =
+      current.copy(
+        isTranslating = true,
+        targetLanguage = lang,
+        originalLyrics = current.originalLyrics ?: current.lyrics,
+        errorMessage = null,
+      )
 
     lyricsTranslateJob?.cancel()
-    lyricsTranslateJob = viewModelScope.launch(Dispatchers.IO) {
-      val outcome = lyricsTranslationService.translateLyrics(
-        lyrics = baseLyrics,
-        targetLanguage = lang,
-        cacheKey = path,
-      )
+    lyricsTranslateJob =
+      viewModelScope.launch(Dispatchers.IO) {
+        val outcome =
+          lyricsTranslationService.translateLyrics(
+            lyrics = baseLyrics,
+            targetLanguage = lang,
+            cacheKey = path,
+          )
 
-      // Bail out if the track changed while translation was in-flight, so a slow
-      // translation for the previous song can't overwrite the new song's lyrics.
-      val stillCurrentPath = PlaybackSession.getPropertyString("path")
-        ?: PlaybackSession.getPropertyString("stream-open-filename")
-      if (stillCurrentPath != path) return@launch
+        // Bail out if the track changed while translation was in-flight, so a slow
+        // translation for the previous song can't overwrite the new song's lyrics.
+        ensureActive()
+        if (!PlaybackSession.isCurrentGeneration(generation) ||
+          currentLyricsPath() != path ||
+          lyricsStatePath != path
+        ) {
+          return@launch
+        }
 
-      if (!outcome.isSuccessful) {
-        lyricsUiState.value = lyricsUiState.value.copy(
-          isTranslating = false,
-          isTranslationActive = false,
-          lyrics = baseLyrics,
-          errorMessage = appContext.getString(R.string.lyrics_translation_failed),
-        )
-        return@launch
+        if (!outcome.isSuccessful) {
+          lyricsUiState.value =
+            lyricsUiState.value.copy(
+              isTranslating = false,
+              isTranslationActive = false,
+              lyrics = baseLyrics,
+              errorMessage = appContext.getString(R.string.lyrics_translation_failed),
+            )
+          return@launch
+        }
+
+        val translated = outcome.lyrics
+        val activeIndex =
+          com.quantummpv.app.utils.media.LyricsUtils.getActiveLineIndex(
+            syncedLines = translated.synced,
+            positionMs = (precisePosition.value * 1000).toLong(),
+            offsetMs = current.syncOffsetMs,
+          )
+        lyricsUiState.value =
+          lyricsUiState.value.copy(
+            isTranslating = false,
+            isTranslationActive = true,
+            lyrics = translated,
+            activeLineIndex = activeIndex,
+            errorMessage =
+              if (outcome.isComplete) null else appContext.getString(R.string.lyrics_translation_partial),
+          )
       }
-
-      val translated = outcome.lyrics
-      val activeIndex = com.quantummpv.app.utils.media.LyricsUtils.getActiveLineIndex(
-        syncedLines = translated.synced,
-        positionMs = (precisePosition.value * 1000).toLong(),
-        offsetMs = current.syncOffsetMs,
-      )
-      lyricsUiState.value = lyricsUiState.value.copy(
-        isTranslating = false,
-        isTranslationActive = true,
-        lyrics = translated,
-        activeLineIndex = activeIndex,
-        errorMessage =
-          if (outcome.isComplete) null else appContext.getString(R.string.lyrics_translation_partial),
-      )
-    }
-  }
-
-  fun toggleLyricsTranslation() {
-    val current = lyricsUiState.value
-    if (current.isTranslationActive || current.isTranslating) {
-      showOriginalLyrics()
-    } else {
-      translateLyrics()
-    }
   }
 
   fun showOriginalLyrics() {
@@ -1401,32 +2178,33 @@ class PlayerViewModel : ViewModel(),
     lyricsTranslateJob?.cancel()
     val current = lyricsUiState.value
     val original = current.originalLyrics ?: current.lyrics ?: return
-    val activeIndex = com.quantummpv.app.utils.media.LyricsUtils.getActiveLineIndex(
-      syncedLines = original.synced,
-      positionMs = (precisePosition.value * 1000).toLong(),
-      offsetMs = current.syncOffsetMs,
-    )
-    lyricsUiState.value = current.copy(
-      isTranslating = false,
-      isTranslationActive = false,
-      lyrics = original,
-      activeLineIndex = activeIndex,
-      errorMessage = null,
-    )
+    val activeIndex =
+      com.quantummpv.app.utils.media.LyricsUtils.getActiveLineIndex(
+        syncedLines = original.synced,
+        positionMs = (precisePosition.value * 1000).toLong(),
+        offsetMs = current.syncOffsetMs,
+      )
+    lyricsUiState.value =
+      current.copy(
+        isTranslating = false,
+        isTranslationActive = false,
+        lyrics = original,
+        activeLineIndex = activeIndex,
+        errorMessage = null,
+      )
   }
 
   fun setEqualizerVolumeBoost(db: Int) {
     if (equalizerState.value.volumeBoostDb != db) {
-      equalizerState.value = equalizerState.value.copy(volumeBoostDb = EqualizerSettingsCodec.clampBoost(db))
-      persistEqualizerState(equalizerState.value)
+      val bounded = db.coerceIn(0, 10)
+      equalizerState.value = equalizerState.value.copy(volumeBoostDb = bounded)
+      audioPreferences.equalizerVolumeBoost.set(bounded)
       applyEqualizerMpvFilters(immediate = false)
     }
   }
 
   fun applyEqualizerMpvFilters(immediate: Boolean = false) {
     val state = equalizerState.value
-
-    // The equalizer is an mpv filter only, so it never touches other apps' audio.
     // Changing MPV "af" filter property during playback causes MPV to recreate audio filter graph.
     // Debouncing while dragging prevents audio stutter/breaking.
     equalizerMpvDebounceJob?.cancel()
@@ -1443,17 +2221,29 @@ class PlayerViewModel : ViewModel(),
 
   private fun getCustomMpvAf(): String {
     val confFile = File(appContext.filesDir, "mpv.conf")
-    val text = if (confFile.exists()) {
-      runCatching { confFile.readText() }.getOrDefault("")
-    } else {
-      advancedPreferences.mpvConf.get()
-    }
+    val text =
+      if (confFile.exists()) {
+        runCatching { confFile.readText() }.getOrDefault("")
+      } else {
+        advancedPreferences.mpvConf.get()
+      }
     if (text.isBlank()) return ""
-    val afFilters = text.lines()
-      .map { it.trim() }
-      .filter { !it.startsWith("#") && (it.startsWith("af=") || it.startsWith("af =") || it.startsWith("af-add=") || it.startsWith("af-add =") || it.startsWith("af-append=") || it.startsWith("af-append =")) }
-      .map { line -> line.substringAfter("=").trim() }
-      .filter { it.isNotBlank() }
+    val afFilters =
+      text
+        .lines()
+        .map { it.trim() }
+        .filter {
+          !it.startsWith("#") &&
+            (
+              it.startsWith("af=") ||
+                it.startsWith("af =") ||
+                it.startsWith("af-add=") ||
+                it.startsWith("af-add =") ||
+                it.startsWith("af-append=") ||
+                it.startsWith("af-append =")
+            )
+        }.map { line -> line.substringAfter("=").trim() }
+        .filter { it.isNotBlank() }
     return afFilters.joinToString(",")
   }
 
@@ -1481,43 +2271,35 @@ class PlayerViewModel : ViewModel(),
       filterList.add("pan=[stereo|c0=c1|c1=c0]")
     }
 
-    // 5. AutoEq headphone correction. It has its own switch, separate from the manual equalizer.
-    // Keep it last so DRC and normalization see the uncorrected signal.
-    val autoEq = autoEqFilter()
-    // 5. Equalizer filters (if enabled)
+    // 5. Equalizer filters (if enabled). One lavfi graph owns the whole curve so Android AudioFx
+    // cannot apply a second, device-dependent EQ on top of it.
     if (state.isEnabled) {
-      val maxGain = state.bandGains.maxOrNull() ?: 0
-      if (maxGain > 0) {
-        filterList.add("volume=volume=${-maxGain}dB")
+      val filters = state.activeFilters()
+      val outputGain = state.recommendedPreampDb() + state.volumeBoostDb
+      if (kotlin.math.abs(outputGain) >= 0.01f) {
+        filterList.add("volume=volume=${formatEqualizerNumber(outputGain)}dB")
       }
-      val freqs = listOf(60, 230, 910, 3600, 14000)
-      for (i in 0 until 5) {
-        val gain = state.bandGains.getOrElse(i) { 0 }
-        if (gain != 0) {
-          filterList.add("equalizer=f=${freqs[i]}:width_type=o:width=1.5:g=$gain")
-        }
-      }
-      if (state.volumeBoostDb > 0) {
-        filterList.add("volume=volume=${state.volumeBoostDb}dB")
+      if (filters.isNotEmpty()) {
+        val graph =
+          filters.joinToString(",") { filter ->
+            val gain = formatEqualizerNumber(filter.gainDb)
+            val q = formatEqualizerNumber(filter.q)
+            when (filter.kind) {
+              EqualizerFilterKind.BELL -> "equalizer=f=${filter.frequencyHz}:t=q:w=$q:g=$gain"
+              EqualizerFilterKind.LOW_SHELF -> "bass=f=${filter.frequencyHz}:t=q:w=$q:g=$gain"
+              EqualizerFilterKind.HIGH_SHELF -> "treble=f=${filter.frequencyHz}:t=q:w=$q:g=$gain"
+            }
+          }
+        filterList.add("lavfi=[$graph]")
       }
     }
-
-    autoEq?.let(filterList::add)
 
     val afString = filterList.joinToString(",")
     PlaybackSession.setPropertyString("af", afString)
   }
 
-  private fun autoEqFilter(): String? =
-    if (audioPreferences.autoEqEnabled.get()) {
-      AutoEq.restore(audioPreferences.autoEqProfile.get())?.mpvFilter()
-    } else {
-      null
-    }
-
-  fun updateAlbumArtBounds(rect: android.graphics.Rect?) {
-    albumArtBounds.value = rect
-  }
+  private fun formatEqualizerNumber(value: Float): String =
+    String.format(java.util.Locale.US, "%.2f", value).trimEnd('0').trimEnd('.')
 
   private val audioVisualizerToggleDebouncer =
     com.quantummpv.app.ui.player
@@ -1531,120 +2313,25 @@ class PlayerViewModel : ViewModel(),
     return true
   }
 
-  fun getAudioPropertiesData(): List<com.quantummpv.app.ui.player.controls.components.sheets.AudioPropertyItem> {
-    val title =
-      currentMediaTitle.takeIf { it.isNotBlank() }
-        ?: PlaybackSession.getPropertyString("metadata/by-key/Title")
-        ?: PlaybackSession.getPropertyString("media-title")
-        ?: "Unknown Title"
-
-    val artist =
-      PlaybackSession.getPropertyString("metadata/by-key/Artist")
-        ?: PlaybackSession.getPropertyString("metadata/by-key/ARTIST")
-        ?: PlaybackSession.getPropertyString("metadata/by-key/album_artist")
-        ?: "Unknown Artist"
-
-    val album =
-      PlaybackSession.getPropertyString("metadata/by-key/Album")
-        ?: PlaybackSession.getPropertyString("metadata/by-key/ALBUM")
-        ?: "Unknown Album"
-
-    val codec = PlaybackSession.getPropertyString("audio-codec-name")?.uppercase() ?: "Unknown"
-    val samplerateInt = PlaybackSession.getPropertyInt("audio-params/samplerate") ?: 0
-    val sampleRateStr =
-      if (samplerateInt >
-        0
-      ) {
-        String.format(java.util.Locale.US, "%.1f kHz", samplerateInt / 1000f)
-      } else {
-        "Unknown"
-      }
-
-    val channelsInt = PlaybackSession.getPropertyInt("audio-params/channel-count") ?: 0
-    val channelsStr =
-      when (channelsInt) {
-        1 -> "Mono (1.0)"
-        2 -> "Stereo (2.0)"
-        6 -> "5.1 Surround"
-        8 -> "7.1 Surround"
-        else -> if (channelsInt > 0) "$channelsInt Channels" else "Unknown"
-      }
-
-    val bitrateInt = PlaybackSession.getPropertyInt("audio-bitrate") ?: 0
-    val bitrateStr = if (bitrateInt > 0) "${bitrateInt / 1000} kbps" else "Variable / Unknown"
-
-    val path = PlaybackSession.getPropertyString("path") ?: PlaybackSession.getPropertyString("stream-open-filename") ?: ""
-    val fileSizeStr =
-      if (path.isNotBlank() && !path.startsWith("content://") && !path.startsWith("http")) {
-        runCatching {
-          val bytes = java.io.File(path.removePrefix("file://")).length()
-          if (bytes > 0) String.format(java.util.Locale.US, "%.2f MB", bytes / (1024f * 1024f)) else ""
-        }.getOrDefault("")
-      } else {
-        ""
-      }
-
-    val formatExt =
-      path
-        .substringBefore('?')
-        .substringBefore('#')
-        .substringAfterLast('.', "")
-        .uppercase()
-
-    return buildList {
-      add(
-        com.quantummpv.app.ui.player.controls.components.sheets
-          .AudioPropertyItem("Title", title),
-      )
-      add(
-        com.quantummpv.app.ui.player.controls.components.sheets
-          .AudioPropertyItem("Artist", artist),
-      )
-      add(
-        com.quantummpv.app.ui.player.controls.components.sheets
-          .AudioPropertyItem("Album", album),
-      )
-      add(
-        com.quantummpv.app.ui.player.controls.components.sheets.AudioPropertyItem(
-          "Format / Codec",
-          if (formatExt.isNotBlank()) "$formatExt ($codec)" else codec,
-        ),
-      )
-      add(
-        com.quantummpv.app.ui.player.controls.components.sheets
-          .AudioPropertyItem("Sample Rate", sampleRateStr),
-      )
-      add(
-        com.quantummpv.app.ui.player.controls.components.sheets
-          .AudioPropertyItem("Bitrate", bitrateStr),
-      )
-      add(
-        com.quantummpv.app.ui.player.controls.components.sheets
-          .AudioPropertyItem("Channels", channelsStr),
-      )
-      if (fileSizeStr.isNotBlank()) {
-        add(
-          com.quantummpv.app.ui.player.controls.components.sheets
-            .AudioPropertyItem("File Size", fileSizeStr),
-        )
-      }
-      if (path.isNotBlank()) {
-        add(
-          com.quantummpv.app.ui.player.controls.components.sheets
-            .AudioPropertyItem("File Location", path),
-        )
-      }
-    }
-  }
-
   // Audio state
-  val maxVolume = (appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager).getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-  val currentVolume = MutableStateFlow((appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager).getStreamVolume(AudioManager.STREAM_MUSIC))
+  val maxVolume =
+    (
+      appContext.getSystemService(
+        Context.AUDIO_SERVICE,
+      ) as AudioManager
+    ).getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+  val currentVolume =
+    MutableStateFlow(
+      (appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager).getStreamVolume(AudioManager.STREAM_MUSIC),
+    )
   val currentVolumePercent = MutableStateFlow(systemVolumeToPercent(currentVolume.value))
 
   // UI state
   private val _controlsShown = MutableStateFlow(false)
   val controlsShown: StateFlow<Boolean> = _controlsShown.asStateFlow()
+
+  private val _controlsInteractionEpoch = MutableStateFlow(0L)
+  val controlsInteractionEpoch: StateFlow<Long> = _controlsInteractionEpoch.asStateFlow()
 
   private val _seekBarShown = MutableStateFlow(false)
   val seekBarShown: StateFlow<Boolean> = _seekBarShown.asStateFlow()
@@ -1653,25 +2340,27 @@ class PlayerViewModel : ViewModel(),
   val areControlsLocked: StateFlow<Boolean> = _areControlsLocked.asStateFlow()
 
   val playerUpdate = MutableStateFlow<PlayerUpdates>(PlayerUpdates.None)
-fun restartFromBeginning() {
-  seekTo(0)
-  runCatching { PlaybackSession.setPropertyBoolean("pause", false) }
-}
 
-val isBrightnessSliderShown = MutableStateFlow(false)
+  fun restartFromBeginning() {
+    seekTo(0)
+    val _ = runCatching { PlaybackSession.setPropertyBoolean("pause", false) }
+  }
+
+  val isBrightnessSliderShown = MutableStateFlow(false)
   val isVolumeSliderShown = MutableStateFlow(false)
   val volumeSliderTimestamp = MutableStateFlow(0L)
   val brightnessSliderTimestamp = MutableStateFlow(0L)
 
-  /** Hides volume/brightness feedback early (mpvRx 75f85d71). False when none was on screen, so the tap acts as usual. */
+  /** Dismiss gesture feedback without changing playback, volume, brightness or the control lock. */
   fun dismissAdjustmentOverlays(): Boolean {
-    val visible =
-      (isVolumeSliderShown.value && playerPreferences.showVolumeGestureOverlay.get()) ||
-        (isBrightnessSliderShown.value && playerPreferences.showBrightnessGestureOverlay.get())
+    if (!isVolumeSliderShown.value && !isBrightnessSliderShown.value) return false
     isVolumeSliderShown.value = false
     isBrightnessSliderShown.value = false
-    return visible
+    volumeSliderTimestamp.value = 0L
+    brightnessSliderTimestamp.value = 0L
+    return true
   }
+
   val currentBrightness =
     MutableStateFlow(
       runCatching {
@@ -1682,21 +2371,161 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     )
 
   val sheetShown = MutableStateFlow(Sheets.None)
+
+  /**
+   * Which sheet opened [Sheets.LyricsProvider], so dismissing it can go back to
+   * that sheet instead of closing the panel outright. [Sheets.None] means the
+   * picker was opened from the in-place lyrics, where there is nothing to go back to.
+   */
+  var lyricsProviderSheetOrigin = Sheets.None
+  private val _bookmarkDraft = MutableStateFlow<com.quantummpv.app.database.entities.PlaybackBookmarkEntity?>(null)
+  val bookmarkDraft = _bookmarkDraft.asStateFlow()
+
+  fun preparePlaybackBookmark(existing: com.quantummpv.app.database.entities.PlaybackBookmarkEntity? = null): Boolean {
+    val mediaId = bookmarkMediaId(PlaybackSession.state.value.currentItem) ?: return false
+    if (existing != null) {
+      if (existing.mediaId != mediaId) return false
+      _bookmarkDraft.value = existing
+    } else {
+      val (item, positionMs) = PlaybackSession.bookmarkSnapshot() ?: return false
+      if (bookmarkMediaId(item) != mediaId) return false
+      val timelinePosition =
+        item.audiobook?.let { info ->
+          AudiobookPlayback.book.value
+            ?.takeIf { it.book.id == info.bookId }
+            ?.positionInBook(info.trackId, positionMs)
+        } ?: positionMs
+      val chapter = sourceChapters.value.lastOrNull { it.start * 1000 <= timelinePosition }?.name ?: currentMediaTitle
+      val time =
+        android.text.format.DateUtils
+          .formatElapsedTime(timelinePosition / 1000)
+      _bookmarkDraft.value =
+        com.quantummpv.app.database.entities.PlaybackBookmarkEntity(
+          mediaId = mediaId,
+          bookTrackId = item.audiobook?.trackId,
+          positionMs = positionMs,
+          title = "$chapter $time".trim(),
+        )
+    }
+    return true
+  }
+
+  fun bookmarkPositionMs(bookmark: com.quantummpv.app.database.entities.PlaybackBookmarkEntity): Long {
+    val trackId = bookmark.bookTrackId ?: return bookmark.positionMs
+    return AudiobookPlayback.book.value?.positionInBook(trackId, bookmark.positionMs) ?: bookmark.positionMs
+  }
+
+  suspend fun savePlaybackBookmark(
+    bookmark: com.quantummpv.app.database.entities.PlaybackBookmarkEntity,
+    title: String,
+  ) {
+    require(title.isNotBlank())
+    if (bookmark.id ==
+      0L
+    ) {
+      playbackBookmarkDao.add(bookmark.copy(title = title.trim()))
+    } else {
+      playbackBookmarkDao.rename(bookmark.id, title.trim())
+    }
+  }
+
+  suspend fun deletePlaybackBookmark(bookmark: com.quantummpv.app.database.entities.PlaybackBookmarkEntity) {
+    playbackBookmarkDao.delete(bookmark.id)
+  }
+
+  fun seekToBookmark(bookmark: com.quantummpv.app.database.entities.PlaybackBookmarkEntity) {
+    if (bookmark.mediaId != bookmarkMediaId(PlaybackSession.state.value.currentItem)) return
+    cancelScrubSeeks()
+    if (bookmark.bookTrackId != null) {
+      AudiobookPlayback.seekToBookmark(bookmark.bookTrackId, bookmark.positionMs)
+    } else {
+      PlaybackSession.command("seek", (bookmark.positionMs / 1000.0).toString(), "absolute+exact")
+    }
+  }
+
+  fun seekToPlaybackChapter(chapter: dev.vivvvek.seeker.Segment) {
+    if (!chapter.start.isFinite() || chapter.start < 0) return
+    cancelScrubSeeks()
+    if (PlaybackSession.state.value.currentItem
+        ?.audiobook !=
+      null
+    ) {
+      AudiobookPlayback.seekInBook((chapter.start * 1000).toLong())
+    } else {
+      val target = clampSeekTarget(chapter.start.toDouble()).toFloat()
+      _pendingChapterSeek.value = PendingChapterSeek(PlaybackSession.state.value.generation, chapter.start)
+      _precisePosition.value = target
+      PlaybackSession.command("seek", chapter.start.toString(), "absolute+exact")
+      syncplayManager.updatePlayerState(chapter.start.toDouble(), paused ?: false, doSeek = true)
+    }
+  }
+
+  fun stepPlaybackChapter(direction: Int) {
+    if (direction !in setOf(-1, 1)) return
+    val (item, positionMs) = PlaybackSession.bookmarkSnapshot() ?: return
+    val position =
+      item.audiobook?.let { info ->
+        AudiobookPlayback.book.value
+          ?.takeIf { it.book.id == info.bookId }
+          ?.positionInBook(info.trackId, positionMs)
+      } ?: positionMs
+    val chapters = playbackChapters.value
+    val index = chapters.indexOfLast { it.start * 1000 <= position }
+    val current = chapters.getOrNull(index)
+    val target =
+      if (direction < 0 &&
+        current != null &&
+        position - current.start * 1000 > 3000
+      ) {
+        current
+      } else {
+        chapters.getOrNull(index + direction)
+      }
+    target?.let(::seekToPlaybackChapter)
+  }
+
+  fun sleepAtCurrentChapterEnd() {
+    val progress = PlaybackSession.audiobookProgress() ?: return
+    val book = AudiobookPlayback.book.value?.takeIf { it.book.id == progress.item.bookId } ?: return
+    val track = book.tracks.firstOrNull { it.id == progress.item.trackId } ?: return
+    val offset = book.positionInBook(track.id, 0)
+    val position = offset + progress.positionMs
+    val nextStart =
+      playbackChapters.value
+        .firstOrNull { it.start * 1000 > position }
+        ?.start
+        ?.times(1000)
+        ?.toLong()
+    val localEnd = nextStart?.minus(offset)?.coerceAtMost(track.durationMs) ?: track.durationMs
+    AudiobookPlayback.setTimer(null, localEnd)
+  }
+
   val isPlaylistSwipeActive = MutableStateFlow(false)
   val playlistSwipeOffset = MutableStateFlow(0f)
   val panelShown = MutableStateFlow(Panels.None)
-  private val _videoOpenAnimationState = MutableStateFlow(VideoOpenAnimationState())
-  val videoOpenAnimationState: StateFlow<VideoOpenAnimationState> = _videoOpenAnimationState.asStateFlow()
+  private val _isOpeningMedia = MutableStateFlow(true)
+  val isOpeningMedia: StateFlow<Boolean> = _isOpeningMedia.asStateFlow()
 
   // Seek state — combined to allow atomic updates and reduce flow count
   data class SeekState(
     val text: String? = null,
     val amount: Int = 0,
     val isForwards: Boolean = false,
-  )
+  ) {
+    fun withTapSeek(offset: Int): SeekState {
+      val sameDirection = (amount < 0 && offset < 0) || (amount > 0 && offset > 0)
+      val requestedAmount = if (sameDirection) amount.toLong() + offset else offset.toLong()
+      return copy(
+        amount = requestedAmount.coerceIn(-Int.MAX_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt(),
+        isForwards = offset > 0,
+        text = null,
+      )
+    }
+  }
 
   private val _seekState = MutableStateFlow(SeekState())
   val seekState: StateFlow<SeekState> = _seekState.asStateFlow()
+  private var tvSeekFeedbackJob: Job? = null
 
   // Frame navigation
   private val _currentFrame = MutableStateFlow(0)
@@ -1712,8 +2541,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
   val isSnapshotLoading: StateFlow<Boolean> = _isSnapshotLoading.asStateFlow()
 
   // Video zoom
-  private val _videoZoom = MutableStateFlow(0f)
-  val videoZoom: StateFlow<Float> = _videoZoom.asStateFlow()
+  val videoZoom: StateFlow<Float> = PlaybackSession.videoZoom
 
   // Video aspect ratio (persisted in player preferences)
   private val _videoAspect = MutableStateFlow(VideoAspect.Fit)
@@ -1724,30 +2552,12 @@ val isBrightnessSliderShown = MutableStateFlow(false)
   val currentAspectRatio: StateFlow<Double> = _currentAspectRatio.asStateFlow()
 
   // Timer
-  private var timerJob: Job? = null
-
-  // Null follows the media (music player for audio); true or false is the layout the user switched to,
-  // kept until the next file is opened from outside the player.
-  private val _playerPresentation = MutableStateFlow<Boolean?>(null)
-  val playerPresentation: StateFlow<Boolean?> = _playerPresentation.asStateFlow()
-
-  fun setAudioPlayerPresentation(audio: Boolean) {
-    _playerPresentation.value = audio
-    showControls()
-  }
-
-  fun resetPlayerPresentation() {
-    _playerPresentation.value = null
-  }
-
-  private val _remainingTime = MutableStateFlow(0)
-  val remainingTime: StateFlow<Int> = _remainingTime.asStateFlow()
+  val remainingTime = PlaybackSession.sleepTimerRemaining
 
   // Media title for subtitle association
   var currentMediaTitle: String = ""
   private var lastAutoSelectedMediaTitle: String? = null
   private val _videoHash = MutableStateFlow<String?>(null)
-  val videoHash: StateFlow<String?> = _videoHash.asStateFlow()
   private var videoHashJob: Job? = null
 
   @Volatile
@@ -1757,20 +2567,38 @@ val isBrightnessSliderShown = MutableStateFlow(false)
   private val _externalSubtitles = mutableListOf<String>()
   val externalSubtitles: List<String> get() = _externalSubtitles.toList()
 
-  // External audio the user added to the current load. Scoped by load generation, not by title:
-  // a title can repeat across files, and a stale list would be saved under the next file's record.
-  private val externalAudioUris = ExternalAudioSources.list
-  private val audioAddMutex = Mutex()
+  // External audio tracking, mirroring the subtitle list above but scoped by load
+  // generation instead of by media title: a title can repeat across different files (and
+  // stay the same across a reload), which would leave a previous file's URIs in the list —
+  // the next file would then skip re-adding its own tracks and could even persist the
+  // previous file's URIs under its own record. The generation changes on every load, so
+  // the list is reset the first time it is touched under a new generation.
+  private val _externalAudioTracks = mutableListOf<String>()
+  val externalAudioTracks: List<String>
+    get() {
+      syncExternalAudioScope()
+      return _externalAudioTracks.toList()
+    }
 
-  /** The external audio added to load [generation]; null when this view model has no list for it. */
-  fun externalAudioTracksFor(generation: Long): List<String>? = externalAudioUris.tracksFor(generation)
+  @Volatile
+  private var externalAudioGeneration: Long = -1L
+
+  private fun syncExternalAudioScope() {
+    val generation = PlaybackSession.state.value.generation
+    if (externalAudioGeneration != generation) {
+      externalAudioGeneration = generation
+      _externalAudioTracks.clear()
+    }
+  }
+
+  // Mutex for external audio adds, same purpose as subtitleAddMutex below.
+  private val audioAddMutex = Mutex()
 
   // Mutex to prevent race-condition duplicates when scan adds multiple subtitle URIs concurrently
   private val subtitleAddMutex = Mutex()
 
   // Mapping from mpv internal path/URI to the original source URI (resolves deletion issues)
-  // Written by audio and subtitle adds on IO threads, read on the main thread.
-  private val mpvPathToUriMap = java.util.concurrent.ConcurrentHashMap<String, String>()
+  private val mpvPathToUriMap = mutableMapOf<String, String>()
 
   fun calculateVideoHash(uri: Uri) {
     _videoHash.value = null
@@ -1790,8 +2618,21 @@ val isBrightnessSliderShown = MutableStateFlow(false)
   private val _repeatMode = MutableStateFlow(RepeatMode.OFF)
   val repeatMode: StateFlow<RepeatMode> = _repeatMode.asStateFlow()
 
+  // Separate repeat memory per media kind: audio and video remember their own repeat mode
+  // (off, repeat one, or repeat all) instead of sharing the last mode either kind used.
+  private val _audioRepeatMode = MutableStateFlow(RepeatMode.OFF)
+  val audioRepeatMode: StateFlow<RepeatMode> = _audioRepeatMode.asStateFlow()
+  private val _videoRepeatMode = MutableStateFlow(RepeatMode.OFF)
+  val videoRepeatMode: StateFlow<RepeatMode> = _videoRepeatMode.asStateFlow()
+
   private val _shuffleEnabled = MutableStateFlow(false)
   val shuffleEnabled: StateFlow<Boolean> = _shuffleEnabled.asStateFlow()
+
+  // Separate shuffle memory per media kind: audio and video remember their own shuffle state.
+  private val _audioShuffleEnabled = MutableStateFlow(false)
+  val audioShuffleEnabled: StateFlow<Boolean> = _audioShuffleEnabled.asStateFlow()
+  private val _videoShuffleEnabled = MutableStateFlow(false)
+  val videoShuffleEnabled: StateFlow<Boolean> = _videoShuffleEnabled.asStateFlow()
 
   // A-B Loop state — combined for atomic updates
   data class ABLoopState(
@@ -1812,14 +2653,13 @@ val isBrightnessSliderShown = MutableStateFlow(false)
   private val _transformState = MutableStateFlow(TransformState())
   val transformState: StateFlow<TransformState> = _transformState.asStateFlow()
 
-  private val _hdrScreenMode = MutableStateFlow(initialHdrScreenMode())
+  private val _hdrScreenMode = MutableStateFlow(HdrScreenMode.OFF)
   val hdrScreenMode: StateFlow<HdrScreenMode> = _hdrScreenMode.asStateFlow()
 
-  private val _isHdrScreenOutputPipelineReady = MutableStateFlow(isHdrScreenOutputAvailable())
-  val isHdrScreenOutputPipelineReady: StateFlow<Boolean> = _isHdrScreenOutputPipelineReady.asStateFlow()
+  private val _supportedHdrScreenModes = MutableStateFlow<Set<HdrScreenMode>>(emptySet())
+  val supportedHdrScreenModes: StateFlow<Set<HdrScreenMode>> = _supportedHdrScreenModes.asStateFlow()
 
-  private val _isHdrScreenOutputEnabled =
-    MutableStateFlow(_isHdrScreenOutputPipelineReady.value && _hdrScreenMode.value != HdrScreenMode.OFF)
+  private val _isHdrScreenOutputEnabled = MutableStateFlow(false)
   val isHdrScreenOutputEnabled: StateFlow<Boolean> = _isHdrScreenOutputEnabled.asStateFlow()
 
   // ==================== Ambience Mode ======================================
@@ -1853,23 +2693,38 @@ val isBrightnessSliderShown = MutableStateFlow(false)
   private val _ambientOpacity = MutableStateFlow(playerPreferences.ambientOpacity.get())
   val ambientOpacity: StateFlow<Float> = _ambientOpacity.asStateFlow()
 
-  init {
-    syncAmbientParamsForStyle(_ambientStyle.value)
-  }
+  private val _ambientGlowEdgeBlend =
+    MutableStateFlow(
+      playerPreferences.ambientGlowEdgeBlend
+        .get()
+        .takeIf { it.isFinite() }
+        ?.coerceIn(0f, 0.1f) ?: 0f,
+    )
+  val ambientGlowEdgeBlend: StateFlow<Float> = _ambientGlowEdgeBlend.asStateFlow()
 
-  @Volatile private var lastAmbientScaleX = -1.0
-  @Volatile private var lastAmbientScaleY = -1.0
+  private val _ambientYouTubeEdgeBlend =
+    MutableStateFlow(
+      playerPreferences.ambientYouTubeEdgeBlend
+        .get()
+        .takeIf { it.isFinite() }
+        ?.coerceIn(0f, 0.1f) ?: 0f,
+    )
+  val ambientYouTubeEdgeBlend: StateFlow<Float> = _ambientYouTubeEdgeBlend.asStateFlow()
+
+  @Volatile private var lastAmbientGeometry: AmbientGeometry? = null
+
+  @Volatile private var isAmbientPipActive = false
   private var ambientDebounceJob: kotlinx.coroutines.Job? = null
   private val ambientScheduleLock = Any()
   private val ambientRenderLock = Any()
   private val ambientUpdateGeneration = AtomicLong()
   private val _isAmbientLifecycleActive = MutableStateFlow(false)
   val isAmbientLifecycleActive: StateFlow<Boolean> = _isAmbientLifecycleActive.asStateFlow()
-  private val ambientShaderSeq = AtomicLong()
+
   @Volatile private var ambientShaderFile: java.io.File? = null
 
   /**
-  * Caches the [AmbientGlowShaderSpec] that was last compiled into a GLSL file.
+   * Caches the [AmbientGlowShaderSpec] that was last compiled into a GLSL file.
    * When [updateAmbientStretch] is called but every parameter is identical to
    * the previously compiled spec, the expensive string-build + file-write +
    * MPV shader-reload cycle is skipped entirely.
@@ -1881,7 +2736,14 @@ val isBrightnessSliderShown = MutableStateFlow(false)
    * @Volatile: written on renderPrepDispatcher (background), read and nulled on
    * the main thread in disableAmbientShader() / restartAmbientIfActive().
    */
-  @Volatile private var lastCompiledSpec: Any? = null
+  @Volatile private var lastCompiledSpec: AmbientGlowShaderSpec? = null
+
+  /**
+   * Tracks which fx-ambient spec (Cinema/Echo/Mirror + parameters) was last compiled so
+   * we can skip recompilation when the parameters haven't changed.
+   * @Volatile: written on renderPrepDispatcher, read/nulled on main thread.
+   */
+  @Volatile private var lastCompiledFxSpec: FxAmbientShaderSpec? = null
 
   /**
    * Latest device thermal headroom reading ([0f] = at thermal limit, [1f] = cool).
@@ -1891,7 +2753,6 @@ val isBrightnessSliderShown = MutableStateFlow(false)
   @Volatile private var thermalHeadroom: Float = 1.0f
 
   private val _isAmbientBatterySaver = MutableStateFlow(playerPreferences.ambientBatterySaver.get())
-  val isAmbientBatterySaver: StateFlow<Boolean> = _isAmbientBatterySaver.asStateFlow()
   private var ambientWasOnBattery = false
   private var ambientPreBatterySaverSamples: Int = 18
   private var ambientPreBatterySaverRadius: Float = 0.18f
@@ -1901,8 +2762,35 @@ val isBrightnessSliderShown = MutableStateFlow(false)
   private var ambientPreBatterySaverWarmth: Float = 0.0f
   private var ambientPreBatterySaverFadeCurve: Float = 1.5f
   private var ambientPreBatterySaverOpacity: Float = 1.0f
-  private var batteryReceiver: BroadcastReceiver? = null
   private var androidSystemInfoBridgeJob: Job? = null
+
+  // ==================== Post-Processing ===================================
+  private val _isPostProcessingEnabled = MutableStateFlow(playerPreferences.isPostProcessingEnabled.get())
+  val isPostProcessingEnabled: StateFlow<Boolean> = _isPostProcessingEnabled.asStateFlow()
+
+  private val _postProcessingPreset = MutableStateFlow(playerPreferences.postProcessingPreset.get())
+  val postProcessingPreset: StateFlow<PostProcessingPreset> = _postProcessingPreset.asStateFlow()
+
+  private val _postProcessingParams = MutableStateFlow(loadPostProcessingParamsFromPrefs())
+  val postProcessingParams: StateFlow<PostProcessingParams> = _postProcessingParams.asStateFlow()
+
+  @Volatile private var ppShaderFiles: List<java.io.File> = emptyList()
+  private val ppShaderSeq = AtomicLong()
+  private val ppScheduleLock = Any()
+  private val ppRenderLock = Any()
+  private val ppUpdateGeneration = AtomicLong()
+  private var ppDebounceJob: Job? = null
+
+  @Volatile private var lastCompiledPpSpec: Pair<PostProcessingPreset, PostProcessingParams>? = null
+
+  // ==================== Motion Interpolation (FongMi) ======================
+  val motionInterpolation =
+    com.quantummpv.app.ui.player.motion.MotionInterpolationController(
+      context = appContext,
+      preferences = decoderPreferences,
+      scope = viewModelScope,
+      showText = { text -> playerUpdate.value = PlayerUpdates.ShowText(text) },
+    )
 
   // ==================== Custom Buttons ====================
 
@@ -1922,6 +2810,9 @@ val isBrightnessSliderShown = MutableStateFlow(false)
 
   @Volatile
   private var customButtonsScriptPaths: Map<CustomButtonScriptLanguage, String> = emptyMap()
+
+  @Volatile
+  private var customButtonsScriptVersions: Map<CustomButtonScriptLanguage, String> = emptyMap()
   private val legacyCustomButtonsLoadedFlagProperty = "user-data/mpvrx/custombuttons_loaded"
   private val legacyCustomButtonsVersionProperty = "user-data/mpvrx/custombuttons_version"
   private val customButtonScriptTargets =
@@ -1950,73 +2841,155 @@ val isBrightnessSliderShown = MutableStateFlow(false)
   )
 
   init {
+    syncAmbientParamsForStyle(_ambientStyle.value)
     viewModelScope.launch {
-      decoderPreferences.gpuNext.changes().collect { reconcileHdrModeWithRenderer() }
-    }
-    viewModelScope.launch {
-      decoderPreferences.useVulkan.changes().collect { reconcileHdrModeWithRenderer() }
-    }
-    syncplayManager.playbackStateProvider = { currentSyncplayPlaybackState() }
-    syncplayManager.fileInfoProvider = { currentSyncplayFileInfo() }
-    syncplayManager.onRemotePause = { shouldPause ->
-      viewModelScope.launch(playbackStateDispatcher) {
-        val currentlyPaused = PlaybackSession.getPropertyBoolean("pause") ?: false
-        if (currentlyPaused != shouldPause) {
-          if (!shouldPause) {
-            val focusGranted = withContext(Dispatchers.Main) { hostOrNull?.requestAudioFocus() ?: false }
-            if (!focusGranted) return@launch
+      audioPreferences.floatingLyricsEnabled.changes().distinctUntilChanged().collectLatest { enabled ->
+        if (!enabled) return@collectLatest
+        try {
+          combine(
+            lyricsUiState,
+            mpvCoreReadyState,
+            isAudioOnly,
+            PlaybackSession.state,
+          ) { lyrics, ready, audio, session ->
+            val item = session.currentItem
+            val path = item?.originalUri
+            if (ready &&
+              audio &&
+              item != null &&
+              item.audiobook == null &&
+              !path.isNullOrBlank() &&
+              session.generation > 0L &&
+              lyricsStateGeneration == session.generation &&
+              lyricsStatePath == path
+            ) {
+              PlaybackLyricsSnapshot(
+                mediaPath = path,
+                generation = session.generation,
+                lyrics = lyrics.lyrics,
+                offsetMs = lyrics.syncOffsetMs,
+                isLoading = lyrics.isLoading,
+                errorMessage = lyrics.errorMessage,
+              )
+            } else {
+              null
+            }
+          }.distinctUntilChanged().collect { snapshot ->
+            if (snapshot == null) {
+              releaseLyricsPublisher()
+            } else {
+              lyricsRepository.publishPlaybackLyrics(lyricsPublisher, snapshot)
+              lyricsPublisherActive = true
+            }
           }
-          PlaybackSession.setPropertyBoolean("pause", shouldPause)
-          if (shouldPause) {
-            withContext(Dispatchers.Main) { hostOrNull?.abandonAudioFocus() }
-          }
+        } finally {
+          releaseLyricsPublisher()
         }
       }
     }
-    syncplayManager.onRemoteSeek = { pos ->
-      viewModelScope.launch(Dispatchers.IO) {
-        val currentPos = PlaybackSession.getPropertyDouble("time-pos") ?: 0.0
-        if (kotlin.math.abs(currentPos - pos) > 0.75) {
-          PlaybackSession.command("seek", pos.toString(), "absolute+exact")
+    // Clean up any stale ambient shader files left in cacheDir from previous abnormal exits
+    appContext.cacheDir
+      .listFiles { _, name -> name.startsWith("ambient_") && name.endsWith(".glsl") }
+      ?.forEach { val _ = runCatching { it.delete() } }
+    // Immediately clear old lyrics when a track changes, even without a foreground Activity.
+    // Allow mpv to finish publishing the next song's tags before the fallback lookup.
+    viewModelScope.launch {
+      PlaybackSession.state
+        .map { it.currentItem?.stableId to it.generation }
+        .distinctUntilChanged()
+        .drop(1)
+        .collectLatest {
+          lyricsLoadJob?.cancel()
+          lyricsTranslateJob?.cancel()
+          lastLyricsLoadRequest = null
+          lyricsStatePath = null
+          lyricsStateGeneration = 0L
+          lyricsUiState.value = LyricsUiState()
+          delay(1_000)
+          syncLyricsWithPlayback()
+        }
+    }
+    // Syncplay keeps one set of player bindings; the in-app sheet must not steal the player's.
+    if (!hostedInBrowser) {
+      syncplayManager.playbackStateProvider = { currentSyncplayPlaybackState() }
+      syncplayManager.fileInfoProvider = { currentSyncplayFileInfo() }
+      syncplayManager.onRemotePause = { shouldPause ->
+        viewModelScope.launch(playbackStateDispatcher) {
+          val currentlyPaused = PlaybackSession.getPropertyBoolean("pause") ?: false
+          if (currentlyPaused != shouldPause) {
+            if (!shouldPause) {
+              val focusGranted = withContext(Dispatchers.Main) { host?.requestAudioFocus() ?: false }
+              if (!focusGranted) return@launch
+            }
+            PlaybackSession.setPropertyBoolean("pause", shouldPause)
+            if (shouldPause) {
+              withContext(Dispatchers.Main) { host?.abandonAudioFocus() }
+            }
+          }
+        }
+      }
+      syncplayManager.onRemoteSeek = { pos ->
+        viewModelScope.launch(Dispatchers.IO) {
+          val currentPos = PlaybackSession.getPropertyDouble("time-pos") ?: 0.0
+          if (kotlin.math.abs(currentPos - pos) > 0.75) {
+            cancelScrubSeeks()
+            PlaybackSession.command("seek", pos.toString(), "absolute+exact")
+          }
         }
       }
     }
 
-    // Single adaptive polling loop for playback position.
-    //  1. An event-driven collect on PlaybackSession.propInt["time-pos"]
-    //  2. This polling loop via PlaybackSession.getPropertyDouble("time-pos")
-    // Having both caused redundant StateFlow emissions and double recompositions of the
-    // seek bar on every MPV property event.  The polling loop alone is sufficient:
-    //  - It provides Double precision (vs integer from the observer)
-    //  - It drives maybeAutoSkipIntro() which needs sub-second accuracy
-    //  - The adaptive interval keeps CPU cost proportional to actual UI demand
+    viewModelScope.launch(playbackStateDispatcher) {
+      combine(
+        playerPreferences.autoSkipIntro.changes(),
+        playerPreferences.autoSkipOutro.changes(),
+      ) { intro, outro -> intro to outro }
+        .distinctUntilChanged()
+        .collect {
+          val phase = PlaybackSession.state.value.phase
+          if (!mpvCoreReadyState.value ||
+            (phase != PlaybackPhase.READY && phase != PlaybackPhase.BACKGROUND)
+          ) {
+            return@collect
+          }
+          val position = PlaybackSession.getPropertyDouble("time-pos") ?: return@collect
+          maybeAutoSkipIntro(position)
+        }
+    }
+
+    // Adaptive polling adds sub-second motion to the seek bar and drives maybeAutoSkipIntro(),
+    // which needs sub-second accuracy. Seeks are also published from the time-pos observer in
+    // startMpvStateCollectors(), so they reach the UI at once even while paused.
     //
     // Intervals:
-    //   50 ms  – seek bar / controls visible (smooth scrubbing)
-    //   500 ms – uninterrupted playback (halved from original 250 ms to cut idle overhead)
-    //   500 ms – paused
+    //   100 ms  – seek bar / controls visible (smooth scrubbing)
+    //   500 ms  – uninterrupted playback
+    //   1000 ms – paused
     viewModelScope.launch(playbackStateDispatcher) {
       while (isActive) {
         val playbackPhase = PlaybackSession.state.value.phase
         val hasActiveTimeline = playbackPhase == PlaybackPhase.READY || playbackPhase == PlaybackPhase.BACKGROUND
-        if (!isMpvCoreReadyFlow.value || !hasActiveTimeline) {
-          delay(250L)
+        if (!mpvCoreReadyState.value || !hasActiveTimeline) {
+          // A collapsed in-app sheet keeps its state for the session; it must not keep waking up.
+          if (hostedInBrowser && !mpvCoreReadyState.value) mpvCoreReadyState.first { it } else delay(250L)
           continue
         }
         runCatching {
           val time = PlaybackSession.getPropertyDouble("time-pos")
           if (time != null) {
-            val posFloat = time.toFloat()
-            if (_precisePosition.value != posFloat) {
-              _precisePosition.value = posFloat
-              updateLyricsActiveLine()
-            }
+            publishPrecisePosition(time)
             maybeAutoSkipIntro(time)
           }
         }.onFailure { error ->
           if (isActive) {
             Log.w(TAG, "Playback position polling failed", error)
           }
+        }
+        if (paused == true && !com.quantummpv.app.App.isInForeground) {
+          PlaybackSession.state.first {
+            !it.paused || it.phase !in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND)
+          }
+          continue
         }
         val intervalMs =
           when {
@@ -2037,20 +3010,15 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     // which would otherwise manifest as dropped frames and accelerated battery drain.
     viewModelScope.launch(playbackStateDispatcher) {
       while (isActive) {
-        if (isMpvCoreReadyFlow.value && paused == false) {
+        if (mpvCoreReadyState.value && paused == false) {
           val newHeadroom = ThermalMonitor.getHeadroom(appContext)
-          // 0.03 is about 1 °C: enough to keep a reading that hovers on a band edge from recompiling
-          // the shader every sample, and smaller than the narrowest band.
-          if (kotlin.math.abs(newHeadroom - thermalHeadroom) > 0.03f) {
-            val budget = _ambientBlurSamples.value
-            val capChanged =
-              ThermalMonitor.clampAmbientSampleBudget(budget, newHeadroom) !=
-                ThermalMonitor.clampAmbientSampleBudget(budget, thermalHeadroom)
+          if (kotlin.math.abs(newHeadroom - thermalHeadroom) > 0.08f) {
             thermalHeadroom = newHeadroom
-            if (capChanged && _isAmbientEnabled.value) {
-              // Invalidate the spec cache so the new budget cap is applied on the
+            if (_isAmbientEnabled.value) {
+              // Invalidate both spec caches so the new budget cap is applied on the
               // next scheduled ambient update.
               lastCompiledSpec = null
+              lastCompiledFxSpec = null
               scheduleAmbientUpdate()
             }
             Log.d(TAG, "Thermal headroom updated: %.2f".format(newHeadroom))
@@ -2063,7 +3031,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     // Update precise duration when the integer duration changes (avoid polling)
     viewModelScope.launch(playbackStateDispatcher) {
       _duration.collect { observedDuration ->
-        if (!isMpvCoreReadyFlow.value) return@collect
+        if (!mpvCoreReadyState.value) return@collect
         if (observedDuration == null || observedDuration <= 0) {
           _preciseDuration.value = 0f
           return@collect
@@ -2080,7 +3048,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
 
           // --- AMBIENT FIX: Adapt shader to new file dimensions by @Chinna95P ---
           if (_isAmbientEnabled.value) {
-            lastAmbientScaleX = -1.0 // Force a complete shader rewrite
+            lastAmbientGeometry = null
             // Slight delay ensures MPV's video-params (w/h/crop) are fully populated.
             scheduleAmbientUpdate(250)
           }
@@ -2089,25 +3057,57 @@ val isBrightnessSliderShown = MutableStateFlow(false)
       }
     }
 
-    viewModelScope.launch {
-      val activeGeneration =
-        PlaybackSession.state
-          .map { state ->
-            state.generation.takeIf {
-              state.phase == PlaybackPhase.READY || state.phase == PlaybackPhase.BACKGROUND
-            }
-          }.distinctUntilChanged()
+    // Crop, aspect and ambient work belongs to the video player's surface, never to the in-app sheet.
 
+    if (!hostedInBrowser) {
+      viewModelScope.launch {
+        val activeGeneration =
+          PlaybackSession.state
+            .map { state ->
+              state.generation.takeIf {
+                state.surfaceAttached &&
+                  (state.phase == PlaybackPhase.READY || state.phase == PlaybackPhase.BACKGROUND)
+              }
+            }.distinctUntilChanged()
+
+        combine(
+          PlaybackSession.propString["video-crop"],
+          activeGeneration,
+          mpvCoreReadyState,
+        ) { crop, generation, coreReady -> Triple(crop, generation, coreReady) }
+          .distinctUntilChanged()
+          .collect { (_, generation, coreReady) ->
+            if (!coreReady || generation == null) {
+              disableAmbientShader()
+              return@collect
+            }
+            refreshStretchAspectAfterCropChange()
+            restartAmbientIfActive()
+          }
+      }
+    }
+
+    if (!hostedInBrowser) {
+      viewModelScope.launch {
+        combine(
+          PlaybackSession.propInt["osd-width"],
+          PlaybackSession.propInt["osd-height"],
+          PlaybackSession.propInt["video-out-params/dw"],
+          PlaybackSession.propInt["video-out-params/dh"],
+          PlaybackSession.propInt["video-out-params/rotate"],
+        ) { _, _, _, _, _ -> Unit }.collect { onAmbientGeometryChanged() }
+      }
+    }
+
+    viewModelScope.launch {
       combine(
-        PlaybackSession.propString["video-crop"],
-        activeGeneration,
-        isMpvCoreReadyFlow,
-      ) { crop, generation, coreReady -> Triple(crop, generation, coreReady) }
+        playerPreferences.enableIntroDb.changes(),
+        playerPreferences.introSegmentProvider.changes(),
+      ) { enabled, provider -> enabled to provider }
         .distinctUntilChanged()
-        .collect { (_, generation, coreReady) ->
-          if (!coreReady || generation == null) return@collect
-          refreshStretchAspectAfterCropChange()
-          restartAmbientIfActive()
+        .drop(1)
+        .collect {
+          currentMediaTitle.takeIf { it.isNotBlank() }?.let(::lookupIntroSegments)
         }
     }
 
@@ -2132,10 +3132,139 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     // Track selection is now handled by TrackSelector in PlayerActivity
 
     // Restore repeat mode and shuffle state from preferences
-    _repeatMode.value = playerPreferences.repeatMode.get()
-    _shuffleEnabled.value = playerPreferences.shuffleEnabled.get()
-    PlaybackSession.setRepeatMode(_repeatMode.value)
-    PlaybackSession.setShuffleEnabled(_shuffleEnabled.value)
+    if (hostedInBrowser) {
+      // The in-app sheet adopts the running queue instead of re-imposing the saved modes on it.
+      val queue = PlaybackSession.queue.value
+      _repeatMode.value = queue.repeatMode
+      _shuffleEnabled.value = queue.shuffleEnabled
+      // Seed both kinds from the queue too: the per-kind collector below must not read the default
+      // `false` and silently turn shuffle off on an already-shuffled queue.
+      _audioShuffleEnabled.value = queue.shuffleEnabled
+      _videoShuffleEnabled.value = queue.shuffleEnabled
+      _audioRepeatMode.value = queue.repeatMode
+      _videoRepeatMode.value = queue.repeatMode
+    } else {
+      _repeatMode.value = playerPreferences.repeatMode.get()
+      _audioRepeatMode.value = playerPreferences.audioRepeatMode.get()
+      _videoRepeatMode.value = playerPreferences.videoRepeatMode.get()
+      _shuffleEnabled.value = playerPreferences.shuffleEnabled.get()
+      _audioShuffleEnabled.value = playerPreferences.audioShuffleEnabled.get()
+      _videoShuffleEnabled.value = playerPreferences.videoShuffleEnabled.get()
+      PlaybackSession.setRepeatMode(_repeatMode.value)
+      PlaybackSession.setShuffleEnabled(_shuffleEnabled.value)
+    }
+
+    // Keep the effective shuffle flag in sync with the current media kind's remembered shuffle so
+    // the toggle reflects audio vs. video shuffle independently. The same collector adopts queue
+    // changes made outside this ViewModel (notification, widget and media-session controls).
+    viewModelScope.launch(playbackStateDispatcher) {
+      var lastKind: DeclaredPlaybackMediaKind? = null
+      var lastWasAudiobook = false
+      PlaybackSession.queue
+        .map {
+          val item = it.currentItem
+          Triple(
+            item?.declaredMediaKind() ?: DeclaredPlaybackMediaKind.UNKNOWN,
+            item?.audiobook != null,
+            it.shuffleEnabled,
+          )
+        }.distinctUntilChanged()
+        .collect { (kind, isAudiobook, shuffling) ->
+          val scopeChanged = kind != lastKind || isAudiobook != lastWasAudiobook
+          lastKind = kind
+          lastWasAudiobook = isAudiobook
+          when {
+            isAudiobook -> {
+              // Audiobooks never shuffle. Their queue starts shuffled off; adopting that value
+              // must not overwrite the remembered music shuffle.
+              if (_shuffleEnabled.value) _shuffleEnabled.value = false
+              if (shuffling) PlaybackSession.setShuffleEnabled(false)
+            }
+            kind == DeclaredPlaybackMediaKind.UNKNOWN -> {
+              if (_shuffleEnabled.value != shuffling) _shuffleEnabled.value = shuffling
+            }
+            else -> {
+              val remembered =
+                if (kind == DeclaredPlaybackMediaKind.AUDIO) {
+                  _audioShuffleEnabled
+                } else {
+                  _videoShuffleEnabled
+                }
+              if (scopeChanged && !hostedInBrowser) {
+                // A new media kind restores its own remembered shuffle.
+                if (_shuffleEnabled.value != remembered.value) {
+                  _shuffleEnabled.value = remembered.value
+                }
+                if (shuffling != remembered.value) {
+                  PlaybackSession.setShuffleEnabled(remembered.value)
+                }
+              } else {
+                // The queue is authoritative for the current kind. This keeps the per-kind state
+                // current when a notification or media control toggles shuffle, and mirrors the
+                // service for the browser-hosted sheet.
+                if (remembered.value != shuffling) remembered.value = shuffling
+                if (_shuffleEnabled.value != shuffling) _shuffleEnabled.value = shuffling
+              }
+            }
+          }
+        }
+    }
+
+    // Keep the effective repeat mode in sync with the current media kind's remembered repeat, the
+    // same way the shuffle collector above handles shuffle. The same collector adopts queue
+    // changes made outside this ViewModel (notification, widget and media-session controls).
+    viewModelScope.launch(playbackStateDispatcher) {
+      var lastKind: DeclaredPlaybackMediaKind? = null
+      var lastWasAudiobook = false
+      PlaybackSession.queue
+        .map {
+          val item = it.currentItem
+          Triple(
+            item?.declaredMediaKind() ?: DeclaredPlaybackMediaKind.UNKNOWN,
+            item?.audiobook != null,
+            it.repeatMode,
+          )
+        }.distinctUntilChanged()
+        .collect { (kind, isAudiobook, repeating) ->
+          val scopeChanged = kind != lastKind || isAudiobook != lastWasAudiobook
+          lastKind = kind
+          lastWasAudiobook = isAudiobook
+          when {
+            isAudiobook -> {
+              // Audiobooks never repeat. Their queue starts repeat-off; adopting that value must
+              // not overwrite the remembered music/video repeat modes.
+              if (_repeatMode.value != RepeatMode.OFF) _repeatMode.value = RepeatMode.OFF
+              if (repeating != RepeatMode.OFF) PlaybackSession.setRepeatMode(RepeatMode.OFF)
+            }
+            kind == DeclaredPlaybackMediaKind.UNKNOWN -> {
+              if (_repeatMode.value != repeating) _repeatMode.value = repeating
+            }
+            else -> {
+              val remembered =
+                if (kind == DeclaredPlaybackMediaKind.AUDIO) {
+                  _audioRepeatMode
+                } else {
+                  _videoRepeatMode
+                }
+              if (scopeChanged && !hostedInBrowser) {
+                // A new media kind restores its own remembered repeat mode.
+                if (_repeatMode.value != remembered.value) {
+                  _repeatMode.value = remembered.value
+                }
+                if (repeating != remembered.value) {
+                  PlaybackSession.setRepeatMode(remembered.value)
+                }
+              } else {
+                // The queue is authoritative for the current kind. This keeps the per-kind state
+                // current when a notification or media control changes repeat, and mirrors the
+                // service for the browser-hosted sheet.
+                if (remembered.value != repeating) remembered.value = repeating
+                if (_repeatMode.value != repeating) _repeatMode.value = repeating
+              }
+            }
+          }
+        }
+    }
 
     // Observe volume boost cap changes to enforce limits dynamically (in PiP)
     viewModelScope.launch(playbackStateDispatcher) {
@@ -2154,56 +3283,117 @@ val isBrightnessSliderShown = MutableStateFlow(false)
         }
       }
     }
-    // Output reinitialization can block on the device. Never run it on a pointer/UI callback.
-    viewModelScope.launch(playbackStateDispatcher) {
-      combine(audioPreferences.audioOutput.changes(), audioPreferences.audioPassthrough.changes()) { _, _ -> }
-        .drop(1).collect {
-          if (!isMpvCoreReadyFlow.value) return@collect
-          PlaybackSession.setPropertyString("audio-spdif", audioPreferences.audioPassthrough.get().codecs)
-          PlaybackSession.setPropertyString("ao", audioPreferences.mpvAudioOutput())
-        }
-    }
-    viewModelScope.launch(playbackStateDispatcher) {
-      combine(decoderPreferences.vulkanFrameImport.changes(), decoderPreferences.doviProfile7.changes()) { _, _ -> }
-        .drop(1).collect { PlaybackSession.applyFongMiPlaybackOptions() }
-    }
-
     // Observe audio effect changes to update mpv af filters
     viewModelScope.launch(playbackStateDispatcher) {
       combine(
         audioPreferences.volumeNormalization.changes(),
         audioPreferences.drcEnabled.changes(),
         audioPreferences.audioChannels.changes(),
-        audioPreferences.autoEqProfile.changes(),
-        audioPreferences.autoEqEnabled.changes(),
-      ) { _, _, _, _, _ -> }.collect {
-        if (!isMpvCoreReadyFlow.value) return@collect
-        applyEqualizerMpvFilters(immediate = true)
+      ) { _, _, _ -> }
+        // Re-sending the unchanged filter chain to a playing core rebuilds it and audibly hiccups.
+        .drop(if (hostedInBrowser) 1 else 0)
+        .collect {
+          if (!mpvCoreReadyState.value) return@collect
+          applyEqualizerMpvFilters(immediate = true)
+        }
+    }
+
+    if (!hostedInBrowser) {
+      viewModelScope.launch {
+        combine(
+          ytdlPreferences.writeSubs.changes(),
+          ytdlPreferences.writeAutoSubs.changes(),
+          ytdlPreferences.subtitleLanguages.changes(),
+          subtitlesPreferences.preferredLanguages.changes(),
+        ) { _, _, _, _ -> YtdlpOptionSettings.fromPreferences(ytdlPreferences, subtitlesPreferences) }
+          .distinctUntilChanged()
+          .drop(1)
+          .collect {
+            if (mpvCoreReadyState.value) {
+              host?.reloadCurrentYtdlSubtitles()
+            }
+          }
       }
     }
 
+    // Embedded settings do not leave/resume the Activity. Apply these preference changes to
+    // the active core as they happen, preserving the current session on the initial emission.
     viewModelScope.launch(playbackStateDispatcher) {
-      audioPreferences.spatialAudio.changes().drop(1).collect { PlaybackSession.refreshSpatialAudio() }
+      audioPreferences.audioPitchCorrection.changes().distinctUntilChanged().drop(1).collect { enabled ->
+        if (mpvCoreReadyState.value) PlaybackSession.setPropertyBoolean("audio-pitch-correction", enabled)
+      }
     }
-
-    // Monitor duration and AB loop changes to automatically enable precise seeking
     viewModelScope.launch(playbackStateDispatcher) {
-      combine(_duration, abLoopState) { duration, abLoop ->
-        Pair(duration, abLoop)
-      }.collect { (duration, abLoop) ->
-        if (!isMpvCoreReadyFlow.value) return@collect
-        val videoDuration = duration ?: 0
-        val isLoopActive = abLoop.a != null || abLoop.b != null
-        val shouldUsePreciseSeeking = playerPreferences.usePreciseSeeking.get() || videoDuration < 120 || isLoopActive
-        PlaybackSession.setPropertyString("hr-seek", if (shouldUsePreciseSeeking) "yes" else "no")
-        PlaybackSession.setPropertyString("hr-seek-framedrop", if (shouldUsePreciseSeeking) "no" else "yes")
+      audioPreferences.audioPassthrough.changes().distinctUntilChanged().drop(1).collect { passthrough ->
+        // mpv reopens the audio decoder and falls back to PCM if the output rejects the format.
+        // Set the output first, so that reopening uses AudioTrack while passthrough is on.
+        if (mpvCoreReadyState.value) {
+          PlaybackSession.setPropertyString("ao", audioPreferences.mpvAudioOutput())
+          PlaybackSession.setPropertyString("audio-spdif", passthrough.codecs)
+        }
+      }
+    }
+    // FongMi's mpv reports that fallback. Say so once per setting, not on every file of a playlist.
+    if (FongMiMpv.isBuildSupported && !hostedInBrowser) {
+      viewModelScope.launch {
+        var notified = false
+        launch {
+          audioPreferences.audioPassthrough
+            .changes()
+            .drop(1)
+            .collect { notified = false }
+        }
+        PlaybackSession.propBoolean[FongMiMpv.AUDIO_PASSTHROUGH_FAILED]
+          .map { it == true }
+          .distinctUntilChanged()
+          .collect { failed ->
+            if (failed && !notified && audioPreferences.audioPassthrough.get() != AudioPassthrough.Off) {
+              notified = true
+              showToast(appContext.getString(R.string.player_passthrough_failed))
+            }
+          }
+      }
+    }
+    viewModelScope.launch(playbackStateDispatcher) {
+      audioPreferences.audioOutput.changes().distinctUntilChanged().drop(1).collect { output ->
+        // Passthrough keeps AudioTrack; the choice applies once passthrough is off again.
+        if (mpvCoreReadyState.value &&
+          audioPreferences.mpvAudioOutput() == output.mpvValue &&
+          !MpvConfigOverridePolicy.isOwnedByMpvConf("ao")
+        ) {
+          PlaybackSession.setPropertyString("ao", output.mpvValue)
+          PlaybackSession.command("ao-reload")
+        }
+      }
+    }
+    viewModelScope.launch(playbackStateDispatcher) {
+      subtitlesPreferences.overrideAssSubs.changes().distinctUntilChanged().drop(1).collect { force ->
+        if (mpvCoreReadyState.value) {
+          applySubtitleLayout(subtitlesPreferences.subPos.get(), force, subtitlesPreferences.secondarySubPos.get())
+        }
       }
     }
 
-    // Refresh custom buttons whenever their configuration changes.
-    viewModelScope.launch {
-      playerPreferences.customButtons.changes().drop(1).collect {
-        setupCustomButtons()
+    // Precise seeks decode from the previous keyframe, which visibly stalls long-GOP files, so seeks
+    // snap to keyframes unless asked, or for clips under 2 minutes and A-B loops where exactness is cheap.
+    viewModelScope.launch(playbackStateDispatcher) {
+      combine(_duration, abLoopState, playerPreferences.usePreciseSeeking.changes()) { duration, abLoop, usePrecise ->
+        Triple(duration ?: 0, abLoop.a != null || abLoop.b != null, usePrecise)
+      }.collect { (duration, isLoopActive, usePrecise) ->
+        if (!mpvCoreReadyState.value || duration <= 0) return@collect
+        val precise = usePrecise || duration < 120 || isLoopActive
+        PlaybackSession.setPropertyString("hr-seek", if (precise) "yes" else "no")
+        PlaybackSession.setPropertyString("hr-seek-framedrop", if (precise) "no" else "yes")
+      }
+    }
+
+    // Refresh custom buttons whenever their configuration changes. Their scripts live in the
+    // shared core, so only the player screen that loaded them may rebuild them.
+    if (!hostedInBrowser) {
+      viewModelScope.launch {
+        playerPreferences.customButtons.changes().drop(1).collect {
+          setupCustomButtons()
+        }
       }
     }
 
@@ -2226,27 +3416,30 @@ val isBrightnessSliderShown = MutableStateFlow(false)
         } else {
           playlistMetadataJob?.cancel()
         }
+        if (_isAmbientEnabled.value && _ambientStyle.value != AmbientStyle.YouTube) {
+          scheduleAmbientUpdate(100)
+        }
       }
     }
-
-    setupCustomButtons()
   }
 
-  /** FongMi's GPU motion interpolation; inert on the other builds. */
-  val motionInterpolation =
-    MotionInterpolationController(
-      context = appContext,
-      preferences = decoderPreferences,
-      scope = viewModelScope,
-      showText = { text -> playerUpdate.value = PlayerUpdates.ShowText(text) },
-    )
-
+  /**
+   * Builds and loads the custom-button scripts, then publishes the Android system state to mpv.
+   *
+   * Called once the core exists rather than from `init`, because generating the scripts needs a
+   * live mpv to activate them and [reloadCustomButtonsScript] needs the paths
+   * [setupCustomButtons] produces. `PlayerActivity` calls this immediately after construction, so
+   * running it here instead of at `init` removes one redundant pass — a JSON decode, an MD5 per
+   * script, a `filesDir/scripts` write and a Main-thread hop — from Activity construction.
+   */
   fun onMpvCoreInitialized() {
-    isMpvCoreReadyFlow.value = true
+    mpvCoreReadyState.value = true
+    updateHdrScreenOutputState(resolveHdrScreenMode(requestedHdrScreenMode()))
     scheduleAmbientUpdate(0)
     startMpvStateCollectors()
     motionInterpolation.refresh()
     isMpvReadyForCustomButtons = true
+    setupCustomButtons()
     reloadCustomButtonsScript("mpv_core_initialized")
     startAndroidSystemInfoBridge()
   }
@@ -2254,11 +3447,10 @@ val isBrightnessSliderShown = MutableStateFlow(false)
   /** Stops every ViewModel path that can read or write libmpv during native teardown. */
   fun onMpvCoreStopping() {
     stopRealtimeSubtitles(showToastMessage = false)
-    cancelAutoCropAnalysis()
     disableAmbientShader()
-    isMpvCoreReadyFlow.value = false
+    mpvCoreReadyState.value = false
     isMpvReadyForCustomButtons = false
-    runCatching { syncplayManager.clearPlayerBindings() }
+    val _ = runCatching { syncplayManager.clearPlayerBindings() }
     mpvStateCollectorsJob?.cancel()
     mpvStateCollectorsJob = null
     androidSystemInfoBridgeJob?.cancel()
@@ -2267,9 +3459,89 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     _paused.value = null
     _pos.value = null
     _duration.value = null
-    _volumeBoostCap.value = null
+    volumeBoostCapState.value = null
+    _pendingChapterSeek.value = null
     _precisePosition.value = 0f
     _preciseDuration.value = 0f
+  }
+
+  @Volatile
+  private var detachedPlaybackJob: Job? = null
+
+  /**
+   * Adopts the core [MediaPlaybackService] is playing, for the in-app music sheet. Unlike
+   * [onMpvCoreInitialized] it loads no scripts and writes nothing to mpv, so opening the sheet can
+   * never interrupt the audio that is already playing. The service keeps owning the session and
+   * advances the queue; this only mirrors it, the way PlayerActivity's load callbacks would.
+   */
+  fun attachToDetachedPlayback() {
+    if (!hostedInBrowser || detachedPlaybackJob?.isActive == true) return
+    detachedPlaybackJob =
+      viewModelScope.launch(playbackStateDispatcher) {
+        // Seed the timeline before the polling loop wakes, so the sheet never opens at 0:00.
+        PlaybackSession.getPropertyDouble("time-pos")?.let { _precisePosition.value = it.toFloat() }
+        PlaybackSession
+          .getPropertyDouble(
+            "duration",
+          )?.takeIf { it > 0.0 }
+          ?.let { _preciseDuration.value = it.toFloat() }
+        mpvCoreReadyState.value = true
+        startMpvStateCollectors()
+        refreshPlaylistItems()
+        launch {
+          // The audio-only verdict needs the track list, which can land just after attaching.
+          withTimeoutOrNull(2_000L) { isAudioOnly.first { it } }
+          withContext(Dispatchers.Main) { syncLyricsWithPlayback() }
+        }
+        launch { PlaybackSession.queue.drop(1).collect { refreshPlaylistItems() } }
+        launch {
+          // Notification and widget shuffle toggles change the queue directly.
+          PlaybackSession.queue
+            .map { it.shuffleEnabled }
+            .distinctUntilChanged()
+            .collect { _shuffleEnabled.value = it }
+        }
+        val attachedState = PlaybackSession.state.value
+        var startedGeneration = attachedState.generation
+        var loadedGeneration =
+          attachedState.generation.takeIf {
+            attachedState.phase == PlaybackPhase.READY || attachedState.phase == PlaybackPhase.BACKGROUND
+          }
+        PlaybackSession.state
+          .map { it.generation to it.phase }
+          .distinctUntilChanged()
+          .collect { (generation, phase) ->
+            when (phase) {
+              PlaybackPhase.LOADING ->
+                if (generation != startedGeneration) {
+                  startedGeneration = generation
+                  withContext(Dispatchers.Main) { onVideoLoadStarted() }
+                }
+              PlaybackPhase.READY, PlaybackPhase.BACKGROUND ->
+                if (generation != loadedGeneration) {
+                  startedGeneration = generation
+                  loadedGeneration = generation
+                  refreshPlaylistItems()
+                  withContext(Dispatchers.Main) { syncLyricsWithPlayback() }
+                }
+              else -> Unit
+            }
+          }
+      }
+  }
+
+  /** Stops reading the core when the in-app sheet leaves; its UI state stays for the next open. */
+  fun detachFromDetachedPlayback() {
+    if (!hostedInBrowser) return
+    detachedPlaybackJob?.cancel()
+    detachedPlaybackJob = null
+    // Queued behind any attach work on the same single-threaded dispatcher, so it always wins.
+    viewModelScope.launch(playbackStateDispatcher) {
+      if (detachedPlaybackJob != null) return@launch
+      mpvCoreReadyState.value = false
+      mpvStateCollectorsJob?.cancel()
+      mpvStateCollectorsJob = null
+    }
   }
 
   private fun startMpvStateCollectors() {
@@ -2277,9 +3549,18 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     mpvStateCollectorsJob =
       viewModelScope.launch(playbackStateDispatcher) {
         launch { PlaybackSession.propBoolean["pause"].collect { _paused.value = it } }
-        launch { PlaybackSession.propInt["time-pos"].collect { _pos.value = it } }
+        launch {
+          PlaybackSession.propInt["time-pos"].collect {
+            _pos.value = it
+            // Like mpv-android's time-pos observer: a seek reaches the UI now, not on the next poll.
+            val phase = PlaybackSession.state.value.phase
+            if (phase == PlaybackPhase.READY || phase == PlaybackPhase.BACKGROUND) {
+              PlaybackSession.getPropertyDouble("time-pos")?.let(::publishPrecisePosition)
+            }
+          }
+        }
         launch { PlaybackSession.propInt["duration"].collect { _duration.value = it } }
-        launch { PlaybackSession.propInt["volume-max"].collect { _volumeBoostCap.value = it } }
+        launch { PlaybackSession.propInt["volume-max"].collect { volumeBoostCapState.value = it } }
         launch {
           var wasSeeking = false
           PlaybackSession.propBoolean["seeking"].collect { seeking ->
@@ -2291,7 +3572,11 @@ val isBrightnessSliderShown = MutableStateFlow(false)
               wasSeeking -> {
                 wasSeeking = false
                 if (_isRealtimeSubsActive.value) {
-                  val positionMs = ((PlaybackSession.getPropertyDouble("time-pos") ?: _precisePosition.value.toDouble()) * 1000).toLong()
+                  val positionMs =
+                    (
+                      (PlaybackSession.getPropertyDouble("time-pos") ?: _precisePosition.value.toDouble()) *
+                        1000
+                    ).toLong()
                   realtimeSubtitleService.seekTo(positionMs)
                 }
               }
@@ -2318,13 +3603,6 @@ val isBrightnessSliderShown = MutableStateFlow(false)
             .distinctUntilChanged()
             .collect { _repeatMode.value = it }
         }
-        launch {
-          // Media controllers (notification, Bluetooth, Auto) change shuffle on the session queue (mpvRx 0fd6535a).
-          PlaybackSession.queue
-            .map { it.shuffleEnabled }
-            .distinctUntilChanged()
-            .collect { _shuffleEnabled.value = it }
-        }
       }
   }
 
@@ -2347,7 +3625,11 @@ val isBrightnessSliderShown = MutableStateFlow(false)
       PlaybackSession.setPropertyInt("user-data/android/battery-level", state.level)
       PlaybackSession.setPropertyBoolean("user-data/android/battery-charging", state.charging)
       PlaybackSession.setPropertyBoolean("user-data/android/battery-plugged", state.plugged)
-      onBatteryStateChanged(state.charging)
+      onBatteryStateChanged(
+        isCharging = state.charging,
+        level = state.level,
+        isPowerSaveMode = state.isPowerSaveMode,
+      )
     }.onFailure { error ->
       Log.w(TAG, "Failed to publish Android battery properties", error)
     }
@@ -2357,10 +3639,13 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     val level: Int,
     val charging: Boolean,
     val plugged: Boolean,
+    val isPowerSaveMode: Boolean,
   )
 
   private fun readAndroidBatteryState(context: Context): AndroidBatteryState {
     val batteryManager = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+    val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+    val isPowerSaveMode = powerManager?.isPowerSaveMode ?: false
     val batteryIntent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
     val intentLevel = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
     val scale = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
@@ -2383,37 +3668,35 @@ val isBrightnessSliderShown = MutableStateFlow(false)
       level = propertyLevel ?: fallbackLevel,
       charging = charging,
       plugged = pluggedExtra != 0,
+      isPowerSaveMode = isPowerSaveMode,
     )
   }
 
-  private val _playbackError = MutableStateFlow<PlaybackErrorUi?>(null)
-
-  /** Non-null while the in-player error card is shown. */
-  val playbackError: StateFlow<PlaybackErrorUi?> = _playbackError.asStateFlow()
-
-  fun reportPlaybackError(error: PlaybackErrorUi) {
-    _playbackError.value = error
-  }
-
-  fun clearPlaybackError() {
-    _playbackError.value = null
-  }
-
   fun onVideoLoadStarted() {
-    _playbackError.value = null
+    if (tvSeekFeedbackJob != null) {
+      tvSeekFeedbackJob?.cancel()
+      tvSeekFeedbackJob = null
+    }
+    _seekState.value = SeekState()
+    cancelFrameSeek()
+    cancelScrubSeeks()
+    isGestureSeeking = false
+    lastScrubTarget = Double.NaN
+    lyricsLoadJob?.cancel()
+    lyricsLoadJob = null
+    lyricsTranslateJob?.cancel()
+    lyricsTranslateJob = null
+    lastLyricsLoadRequest = null
+    lyricsStatePath = null
+    lyricsUiState.value = LyricsUiState()
     stopRealtimeSubtitles(showToastMessage = false)
     introLookupJob?.cancel()
-    cancelAutoCropAnalysis()
-    autoCropAnalyzedGeneration = -1L
-    if (autoCropApplied || playerPreferences.autoCropBlackBars.get()) {
-      clearAutoCropProperty()
-    }
-    _autoCropState.value = AutoCropState.IDLE
     // PlaybackSession is process-wide, while this ViewModel can be recreated. Clear both halves of
     // the timeline so a stopped file's last position cannot be rendered beside the incoming file's
     // reset 00:00 duration while mpv is still opening it.
     _pos.value = null
     _duration.value = null
+    _pendingChapterSeek.value = null
     _precisePosition.value = 0f
     _preciseDuration.value = 0f
     chapterDerivedSegments = emptyList()
@@ -2424,44 +3707,19 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     _showSkipChipAuto.value = false
     skippedSegments.clear()
     pendingIntroLookupTitle = currentMediaTitle.takeIf { it.isNotBlank() }
-    _videoOpenAnimationState.update {
-      it.copy(
-        loadToken = it.loadToken + 1,
-        isWaitingForVideo = true,
-      )
-    }
+    _isOpeningMedia.value = true
   }
 
   fun onVideoLoadCompleted() {
-    _videoOpenAnimationState.update { current ->
-      if (current.isWaitingForVideo) {
-        current.copy(isWaitingForVideo = false)
-      } else {
-        current
-      }
-    }
+    _isOpeningMedia.value = false
     syncplayManager.updateFileInfo(currentSyncplayFileInfo())
     applyEqualizerMpvFilters()
-    loadLyricsForCurrentTrack()
-    scheduleAutoCropAnalysis()
+    if (isAudioOnly.value) loadLyricsForCurrentTrack()
   }
 
   fun updateTorrentState(state: TorrentStreamingState) {
     _torrentState.value = state
   }
-
-  fun torrentBufferingText(state: TorrentStreamingState): String =
-    when (state) {
-      is TorrentStreamingState.Idle -> ""
-      is TorrentStreamingState.Connecting -> state.phase
-      is TorrentStreamingState.Streaming -> {
-        val speed = formatTorrentSpeed(state.downloadSpeed)
-        val peers = "${state.peers} peers"
-        val progress = "${(state.bufferProgress * 100).toInt()}%"
-        "$speed | $peers | $progress"
-      }
-      is TorrentStreamingState.Error -> state.message.ifBlank { "Torrent error" }
-    }
 
   private fun currentSyncplayPlaybackState(): SyncplayPlaybackState =
     SyncplayPlaybackState(
@@ -2560,7 +3818,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
                   )
                 }
               } catch (e2: Exception) {
-                Log.e(TAG, "Failed to decode custom player buttons", e2)
+                e2.printStackTrace()
               }
             }
           }
@@ -2568,7 +3826,8 @@ val isBrightnessSliderShown = MutableStateFlow(false)
           _customButtons.value = buttons
 
           val generatedPaths = mutableMapOf<CustomButtonScriptLanguage, String>()
-          val scriptsDir = File(appContext.filesDir, "scripts")
+          val generatedVersions = mutableMapOf<CustomButtonScriptLanguage, String>()
+          val scriptsDir = MpvScriptAssets.generatedDirectory(appContext.filesDir)
           if (!scriptsDir.exists()) scriptsDir.mkdirs()
 
           scriptBodies.forEach { (language, bodyBuilder) ->
@@ -2580,11 +3839,13 @@ val isBrightnessSliderShown = MutableStateFlow(false)
             val scriptContent = buildCustomButtonsScript(rawScriptContent, scriptVersion, target)
 
             val file = File(scriptsDir, target.fileName)
-            file.writeText(scriptContent)
+            if (!file.isFile || file.readText() != scriptContent) file.writeText(scriptContent)
             generatedPaths[language] = file.absolutePath
+            generatedVersions[language] = scriptVersion
           }
 
           customButtonsScriptPaths = generatedPaths.toMap()
+          customButtonsScriptVersions = generatedVersions.toMap()
           deleteCustomButtonsScriptFiles(activePaths = generatedPaths.values.toSet())
           withContext(Dispatchers.Main) {
             customButtonScriptTargets
@@ -2605,12 +3866,16 @@ val isBrightnessSliderShown = MutableStateFlow(false)
                       loadCustomButtonsScript(File(path), target)
                     }
                   if (!loaded) {
-                    android.util.Log.w("PlayerViewModel", "Failed to load ${target.fileName}")
+                    com.quantummpv.app.utils.logging.Log
+                      .w("PlayerViewModel", "Failed to load ${target.fileName}")
                   }
                 }
               }
             } else {
-              android.util.Log.d("PlayerViewModel", "Deferring custom button scripts until MPV is ready")
+              com.quantummpv.app.utils.logging.Log.d(
+                "PlayerViewModel",
+                "Deferring custom button scripts until MPV is ready",
+              )
             }
           } else {
             customButtonsScriptPaths = emptyMap()
@@ -2620,10 +3885,9 @@ val isBrightnessSliderShown = MutableStateFlow(false)
               deactivateLegacyCustomButtonsScript()
             }
           }
-        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
-          throw e
         } catch (e: Exception) {
-          android.util.Log.e("PlayerViewModel", "Error setting up custom buttons", e)
+          com.quantummpv.app.utils.logging.Log
+            .e("PlayerViewModel", "Error setting up custom buttons", e)
         }
       }
   }
@@ -2651,7 +3915,10 @@ val isBrightnessSliderShown = MutableStateFlow(false)
 
           val file = File(scriptPath)
           if (!file.exists()) {
-            android.util.Log.w("PlayerViewModel", "${target.fileName} missing during $reason, rebuilding")
+            com.quantummpv.app.utils.logging.Log.w(
+              "PlayerViewModel",
+              "${target.fileName} missing during $reason, rebuilding",
+            )
             rebuildNeeded = true
             break
           }
@@ -2661,7 +3928,8 @@ val isBrightnessSliderShown = MutableStateFlow(false)
               loadCustomButtonsScript(file, target)
             }
           if (!loaded) {
-            android.util.Log.w("PlayerViewModel", "${target.fileName} load failed during $reason")
+            com.quantummpv.app.utils.logging.Log
+              .w("PlayerViewModel", "${target.fileName} load failed during $reason")
           }
         }
       }
@@ -2679,42 +3947,57 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     file: File,
     target: CustomButtonScriptTarget,
   ): Boolean {
-    runCatching { PlaybackSession.setPropertyString(target.loadedFlagProperty, "0") }
+    // Reopening a window against the same core must not spawn another script instance. The
+    // version flags belong to that core, so a rebuilt core still loads the generated file.
+    val version = customButtonsScriptVersions[target.language]
+    if (version != null &&
+      isCustomButtonsScriptLoaded(target) &&
+      PlaybackSession.getPropertyString(target.versionProperty) == version
+    ) {
+      return true
+    }
+    val _ = runCatching { PlaybackSession.setPropertyString(target.loadedFlagProperty, "0") }
 
     return runCatching {
       PlaybackSession.command("load-script", file.absolutePath)
       true
     }.getOrElse {
-      android.util.Log.w("PlayerViewModel", "load-script failed for ${target.fileName}: ${it.message}")
+      com.quantummpv.app.utils.logging.Log.w(
+        "PlayerViewModel",
+        "load-script failed for ${target.fileName}: ${it.message}",
+      )
       false
     }
   }
 
   private fun deactivateCustomButtonsScript(target: CustomButtonScriptTarget) {
-    runCatching {
-      PlaybackSession.setPropertyString(target.loadedFlagProperty, "0")
-      PlaybackSession.setPropertyString(target.versionProperty, "")
-    }
+    val _ =
+      runCatching {
+        PlaybackSession.setPropertyString(target.loadedFlagProperty, "0")
+        PlaybackSession.setPropertyString(target.versionProperty, "")
+      }
   }
 
   private fun deactivateLegacyCustomButtonsScript() {
-    runCatching {
-      PlaybackSession.setPropertyString(legacyCustomButtonsLoadedFlagProperty, "0")
-      PlaybackSession.setPropertyString(legacyCustomButtonsVersionProperty, "")
-    }
+    val _ =
+      runCatching {
+        PlaybackSession.setPropertyString(legacyCustomButtonsLoadedFlagProperty, "0")
+        PlaybackSession.setPropertyString(legacyCustomButtonsVersionProperty, "")
+      }
   }
 
   private fun deleteCustomButtonsScriptFiles(activePaths: Set<String> = emptySet()) {
-    runCatching {
-      val activeNames = activePaths.map { File(it).name }.toSet()
-      val scriptsDir = File(appContext.filesDir, "scripts")
-      customButtonScriptTargets.forEach { target ->
-        val file = File(scriptsDir, target.fileName)
-        if (file.exists() && file.name !in activeNames) {
-          file.delete()
+    val _ =
+      runCatching {
+        val activeNames = activePaths.map { File(it).name }.toSet()
+        val scriptsDir = MpvScriptAssets.generatedDirectory(appContext.filesDir)
+        customButtonScriptTargets.forEach { target ->
+          val file = File(scriptsDir, target.fileName)
+          if (file.exists() && file.name !in activeNames) {
+            file.delete()
+          }
         }
       }
-    }
   }
 
   private fun buildCustomButtonsScript(
@@ -2849,47 +4132,111 @@ val isBrightnessSliderShown = MutableStateFlow(false)
 
   private fun String.toScriptLiteral(): String = replace("\\", "\\\\").replace("'", "\\'")
 
+  private val doubleTapToSeekDuration: Int
+    get() = gesturePreferences.doubleTapToSeekDuration.get().coerceIn(1, 120)
+
   // Cached values
-  private val doubleTapToSeekDuration by lazy { gesturePreferences.doubleTapToSeekDuration.get() }
   private val inputMethodManager by lazy {
     appContext.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
   }
 
-  // Seek coalescing for smooth performance
-  private val seekCoalescer = SeekCoalescer()
-  private var seekCoalesceJob: Job? = null
-
-  // Every seek leaves through one worker, so a late preview can never land after the release seek,
-  // and a seek aimed at one file is dropped once the next file loads (mpvRx 00ef73c7, 6cf3a2d7).
-  private val seekDispatcher = Dispatchers.IO.limitedParallelism(1)
-  private val seekPreviewEpoch = AtomicLong()
-  private val seekPreviewLock = Any()
-  private var pendingSeekPreviewPosition: Float? = null
-  private var seekPreviewJob: Job? = null
+  // Like mpv-android's userIsOperatingSeekbar: playback positions never move the thumb mid-swipe.
+  @Volatile private var isGestureSeeking = false
+  private var lastScrubTarget = Double.NaN
   private var frameSeekJob: Job? = null
+
+  /**
+   * One seek of a scrub (seekbar drag or horizontal swipe). The thumb follows the finger on the UI
+   * thread, while its seeks run on one background worker: libmpv's seek command blocks its caller
+   * until the core thread takes it, which can take several frames while a decoder flushes or a
+   * stream refills. The queue keeps only the newest target, so a slow seek drops stale targets
+   * instead of queueing them behind it.
+   */
+  private class ScrubSeek(
+    val serial: Long,
+    val epoch: Long,
+    val generation: Long,
+    // NaN for a final request that only waits for the scrub's last seek.
+    val target: Double,
+    // Ends the scrub: the thumb stays on its target until mpv has landed there.
+    val isFinal: Boolean,
+    // A final request released at the media end: seeks exactly to the end instead of a keyframe.
+    val toEnd: Boolean = false,
+  )
+
+  private val scrubSeeks = Channel<ScrubSeek>(Channel.CONFLATED)
+
+  // Every scrub request and every other seek takes a new serial; the worker skips all but the newest.
+  private val scrubSerial = AtomicLong()
+
+  // Bumped by seeks from other paths. A scrub seek from an older epoch must never reach mpv after them.
+  private val scrubEpoch = AtomicLong()
+
+  data class PendingChapterSeek(
+    val generation: Long,
+    val targetSeconds: Float,
+  )
+
+  private val _pendingChapterSeek = MutableStateFlow<PendingChapterSeek?>(null)
+  val pendingChapterSeek: StateFlow<PendingChapterSeek?> = _pendingChapterSeek.asStateFlow()
+
+  fun resolveChapterIndex(
+    chapters: List<dev.vivvvek.seeker.Segment>,
+    positionSeconds: Float,
+    pendingSeek: PendingChapterSeek? = _pendingChapterSeek.value,
+  ): Int {
+    val activePending =
+      pendingSeek?.takeIf {
+        it.generation == PlaybackSession.state.value.generation &&
+          positionSeconds >= it.targetSeconds - CHAPTER_SEEK_LANDING_TOLERANCE_SECONDS &&
+          positionSeconds <= it.targetSeconds
+      }
+    if (activePending != null) {
+      val targetIndex = chapters.indexOfFirst { it.start == activePending.targetSeconds }
+      if (targetIndex >= 0) return targetIndex
+    }
+    return chapters.indexOfLast { it.start <= positionSeconds }
+  }
+
+  // Serial of the final request whose target the thumb holds until mpv lands there, or 0.
+  private val settlingScrubSerial = AtomicLong()
+  private val scrubSeekWorker: Job by lazy { launchScrubSeekWorker() }
+  private val mpvSeekingState by lazy { PlaybackSession.propBoolean["seeking"] }
+  private var horizontalSeekUpdateDismissJob: Job? = null
+
+  private fun isScrubHoldingPosition(): Boolean = isGestureSeeking || settlingScrubSerial.get() != 0L
+
+  private fun publishPrecisePosition(time: Double) {
+    val posFloat = time.toFloat()
+    val pending = _pendingChapterSeek.value
+    if (pending != null &&
+      (
+        pending.generation != PlaybackSession.state.value.generation ||
+          posFloat >= pending.targetSeconds ||
+          posFloat < pending.targetSeconds - CHAPTER_SEEK_LANDING_TOLERANCE_SECONDS
+      )
+    ) {
+      _pendingChapterSeek.value = null
+    }
+    if (isScrubHoldingPosition() || _precisePosition.value == posFloat) return
+    _precisePosition.value = posFloat
+    updateLyricsActiveLine()
+  }
 
   private companion object {
     const val TAG = "PlayerViewModel"
-    const val AUTO_CROP_SAMPLE_COUNT = 7
-    const val AUTO_CROP_MIN_VALID_SAMPLES = 3
-    const val AUTO_CROP_THUMBNAIL_SIZE = 640
-    const val AUTO_CROP_READY_TIMEOUT_MS = 15_000L
-    const val AUTO_CROP_RETRY_DELAY_MS = 10_000L
-    const val AUTO_CROP_CACHE_CAPACITY = 20
-    const val AUTO_CROP_FILTER_LABEL = "mpvrx_autocrop_detect"
-    const val AUTO_CROP_DETECT_LIMIT = "24/255"
-    const val AUTO_CROP_DETECT_ROUND = 2
-    const val AUTO_CROP_ACTIVE_DETECT_TIMEOUT_MS = 1_600L
-    const val AUTO_CROP_ACTIVE_SETTLE_MS = 1_000L
-    const val AUTO_CROP_METADATA_POLL_MS = 100L
-    const val AUTO_CROP_HWDEC_TIMEOUT_MS = 1_500L
-    const val AUTO_CROP_ACTIVE_FRAME_TIMEOUT_MS = 2_500L
-    const val AUTO_CROP_ACTIVE_FRAME_INTERVAL_MS = 300L
     const val AUTO_SHOW_SKIP_CHIP_DURATION = 10.0
-    const val SEEK_COALESCE_DELAY_MS = 60L
-    const val RELATIVE_SEEK_EOF_GUARD_SECONDS = 0.25
-    const val SEEK_TARGET_TOLERANCE_SECONDS = 0.05
-    const val PREVIEW_SEEK_INTERVAL_MS = 100L
+    const val CHAPTER_SEEK_LANDING_TOLERANCE_SECONDS = 0.25f
+
+    // mpv-android's seekbar step (SEEK_BAR_PRECISION = 2). Finer moves only re-decode the same frame.
+    const val SCRUB_SEEK_STEP_SECONDS = 0.5
+
+    // mpv keeps `seeking` set while seeks queue up, so this much idle time means the last one landed.
+    const val SCRUB_SETTLE_IDLE_MS = 120L
+    const val SCRUB_SETTLE_POLL_MS = 16L
+
+    // Never hold the thumb longer than this on a stream that cannot finish its seek.
+    const val SCRUB_SETTLE_TIMEOUT_MS = 1_500L
     const val FRAME_SEEK_POLL_INTERVAL_MS = 10L
     const val FRAME_SEEK_MIN_SETTLE_POLLS = 8
     const val FRAME_SEEK_MAX_SETTLE_POLLS = 75
@@ -2898,15 +4245,37 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     const val FRAME_SEEK_CORRECTION_INTERVAL_MS = 24L
     const val FRAME_SEEK_CORRECTION_SETTLE_MS = 40L
     val QUALITY_HEIGHT_REGEX = Regex("""(?i)(\d{3,4})p""")
-    const val NATIVE_LINEAR_HDR_YOUTUBE_BLUR_RADIUS = 100.0
+    val EDITION_BITRATE_REGEX = Regex("""Bitrate:\s*([\d.]+)\s*(kbps|Mbps)""", RegexOption.IGNORE_CASE)
+    val VIDEO_QUALITY_STREAM_SCHEMES =
+      setOf(
+        "http",
+        "https",
+        "ftp",
+        "ftps",
+        "rtmp",
+        "rtmps",
+        "rtsp",
+        "rtsps",
+        "mms",
+        "mmsh",
+        "srt",
+        "rist",
+        "udp",
+        "tcp",
+        NetworkPlaybackUri.SCHEME,
+        XtreamPlaybackUri.SCHEME,
+      )
     val MPV_ONLY_PSEUDO_PROTOCOLS =
       setOf("fd", "fdclose", "edl", "memory", "null", "av", "lavf", "archive", "slice", "mf", "hex", "bd", "dvd", "dvb")
     const val PLAYLIST_METADATA_PREFETCH_RADIUS = 40
     const val PLAYLIST_METADATA_PREFETCH_LIMIT = 120
+    const val PLAYLIST_NETWORK_METADATA_PREFETCH_RADIUS = 3
+    const val PLAYLIST_NETWORK_METADATA_TIMEOUT_MS = 8_000L
     const val INTRO_MARKER_CACHE_PREFS = "intro_marker_cache"
-    const val INTRO_MARKER_CACHE_PREFIX = "intro_marker:v2:"
+    const val INTRO_MARKER_CACHE_PREFIX = "intro_marker:v5:"
     const val INTRO_MARKER_CACHE_MAX_ENTRIES = 200
-    const val INTRO_MARKER_CACHE_TTL_MS = 30L * 24L * 60L * 60L * 1000L
+    const val INTRO_MARKER_CACHE_TTL_MS = 7L * 24L * 60L * 60L * 1000L
+    const val INTRO_MARKER_EMPTY_CACHE_TTL_MS = 60L * 60L * 1000L
     const val INTRO_MARKER_CACHE_LOADED = "loaded"
     const val INTRO_MARKER_CACHE_NO_SEGMENTS = "no_segments"
     const val INTRO_MARKER_CACHE_UNRESOLVED = "unresolved"
@@ -2958,48 +4327,34 @@ val isBrightnessSliderShown = MutableStateFlow(false)
 
   // ==================== Timer ====================
 
-  fun startTimer(seconds: Int) {
-    timerJob?.cancel()
-    _remainingTime.value = seconds
-    if (seconds < 1) return
-
-    timerJob =
-      viewModelScope.launch {
-        for (time in seconds downTo 0) {
-          _remainingTime.value = time
-          delay(1000)
-        }
-        PlaybackSession.setPropertyBoolean("pause", true)
-        showToast(appContext.getString(R.string.toast_sleep_timer_ended))
-      }
-  }
+  fun startTimer(seconds: Int) = PlaybackSession.startSleepTimer(seconds)
 
   // ==================== Decoder ====================
 
   // ==================== Audio/Subtitle Management ====================
 
   fun addAudio(uri: Uri) {
-    // The file on screen when the user picked the audio, not whichever loads before the add runs.
-    val generation = PlaybackSession.state.value.generation
-    viewModelScope.launch(Dispatchers.IO) { addAudioSuspend(uri, expectedGeneration = generation) }
+    viewModelScope.launch(Dispatchers.IO) {
+      addAudioSuspend(uri)
+    }
   }
 
   /**
-   * Adds an external audio track and remembers its URI so the next open of this file has it again.
-   * With [forRestore] the track is added unselected (the saved manual pick decides right after)
-   * and only if mpv does not already have that file. Nothing is added or saved once load
-   * [expectedGeneration] is no longer the current one.
+   * Adds an external audio track and records its URI for persistence, mirroring
+   * [addSubtitleSuspend]. With [forRestore] the track is loaded with mpv's "auto" flag —
+   * present but not force-selected — because the saved manual selection is applied right
+   * after the re-adds and must be the step that decides; a track mpv already loaded for
+   * this file (matched by its external filename) is not added twice.
    */
   suspend fun addAudioSuspend(
     uri: Uri,
+    silent: Boolean = false,
     forRestore: Boolean = false,
-    expectedGeneration: Long,
   ) {
     audioAddMutex.withLock {
-      val generation = expectedGeneration
-      // A saved track stays saved even when it cannot be added this time (card unmounted, permission
-      // not granted yet, or mpv already has it); only the user drops it.
-      if (forRestore) externalAudioUris.record(generation, PlaybackSession.state.value.generation, uri.toString())
+      syncExternalAudioScope()
+      val restoreGeneration = externalAudioGeneration
+      val uriString = uri.toString()
       runCatching {
         if (uri.scheme == "content") {
           try {
@@ -3008,7 +4363,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
               Intent.FLAG_GRANT_READ_URI_PERMISSION,
             )
           } catch (e: SecurityException) {
-            android.util.Log.i(
+            com.quantummpv.app.utils.logging.Log.i(
               "PlayerViewModel",
               "Persistent permission not taken for audio $uri",
             )
@@ -3018,34 +4373,53 @@ val isBrightnessSliderShown = MutableStateFlow(false)
         val path =
           uri.resolveUri(appContext)
             ?: run {
-              if (!forRestore) withContext(Dispatchers.Main) { showToast("Failed to load audio file: Invalid URI") }
+              if (!silent) {
+                withContext(Dispatchers.Main) {
+                  showToast("Failed to load audio file: Invalid URI")
+                }
+              }
               return@withLock
             }
-        if (!PlaybackSession.isCurrentGeneration(generation)) return@withLock
-        ExternalAudioSources.record(generation, path, uri.toString())
+
+        if (forRestore && !PlaybackSession.isCurrentGeneration(restoreGeneration)) return@withLock
+        // Track the URI even when mpv already loaded the file, like addSubtitleSuspend.
+        if (!_externalAudioTracks.contains(uriString)) {
+          _externalAudioTracks.add(uriString)
+        }
+
+        if (!forRestore && audioTracks.value.any { it.externalFilename == path }) {
+          com.quantummpv.app.utils.logging.Log.d(
+            "PlayerViewModel",
+            "Audio already loaded by MPV, skipping audio-add: $path",
+          )
+          return@withLock
+        }
 
         val title = getFileNameFromUri(uri)?.substringBeforeLast(".")?.ifBlank { null }
         if (forRestore) {
-          if (!ExternalAudioDiscovery.addIfAbsent(path, generation, title)) return@withLock
-        } else {
           val added =
-            withContext(Dispatchers.Main) {
-              val command = listOfNotNull("audio-add", path, "cached", title).toTypedArray()
-              PlaybackSession.commandForGeneration(generation, *command).also { if (it) showToast("Audio track added") }
+            withContext(Dispatchers.IO) {
+              ExternalAudioDiscovery.addIfAbsent(path, restoreGeneration, title)
             }
           if (!added) return@withLock
-          // audio-add selects the new track, so it is the user's pick like one made in the sheet.
-          val session = PlaybackSession.state.value
-          val identifier = session.currentItem?.stableId
-          val aid = getTrackSelectionId("aid")
-          if (session.generation == generation && identifier != null && aid > 0) {
-            ManualAudioSelectionTracker.mark(identifier, aid, generation)
+        } else {
+          withContext(Dispatchers.Main) {
+            if (title != null) {
+              PlaybackSession.command("audio-add", path, "cached", title)
+            } else {
+              PlaybackSession.command("audio-add", path, "cached")
+            }
           }
         }
-        externalAudioUris.record(generation, PlaybackSession.state.value.generation, uri.toString())
+        if (!silent) withContext(Dispatchers.Main) { showToast("Audio track added") }
       }.onFailure { e ->
-        if (!forRestore) withContext(Dispatchers.Main) { showToast("Failed to load audio: ${e.message}") }
-        android.util.Log.e("PlayerViewModel", "Error adding audio", e)
+        if (!silent) {
+          withContext(Dispatchers.Main) {
+            showToast("Failed to load audio: ${e.message}")
+          }
+        }
+        com.quantummpv.app.utils.logging.Log
+          .e("PlayerViewModel", "Error adding audio", e)
       }
     }
   }
@@ -3054,74 +4428,22 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     uri: Uri,
     select: Boolean = true,
     silent: Boolean = false,
-    expectedGeneration: Long? = null,
   ) {
     viewModelScope.launch(Dispatchers.IO) {
-      addSubtitleSuspend(uri, select, silent, expectedGeneration)
+      addSubtitleSuspend(uri, select, silent)
     }
   }
-
-  /**
-   * Adds a subtitle another app passed with the launch intent. Runs under the same lock as every
-   * other subtitle add, so tracks are numbered deterministically and the saved-state restore that
-   * follows sees the final track list. Intent subtitles are not persisted with the file's state.
-   *
-   * @return the mpv track id of the added subtitle, or null if it could not be added.
-   */
-  suspend fun addIntentSubtitle(
-    uri: Uri,
-    select: Boolean,
-    title: String?,
-    language: String?,
-    generation: Long,
-  ): Int? =
-    subtitleAddMutex.withLock {
-      if (!PlaybackSession.isCurrentGeneration(generation)) return@withLock null
-      val mpvPath = uri.resolveUri(appContext) ?: return@withLock null
-      val issued =
-        withContext(Dispatchers.Main.immediate) {
-          if (!PlaybackSession.isCurrentGeneration(generation)) return@withContext false
-          runCatching {
-            val displayTitle = title ?: language
-            when {
-              displayTitle != null && language != null ->
-                PlaybackSession.command("sub-add", mpvPath, "auto", displayTitle, language)
-              displayTitle != null -> PlaybackSession.command("sub-add", mpvPath, "auto", displayTitle)
-              else -> PlaybackSession.command("sub-add", mpvPath, "auto")
-            }
-          }.onFailure { android.util.Log.w("PlayerViewModel", "Failed to add intent subtitle", it) }.isSuccess
-        }
-      if (!issued) return@withLock null
-      mpvPathToUriMap[mpvPath] = uri.toString()
-
-      var trackId: Int? = null
-      repeat(20) {
-        if (!PlaybackSession.isCurrentGeneration(generation)) return@withLock null
-        trackId = TrackKeys.tracks("sub").lastOrNull { it.external && it.externalFilename == mpvPath }?.id
-        if (trackId != null) return@repeat
-        delay(50)
-      }
-      val id = trackId ?: return@withLock null
-      if (select) {
-        withContext(Dispatchers.Main.immediate) {
-          setTrackSelectionId("sid", id, restoreSubtitleVisibility = true, source = SubtitleSelectionSource.USER, generation = generation)
-        }
-      }
-      id
-    }
 
   suspend fun addSubtitleSuspend(
     uri: Uri,
     select: Boolean = true,
     silent: Boolean = false,
-    expectedGeneration: Long? = null,
   ) {
     subtitleAddMutex.withLock {
-      val selectionGeneration = expectedGeneration ?: PlaybackSession.state.value.generation
-      if (!PlaybackSession.isCurrentGeneration(selectionGeneration)) return@withLock
       val uriString = uri.toString()
       if (_externalSubtitles.contains(uriString)) {
-        android.util.Log.d("PlayerViewModel", "Subtitle already tracked, skipping: $uriString")
+        com.quantummpv.app.utils.logging.Log
+          .d("PlayerViewModel", "Subtitle already tracked, skipping: $uriString")
         return@withLock
       }
 
@@ -3143,7 +4465,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
             )
           } catch (e: SecurityException) {
             // Permission already granted, not available, or not needed (e.g. from tree).
-            android.util.Log.i(
+            com.quantummpv.app.utils.logging.Log.i(
               "PlayerViewModel",
               "Persistent permission not taken for $uri (may already have it via tree)",
             )
@@ -3153,25 +4475,21 @@ val isBrightnessSliderShown = MutableStateFlow(false)
         val mpvPath = uri.resolveUri(appContext) ?: uri.toString()
         val mode = if (select) "select" else "auto"
 
+        // Keep the original URI even when mpv already auto-loaded this file.
+        mpvPathToUriMap[mpvPath] = uri.toString()
+
         // Check if MPV already auto-loaded this subtitle (prevents duplication)
         val existingTrack = subtitleTracks.value.find { it.externalFilename == mpvPath }
         if (existingTrack != null) {
-          android.util.Log.d("PlayerViewModel", "Subtitle already loaded by MPV, skipping sub-add: $mpvPath")
+          com.quantummpv.app.utils.logging.Log.d(
+            "PlayerViewModel",
+            "Subtitle already loaded by MPV, skipping sub-add: $mpvPath",
+          )
           if (select) {
-            withContext(Dispatchers.Main.immediate) {
-              if (!PlaybackSession.isCurrentGeneration(selectionGeneration)) return@withContext
-              runCatching {
-                setTrackSelectionId(
-                  "sid",
-                  existingTrack.id,
-                  restoreSubtitleVisibility = true,
-                  source = SubtitleSelectionSource.USER,
-                  generation = selectionGeneration,
-                )
-              }
+            withContext(Dispatchers.Main) {
+              runCatching { PlaybackSession.setPropertyInt("sid", existingTrack.id) }
             }
           }
-          if (!PlaybackSession.isCurrentGeneration(selectionGeneration)) return@withLock
           // Still track it in _externalSubtitles if it's not there
           if (!_externalSubtitles.contains(uriString)) {
             _externalSubtitles.add(uriString)
@@ -3179,24 +4497,11 @@ val isBrightnessSliderShown = MutableStateFlow(false)
           return@withLock
         }
 
-        val commandIssued =
-          withContext(Dispatchers.Main.immediate) {
-            if (!PlaybackSession.isCurrentGeneration(selectionGeneration)) {
-              false
-            } else {
-              PlaybackSession.command("sub-add", mpvPath, mode)
-              true
-            }
-          }
-        if (!commandIssued || !PlaybackSession.isCurrentGeneration(selectionGeneration)) return@withLock
-        if (select) {
-          confirmAddedSubtitleSelection(mpvPath, selectionGeneration)
+        withContext(Dispatchers.Main) {
+          PlaybackSession.command("sub-add", mpvPath, mode, fileName)
         }
 
         // Track external subtitle URI for persistence
-        if (!PlaybackSession.isCurrentGeneration(selectionGeneration)) return@withLock
-        // Store mapping for reliable physical deletion later only for the active generation.
-        mpvPathToUriMap[mpvPath] = uri.toString()
         if (!_externalSubtitles.contains(uriString)) {
           _externalSubtitles.add(uriString)
         }
@@ -3208,8 +4513,6 @@ val isBrightnessSliderShown = MutableStateFlow(false)
           }
         }
       }.onFailure {
-        // Cancellation (screen closed, file changed) is not a load failure: stop the caller's loop.
-        if (it is kotlin.coroutines.cancellation.CancellationException) throw it
         if (!silent) {
           withContext(Dispatchers.Main) {
             showToast("Failed to load subtitle")
@@ -3219,34 +4522,10 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     }
   }
 
-  /**
-   * The URI an external subtitle was loaded from, for a path handed to mpv (which may be a one-shot
-   * `fd://`). Used to give external tracks a stable identity across sessions.
-   */
-  fun subtitleSourceFor(mpvPath: String): String? = mpvPathToUriMap[mpvPath]
-
-  private suspend fun confirmAddedSubtitleSelection(
-    mpvPath: String,
-    generation: Long,
-  ): Boolean {
-    repeat(20) {
-      if (!PlaybackSession.isCurrentGeneration(generation)) return false
-      val addedTrack = subtitleTracks.value.firstOrNull { it.externalFilename == mpvPath }
-      if (addedTrack != null) {
-        return setTrackSelectionId(
-          "sid",
-          addedTrack.id,
-          restoreSubtitleVisibility = true,
-          source = SubtitleSelectionSource.USER,
-          generation = generation,
-        )
-      }
-      delay(50)
-    }
-    return false
-  }
-
   private var translationJob: Job? = null
+
+  /** Reopen a picked subtitle using its original content URI instead of mpv's private fd path. */
+  internal fun clipSubtitleSource(externalPath: String): String = mpvPathToUriMap[externalPath] ?: externalPath
 
   fun translateSubtitle(
     track: TrackNode,
@@ -3412,7 +4691,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
   }
 
   private fun currentVideoUriForSubtitleGeneration(): Uri? {
-    val media = host.currentMediaLookupHint()?.takeIf { it.isNotBlank() } ?: return null
+    val media = host?.currentMediaLookupHint()?.takeIf { it.isNotBlank() } ?: return null
     return if (media.startsWith("/")) File(media).toUri() else Uri.parse(media)
   }
 
@@ -3426,7 +4705,8 @@ val isBrightnessSliderShown = MutableStateFlow(false)
         ?.takeIf(String::isNotBlank)
         ?.let { path -> mpvPathToUriMap[path] ?: path }
     val runtimeSource =
-      PlaybackSession.getPropertyString("stream-open-filename")
+      PlaybackSession
+        .getPropertyString("stream-open-filename")
         ?.takeIf(String::isNotBlank)
         ?: PlaybackSession.getPropertyString("path")?.takeIf(String::isNotBlank)
     val source =
@@ -3434,7 +4714,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
         ?: runtimeSource?.takeUnless { it.startsWith("fd://") || it.startsWith("memory://") }
         ?: item?.originalUri?.takeIf(String::isNotBlank)
         ?: item?.playableUri?.takeIf(String::isNotBlank)
-        ?: host.currentMediaLookupHint()?.takeIf(String::isNotBlank)
+        ?: host?.currentMediaLookupHint()?.takeIf(String::isNotBlank)
         ?: return null
     val audioTrackOrdinal =
       selectedAudio
@@ -3463,7 +4743,11 @@ val isBrightnessSliderShown = MutableStateFlow(false)
 
     stopRealtimeSubtitles(showToastMessage = false)
     val sessionId = ++realtimeSubtitleSessionId
-    val sourceLanguage = aiPreferences.sttLanguage.get().trim().takeIf(String::isNotBlank)
+    val sourceLanguage =
+      aiPreferences.sttLanguage
+        .get()
+        .trim()
+        .takeIf(String::isNotBlank)
     val resolvedTargetLanguage = targetLanguage.trim().takeIf(String::isNotBlank)
     val startPositionMs = (_precisePosition.value * 1000f).toLong().coerceIn(0L, videoDurationMs)
     val playbackGeneration = PlaybackSession.state.value.generation
@@ -3488,7 +4772,11 @@ val isBrightnessSliderShown = MutableStateFlow(false)
       scope = viewModelScope,
       positionProvider = { (_precisePosition.value * 1000f).toLong() },
       onProgress = { progress ->
-        if (sessionId != realtimeSubtitleSessionId || playbackGeneration != PlaybackSession.state.value.generation) return@start
+        if (sessionId != realtimeSubtitleSessionId ||
+          playbackGeneration != PlaybackSession.state.value.generation
+        ) {
+          return@start
+        }
         _realtimeSubsProgress.value = progress.chunkIndex.toFloat() / progress.totalChunks.coerceAtLeast(1)
         _realtimeSubsStatus.value = progress.stage
       },
@@ -3496,7 +4784,11 @@ val isBrightnessSliderShown = MutableStateFlow(false)
         updateRealtimeSubtitleContent(sessionId, playbackGeneration, srtContent)
       },
       onComplete = {
-        if (sessionId != realtimeSubtitleSessionId || playbackGeneration != PlaybackSession.state.value.generation) return@start
+        if (sessionId != realtimeSubtitleSessionId ||
+          playbackGeneration != PlaybackSession.state.value.generation
+        ) {
+          return@start
+        }
         _isRealtimeSubsActive.value = false
         _realtimeSubsProgress.value = 0f
         _realtimeSubsStatus.value = ""
@@ -3504,7 +4796,11 @@ val isBrightnessSliderShown = MutableStateFlow(false)
         showToast(appContext.getString(R.string.realtime_subtitles_complete))
       },
       onError = { error ->
-        if (sessionId != realtimeSubtitleSessionId || playbackGeneration != PlaybackSession.state.value.generation) return@start
+        if (sessionId != realtimeSubtitleSessionId ||
+          playbackGeneration != PlaybackSession.state.value.generation
+        ) {
+          return@start
+        }
         _isRealtimeSubsActive.value = false
         _realtimeSubsProgress.value = 0f
         _realtimeSubsStatus.value = ""
@@ -3523,13 +4819,21 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     viewModelScope.launch(Dispatchers.IO) {
       try {
         realtimeSubtitleUpdateMutex.withLock {
-          if (sessionId != realtimeSubtitleSessionId || playbackGeneration != PlaybackSession.state.value.generation) return@withLock
+          if (sessionId != realtimeSubtitleSessionId ||
+            playbackGeneration != PlaybackSession.state.value.generation
+          ) {
+            return@withLock
+          }
           val file = realtimeSrtFile ?: return@withLock
           FileOutputStream(file, false).use { output ->
             output.write(content.toByteArray())
             output.fd.sync()
           }
-          if (sessionId != realtimeSubtitleSessionId || playbackGeneration != PlaybackSession.state.value.generation) return@withLock
+          if (sessionId != realtimeSubtitleSessionId ||
+            playbackGeneration != PlaybackSession.state.value.generation
+          ) {
+            return@withLock
+          }
 
           val path = file.absolutePath
           var trackId = realtimeSubtitleTrackId ?: findRealtimeSubtitleTrackId(path)
@@ -3538,7 +4842,9 @@ val isBrightnessSliderShown = MutableStateFlow(false)
               PlaybackSession.command("sub-add", path, "select")
             }
             trackId = awaitRealtimeSubtitleTrackId(path, sessionId, playbackGeneration)
-            if (sessionId != realtimeSubtitleSessionId || playbackGeneration != PlaybackSession.state.value.generation) {
+            if (sessionId != realtimeSubtitleSessionId ||
+              playbackGeneration != PlaybackSession.state.value.generation
+            ) {
               trackId?.let { staleTrackId ->
                 withContext(Dispatchers.Main) {
                   PlaybackSession.command("sub-remove", staleTrackId.toString())
@@ -3551,7 +4857,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
           } else {
             withContext(Dispatchers.Main) {
               PlaybackSession.command("sub-reload", trackId.toString())
-              setTrackSelectionId("sid", trackId, restoreSubtitleVisibility = true, source = SubtitleSelectionSource.USER)
+              PlaybackSession.setPropertyInt("sid", trackId)
             }
           }
         }
@@ -3611,7 +4917,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     realtimeSubtitleService.stop()
     if (realtimePlaybackGeneration == PlaybackSession.state.value.generation) {
       (realtimeSubtitleTrackId ?: subtitlePath?.let(::findRealtimeSubtitleTrackId))?.let { trackId ->
-        runCatching { PlaybackSession.command("sub-remove", trackId.toString()) }
+        val _ = runCatching { PlaybackSession.command("sub-remove", trackId.toString()) }
       }
     }
     _isRealtimeSubsActive.value = false
@@ -3691,20 +4997,18 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     // Clean up common buggy patterns in fallback dir
     val backupParent = backupFile.parentFile
     if (backupParent != null) {
-      listOf(".AI.$extension", "$targetLanguage.AI.$extension", "..AI.$extension").filter { it.isNotBlank() }.forEach { pattern ->
-        val buggy = File(backupParent, pattern)
-        if (buggy.exists() && buggy.name != newFileName) buggy.delete()
-      }
+      listOf(".AI.$extension", "$targetLanguage.AI.$extension", "..AI.$extension")
+        .filter { it.isNotBlank() }
+        .forEach { pattern ->
+          val buggy = File(backupParent, pattern)
+          if (buggy.exists() && buggy.name != newFileName) buggy.delete()
+        }
     }
     return backupFile.toUri()
   }
 
-  private fun scanLocalSubtitles(
-    mediaTitle: String,
-    generation: Long,
-  ) {
+  private fun scanLocalSubtitles(mediaTitle: String) {
     viewModelScope.launch(Dispatchers.IO) {
-      if (!PlaybackSession.isCurrentGeneration(generation)) return@launch
       val saveFolderUri = subtitlesPreferences.subtitleSaveFolder.get()
       if (saveFolderUri.isBlank()) return@launch
 
@@ -3724,49 +5028,31 @@ val isBrightnessSliderShown = MutableStateFlow(false)
             val movieDir = parentDir.findFile(folderName) ?: return@forEach
             if (movieDir.isDirectory) {
               movieDir.listFiles().forEach { file ->
-                if (!PlaybackSession.isCurrentGeneration(generation)) return@launch
                 val uriStr = file.uri.toString()
                 if (file.isFile && isValidSubtitleFile(file.name ?: "") && seenUris.add(uriStr)) {
-                  // Don't auto-select during scan, just make available. Awaited (not launched) so the
-                  // auto-select below sees every track instead of racing the sub-add commands.
-                  addSubtitleSuspend(
-                    file.uri,
-                    select = false,
-                    silent = true,
-                    expectedGeneration = generation,
-                  )
+                  // Don't auto-select during scan, just make available.
+                  addSubtitle(file.uri, select = false, silent = true)
                   addedCount++
                 }
               }
             }
           }
         }
-      } catch (e: kotlin.coroutines.cancellation.CancellationException) {
-        throw e
       } catch (e: Exception) {
-        android.util.Log.e("PlayerViewModel", "Error scanning local subtitles: ${e.message}", e)
+        com.quantummpv.app.utils.logging.Log
+          .e("PlayerViewModel", "Error scanning local subtitles: ${e.message}", e)
       }
 
       // Auto-select the first external subtitle if the video has no embedded subtitle track active
       if (addedCount > 0) {
-        // The adds have completed; give the track-list observer a moment to publish them.
+        // Give MPV time to register the sub-add commands
         kotlinx.coroutines.delay(300)
-        if (!PlaybackSession.isCurrentGeneration(generation)) return@launch
         withContext(Dispatchers.Main) {
-          if (!PlaybackSession.isCurrentGeneration(generation)) return@withContext
           val activeSid = getTrackSelectionId("sid")
-          if (activeSid == 0 && subtitlesPreferences.autoEnableSubtitles.get()) {
+          if (activeSid == 0) {
             val firstExternal = subtitleTracks.value.firstOrNull { it.external == true }
             if (firstExternal != null) {
-              runCatching {
-                setTrackSelectionId(
-                  "sid",
-                  firstExternal.id,
-                  restoreSubtitleVisibility = true,
-                  source = SubtitleSelectionSource.AUTO,
-                  generation = generation,
-                )
-              }
+              val _ = runCatching { setTrackSelectionId("sid", firstExternal.id) }
             }
           }
         }
@@ -3774,11 +5060,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     }
   }
 
-  fun setMediaTitle(
-    mediaTitle: String,
-    scanGeneration: Long? = null,
-  ) {
-    scanGeneration?.let { generation -> scanLocalSubtitles(mediaTitle, generation) }
+  fun setMediaTitle(mediaTitle: String) {
     if (currentMediaTitle != mediaTitle) {
       currentMediaTitle = mediaTitle
       lastAutoSelectedMediaTitle = null
@@ -3789,6 +5071,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
       _externalSubtitles.clear()
       // Reset subtitle hash when media changes.
       _videoHash.value = null
+      scanLocalSubtitles(mediaTitle)
       syncplayManager.updateFileInfo(currentSyncplayFileInfo())
 
       restoreSavedVideoAspect(showUpdate = false)
@@ -3812,13 +5095,8 @@ val isBrightnessSliderShown = MutableStateFlow(false)
       refreshChapterDerivedSegments(chapters.value)
 
       // Reset Video Pan
-      if (_videoPanX.value != 0f || _videoPanY.value != 0f) {
-        _videoPanX.value = 0f
-        _videoPanY.value = 0f
-        runCatching {
-          PlaybackSession.setPropertyDouble("video-pan-x", 0.0)
-          PlaybackSession.setPropertyDouble("video-pan-y", 0.0)
-        }
+      if (videoPanX.value != 0f || videoPanY.value != 0f) {
+        resetVideoPan()
       }
       // ---------------------------------------------------
     }
@@ -3832,29 +5110,27 @@ val isBrightnessSliderShown = MutableStateFlow(false)
           segment !in skippedSegments
       }
 
+    val autoSkipEnabled =
+      when (activeSegment?.type) {
+        SkipSegmentType.INTRO, SkipSegmentType.RECAP -> playerPreferences.autoSkipIntro.get()
+        SkipSegmentType.OUTRO, SkipSegmentType.CREDITS, SkipSegmentType.PREVIEW -> playerPreferences.autoSkipOutro.get()
+        null -> false
+      }
+    val manualSegment = activeSegment?.takeUnless { autoSkipEnabled }
     val showChip =
-      activeSegment != null &&
-        (positionSeconds - activeSegment.startSeconds) < AUTO_SHOW_SKIP_CHIP_DURATION
-    if (_currentSkippableSegment.value != activeSegment) {
-      _currentSkippableSegment.value = activeSegment
+      manualSegment != null &&
+        (positionSeconds - manualSegment.startSeconds) < AUTO_SHOW_SKIP_CHIP_DURATION
+    if (_currentSkippableSegment.value != manualSegment) {
+      _currentSkippableSegment.value = manualSegment
     }
     if (_showSkipChipAuto.value != showChip) {
       _showSkipChipAuto.value = showChip
     }
 
-    if (paused == true || activeSegment == null) return
-    val autoSkipEnabled =
-      when (activeSegment.type) {
-        SkipSegmentType.INTRO -> playerPreferences.autoSkipIntro.get()
-        SkipSegmentType.RECAP -> playerPreferences.autoSkipIntro.get()
-        SkipSegmentType.OUTRO -> playerPreferences.autoSkipOutro.get()
-        SkipSegmentType.CREDITS -> playerPreferences.autoSkipOutro.get()
-        SkipSegmentType.PREVIEW -> playerPreferences.autoSkipOutro.get()
-      }
-    if (!autoSkipEnabled) return
+    // A scrub passing through a segment is the user picking a position; skipping would fight the finger.
+    if (paused == true || activeSegment == null || !autoSkipEnabled || isScrubHoldingPosition()) return
 
     skippedSegments += activeSegment
-    _showSkipChipAuto.value = false
     seekPastSkipSegment(activeSegment, auto = true)
   }
 
@@ -3870,17 +5146,29 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     auto: Boolean,
   ) {
     val seekTarget = SkipMarkerResolver.seekTarget(segment, currentDurationSeconds())
+    cancelScrubSeeks()
     PlaybackSession.setPropertyDouble("time-pos", seekTarget)
     syncplayManager.updatePlayerState(
       seekTarget,
       PlaybackSession.getPropertyBoolean("pause") ?: false,
       doSeek = true,
     )
-    showToast(if (auto) "${segment.label} (auto)" else segment.label)
+    val label = appContext.getString(segment.type.labelRes)
+    showToast(if (auto) appContext.getString(R.string.player_skip_automatic, label) else label)
   }
 
   private fun mergeSkipSegments() {
-    val merged = SkipMarkerResolver.merge(resolveIntroDbSegments() + chapterDerivedSegments)
+    val providerSegments = resolveIntroDbSegments()
+    val endingTypes = setOf(SkipSegmentType.OUTRO, SkipSegmentType.CREDITS)
+    val chapterFallbacks =
+      chapterDerivedSegments.filter { chapter ->
+        providerSegments.none { provider ->
+          provider.type == chapter.type ||
+            (provider.type in endingTypes && chapter.type in endingTypes) ||
+            (provider.startSeconds < chapter.endSeconds && chapter.startSeconds < provider.endSeconds)
+        }
+      }
+    val merged = SkipMarkerResolver.merge(providerSegments + chapterFallbacks)
     skipSegmentsSnapshot = merged
     _skipSegments.value = merged
   }
@@ -3905,10 +5193,21 @@ val isBrightnessSliderShown = MutableStateFlow(false)
   }
 
   private fun lookupIntroSegments(mediaTitle: String) {
+    val generation = ++introLookupGeneration
+    val playbackGeneration = PlaybackSession.state.value.generation
+    introLookupJob?.cancel()
+    introLookupJob = null
+    introDbSegments = emptyList()
+    _currentSkippableSegment.value = null
+    _showSkipChipAuto.value = false
+    mergeSkipSegments()
     if (!playerPreferences.enableIntroDb.get()) {
       pendingIntroLookupTitle = null
-      introDbSegments = emptyList()
-      mergeSkipSegments()
+      _introDbStatus.value =
+        IntroDbStatus(
+          state = IntroDbStatusState.DISABLED,
+          message = "Online skip markers are disabled",
+        )
       return
     }
 
@@ -3922,18 +5221,19 @@ val isBrightnessSliderShown = MutableStateFlow(false)
 
     val lookupKey = mediaTitle
     val provider = playerPreferences.introSegmentProvider.get()
-    val lookupHints = host.currentPlayerLookupHints()
+    val lookupHints = host?.currentPlayerLookupHints() ?: PlayerLookupHints()
     val lookupRequest =
       IntroDbLookupRequest(
         mediaTitle = mediaTitle,
         canonicalTitle = lookupHints.canonicalTitle,
-        lookupHint = host.currentMediaLookupHint(),
+        lookupHint = host?.currentMediaLookupHint(),
         imdbId = lookupHints.imdbId,
         tmdbId = lookupHints.tmdbId,
         mediaType = lookupHints.mediaType,
         season = lookupHints.season,
         episode = lookupHints.episode,
         provider = provider,
+        durationSeconds = durationSec,
       )
     val cacheKey = buildIntroMarkerCacheKey(lookupRequest)
 
@@ -3950,76 +5250,18 @@ val isBrightnessSliderShown = MutableStateFlow(false)
         message = "${provider.displayName}: matching title",
       )
 
-    introLookupJob?.cancel()
     introLookupJob =
       viewModelScope.launch {
-        val outcome =
-          if (provider == IntroSegmentProvider.HYBRID) {
-            val providers =
-              listOf(
-                IntroSegmentProvider.INTRO_DB,
-                IntroSegmentProvider.THE_INTRO_DB,
-                IntroSegmentProvider.ANI_SKIP,
-                IntroSegmentProvider.ANIME_SKIP,
-              )
-            val receivedOutcomes =
-              providers
-                .map { lookupProvider ->
-                  async(Dispatchers.IO) {
-                    try {
-                      introDbRepository.lookupSegments(lookupRequest.copy(provider = lookupProvider))
-                    } catch (cancellation: kotlinx.coroutines.CancellationException) {
-                      throw cancellation
-                    } catch (error: Exception) {
-                      IntroDbLookupOutcome.Error(error.message ?: "unknown", lookupProvider)
-                    }
-                  }
-                }.awaitAll()
-            val loadedOutcomes = receivedOutcomes.filterIsInstance<IntroDbLookupOutcome.Loaded>()
-
-            if (loadedOutcomes.isNotEmpty()) {
-              val primary = loadedOutcomes.first()
-              IntroDbLookupOutcome.Loaded(
-                imdbId = primary.imdbId,
-                segments = loadedOutcomes.flatMap(IntroDbLookupOutcome.Loaded::segments).distinct(),
-                source = primary.source,
-                provider = IntroSegmentProvider.HYBRID,
-              )
-            } else {
-              val fallbackOutcome =
-                receivedOutcomes.firstOrNull { it is IntroDbLookupOutcome.NoSegments }
-                  ?: receivedOutcomes.firstOrNull { it is IntroDbLookupOutcome.Unresolved }
-                  ?: receivedOutcomes.firstOrNull()
-
-              if (fallbackOutcome != null) {
-                when (fallbackOutcome) {
-                  is IntroDbLookupOutcome.NoSegments ->
-                    IntroDbLookupOutcome.NoSegments(
-                      fallbackOutcome.imdbId,
-                      fallbackOutcome.source,
-                      IntroSegmentProvider.HYBRID,
-                    )
-                  is IntroDbLookupOutcome.Unresolved ->
-                    IntroDbLookupOutcome.Unresolved(
-                      fallbackOutcome.title,
-                      IntroSegmentProvider.HYBRID,
-                    )
-                  is IntroDbLookupOutcome.Error ->
-                    IntroDbLookupOutcome.Error(
-                      fallbackOutcome.reason,
-                      IntroSegmentProvider.HYBRID,
-                    )
-                  else -> fallbackOutcome
-                }
-              } else {
-                IntroDbLookupOutcome.Error("No outcomes", IntroSegmentProvider.HYBRID)
-              }
-            }
-          } else {
-            introDbRepository.lookupSegments(lookupRequest)
-          }
-
-        if (currentMediaTitle != lookupKey) return@launch
+        val outcome = introDbRepository.lookupSegments(lookupRequest)
+        if (
+          generation != introLookupGeneration ||
+          PlaybackSession.state.value.generation != playbackGeneration ||
+          currentMediaTitle != lookupKey ||
+          !playerPreferences.enableIntroDb.get() ||
+          playerPreferences.introSegmentProvider.get() != provider
+        ) {
+          return@launch
+        }
 
         applyIntroDbOutcome(outcome)
         cacheIntroDbOutcome(cacheKey, outcome)
@@ -4065,6 +5307,8 @@ val isBrightnessSliderShown = MutableStateFlow(false)
       append(request.season?.toString().orEmpty())
       append('|')
       append(request.episode?.toString().orEmpty())
+      append('|')
+      append(request.durationSeconds?.toString().orEmpty())
     }.md5()
 
   private fun readIntroMarkerCacheEntry(cacheKey: String): IntroMarkerCacheEntry? {
@@ -4077,7 +5321,9 @@ val isBrightnessSliderShown = MutableStateFlow(false)
           return null
         }
 
-    if ((System.currentTimeMillis() - entry.cachedAtMs) > INTRO_MARKER_CACHE_TTL_MS) {
+    val ttl =
+      if (entry.outcomeType == INTRO_MARKER_CACHE_LOADED) INTRO_MARKER_CACHE_TTL_MS else INTRO_MARKER_EMPTY_CACHE_TTL_MS
+    if ((System.currentTimeMillis() - entry.cachedAtMs) > ttl) {
       introMarkerCachePrefs.edit().remove(prefKey).apply()
       return null
     }
@@ -4508,10 +5754,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
       viewModelScope.launch {
         _isSearchingSub.value = true
         val cleanSubHubTitle = MediaInfoParser.parse(query).title.ifBlank { query.trim() }
-        val lookupHints = hostOrNull?.currentPlayerLookupHints() ?: run {
-          _isSearchingSub.value = false
-          return@launch
-        }
+        val lookupHints = host?.currentPlayerLookupHints() ?: PlayerLookupHints()
         val lookupTitle = lookupHints.canonicalTitle ?: currentMediaTitle
         val cleanLookupTitle = MediaInfoParser.parse(lookupTitle).title.ifBlank { lookupTitle.trim() }
         val matchesCurrentLookup =
@@ -4628,35 +5871,57 @@ val isBrightnessSliderShown = MutableStateFlow(false)
 
     val wasOff = primarySid <= 0 && secondarySid <= 0
 
-    val applied = when {
-      id == primarySid -> setTrackSelectionId("sid", null, restoreSubtitleVisibility = true, source = SubtitleSelectionSource.USER)
-      id == secondarySid ->
-        setTrackSelectionId(
-          "secondary-sid",
-          null,
-          restoreSubtitleVisibility = true,
-          source = SubtitleSelectionSource.USER,
-        )
-      primarySid <= 0 -> setTrackSelectionId("sid", id, restoreSubtitleVisibility = true, source = SubtitleSelectionSource.USER)
-      secondarySid <= 0 -> setTrackSelectionId("secondary-sid", id, restoreSubtitleVisibility = true, source = SubtitleSelectionSource.USER)
-      else -> setTrackSelectionId("sid", id, restoreSubtitleVisibility = true, source = SubtitleSelectionSource.USER)
+    when {
+      id == primarySid -> {
+        setTrackSelectionId("secondary-sid", null)
+        setTrackSelectionId("sid", secondarySid.takeIf { it > 0 })
+      }
+      id == secondarySid -> setTrackSelectionId("secondary-sid", null)
+      primarySid <= 0 -> setTrackSelectionId("sid", id)
+      secondarySid <= 0 -> setTrackSelectionId("secondary-sid", id)
+      else -> setTrackSelectionId("sid", id)
     }
 
-    if (applied && wasOff && !subtitlesPreferences.autoEnableSubtitles.get()) {
+    if (wasOff && !subtitlesPreferences.autoEnableSubtitles.get()) {
       subtitlesPreferences.autoEnableSubtitles.set(true)
     }
 
+    // This pick was made by hand, so it is marked as manual (the resulting pair, with 0 for
+    // an off slot): the persisted record keeps the automatic preferred-language selection
+    // from overriding it on the next open. Subtitle counterpart of the mark in
+    // selectAudioTrack. Automatic changes never mark.
+    markManualSubtitleSelection()
     syncSubtitleLayout()
   }
 
   fun selectPrimarySubtitle(id: Int) {
-    val applied = setTrackSelectionId("sid", id, restoreSubtitleVisibility = true, source = SubtitleSelectionSource.USER)
-    if (!applied) return
-    setTrackSelectionId("secondary-sid", null, restoreSubtitleVisibility = true, source = SubtitleSelectionSource.USER)
+    setTrackSelectionId("sid", id)
+    setTrackSelectionId("secondary-sid", null)
     if (!subtitlesPreferences.autoEnableSubtitles.get()) {
       subtitlesPreferences.autoEnableSubtitles.set(true)
     }
+    markManualSubtitleSelection()
     syncSubtitleLayout()
+  }
+
+  /** Turns subtitles off by hand for this file; the next state save records it as manual off. */
+  fun disableSubtitles() {
+    setTrackSelectionId("sid", null)
+    setTrackSelectionId("secondary-sid", null)
+    subtitlesPreferences.autoEnableSubtitles.set(false)
+    markManualSubtitleSelection()
+  }
+
+  private fun markManualSubtitleSelection() {
+    val identifier =
+      PlaybackSession.state.value.currentItem
+        ?.stableId
+        .orEmpty()
+    ManualSubtitleSelectionTracker.mark(
+      identifier,
+      getTrackSelectionId("sid").coerceAtLeast(0),
+      getTrackSelectionId("secondary-sid").coerceAtLeast(0),
+    )
   }
 
   fun isSubtitleSelected(id: Int): Boolean {
@@ -4693,28 +5958,39 @@ val isBrightnessSliderShown = MutableStateFlow(false)
   // ==================== Playback Control ====================
 
   fun pauseUnpause() {
-    val wasPaused = PlaybackSession.propBoolean["pause"].value ?: PlaybackSession.state.value.paused
-    if (wasPaused) {
-      val focusGranted = host.requestAudioFocus()
-      if (!focusGranted) return
-      PlaybackSession.commandNode("set", "pause", "no")
-      syncplayManager.updatePlayerState(precisePosition.value.toDouble(), false, doSeek = false)
-    } else {
-      PlaybackSession.commandNode("set", "pause", "yes")
-      syncplayManager.updatePlayerState(precisePosition.value.toDouble(), true, doSeek = false)
-      host.abandonAudioFocus()
+    viewModelScope.launch(playbackStateDispatcher) {
+      val wasPaused = PlaybackSession.getPropertyBoolean("pause") ?: PlaybackSession.state.value.paused
+      if (wasPaused) {
+        val focusGranted = withContext(Dispatchers.Main) { host?.requestAudioFocus() ?: false }
+        if (!focusGranted) return@launch
+        if (PlaybackSession.state.value.currentItem
+            ?.audiobook != null &&
+          PlaybackSession.getPropertyBoolean("eof-reached") == true
+        ) {
+          AudiobookPlayback.resumeAtEnd()
+          return@launch
+        }
+        PlaybackSession.setPropertyBoolean("pause", false)
+        syncplayManager.updatePlayerState(precisePosition.value.toDouble(), false, doSeek = false)
+      } else {
+        PlaybackSession.setPropertyBoolean("pause", true)
+        syncplayManager.updatePlayerState(precisePosition.value.toDouble(), true, doSeek = false)
+        withContext(Dispatchers.Main) { host?.abandonAudioFocus() }
+      }
     }
   }
 
   fun pause() {
-    PlaybackSession.commandNode("set", "pause", "yes")
-    syncplayManager.updatePlayerState(precisePosition.value.toDouble(), true, doSeek = false)
-    host.abandonAudioFocus()
+    viewModelScope.launch(playbackStateDispatcher) {
+      PlaybackSession.setPropertyBoolean("pause", true)
+      syncplayManager.updatePlayerState(precisePosition.value.toDouble(), true, doSeek = false)
+      withContext(Dispatchers.Main) { host?.abandonAudioFocus() }
+    }
   }
 
   fun unpause() {
     viewModelScope.launch(playbackStateDispatcher) {
-      val focusGranted = withContext(Dispatchers.Main) { hostOrNull?.requestAudioFocus() ?: false }
+      val focusGranted = withContext(Dispatchers.Main) { host?.requestAudioFocus() ?: false }
       if (!focusGranted) return@launch
       PlaybackSession.setPropertyBoolean("pause", false)
       syncplayManager.updatePlayerState(precisePosition.value.toDouble(), false, doSeek = false)
@@ -4723,36 +5999,16 @@ val isBrightnessSliderShown = MutableStateFlow(false)
 
   // ==================== UI Control ====================
 
+  // PlayerActivity is the sole owner of system bar visibility. Updating the control state
+  // here lets it apply both user preferences consistently on all supported Android versions.
   fun showControls() {
     if (sheetShown.value != Sheets.None || panelShown.value != Panels.None) return
-    if (!isAudioOnly.value) {
-      try {
-        if (playerPreferences.showSystemStatusBar.get()) {
-          host.windowInsetsController.show(WindowInsetsCompat.Type.statusBars())
-          host.windowInsetsController.isAppearanceLightStatusBars = false
-        }
-        if (playerPreferences.showSystemNavigationBar.get()) {
-          host.windowInsetsController.show(WindowInsetsCompat.Type.navigationBars())
-        }
-      } catch (e: Exception) {
-        // Defensive: InsetsController animation can crash under FD pressure
-        // (e.g. during high-res HEVC playback on certain devices)
-        Log.e(TAG, "Failed to show system bars", e)
-      }
-    }
     _controlsShown.value = true
+    _controlsInteractionEpoch.value++
     controlsVisibleForPolling = true
   }
 
   fun hideControls() {
-    if (!isAudioOnly.value) {
-      try {
-        host.windowInsetsController.hide(WindowInsetsCompat.Type.statusBars())
-        host.windowInsetsController.hide(WindowInsetsCompat.Type.navigationBars())
-      } catch (e: Exception) {
-        Log.e(TAG, "Failed to hide system bars", e)
-      }
-    }
     _controlsShown.value = false
     _seekBarShown.value = false
     controlsVisibleForPolling = false
@@ -4760,30 +6016,34 @@ val isBrightnessSliderShown = MutableStateFlow(false)
   }
 
   fun autoHideControls() {
-    if (!isAudioOnly.value) {
-      try {
-        host.windowInsetsController.hide(WindowInsetsCompat.Type.statusBars())
-        host.windowInsetsController.hide(WindowInsetsCompat.Type.navigationBars())
-      } catch (e: Exception) {
-        Log.e(TAG, "Failed to hide system bars", e)
-      }
-    }
     _controlsShown.value = false
     _seekBarShown.value = true
     controlsVisibleForPolling = false
     seekBarVisibleForPolling = true
   }
 
-  fun showSeekBar() {
-    if (sheetShown.value == Sheets.None) {
-      _seekBarShown.value = true
-      seekBarVisibleForPolling = true
-    }
-  }
-
   fun hideSeekBar() {
     _seekBarShown.value = false
     seekBarVisibleForPolling = false
+  }
+
+  /**
+   * Cancels UI-originated native work before PlayerActivity releases its Surface.
+   */
+  fun prepareForPlayerTeardown() {
+    cancelFrameSeek()
+    cancelScrubSeeks()
+
+    synchronized(ambientScheduleLock) {
+      ambientUpdateGeneration.incrementAndGet()
+      ambientDebounceJob?.cancel()
+      ambientDebounceJob = null
+    }
+    synchronized(ppScheduleLock) {
+      ppUpdateGeneration.incrementAndGet()
+      ppDebounceJob?.cancel()
+      ppDebounceJob = null
+    }
   }
 
   fun lockControls() {
@@ -4795,212 +6055,309 @@ val isBrightnessSliderShown = MutableStateFlow(false)
   }
 
   // ==================== Seeking ====================
+  // Taps and skips go straight to mpv, which coalesces queued seeks itself. Scrubs (seekbar drag and
+  // horizontal swipe) seek from a background worker instead, see [ScrubSeek].
 
   fun seekBy(offset: Int) {
     cancelFrameSeek()
-    coalesceSeek(offset)
+    cancelScrubSeeks()
+    if (offset == 0) return
+    if (PlaybackSession.state.value.currentItem
+        ?.audiobook != null
+    ) {
+      AudiobookPlayback.seekBy(offset)
+      return
+    }
+    val durationSeconds = PlaybackSession.getPropertyDouble("duration") ?: _preciseDuration.value.toDouble()
+    val currentPos = PlaybackSession.getPropertyDouble("time-pos") ?: _precisePosition.value.toDouble()
+    val reachesEnd = durationSeconds > 0.0 && currentPos + offset >= durationSeconds
+    if (reachesEnd) {
+      // Keep the existing explicit EOF transition when skipping past the final frame.
+      PlaybackSession.command("seek", "100", "absolute-percent+exact")
+    } else {
+      PlaybackSession.command("seek", offset.toString(), "relative")
+    }
+    syncplayManager.updatePlayerState(
+      if (reachesEnd) durationSeconds else (currentPos + offset).coerceAtLeast(0.0),
+      paused ?: false,
+      doSeek = true,
+    )
+  }
+
+  /** TV scrubbing never consults the phone's touch/double-tap mappings or saved duration. */
+  fun seekFromTvRemote(offset: Int) {
+    tvSeekFeedbackJob?.cancel()
+    _seekState.update { state ->
+      val sameDirection = state.isForwards == (offset > 0)
+      state.copy(amount = if (sameDirection) state.amount + offset else offset, isForwards = offset > 0, text = null)
+    }
+    // TV does not compose GestureHandler, which owns the phone's feedback reset. Restart on
+    // every remote repeat, including identical steps at a media boundary, then fade out at rest.
+    tvSeekFeedbackJob =
+      viewModelScope.launch {
+        delay(800L)
+        _seekState.value = SeekState()
+      }
+    seekBy(offset)
+  }
+
+  /** Keeps a user seek inside the media and inside an active A-B loop. */
+  private fun clampSeekTarget(position: Double): Double {
+    val durationSeconds = _preciseDuration.value.toDouble()
+    val target = if (durationSeconds > 0.0) position.coerceIn(0.0, durationSeconds) else position.coerceAtLeast(0.0)
+    val loopA = _abLoopState.value.a
+    val loopB = _abLoopState.value.b
+    return if (loopA != null && loopB != null) target.coerceIn(minOf(loopA, loopB), maxOf(loopA, loopB)) else target
+  }
+
+  /** Seekbar drag or tap: seeks follow the thumb in 0.5 s steps, off the UI thread. */
+  fun scrubTo(position: Float) {
+    if (!position.isFinite()) return
+    val target = clampSeekTarget(position.toDouble())
+    if (abs(target - lastScrubTarget) < SCRUB_SEEK_STEP_SECONDS) return
+    cancelFrameSeek()
+    lastScrubTarget = target
+    queueScrubSeek(target, isFinal = false)
   }
 
   /**
-   * Conflated live preview used by the legacy/full-screen seek mode and the audio seekbar.
-   * Pointer events can arrive much faster than a decoder can seek, so only the newest target is
-   * applied at a bounded rate. Preview seeks are keyframe-only and never spam Syncplay peers.
+   * With precise seeking off (hr-seek=no) an absolute seek to the end lands on the last keyframe,
+   * so the final GOP — often 5-10 s — plays out before end-of-file. A scrub released at the end
+   * seeks exactly instead, like [seekBy], so the file ends at once.
    */
-  fun seekPreviewTo(position: Float) {
+  private fun reachesMediaEnd(target: Double): Boolean {
+    if (!target.isFinite() || isLiveMedia.value) return false
+    val loop = _abLoopState.value
+    if (loop.a != null && loop.b != null) return false
+    val durationSeconds = _preciseDuration.value.toDouble()
+    return durationSeconds > 0.0 && target >= durationSeconds - SCRUB_SEEK_STEP_SECONDS
+  }
+
+  /** Ends a seekbar drag or tap. The thumb stays on [position] until mpv has landed there. */
+  fun seekFromScrub(position: Float) {
+    if (!position.isFinite()) return
+    _pendingChapterSeek.value = null
+    val target = clampSeekTarget(position.toDouble())
     cancelFrameSeek()
-    synchronized(seekPreviewLock) {
-      pendingSeekPreviewPosition = position.coerceAtLeast(0f)
-      if (seekPreviewJob?.isActive == true) return
-      val generation = PlaybackSession.state.value.generation
-      val epoch = seekPreviewEpoch.get()
-      seekPreviewJob = viewModelScope.launch(seekDispatcher) { runSeekPreviewLoop(generation, epoch) }
-    }
+    lastScrubTarget = Double.NaN
+    queueScrubSeek(target, isFinal = true, toEnd = reachesMediaEnd(target))
+    _precisePosition.value = target.toFloat()
+    syncplayManager.updatePlayerState(target, paused ?: false, doSeek = true)
   }
 
-  private suspend fun runSeekPreviewLoop(
-    generation: Long,
-    epoch: Long,
+  /**
+   * Horizontal swipe, as mpv-android's seek gesture: the thumb follows the finger on every move,
+   * seeks follow it in 0.5 s steps. This runs for each pointer event, so it never calls into mpv.
+   */
+  fun gestureSeekTo(position: Float) {
+    if (!position.isFinite()) return
+    _pendingChapterSeek.value = null
+    val target = clampSeekTarget(position.toDouble())
+    isGestureSeeking = true
+    _precisePosition.value = target.toFloat()
+    if (abs(target - lastScrubTarget) < SCRUB_SEEK_STEP_SECONDS) return
+    cancelFrameSeek()
+    lastScrubTarget = target
+    queueScrubSeek(target, isFinal = false)
+  }
+
+  /**
+   * Ends a swipe (null cancels it). Its live seeks already followed the finger, so mpv seeks again
+   * only if the last step never reached it, or exactly when it was released at the end.
+   * The thumb stays on the target until mpv lands there.
+   */
+  fun finishGestureSeek(position: Float?) {
+    // A swipe that never moved the thumb has nothing to seek to, nor a thumb to hold.
+    val moved = isGestureSeeking
+    val target = position?.takeIf { moved && it.isFinite() }?.let { clampSeekTarget(it.toDouble()) }
+    // The settle hold must start before the swipe hold ends, or a stale position could slip in between.
+    if (moved) {
+      queueScrubSeek(target ?: lastScrubTarget, isFinal = true, toEnd = target != null && reachesMediaEnd(target))
+    }
+    lastScrubTarget = Double.NaN
+    isGestureSeeking = false
+    if (target != null) syncplayManager.updatePlayerState(target, paused ?: false, doSeek = true)
+  }
+
+  /** Shows the swipe-seek chip, which follows the swipe's target in [precisePosition] by itself. */
+  fun showHorizontalSeekUpdate(startPosition: Float) {
+    horizontalSeekUpdateDismissJob?.cancel()
+    horizontalSeekUpdateDismissJob = null
+    playerUpdate.value = PlayerUpdates.HorizontalSeek(startPosition)
+  }
+
+  /**
+   * Hides the swipe-seek chip after [delayMillis], unless another update replaced it meanwhile.
+   * This runs in the ViewModel, so the chip also goes away when the gesture handler is disposed.
+   */
+  fun dismissHorizontalSeekUpdate(delayMillis: Long) {
+    val update = playerUpdate.value as? PlayerUpdates.HorizontalSeek ?: return
+    horizontalSeekUpdateDismissJob?.cancel()
+    horizontalSeekUpdateDismissJob =
+      viewModelScope.launch {
+        delay(delayMillis)
+        playerUpdate.compareAndSet(update, PlayerUpdates.None)
+      }
+  }
+
+  private fun queueScrubSeek(
+    target: Double,
+    isFinal: Boolean,
+    toEnd: Boolean = false,
   ) {
-    while (kotlinx.coroutines.currentCoroutineContext().isActive) {
-      val target =
-        synchronized(seekPreviewLock) {
-          pendingSeekPreviewPosition?.also { pendingSeekPreviewPosition = null }
-            ?: run {
-              seekPreviewJob = null
-              return
-            }
+    val serial = scrubSerial.incrementAndGet()
+    // A drag or swipe in progress owns the thumb itself; only the end of a scrub holds it on a target.
+    settlingScrubSerial.set(if (isFinal) serial else 0L)
+    scrubSeekWorker.start()
+    scrubSeeks.trySend(
+      ScrubSeek(
+        serial = serial,
+        epoch = scrubEpoch.get(),
+        generation = PlaybackSession.state.value.generation,
+        target = target,
+        isFinal = isFinal,
+        toEnd = toEnd,
+      ),
+    )
+  }
+
+  /** Drops scrub seeks that have not reached mpv yet, so they can never land after a newer seek. */
+  private fun cancelScrubSeeks() {
+    _pendingChapterSeek.value = null
+    scrubEpoch.incrementAndGet()
+    scrubSerial.incrementAndGet()
+    settlingScrubSerial.set(0L)
+  }
+
+  private fun launchScrubSeekWorker(): Job =
+    viewModelScope.launch(Dispatchers.IO.limitedParallelism(1)) {
+      // The target this scrub last sent to mpv. A new scrub, file or outside seek starts afresh.
+      var lastSent = Double.NaN
+      var sentEpoch = -1L
+      var sentGeneration = -1L
+      for (seek in scrubSeeks) {
+        try {
+          if (seek.epoch != sentEpoch || seek.generation != sentGeneration) {
+            lastSent = Double.NaN
+            sentEpoch = seek.epoch
+            sentGeneration = seek.generation
+          }
+          if (seek.serial != scrubSerial.get()) {
+            // A newer request replaced this one; a replaced final request still ends its scrub.
+            if (seek.isFinal) lastSent = Double.NaN
+            continue
+          }
+          // Releasing within one step of the last live seek would only replay its decode and freeze the picture.
+          // A release at the end always seeks: the live step landed on a keyframe before it.
+          var needsSeek =
+            seek.target.isFinite() &&
+              (
+                seek.toEnd ||
+                  !seek.isFinal ||
+                  lastSent.isNaN() ||
+                  abs(
+                    seek.target - lastSent,
+                  ) >= SCRUB_SEEK_STEP_SECONDS
+              )
+          if (!needsSeek && seek.isFinal) {
+            // The last live seek was requested within one step of the release target, but where
+            // mpv actually landed can be further away. Wait for that seek to settle and compare
+            // against the landed position, not the requested one, so skipping the release seek
+            // only happens when playback really is already at the target.
+            awaitScrubSeekSettled(seek.serial)
+            val landed = PlaybackSession.getPropertyDouble("time-pos")
+            needsSeek = landed == null || abs(seek.target - landed) >= SCRUB_SEEK_STEP_SECONDS
+          }
+          // Unlike setting time-pos, `seek` lets mpv show a frame from each spot before taking the next one.
+          // Explicit `exact` overrides the hr-seek preference (precise seeking off): live scrub
+          // steps must land on the requested position, otherwise consecutive slow-scrub steps
+          // inside one GOP all snap to the same keyframe and repeat the identical frame.
+          // A seek from another path voids this one; that check runs under the native lock, so this
+          // seek can never land after it. A newer scrub target merely follows this one.
+          val sent =
+            needsSeek &&
+              if (seek.toEnd) {
+                PlaybackSession.commandForGenerationIf(
+                  seek.generation,
+                  { seek.epoch == scrubEpoch.get() },
+                  "seek",
+                  "100",
+                  "absolute-percent+exact",
+                )
+              } else {
+                PlaybackSession.commandForGenerationIf(
+                  seek.generation,
+                  { seek.epoch == scrubEpoch.get() },
+                  "seek",
+                  seek.target.toString(),
+                  "absolute+exact",
+                )
+              }
+          if (sent) lastSent = seek.target
+          if (seek.isFinal) {
+            lastSent = Double.NaN
+            if (sent || !needsSeek) awaitScrubSeekSettled(seek.serial)
+            releaseScrubHold(seek.serial)
+          }
+        } catch (error: kotlin.coroutines.cancellation.CancellationException) {
+          throw error
+        } catch (error: Exception) {
+          Log.w(TAG, "Scrub seek failed", error)
+          releaseScrubHold(seek.serial)
         }
-      // The epoch is checked under the native lock, after any release seek queued behind this one.
-      PlaybackSession.commandForGenerationIf(generation, { epoch == seekPreviewEpoch.get() }, "seek", target.toString(), "absolute+keyframes")
-      delay(PREVIEW_SEEK_INTERVAL_MS)
+      }
+    }
+
+  /**
+   * Returns once mpv has finished seeking for the scrub, or a newer request replaced it. mpv keeps
+   * `seeking` set while further seeks are queued, so a short idle stretch means the last one landed.
+   */
+  private suspend fun awaitScrubSeekSettled(serial: Long) {
+    val seeking = mpvSeekingState
+    val deadline = android.os.SystemClock.uptimeMillis() + SCRUB_SETTLE_TIMEOUT_MS
+    var idleSince = 0L
+    while (scrubSerial.get() == serial) {
+      val now = android.os.SystemClock.uptimeMillis()
+      if (now >= deadline) return
+      if (seeking.value == true) {
+        idleSince = 0L
+      } else if (idleSince == 0L) {
+        idleSince = now
+      } else if (now - idleSince >= SCRUB_SETTLE_IDLE_MS) {
+        return
+      }
+      delay(SCRUB_SETTLE_POLL_MS)
     }
   }
 
-  private fun cancelSeekPreview() {
-    synchronized(seekPreviewLock) {
-      seekPreviewEpoch.incrementAndGet()
-      seekPreviewJob?.cancel()
-      seekPreviewJob = null
-      pendingSeekPreviewPosition = null
-    }
+  /** Hands the thumb back to playback, starting from where mpv actually landed. */
+  private fun releaseScrubHold(serial: Long) {
+    if (!settlingScrubSerial.compareAndSet(serial, 0L)) return
+    PlaybackSession.getPropertyDouble("time-pos")?.let(::publishPrecisePosition)
   }
 
-  /** [scrubReleased]: a seekbar or swipe scrub let go here; only then does reaching the end finish the file. */
   fun seekTo(
     position: Int,
     fast: Boolean = false,
-    scrubReleased: Boolean = false,
   ) {
     cancelFrameSeek()
-    cancelSeekPreview()
-    // An absolute seek replaces the taps made before it, not ones made while it waits for the worker.
-    seekCoalescer.cancel()
-    seekCoalesceJob?.cancel()
-    val generation = PlaybackSession.state.value.generation
-    viewModelScope.launch(seekDispatcher) {
-      val maxDuration =
-        (PlaybackSession.getPropertyDouble("duration")?.toInt() ?: duration ?: _preciseDuration.value.toInt())
-          .coerceAtLeast(0)
-      var clampedPosition =
-        if (maxDuration > 0) position.coerceIn(0, maxDuration) else position.coerceAtLeast(0)
-
-      // Clamp within AB loop if active
-      val loopA = _abLoopState.value.a
-      val loopB = _abLoopState.value.b
-      if (loopA != null && loopB != null) {
-        val min = minOf(loopA.toInt(), loopB.toInt())
-        val max = maxOf(loopA.toInt(), loopB.toInt())
-        clampedPosition = clampedPosition.coerceIn(min, max)
-      }
-
-      // Exact seeking is intentionally opt-in. Forcing it on every short clip is expensive and can
-      // leave sparse-keyframe MP4/MKV files on a black frame. Drag previews always use keyframes.
-      val seekMode =
-        if (!fast && playerPreferences.usePreciseSeeking.get()) "absolute+exact" else "absolute+keyframes"
-      // Released at the end: a keyframe seek would land a GOP early and keep playing (mpvRx 1fccb345).
-      val toEnd = scrubReleased && maxDuration > 0 && loopA == null && loopB == null && position >= maxDuration
-      val sent =
-        if (toEnd) {
-          PlaybackSession.commandForGeneration(generation, "seek", "100", "absolute-percent+exact")
-        } else {
-          PlaybackSession.commandForGeneration(generation, "seek", clampedPosition.toString(), seekMode)
-        }
-      if (!sent) return@launch
-      syncplayManager.updatePlayerState(
-        clampedPosition.toDouble(),
-        PlaybackSession.getPropertyBoolean("pause") ?: false,
-        doSeek = true,
-      )
-    }
-  }
-
-  private fun coalesceSeek(offset: Int) {
-    // Taps queued for the previous file must not move the one that replaced it.
-    val ticket = seekCoalescer.add(offset, PlaybackSession.state.value.generation)
-    seekCoalesceJob?.cancel()
-    seekCoalesceJob =
-      viewModelScope.launch(seekDispatcher) {
-        delay(SEEK_COALESCE_DELAY_MS)
-        val pending = seekCoalescer.take(ticket)
-        val toApply = pending?.offset ?: 0
-        val generation = pending?.generation ?: 0L
-
-        if (toApply != 0) {
-          val durationSeconds =
-            PlaybackSession
-              .getPropertyDouble("duration")
-              ?.takeIf { it.isFinite() && it > 0.0 }
-              ?: currentDurationSeconds().takeIf { it.isFinite() && it > 0.0 }
-          val currentPosition =
-            PlaybackSession
-              .getPropertyDouble("time-pos")
-              ?.takeIf { it.isFinite() && it >= 0.0 }
-              ?: (pos ?: 0).toDouble().coerceAtLeast(0.0)
-          val preciseSeeking = playerPreferences.usePreciseSeeking.get()
-          val requestedTarget = (currentPosition + toApply).coerceAtLeast(0.0)
-          val targetPosition =
-            durationSeconds?.let { duration ->
-              val guardedEndPosition = (duration - RELATIVE_SEEK_EOF_GUARD_SECONDS).coerceAtLeast(0.0)
-              val nonPreciseForwardOvershoot =
-                !preciseSeeking &&
-                  toApply > 0 &&
-                  requestedTarget >= duration - SEEK_TARGET_TOLERANCE_SECONDS
-              val nonPreciseEndPosition =
-                if (nonPreciseForwardOvershoot) {
-                  val seekInterval =
-                    minOf(kotlin.math.abs(toApply), doubleTapToSeekDuration)
-                      .toDouble()
-                      .coerceAtLeast(RELATIVE_SEEK_EOF_GUARD_SECONDS)
-                  (duration - seekInterval).coerceAtLeast(0.0)
-                } else {
-                  guardedEndPosition
-                }
-              // Precise seeking retains its explicit EOF behavior. Non-precise seeking stops at
-              // the last complete seek interval instead of issuing a command into keep-open EOF.
-              val allowExplicitEof =
-                preciseSeeking &&
-                toApply > 0 &&
-                  currentPosition >= guardedEndPosition - SEEK_TARGET_TOLERANCE_SECONDS
-              requestedTarget.coerceAtMost(if (allowExplicitEof) duration else nonPreciseEndPosition)
-            }
-
-          if (toApply > 0 && targetPosition != null && targetPosition <= currentPosition) {
-            return@launch
-          }
-
-          // Keep non-precise double-taps on MPV's fast keyframe path in both directions. Only a
-          // boundary-clamped seek needs an absolute target; it can still remain keyframe-based.
-          val targetWasClamped = targetPosition != null && targetPosition < requestedTarget
-          val useRelativeKeyframeSeek = !preciseSeeking && !targetWasClamped
-          val useExactSeeking = preciseSeeking
-          val seekMode =
-            if (useRelativeKeyframeSeek) {
-              "relative+keyframes"
-            } else if (targetPosition != null) {
-              if (useExactSeeking) "absolute+exact" else "absolute+keyframes"
-            } else {
-              if (useExactSeeking) "relative+exact" else "relative+keyframes"
-            }
-          val seekValue =
-            if (useRelativeKeyframeSeek) {
-              toApply.toString()
-            } else {
-              targetPosition?.toString() ?: toApply.toString()
-            }
-          val synchronizedPosition = targetPosition ?: requestedTarget
-
-          if (!PlaybackSession.commandForGeneration(generation, "seek", seekValue, seekMode)) return@launch
-          syncplayManager.updatePlayerState(
-            synchronizedPosition,
-            PlaybackSession.getPropertyBoolean("pause") ?: false,
-            doSeek = true,
-          )
-        }
-      }
+    cancelScrubSeeks()
+    val target = clampSeekTarget(position.toDouble())
+    PlaybackSession.command("seek", target.toString(), if (fast) "absolute+keyframes" else "absolute+exact")
+    syncplayManager.updatePlayerState(target, paused ?: false, doSeek = true)
   }
 
   fun leftSeek() {
-    _seekState.update { s ->
-      s.copy(amount = if ((pos ?: 0) > 0) s.amount - doubleTapToSeekDuration else s.amount, isForwards = false)
-    }
-    seekBy(-doubleTapToSeekDuration)
+    val seconds = doubleTapToSeekDuration
+    // Feedback counts requested steps even when mpv clamps the seek at the media boundary.
+    _seekState.update { it.withTapSeek(-seconds) }
+    seekBy(-seconds)
   }
 
   fun rightSeek() {
-    _seekState.update { s ->
-      s.copy(
-        amount =
-          if ((pos ?: 0) <
-            (duration ?: 0)
-          ) {
-            s.amount + doubleTapToSeekDuration
-          } else {
-            s.amount
-          },
-        isForwards = true,
-      )
-    }
-    seekBy(doubleTapToSeekDuration)
+    val seconds = doubleTapToSeekDuration
+    _seekState.update { it.withTapSeek(seconds) }
+    seekBy(seconds)
   }
 
   fun updateSeekAmount(amount: Int) {
@@ -5009,10 +6366,6 @@ val isBrightnessSliderShown = MutableStateFlow(false)
 
   fun updateSeekText(text: String?) {
     _seekState.update { it.copy(text = text) }
-  }
-
-  fun updateIsSeekingForwards(isForwards: Boolean) {
-    _seekState.update { it.copy(isForwards = isForwards) }
   }
 
   private fun seekToWithText(
@@ -5041,11 +6394,12 @@ val isBrightnessSliderShown = MutableStateFlow(false)
   // ==================== Brightness & Volume ====================
 
   fun changeBrightnessTo(brightness: Float) {
-    val isAudio = host.isCurrentMediaKnownAudio() || isAudioOnly.value
+    val currentHost = host ?: return
+    val isAudio = currentHost.isCurrentMediaKnownAudio() || isAudioOnly.value
     val minBrightness = if (isAudio) 0f else -0.75f
     val coercedBrightness = brightness.coerceIn(minBrightness, 1f)
-    host.hostWindow.attributes =
-      host.hostWindow.attributes.apply {
+    currentHost.hostWindow.attributes =
+      currentHost.hostWindow.attributes.apply {
         screenBrightness = coercedBrightness.coerceIn(0f, 1f)
       }
     currentBrightness.value = coercedBrightness
@@ -5075,19 +6429,21 @@ val isBrightnessSliderShown = MutableStateFlow(false)
           .coerceIn(0f, 255f) / 255f
       }.getOrNull() ?: 0f
     currentBrightness.value = systemBrightness
-    runCatching {
-      host.hostWindow.attributes =
-        host.hostWindow.attributes.apply {
-          screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-        }
-    }
+    val currentHost = host ?: return
+    val _ =
+      runCatching {
+        currentHost.hostWindow.attributes =
+          currentHost.hostWindow.attributes.apply {
+            screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+          }
+      }
   }
 
   fun changeVolumeBy(
     change: Int,
     showUi: Boolean = false,
   ) {
-    val isAudio = host.isCurrentMediaKnownAudio() || isAudioOnly.value
+    val isAudio = host?.isCurrentMediaKnownAudio() == true || isAudioOnly.value
     val currentSystemVolume = syncCurrentSystemVolume()
     val mpvVolume = PlaybackSession.getPropertyInt("volume") ?: 100
     // Audio playback must not apply gain boost (>100%). Boost is a video-only feature,
@@ -5116,11 +6472,18 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     changeVolumeTo(currentSystemVolume + change, showUi)
   }
 
-  fun changeVolumePercentTo(volumePercent: Int) {
+  fun changeVolumePercentTo(
+    volumePercent: Int,
+    showUi: Boolean = audioLayoutShown() ?: isAudioOnly.value,
+  ) {
     val newPercent = volumePercent.coerceIn(0, 100)
     val newVolume = percentToSystemVolume(newPercent)
-    val flags = if (isAudioOnly.value) AudioManager.FLAG_SHOW_UI else 0
-    (appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager).setStreamVolume(AudioManager.STREAM_MUSIC, newVolume, flags)
+    val flags = if (showUi) AudioManager.FLAG_SHOW_UI else 0
+    (
+      appContext.getSystemService(
+        Context.AUDIO_SERVICE,
+      ) as AudioManager
+    ).setStreamVolume(AudioManager.STREAM_MUSIC, newVolume, flags)
     currentVolume.value = syncCurrentSystemVolume()
     currentVolumePercent.value = newPercent
 
@@ -5137,8 +6500,12 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     showUi: Boolean = false,
   ) {
     val newVolume = volume.coerceIn(0..maxVolume)
-    val flags = if (showUi || isAudioOnly.value) AudioManager.FLAG_SHOW_UI else 0
-    (appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager).setStreamVolume(AudioManager.STREAM_MUSIC, newVolume, flags)
+    val flags = if (showUi || (audioLayoutShown() ?: isAudioOnly.value)) AudioManager.FLAG_SHOW_UI else 0
+    (
+      appContext.getSystemService(
+        Context.AUDIO_SERVICE,
+      ) as AudioManager
+    ).setStreamVolume(AudioManager.STREAM_MUSIC, newVolume, flags)
     currentVolume.value = syncCurrentSystemVolume()
 
     if (currentVolume.value < maxVolume) {
@@ -5158,19 +6525,189 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     volumeSliderTimestamp.value = System.currentTimeMillis()
   }
 
-  fun changeSubtitlePositionTo(position: Int) {
-    val newPosition = clampSubtitlePosition(position)
-    subtitlesPreferences.subPos.set(newPosition)
-    syncSubtitleLayout(newPosition)
-    playerUpdate.value = PlayerUpdates.ShowText(appContext.getString(R.string.subtitle_position_update, newPosition))
+  // mpv property writes block until the core handles them; gestures must never wait on that.
+  private val gesturePropertyDispatcher = Dispatchers.IO.limitedParallelism(1)
+  private var speedGestureJob: Job? = null
+  private val pendingSubtitleProperties = ConcurrentHashMap<String, Float>()
+  private val subtitleFlushQueued = AtomicBoolean(false)
+
+  @Volatile private var savedSubtitleBoxStyle: SubtitleGestureBoxStyle? = null
+
+  @Volatile private var hiddenSubtitleVisibility: String? = null
+  private var lastSubtitleGestureText: String? = null
+
+  internal fun setGesturePlaybackSpeed(
+    speed: Float,
+    expectedGeneration: Long,
+    ramp: Boolean = false,
+  ) {
+    require(speed.isFinite() && speed > 0f)
+    if (!PlaybackSession.isCurrentGeneration(expectedGeneration) ||
+      MpvConfigOverridePolicy.isOwnedByMpvConf("speed")
+    ) {
+      return
+    }
+
+    speedGestureJob?.cancel()
+    speedGestureJob =
+      viewModelScope.launch(gesturePropertyDispatcher) {
+        val startSpeed =
+          if (ramp) {
+            PlaybackSession.readLoadedMedia(expectedGeneration) { reader -> reader.double("speed")?.toFloat() }
+              ?: return@launch
+          } else {
+            speed
+          }
+        if (ramp && startSpeed == speed) return@launch
+        val steps = if (ramp) 5 else 1
+        for (step in 1..steps) {
+          ensureActive()
+          val value = if (step == steps) speed else startSpeed + (speed - startSpeed) * step / steps
+          if (!PlaybackSession.setPlaybackSpeedForGeneration(expectedGeneration, value) { isActive }) return@launch
+          if (step < steps) delay(16)
+        }
+      }
   }
 
-  private fun syncSubtitleLayout(primaryPosition: Int = subtitlesPreferences.subPos.get()) {
-    applySubtitleLayout(primaryPosition, subtitlesPreferences.overrideAssSubs.get())
+  /** Only the newest value per property reaches mpv, so fast drags never queue up stale frames. */
+  private fun queueSubtitleProperty(
+    property: String,
+    value: Float,
+  ) {
+    if (MpvConfigOverridePolicy.isOwnedByMpvConf(property)) return
+    pendingSubtitleProperties[property] = value
+    if (!subtitleFlushQueued.compareAndSet(false, true)) return
+    viewModelScope.launch(gesturePropertyDispatcher) {
+      subtitleFlushQueued.set(false)
+      pendingSubtitleProperties.keys.toList().forEach { key ->
+        pendingSubtitleProperties.remove(key)?.let { PlaybackSession.setPropertyFloat(key, it) }
+      }
+    }
+  }
+
+  fun previewSubtitlePosition(
+    position: Float,
+    target: SubtitleGestureTarget,
+  ) {
+    val newPosition = position.coerceIn(0f, 150f)
+    queueSubtitleProperty("${target.prefix}-pos", newPosition)
+    val label =
+      appContext.getString(
+        if (target == SubtitleGestureTarget.Secondary) {
+          R.string.player_sheets_secondary_sub_position
+        } else {
+          R.string.player_sheets_sub_primary_position
+        },
+      )
+    val text = "$label: ${newPosition.roundToInt()}%"
+    if (text != lastSubtitleGestureText) {
+      lastSubtitleGestureText = text
+      playerUpdate.value = PlayerUpdates.ShowText(text)
+    }
+  }
+
+  fun previewSubtitleScale(
+    scale: Float,
+    target: SubtitleGestureTarget,
+  ) {
+    queueSubtitleProperty("${target.prefix}-scale", scale)
+  }
+
+  fun persistSubtitleGesturePosition(
+    target: SubtitleGestureTarget,
+    position: Float,
+  ) {
+    lastSubtitleGestureText = null
+    if (MpvConfigOverridePolicy.isOwnedByMpvConf("${target.prefix}-pos")) return
+    val preference =
+      if (target ==
+        SubtitleGestureTarget.Secondary
+      ) {
+        subtitlesPreferences.secondarySubPos
+      } else {
+        subtitlesPreferences.subPos
+      }
+    val rounded = clampSubtitlePosition(position.roundToInt())
+    if (preference.get() != rounded) preference.set(rounded)
+  }
+
+  /**
+   * mpv's own background box outlines the real rendered glyphs while a subtitle is dragged or pinched.
+   * The style is shared by both tracks, so the other track is hidden until release when [target] is set.
+   */
+  fun setSubtitleGestureHighlight(
+    active: Boolean,
+    target: SubtitleGestureTarget? = null,
+  ) {
+    viewModelScope.launch(gesturePropertyDispatcher) {
+      if (active) {
+        if (savedSubtitleBoxStyle != null) return@launch
+        if (MpvConfigOverridePolicy.ownsAny(setOf("sub-border-style", "sub-back-color", "sub-shadow-offset"))) {
+          return@launch
+        }
+        val style =
+          SubtitleGestureBoxStyle(
+            PlaybackSession.getPropertyString("sub-border-style"),
+            PlaybackSession.getPropertyString("sub-back-color"),
+            PlaybackSession.getPropertyString("sub-shadow-offset"),
+          )
+        savedSubtitleBoxStyle = style
+        // For background-box, mpv uses sub-shadow-offset as padding around all text lines.
+        // Keep larger user margins; restore the exact original value when the gesture ends.
+        val padding =
+          maxOf(
+            style.shadowOffset?.toFloatOrNull() ?: subtitlesPreferences.shadowOffset.get().toFloat(),
+            SUBTITLE_GESTURE_HIGHLIGHT_PADDING,
+          )
+        PlaybackSession.setPropertyFloat("sub-shadow-offset", padding)
+        PlaybackSession.setPropertyString("sub-border-style", "background-box")
+        PlaybackSession.setPropertyString("sub-back-color", SUBTITLE_GESTURE_HIGHLIGHT_COLOR)
+        val other = SubtitleGestureTarget.entries.firstOrNull { target != null && it != target }
+        val visibility = other?.let { "${it.prefix}-visibility" }
+        if (visibility != null && PlaybackSession.getPropertyBoolean(visibility) == true) {
+          PlaybackSession.setPropertyBoolean(visibility, false)
+          hiddenSubtitleVisibility = visibility
+        }
+      } else {
+        restoreSubtitleGestureHighlight()
+      }
+    }
+  }
+
+  private fun restoreSubtitleGestureHighlight() {
+    hiddenSubtitleVisibility?.let { PlaybackSession.setPropertyBoolean(it, true) }
+    hiddenSubtitleVisibility = null
+    val style = savedSubtitleBoxStyle ?: return
+    savedSubtitleBoxStyle = null
+    // mpv may not have reported a value at gesture start; fall back to the user's saved choice.
+    PlaybackSession.setPropertyString(
+      "sub-border-style",
+      style.borderStyle ?: subtitlesPreferences.borderStyle.get().value,
+    )
+    PlaybackSession.setPropertyString(
+      "sub-back-color",
+      style.backgroundColor ?: subtitlesPreferences.backgroundColor.get().toColorHexString(),
+    )
+    PlaybackSession.setPropertyString(
+      "sub-shadow-offset",
+      style.shadowOffset ?: subtitlesPreferences.shadowOffset.get().toString(),
+    )
+  }
+
+  private fun syncSubtitleLayout(
+    primaryPosition: Int = subtitlesPreferences.subPos.get(),
+    secondaryPosition: Int = subtitlesPreferences.secondarySubPos.get(),
+  ) {
+    applySubtitleLayout(primaryPosition, subtitlesPreferences.overrideAssSubs.get(), secondaryPosition)
   }
 
   private fun syncCurrentSystemVolume(): Int {
-    val systemVolume = (appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager).getStreamVolume(AudioManager.STREAM_MUSIC)
+    val systemVolume =
+      (
+        appContext.getSystemService(
+          Context.AUDIO_SERVICE,
+        ) as AudioManager
+      ).getStreamVolume(AudioManager.STREAM_MUSIC)
     currentVolume.value = systemVolume
     currentVolumePercent.value = systemVolumeToPercent(systemVolume)
     return systemVolume
@@ -5200,7 +6737,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.VIDEO_ASPECT)) return
     when (aspect) {
       VideoAspect.Fit -> {
-        // To FIT: Reset both properties to their defaults.
+        // Fit keeps the complete frame, including any encoded matte.
         PlaybackSession.setPropertyDouble("panscan", 0.0)
         PlaybackSession.setPropertyString("video-aspect-override", "no")
       }
@@ -5211,10 +6748,12 @@ val isBrightnessSliderShown = MutableStateFlow(false)
       }
       VideoAspect.Stretch -> {
         // To STRETCH: Calculate screen ratio accounting for video rotation
+        val currentHost = host ?: return
+
         @Suppress("DEPRECATION")
         val dm = DisplayMetrics()
         @Suppress("DEPRECATION")
-        host.hostWindowManager.defaultDisplay.getRealMetrics(dm)
+        currentHost.hostWindowManager.defaultDisplay.getRealMetrics(dm)
 
         // Get video rotation from metadata
         val rotate = PlaybackSession.getPropertyInt("video-params/rotate") ?: 0
@@ -5240,7 +6779,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
       }
     }
 
-    // A selected preset replaces manual zoom and pan; internal reapplication preserves them (mpvRx b27989cb0).
+    // A selected preset replaces manual zoom and pan; internal reapplication preserves them.
     if (resetZoom) resetVideoZoom()
 
     // Update the state
@@ -5249,6 +6788,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     _videoAspect.value = aspect
     _currentAspectRatio.value = -1.0 // Reset custom ratio when using standard modes
 
+    onAmbientGeometryChanged()
     // Notify the UI
     if (showUpdate) {
       playerUpdate.value = PlayerUpdates.AspectRatio
@@ -5266,6 +6806,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     if (resetZoom) resetVideoZoom()
     playerPreferences.lastCustomAspectRatio.set(ratio.toFloat())
     _currentAspectRatio.value = ratio
+    onAmbientGeometryChanged()
     if (showUpdate) {
       playerUpdate.value = PlayerUpdates.AspectRatio
     }
@@ -5281,428 +6822,6 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     changeVideoAspect(playerPreferences.lastVideoAspect.get(), showUpdate, resetZoom = false)
   }
 
-  fun setAutoCropBlackBars(enabled: Boolean) {
-    playerPreferences.autoCropBlackBars.set(enabled)
-    cancelAutoCropAnalysis()
-    autoCropAnalyzedGeneration = -1L
-    if (!enabled) {
-      clearAutoCropProperty()
-      _autoCropState.value = AutoCropState.IDLE
-      return
-    }
-    if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.AUTO_CROP)) {
-      _autoCropState.value = AutoCropState.UNSUPPORTED
-      return
-    }
-    clearAutoCropProperty()
-    scheduleAutoCropAnalysis(force = true)
-  }
-
-  private fun scheduleAutoCropAnalysis(force: Boolean = false) {
-    if (!playerPreferences.autoCropBlackBars.get()) return
-    // MediaCodec's direct output skips video-crop, and the frame probe would drop its hardware decoder.
-    if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.AUTO_CROP) || MediaCodecEmbed.isActive()) {
-      _autoCropState.value = AutoCropState.UNSUPPORTED
-      return
-    }
-
-    val session = PlaybackSession.state.value
-    if (session.phase !in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND)) {
-      if (session.phase == PlaybackPhase.LOADING && autoCropReadinessJob?.isActive != true) {
-        val expectedGeneration = session.generation
-        _autoCropState.value = AutoCropState.ANALYZING
-        autoCropReadinessJob =
-          viewModelScope.launch {
-            val readyState =
-              withTimeoutOrNull(AUTO_CROP_READY_TIMEOUT_MS) {
-                PlaybackSession.state.first { state ->
-                  state.generation != expectedGeneration ||
-                    state.phase in
-                    setOf(
-                      PlaybackPhase.READY,
-                      PlaybackPhase.BACKGROUND,
-                      PlaybackPhase.ERROR,
-                      PlaybackPhase.IDLE,
-                    )
-                }
-              }
-            autoCropReadinessJob = null
-            if (
-              readyState?.generation == expectedGeneration &&
-              readyState.phase in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND)
-            ) {
-              scheduleAutoCropAnalysis(force)
-            } else if (PlaybackSession.isCurrentGeneration(expectedGeneration)) {
-              _autoCropState.value = AutoCropState.ERROR
-              scheduleAutoCropRetry(expectedGeneration)
-            }
-          }
-      }
-      return
-    }
-    val generation = session.generation
-    if (!force && autoCropAnalyzedGeneration == generation) return
-    val source = runCatching { host.currentThumbnailSource() }.getOrNull()?.takeIf(String::isNotBlank)
-    val durationSeconds = PlaybackSession.getPropertyDouble("duration") ?: preciseDuration.value.toDouble()
-    val sourceWidth = PlaybackSession.getPropertyInt("video-params/w") ?: 0
-    val sourceHeight = PlaybackSession.getPropertyInt("video-params/h") ?: 0
-    val rotation = (PlaybackSession.getPropertyInt("video-params/rotate") ?: 0).mod(360)
-    if (sourceWidth <= 0 || sourceHeight <= 0) {
-      autoCropAnalyzedGeneration = generation
-      _autoCropState.value = AutoCropState.UNSUPPORTED
-      return
-    }
-
-    autoCropAnalyzedGeneration = generation
-    autoCropJob?.cancel()
-    _autoCropState.value = AutoCropState.ANALYZING
-    val sourceIdentity = source ?: session.currentItem?.stableId ?: "generation:$generation"
-    val cacheKey = "$sourceIdentity|$sourceWidth|$sourceHeight|${durationSeconds.toLong()}"
-    autoCropJob =
-      viewModelScope.launch(Dispatchers.IO) {
-        Log.i(TAG, "Auto-crop analyzing generation=$generation source=$sourceIdentity")
-        val result =
-          try {
-            val cached = autoCropResultCache.get(cacheKey)
-            if (cached != null) {
-              AutoCropAnalysisResult.Detected(cached)
-            } else if (source != null && durationSeconds > 0.0 && isAndroidReadableMediaSource(source)) {
-              val positions = autoCropSamplePositions(source, durationSeconds)
-              val combined = extractAutoCropSamples(source, positions)
-              when {
-                combined == null -> detectAutoCropFromActivePlayback(generation, sourceWidth, sourceHeight)
-                else -> {
-                  val detected = AutoCropAnalyzer.combine(combined.edges)
-                  if (detected == null) {
-                    AutoCropAnalysisResult.NoBars
-                  } else {
-                    val sourceEdges =
-                      if (combined.framesWereRotated) mapRotatedEdgesToSource(detected, rotation) else detected
-                    AutoCropAnalysisResult.Detected(sourceEdges)
-                  }
-                }
-              }
-            } else {
-              detectAutoCropFromActivePlayback(generation, sourceWidth, sourceHeight)
-            }
-          } catch (cancellation: kotlinx.coroutines.CancellationException) {
-            throw cancellation
-          } catch (error: Exception) {
-            Log.w(TAG, "Auto-crop analysis failed for generation=$generation", error)
-            AutoCropAnalysisResult.Unavailable
-          }
-
-        withContext(Dispatchers.Main) {
-          if (!PlaybackSession.isCurrentGeneration(generation) || !playerPreferences.autoCropBlackBars.get()) {
-            return@withContext
-          }
-          if (result == AutoCropAnalysisResult.Unavailable) {
-            Log.w(TAG, "Auto-crop could not inspect active video frames for generation=$generation")
-            clearAutoCropProperty()
-            _autoCropState.value = AutoCropState.ERROR
-            scheduleAutoCropRetry(generation)
-            return@withContext
-          }
-          if (result == AutoCropAnalysisResult.NoBars) {
-            Log.i(TAG, "Auto-crop found no persistent black bars for generation=$generation")
-            clearAutoCropProperty()
-            _autoCropState.value = AutoCropState.NO_BARS
-            return@withContext
-          }
-
-          val sourceEdges = (result as AutoCropAnalysisResult.Detected).edges
-          val cropValue = buildAutoCropValue(sourceEdges, sourceWidth, sourceHeight)
-          if (cropValue == null) {
-            Log.i(TAG, "Auto-crop result was too small or unsafe for generation=$generation edges=$sourceEdges")
-            clearAutoCropProperty()
-            _autoCropState.value = AutoCropState.NO_BARS
-            return@withContext
-          }
-
-          autoCropResultCache.put(cacheKey, sourceEdges)
-          PlaybackSession.setPropertyString("video-crop", cropValue)
-          Log.i(TAG, "Auto-crop applied generation=$generation crop=$cropValue edges=$sourceEdges")
-          autoCropApplied = true
-          _autoCropState.value = AutoCropState.APPLIED
-        }
-      }
-  }
-
-  private suspend fun detectAutoCropFromActivePlayback(
-    generation: Long,
-    sourceWidth: Int,
-    sourceHeight: Int,
-  ): AutoCropAnalysisResult {
-    if (MpvConfigOverridePolicy.isOwnedByMpvConf("vf")) return detectAutoCropFromCurrentFrames(generation)
-    if (PlaybackSession.getPropertyBoolean("current-tracks/video/image") == true) {
-      return AutoCropAnalysisResult.Unavailable
-    }
-
-    var hwdecBackup: String? = null
-    try {
-      PlaybackSession.command("vf", "remove", "@$AUTO_CROP_FILTER_LABEL")
-      val activeHwdec = PlaybackSession.getPropertyString("hwdec-current").orEmpty()
-      val needsSoftwareFrames =
-        activeHwdec.isNotBlank() &&
-          activeHwdec != "no" &&
-          !activeHwdec.endsWith("-copy") &&
-          activeHwdec !in setOf("crystalhd", "rkmpp")
-      if (needsSoftwareFrames) {
-        if (MpvConfigOverridePolicy.isOwnedByMpvConf("hwdec")) {
-          return detectAutoCropFromCurrentFrames(generation)
-        }
-        hwdecBackup = PlaybackSession.getPropertyString("hwdec")?.takeIf(String::isNotBlank)
-        PlaybackSession.setPropertyString("hwdec", "no")
-        withTimeoutOrNull(AUTO_CROP_HWDEC_TIMEOUT_MS) {
-          while (currentCoroutineContext().isActive && PlaybackSession.isCurrentGeneration(generation)) {
-            if (PlaybackSession.getPropertyString("hwdec-current").orEmpty() in setOf("", "no")) return@withTimeoutOrNull
-            delay(AUTO_CROP_METADATA_POLL_MS)
-          }
-        }
-      }
-
-      if (!PlaybackSession.isCurrentGeneration(generation)) return AutoCropAnalysisResult.Unavailable
-      PlaybackSession.command(
-        "vf",
-        "pre",
-        "@$AUTO_CROP_FILTER_LABEL:cropdetect=limit=$AUTO_CROP_DETECT_LIMIT:round=$AUTO_CROP_DETECT_ROUND:reset=0",
-      )
-
-      val startedAt = SystemClock.elapsedRealtime()
-      val deadline = startedAt + AUTO_CROP_ACTIVE_DETECT_TIMEOUT_MS
-      var metadata: AutoCropMetadata? = null
-      while (
-        currentCoroutineContext().isActive &&
-        PlaybackSession.isCurrentGeneration(generation) &&
-        SystemClock.elapsedRealtime() < deadline
-      ) {
-        delay(AUTO_CROP_METADATA_POLL_MS)
-        metadata = readAutoCropMetadata()
-        if (metadata != null && SystemClock.elapsedRealtime() - startedAt >= AUTO_CROP_ACTIVE_SETTLE_MS) break
-      }
-
-      if (!PlaybackSession.isCurrentGeneration(generation)) return AutoCropAnalysisResult.Unavailable
-      return metadata?.toAutoCropResult(sourceWidth, sourceHeight) ?: detectAutoCropFromCurrentFrames(generation)
-    } finally {
-      PlaybackSession.command("vf", "remove", "@$AUTO_CROP_FILTER_LABEL")
-      val backup = hwdecBackup
-      if (backup != null && PlaybackSession.getPropertyString("hwdec") == "no") {
-        PlaybackSession.setPropertyString("hwdec", backup)
-      }
-    }
-  }
-
-  private suspend fun detectAutoCropFromCurrentFrames(generation: Long): AutoCropAnalysisResult {
-    val samples = mutableListOf<AutoCropEdges>()
-    val deadline = SystemClock.elapsedRealtime() + AUTO_CROP_ACTIVE_FRAME_TIMEOUT_MS
-    while (
-      samples.size < AUTO_CROP_MIN_VALID_SAMPLES &&
-      currentCoroutineContext().isActive &&
-      PlaybackSession.isCurrentGeneration(generation) &&
-      SystemClock.elapsedRealtime() < deadline
-    ) {
-      PlaybackSession.grabThumbnail(AUTO_CROP_THUMBNAIL_SIZE)?.analyzeAndRecycle()?.let(samples::add)
-      if (samples.size < AUTO_CROP_MIN_VALID_SAMPLES) delay(AUTO_CROP_ACTIVE_FRAME_INTERVAL_MS)
-    }
-    if (!PlaybackSession.isCurrentGeneration(generation)) return AutoCropAnalysisResult.Unavailable
-    if (samples.size < AUTO_CROP_MIN_VALID_SAMPLES) return AutoCropAnalysisResult.Unavailable
-    return AutoCropAnalyzer.combine(samples)
-      ?.let(AutoCropAnalysisResult::Detected)
-      ?: AutoCropAnalysisResult.NoBars
-  }
-
-  private fun readAutoCropMetadata(): AutoCropMetadata? {
-    fun value(key: String): Int? =
-      PlaybackSession
-        .getPropertyString("vf-metadata/$AUTO_CROP_FILTER_LABEL/lavfi.cropdetect.$key")
-        ?.toIntOrNull()
-
-    return AutoCropMetadata(
-      width = value("w") ?: return null,
-      height = value("h") ?: return null,
-      x = value("x") ?: return null,
-      y = value("y") ?: return null,
-    )
-  }
-
-  private fun AutoCropMetadata.toAutoCropResult(
-    sourceWidth: Int,
-    sourceHeight: Int,
-  ): AutoCropAnalysisResult {
-    if (width <= 0 || height <= 0 || x < 0 || y < 0) return AutoCropAnalysisResult.Unavailable
-    if (x + width > sourceWidth + AUTO_CROP_DETECT_ROUND || y + height > sourceHeight + AUTO_CROP_DETECT_ROUND) {
-      return AutoCropAnalysisResult.Unavailable
-    }
-    if (width < sourceWidth / 2 || height < sourceHeight / 2) return AutoCropAnalysisResult.NoBars
-
-    val right = (sourceWidth - width - x).coerceAtLeast(0)
-    val bottom = (sourceHeight - height - y).coerceAtLeast(0)
-    if (x < 2 && y < 2 && right < 2 && bottom < 2) return AutoCropAnalysisResult.NoBars
-    return AutoCropAnalysisResult.Detected(
-      AutoCropEdges(
-        left = x.toFloat() / sourceWidth,
-        top = y.toFloat() / sourceHeight,
-        right = right.toFloat() / sourceWidth,
-        bottom = bottom.toFloat() / sourceHeight,
-      ),
-    )
-  }
-
-  private fun autoCropSamplePositions(
-    source: String,
-    durationSeconds: Double,
-  ): List<Double> {
-    val random = Random(source.hashCode())
-    val start = durationSeconds * 0.05
-    val span = durationSeconds * 0.90
-    val segment = span / AUTO_CROP_SAMPLE_COUNT
-    return List(AUTO_CROP_SAMPLE_COUNT) { index ->
-      start + segment * (index + random.nextDouble(0.2, 0.8))
-    }
-  }
-
-  private suspend fun extractAutoCropSamples(
-    source: String,
-    positionsSeconds: List<Double>,
-  ): AutoCropSamples? {
-    if (isAndroidReadableMediaSource(source)) {
-      extractAutoCropWithRetriever(source, positionsSeconds)?.let { samples ->
-        if (samples.size >= AUTO_CROP_MIN_VALID_SAMPLES) {
-          return AutoCropSamples(samples, framesWereRotated = false)
-        }
-      }
-    }
-
-    val samples =
-      positionsSeconds.mapNotNull { position ->
-        currentCoroutineContext().ensureActive()
-        val bitmap = PlaybackSession.grabThumbnailFast(source, position, AUTO_CROP_THUMBNAIL_SIZE, true)
-        bitmap?.analyzeAndRecycle()
-      }
-    return samples.takeIf { it.size >= AUTO_CROP_MIN_VALID_SAMPLES }?.let {
-      AutoCropSamples(it, framesWereRotated = true)
-    }
-  }
-
-  private suspend fun extractAutoCropWithRetriever(
-    source: String,
-    positionsSeconds: List<Double>,
-  ): List<AutoCropEdges>? =
-    runCatching {
-      val retriever = MediaMetadataRetriever()
-      try {
-        val uri = Uri.parse(source)
-        when (uri.scheme?.lowercase()) {
-          null, "" -> retriever.setDataSource(source)
-          "file" -> retriever.setDataSource(uri.path ?: source)
-          "content", "android.resource" -> retriever.setDataSource(appContext, uri)
-          else -> return@runCatching null
-        }
-        val sourceWidth =
-          retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()
-            ?: AUTO_CROP_THUMBNAIL_SIZE
-        val sourceHeight =
-          retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull()
-            ?: AUTO_CROP_THUMBNAIL_SIZE
-        val scale = AUTO_CROP_THUMBNAIL_SIZE.toDouble() / maxOf(sourceWidth, sourceHeight).coerceAtLeast(1)
-        val targetWidth = (sourceWidth * scale).roundToInt().coerceAtLeast(2)
-        val targetHeight = (sourceHeight * scale).roundToInt().coerceAtLeast(2)
-        positionsSeconds.mapNotNull { position ->
-          currentCoroutineContext().ensureActive()
-          val timeUs = (position * 1_000_000.0).toLong()
-          val bitmap =
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-              retriever.getScaledFrameAtTime(
-                timeUs,
-                MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
-                targetWidth,
-                targetHeight,
-              )
-            } else {
-              retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-            }
-          bitmap?.analyzeAndRecycle()
-        }
-      } finally {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) retriever.close() else retriever.release()
-      }
-    }.getOrNull()
-
-  private fun Bitmap.analyzeAndRecycle(): AutoCropEdges? =
-    try {
-      AutoCropAnalyzer.analyzeFrame(this)
-    } finally {
-      recycle()
-    }
-
-  private fun isAndroidReadableMediaSource(source: String): Boolean {
-    val scheme = Uri.parse(source).scheme?.lowercase()
-    return scheme.isNullOrBlank() || scheme in setOf("file", "content", "android.resource")
-  }
-
-  private fun mapRotatedEdgesToSource(
-    edges: AutoCropEdges,
-    rotation: Int,
-  ): AutoCropEdges =
-    when (rotation) {
-      90 -> AutoCropEdges(left = edges.top, top = edges.right, right = edges.bottom, bottom = edges.left)
-      180 -> AutoCropEdges(left = edges.right, top = edges.bottom, right = edges.left, bottom = edges.top)
-      270 -> AutoCropEdges(left = edges.bottom, top = edges.left, right = edges.top, bottom = edges.right)
-      else -> edges
-    }
-
-  private fun buildAutoCropValue(
-    edges: AutoCropEdges,
-    sourceWidth: Int,
-    sourceHeight: Int,
-  ): String? {
-    fun evenFloor(value: Float): Int = (value.toInt().coerceAtLeast(0) / 2) * 2
-
-    val left = evenFloor(edges.left * sourceWidth)
-    val top = evenFloor(edges.top * sourceHeight)
-    val right = evenFloor(edges.right * sourceWidth)
-    val bottom = evenFloor(edges.bottom * sourceHeight)
-    val width = evenFloor((sourceWidth - left - right).toFloat())
-    val height = evenFloor((sourceHeight - top - bottom).toFloat())
-    if (width < sourceWidth / 2 || height < sourceHeight / 2) return null
-    if (sourceWidth - width < 4 && sourceHeight - height < 4) return null
-    return "${width}x$height+$left+$top"
-  }
-
-  private fun clearAutoCropProperty() {
-    PlaybackSession.command("vf", "remove", "@$AUTO_CROP_FILTER_LABEL")
-    PlaybackSession.setPropertyString("video-crop", "")
-    autoCropApplied = false
-  }
-
-  /**
-   * A slow stream or a busy decoder can make one analysis fail; try once more after 10 s (mpvRx
-   * 247dec5f). Upstream retries every 10 s; a probe may switch the decoder, so here it is once per file.
-   */
-  private fun scheduleAutoCropRetry(generation: Long) {
-    if (autoCropRetriedGeneration == generation) return
-    autoCropRetriedGeneration = generation
-    autoCropRetryJob?.cancel()
-    autoCropRetryJob =
-      viewModelScope.launch {
-        delay(AUTO_CROP_RETRY_DELAY_MS)
-        autoCropRetryJob = null
-        if (PlaybackSession.isCurrentGeneration(generation) && playerPreferences.autoCropBlackBars.get()) {
-          scheduleAutoCropAnalysis(force = true)
-        }
-      }
-  }
-
-  private fun cancelAutoCropAnalysis() {
-    autoCropRetryJob?.cancel()
-    autoCropRetryJob = null
-    autoCropJob?.cancel()
-    autoCropJob = null
-    autoCropReadinessJob?.cancel()
-    autoCropReadinessJob = null
-    PlaybackSession.command("vf", "remove", "@$AUTO_CROP_FILTER_LABEL")
-  }
-
   private fun refreshStretchAspectAfterCropChange() {
     if (playerPreferences.lastCustomAspectRatio.get() > 0f) return
     if (playerPreferences.lastVideoAspect.get() != VideoAspect.Stretch) return
@@ -5712,24 +6831,31 @@ val isBrightnessSliderShown = MutableStateFlow(false)
   // ==================== Screen Rotation ====================
 
   fun cycleScreenRotations() {
+    val currentHost = host ?: return
     if (isAudioOnly.value) {
-      host.hostRequestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+      currentHost.hostRequestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
       return
     }
-    // Temporarily cycle orientation WITHOUT modifying preferences
-    // Preferences remain the single source of truth and will be reapplied on next video
-    host.hostRequestedOrientation =
-      when (host.hostRequestedOrientation) {
+    // Held until the next media launch without touching preferences; PlayerActivity re-applies it.
+    val landscape =
+      when (PlayerOrientationPolicy.manualOrientation ?: currentHost.hostRequestedOrientation) {
         ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,
         ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE,
         ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE,
-        -> {
-          ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-        }
-        else -> {
-          ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        }
+        -> false
+        else -> true
       }
+    val target =
+      if (landscape) {
+        ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+      } else {
+        ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+      }
+    PlayerOrientationPolicy.manualOrientation = target
+    currentHost.hostRequestedOrientation = target
+    val label =
+      if (landscape) R.string.pref_player_orientation_landscape else R.string.pref_player_orientation_portrait
+    playerUpdate.value = PlayerUpdates.ShowText(appContext.getString(label))
   }
 
   // ==================== Lua Invocation Handling ====================
@@ -5826,7 +6952,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
 
   // ==================== Gesture Handling ====================
 
-  fun handleLeftDoubleTap() {
+  fun handleLeftTap() {
     when (gesturePreferences.leftSingleActionGesture.get()) {
       SingleActionGesture.Seek -> leftSeek()
       SingleActionGesture.PlayPause -> pauseUnpause()
@@ -5838,7 +6964,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     }
   }
 
-  fun handleCenterDoubleTap() {
+  fun handleCenterTap() {
     when (gesturePreferences.centerSingleActionGesture.get()) {
       SingleActionGesture.PlayPause -> pauseUnpause()
       SingleActionGesture.Custom ->
@@ -5849,18 +6975,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     }
   }
 
-  fun handleCenterSingleTap() {
-    when (gesturePreferences.centerSingleActionGesture.get()) {
-      SingleActionGesture.PlayPause -> pauseUnpause()
-      SingleActionGesture.Custom ->
-        viewModelScope.launch(Dispatchers.IO) {
-          PlaybackSession.command("keypress", CustomKeyCodes.DoubleTapCenter.keyCode)
-        }
-      SingleActionGesture.Seek, SingleActionGesture.None -> {}
-    }
-  }
-
-  fun handleRightDoubleTap() {
+  fun handleRightTap() {
     when (gesturePreferences.rightSingleActionGesture.get()) {
       SingleActionGesture.Seek -> rightSeek()
       SingleActionGesture.PlayPause -> pauseUnpause()
@@ -5872,9 +6987,9 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     }
   }
 
-  fun handleMediaPrevious() {
+  fun handleMediaPrevious(useQueue: Boolean = false) {
     when (gesturePreferences.mediaPreviousGesture.get()) {
-      SingleActionGesture.Seek -> leftSeek()
+      SingleActionGesture.Seek -> if (useQueue) playPrevious() else leftSeek()
       SingleActionGesture.PlayPause -> pauseUnpause()
       SingleActionGesture.Custom ->
         viewModelScope.launch(Dispatchers.IO) {
@@ -5884,9 +6999,14 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     }
   }
 
-  fun handleMediaPlayPause() {
+  fun handleMediaPlayPause(shouldPlay: Boolean? = null) {
     when (gesturePreferences.mediaPlayGesture.get()) {
-      SingleActionGesture.PlayPause -> pauseUnpause()
+      SingleActionGesture.PlayPause ->
+        when (shouldPlay) {
+          true -> unpause()
+          false -> pause()
+          null -> pauseUnpause()
+        }
       SingleActionGesture.Custom ->
         viewModelScope.launch(Dispatchers.IO) {
           PlaybackSession.command("keypress", CustomKeyCodes.MediaPlay.keyCode)
@@ -5897,9 +7017,9 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     }
   }
 
-  fun handleMediaNext() {
+  fun handleMediaNext(useQueue: Boolean = false) {
     when (gesturePreferences.mediaNextGesture.get()) {
-      SingleActionGesture.Seek -> rightSeek()
+      SingleActionGesture.Seek -> if (useQueue) playNext() else rightSeek()
       SingleActionGesture.PlayPause -> pauseUnpause()
       SingleActionGesture.Custom ->
         viewModelScope.launch(Dispatchers.IO) {
@@ -5911,28 +7031,55 @@ val isBrightnessSliderShown = MutableStateFlow(false)
 
   // ==================== Video Zoom ====================
 
+  internal fun videoZoomSnapTargets(
+    width: Float,
+    height: Float,
+  ): List<Float> {
+    if (isAudioOnly.value ||
+      width <= 0f ||
+      height <= 0f ||
+      MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.VIDEO_ZOOM) ||
+      PlaybackSession.getPropertyBoolean("keepaspect") == false
+    ) {
+      return emptyList()
+    }
+    val videoWidth = PlaybackSession.getPropertyInt("video-out-params/w") ?: return emptyList()
+    val videoHeight = PlaybackSession.getPropertyInt("video-out-params/h") ?: return emptyList()
+    val aspect =
+      VideoAspectGeometry.currentEffectiveDisplayAspect(videoWidth.toDouble(), videoHeight.toDouble())
+        ?: return emptyList()
+    val panscan = PlaybackSession.getPropertyDouble("panscan") ?: 0.0
+    return videoZoomStops(width / height.toDouble(), aspect, panscan)
+  }
+
+  internal fun snapVideoZoom(zoom: Float): Float {
+    val width = PlaybackSession.getPropertyInt("osd-width") ?: return zoom
+    val height = PlaybackSession.getPropertyInt("osd-height") ?: return zoom
+    return nearestVideoZoomStop(zoom, videoZoomSnapTargets(width.toFloat(), height.toFloat()))?.also {
+      resetVideoPan()
+    } ?: zoom
+  }
+
   fun setVideoZoom(zoom: Float) {
     if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.VIDEO_ZOOM)) {
-      _videoZoom.value = 0f
+      PlaybackSession.setVideoTransformZoom(0f)
       return
     }
-    _videoZoom.value = zoom
-    runCatching { PlaybackSession.setPropertyDouble("video-zoom", zoom.toDouble()) }
+    PlaybackSession.setVideoTransformZoom(zoom)
   }
 
   // Video pan (for pan & zoom feature)
-  private val _videoPanX = MutableStateFlow(0f)
-  val videoPanX: StateFlow<Float> = _videoPanX.asStateFlow()
-
-  private val _videoPanY = MutableStateFlow(0f)
-  val videoPanY: StateFlow<Float> = _videoPanY.asStateFlow()
+  val videoPanX: StateFlow<Float> = PlaybackSession.videoPanX
+  val videoPanY: StateFlow<Float> = PlaybackSession.videoPanY
 
   fun setVideoPan(
     x: Float,
     y: Float,
   ) {
-    _videoPanX.value = if (MpvConfigOverridePolicy.isOwnedByMpvConf("video-pan-x")) 0f else x
-    _videoPanY.value = if (MpvConfigOverridePolicy.isOwnedByMpvConf("video-pan-y")) 0f else y
+    PlaybackSession.setVideoTransformPan(
+      x = if (MpvConfigOverridePolicy.isOwnedByMpvConf("video-pan-x")) 0f else x,
+      y = if (MpvConfigOverridePolicy.isOwnedByMpvConf("video-pan-y")) 0f else y,
+    )
   }
 
   fun resetVideoPan() {
@@ -5942,6 +7089,15 @@ val isBrightnessSliderShown = MutableStateFlow(false)
   fun resetVideoZoom() {
     setVideoZoom(0f)
     resetVideoPan()
+  }
+
+  fun resetPlaybackSpeed() {
+    if (MpvConfigOverridePolicy.isOwnedByMpvConf("speed")) return
+    if (PlaybackSession.state.value.currentItem?.audiobook != null) {
+      AudiobookPlayback.setSpeed(1f)
+    } else {
+      PlaybackSession.setPropertyFloat("speed", 1f)
+    }
   }
 
   // ==================== Frame Navigation ====================
@@ -5973,6 +7129,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     totalFrames: Int,
     finished: Boolean,
   ) {
+    val generation = PlaybackSession.state.value.generation
     val durationSeconds =
       PlaybackSession
         .getPropertyDouble("duration")
@@ -6007,19 +7164,20 @@ val isBrightnessSliderShown = MutableStateFlow(false)
       }
 
     if (!finished) {
-      seekPreviewTo(targetPosition.toFloat())
+      cancelFrameSeek()
+      cancelScrubSeeks()
+      PlaybackSession.command("seek", targetPosition.toString(), "absolute+keyframes")
       return
     }
 
-    cancelSeekPreview()
     cancelFrameSeek()
-    seekCoalescer.cancel()
-    seekCoalesceJob?.cancel()
+    cancelScrubSeeks()
     frameSeekJob =
       viewModelScope.launch(Dispatchers.IO) {
+        if (!PlaybackSession.isCurrentGeneration(generation)) return@launch
         if (PlaybackSession.getPropertyBoolean("pause") != true) {
           PlaybackSession.setPropertyBoolean("pause", true)
-          withContext(Dispatchers.Main) { hostOrNull?.abandonAudioFocus() }
+          withContext(Dispatchers.Main) { host?.abandonAudioFocus() }
         }
 
         var refinedPosition = targetPosition
@@ -6027,8 +7185,17 @@ val isBrightnessSliderShown = MutableStateFlow(false)
         var exactPassCount = 0
         while (exactPassCount < FRAME_SEEK_EXACT_PASSES) {
           exactPassCount += 1
-          PlaybackSession.command("seek", refinedPosition.toString(), "absolute+exact")
+          if (!PlaybackSession.commandForGeneration(
+              generation,
+              "seek",
+              refinedPosition.toString(),
+              "absolute+exact",
+            )
+          ) {
+            return@launch
+          }
           awaitFrameSeekSettled()
+          if (!PlaybackSession.isCurrentGeneration(generation)) return@launch
           val observedFrame = PlaybackSession.getPropertyInt("estimated-frame-number") ?: break
           remainingFrameDelta = effectiveTargetFrame - observedFrame
           if (kotlin.math.abs(remainingFrameDelta) <= FRAME_SEEK_MAX_CORRECTION_STEPS) break
@@ -6042,10 +7209,14 @@ val isBrightnessSliderShown = MutableStateFlow(false)
             ?.takeIf { kotlin.math.abs(it) <= FRAME_SEEK_MAX_CORRECTION_STEPS }
             ?.let { frameDelta ->
               repeat(kotlin.math.abs(frameDelta)) {
-                PlaybackSession.command(
-                  "no-osd",
-                  if (frameDelta > 0) "frame-step" else "frame-back-step",
-                )
+                if (!PlaybackSession.commandForGeneration(
+                    generation,
+                    "no-osd",
+                    if (frameDelta > 0) "frame-step" else "frame-back-step",
+                  )
+                ) {
+                  return@launch
+                }
                 delay(FRAME_SEEK_CORRECTION_INTERVAL_MS)
               }
               kotlin.math.abs(frameDelta)
@@ -6053,6 +7224,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
             ?: 0
         if (correctedFrames > 0) delay(FRAME_SEEK_CORRECTION_SETTLE_MS)
 
+        if (!PlaybackSession.isCurrentGeneration(generation)) return@launch
         updateFrameInfo()
         val actualPosition = PlaybackSession.getPropertyDouble("time-pos") ?: refinedPosition
         syncplayManager.updatePlayerState(actualPosition, true, doSeek = true)
@@ -6148,12 +7320,13 @@ val isBrightnessSliderShown = MutableStateFlow(false)
       _isSnapshotLoading.value = true
       try {
         val includeSubtitles = playerPreferences.includeSubtitlesInSnapshot.get()
-        ScreenshotSaver
-          .save(
-            context = context,
-            settings = ScreenshotSettings.fromPreferences(playerPreferences),
-            includeSubtitles = includeSubtitles,
-          ).getOrThrow()
+        val _ =
+          ScreenshotSaver
+            .save(
+              context = context,
+              settings = ScreenshotSettings.fromPreferences(playerPreferences),
+              includeSubtitles = includeSubtitles,
+            ).getOrThrow()
         withContext(Dispatchers.Main) {
           Toast
             .makeText(
@@ -6210,7 +7383,11 @@ val isBrightnessSliderShown = MutableStateFlow(false)
 
     return queue.items.mapIndexed { index, item ->
       val uri = Uri.parse(item.originalUri)
-      val title = item.title?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment.orEmpty()
+      val book = AudiobookPlayback.book.value?.takeIf { it.book.id == item.audiobook?.bookId }
+      val bookTrack = book?.tracks?.firstOrNull { it.id == item.audiobook?.trackId }
+      val title =
+        bookTrack?.title?.takeIf(String::isNotBlank) ?: item.title?.takeIf { it.isNotBlank() }
+          ?: uri.lastPathSegment.orEmpty()
       val resolvedUri =
         if (uri.scheme == "content") {
           uri.extractLocalPath()?.let { Uri.fromFile(File(it)) } ?: uri
@@ -6221,19 +7398,19 @@ val isBrightnessSliderShown = MutableStateFlow(false)
       val path = localPath ?: resolvedUri.path?.takeIf { File(it).exists() } ?: resolvedUri.toString()
       val isAudio =
         isAudioOnly.value ||
-        item.mimeType?.startsWith("audio/", ignoreCase = true) == true ||
-        path
-          .substringBefore('?')
-          .substringBefore('#')
-          .substringAfterLast('.', "")
-          .lowercase() in FileTypeUtils.AUDIO_EXTENSIONS ||
-        resolvedUri.toString().lowercase().contains("audio") ||
-        uri.toString().lowercase().contains("audio") ||
-        resolvedUri.toString().lowercase().contains("stream.view") ||
-        uri.toString().lowercase().contains("stream.view") ||
-        resolvedUri.toString().lowercase().contains("/rest/stream") ||
-        uri.toString().lowercase().contains("/rest/stream") ||
-        (item.artist?.isNotBlank() == true && item.durationSeconds != null)
+          item.mimeType?.startsWith("audio/", ignoreCase = true) == true ||
+          path
+            .substringBefore('?')
+            .substringBefore('#')
+            .substringAfterLast('.', "")
+            .lowercase() in FileTypeUtils.AUDIO_EXTENSIONS ||
+          resolvedUri.toString().lowercase().contains("audio") ||
+          uri.toString().lowercase().contains("audio") ||
+          resolvedUri.toString().lowercase().contains("stream.view") ||
+          uri.toString().lowercase().contains("stream.view") ||
+          resolvedUri.toString().lowercase().contains("/rest/stream") ||
+          uri.toString().lowercase().contains("/rest/stream") ||
+          (item.artist?.isNotBlank() == true && item.durationSeconds != null)
       val isCurrentlyPlaying = index == queue.currentIndex
 
       // Try to get from cache first (synchronized access)
@@ -6243,9 +7420,20 @@ val isBrightnessSliderShown = MutableStateFlow(false)
           ?.takeIf { seconds -> seconds > 0 }
           ?.let { seconds -> formatDuration(seconds * 1000L) }
           .orEmpty()
-      val (durationStr, resolutionStr) =
-        synchronized(metadataCache) { metadataCache[cacheKey] }
-          ?: (extractedDuration to "")
+      val knownResolution =
+        when {
+          isAudio -> ""
+          isCurrentlyPlaying -> {
+            val width = PlaybackSession.getPropertyInt("video-params/w") ?: item.videoWidth
+            val height = PlaybackSession.getPropertyInt("video-params/h") ?: item.videoHeight
+            if (width > 0 && height > 0) "${width}x$height" else ""
+          }
+          item.videoWidth > 0 && item.videoHeight > 0 -> "${item.videoWidth}x${item.videoHeight}"
+          else -> ""
+        }
+      val cachedMetadata = synchronized(metadataCache) { metadataCache[cacheKey] }
+      val durationStr = cachedMetadata?.first?.takeIf(String::isNotBlank) ?: extractedDuration
+      val resolutionStr = cachedMetadata?.second?.takeIf(String::isNotBlank) ?: knownResolution
 
       com.quantummpv.app.ui.player.controls.components.sheets.PlaylistItem(
         uri = resolvedUri,
@@ -6259,7 +7447,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
         duration = durationStr,
         resolution = resolutionStr,
         isAudio = isAudio,
-        tvgLogo = item.artworkUri.orEmpty(),
+        tvgLogo = book?.book?.coverUri ?: item.artworkUri.orEmpty(),
         networkConnectionId = item.networkSource?.connectionId,
         networkPath = item.networkSource?.relativePath.orEmpty(),
         queueEntryId = item.queueEntryId,
@@ -6268,6 +7456,11 @@ val isBrightnessSliderShown = MutableStateFlow(false)
   }
 
   private fun getVideoMetadata(uri: Uri): Pair<String, String> {
+    if (com.quantummpv.app.domain.archive.ZipArchiveMedia
+        .isPlaybackUri(uri.toString())
+    ) {
+      return "" to ""
+    }
     val resolvedUri =
       if (uri.scheme == "content") {
         uri.extractLocalPath()?.let { Uri.fromFile(File(it)) } ?: uri
@@ -6314,28 +7507,10 @@ val isBrightnessSliderShown = MutableStateFlow(false)
         retriever.setDataSource(appContext, resolvedUri)
       }
 
-      // Get duration
-      val durationMs = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)
-      val durationStr =
-        if (durationMs != null) {
-          formatDuration(durationMs.toLong())
-        } else {
-          ""
-        }
-
-      // Get resolution
-      val width = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
-      val height = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
-      val resolutionStr =
-        if (width != null && height != null) {
-          "${width}x$height"
-        } else {
-          ""
-        }
-
-      durationStr to resolutionStr
+      retriever.playlistMetadata()
     } catch (e: Exception) {
-      android.util.Log.e("PlayerViewModel", "Failed to get video metadata for $resolvedUri", e)
+      com.quantummpv.app.utils.logging.Log
+        .e("PlayerViewModel", "Failed to get video metadata for $resolvedUri", e)
       "" to ""
     } finally {
       try {
@@ -6344,6 +7519,63 @@ val isBrightnessSliderShown = MutableStateFlow(false)
         // Ignore release errors
       }
     }
+  }
+
+  private suspend fun getVideoMetadata(
+    item: com.quantummpv.app.ui.player.controls.components.sheets.PlaylistItem,
+  ): Pair<String, String> {
+    val connectionId = item.networkConnectionId
+    if (!item.isAudio && connectionId != null && item.networkPath.isNotBlank()) {
+      return getNetworkVideoMetadata(connectionId, item.networkPath)
+    }
+    return getVideoMetadata(item.uri)
+  }
+
+  private suspend fun getNetworkVideoMetadata(
+    connectionId: Long,
+    path: String,
+  ): Pair<String, String> =
+    withTimeoutOrNull(PLAYLIST_NETWORK_METADATA_TIMEOUT_MS) {
+      runInterruptible(Dispatchers.IO) {
+        val proxy = NetworkStreamingProxy.getInstance()
+        val streamId = "playlist_metadata_${connectionId}_${path.hashCode()}_${System.nanoTime()}"
+        val retriever = android.media.MediaMetadataRetriever()
+        try {
+          val localUrl =
+            proxy.registerStream(
+              streamId = streamId,
+              connectionId = connectionId,
+              filePath = path,
+              mimeType = NetworkMimeTypes.forFileName(path) ?: "application/octet-stream",
+            )
+          retriever.setDataSource(
+            localUrl,
+            mapOf(
+              "User-Agent" to "Mozilla/5.0 (Android) mpvRx",
+              "Accept" to "*/*",
+            ),
+          )
+          retriever.playlistMetadata()
+        } catch (e: Exception) {
+          com.quantummpv.app.utils.logging.Log
+            .w("PlayerViewModel", "Failed to get network video metadata", e)
+          "" to ""
+        } finally {
+          val _ = runCatching { retriever.release() }
+          proxy.unregisterStream(streamId)
+        }
+      }
+    } ?: ("" to "")
+
+  private fun android.media.MediaMetadataRetriever.playlistMetadata(): Pair<String, String> {
+    val durationStr =
+      extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)
+        ?.toLongOrNull()
+        ?.let(::formatDuration)
+        .orEmpty()
+    val width = extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+    val height = extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+    return durationStr to if (width > 0 && height > 0) "${width}x$height" else ""
   }
 
   /**
@@ -6478,7 +7710,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
 
       null
     } catch (e: Exception) {
-      android.util.Log.w(
+      com.quantummpv.app.utils.logging.Log.w(
         "PlayerViewModel",
         "Failed to get metadata from MediaStore for $uri, will try MediaMetadataRetriever",
         e,
@@ -6506,14 +7738,25 @@ val isBrightnessSliderShown = MutableStateFlow(false)
   }
 
   fun playPlaylistItem(index: Int) {
-    host.playQueueItem(index)
+    host?.playQueueItem(index)
   }
 
   fun reorderPlaylistItem(
     from: Int,
     to: Int,
   ) {
-    host.reorderQueueItem(from, to)
+    host?.reorderQueueItem(from, to)
+  }
+
+  fun removePlaylistItem(index: Int) {
+    // Audiobook queues are managed by AudiobookPlayback; a swipe must not rewrite their tracks.
+    if (PlaybackSession.queue.value.currentItem
+        ?.audiobook != null
+    ) {
+      return
+    }
+    host?.removeQueueItem(index)
+    refreshPlaylistItems()
   }
 
   /**
@@ -6531,10 +7774,20 @@ val isBrightnessSliderShown = MutableStateFlow(false)
 
         _playlistItems.value = updatedItems
 
-        if (forceMetadata) {
+        if (forceMetadata &&
+          PlaybackSession.state.value.currentItem
+            ?.audiobook == null
+        ) {
           // Load metadata only when the playlist sheet is actually in use.
           loadPlaylistMetadataAsync(updatedItems)
         }
+      } else if (PlaybackSession.queue.value.items
+          .isEmpty()
+      ) {
+        // Removing the last queued row leaves no playlist; publish that instead of keeping the
+        // rows of the queue that no longer exists.
+        metadataCache.evictAll()
+        _playlistItems.value = emptyList()
       }
     }
   }
@@ -6571,15 +7824,26 @@ val isBrightnessSliderShown = MutableStateFlow(false)
           }
         }
 
+        val currentIndex = queue.currentIndex.coerceIn(0, items.lastIndex)
         val metadataItems =
           if (items.size <= PLAYLIST_METADATA_PREFETCH_LIMIT) {
             items
           } else {
-            val currentIndex = queue.currentIndex.coerceIn(0, items.lastIndex)
             val startIndex = maxOf(0, currentIndex - PLAYLIST_METADATA_PREFETCH_RADIUS)
             val endIndex = minOf(items.lastIndex, currentIndex + PLAYLIST_METADATA_PREFETCH_RADIUS)
             items.subList(startIndex, endIndex + 1)
-          }.filter { item -> queue.items.getOrNull(item.index)?.durationSeconds == null }
+          }.filter { item ->
+            item.duration.isBlank() || (!item.isAudio && item.resolution.isBlank())
+          }.filter { item ->
+            item.networkConnectionId == null ||
+              abs(item.index - currentIndex) <= PLAYLIST_NETWORK_METADATA_PREFETCH_RADIUS
+          }
+
+        val pendingEntries = metadataItems.mapTo(mutableSetOf()) { it.queueEntryId }
+        _playlistItems.value =
+          _playlistItems.value.map { item ->
+            item.copy(metadataLoading = item.queueEntryId in pendingEntries)
+          }
 
         // Limit concurrent metadata extraction to avoid overwhelming resources
         val batchSize = 5
@@ -6590,24 +7854,35 @@ val isBrightnessSliderShown = MutableStateFlow(false)
           batch.forEach { item ->
             val cacheKey = item.uri.toString()
 
-            // Skip if already in cache (LruCache is thread-safe)
-            if (metadataCache.get(cacheKey) == null) {
+            val cached = metadataCache.get(cacheKey)
+            val needsDuration = item.duration.isBlank() && cached?.first.isNullOrBlank()
+            val needsResolution = !item.isAudio && item.resolution.isBlank() && cached?.second.isNullOrBlank()
+            if (cached == null && (needsDuration || needsResolution)) {
               // Extract metadata
-              val (durationStr, resolutionStr) = getVideoMetadata(item.uri)
+              val (durationStr, resolutionStr) = getVideoMetadata(item)
 
               // Update cache and track update
-              updateMetadataCache(cacheKey, durationStr to resolutionStr)
-              updates[cacheKey] = durationStr to resolutionStr
+              val merged =
+                (durationStr.takeIf(String::isNotBlank) ?: cached?.first.orEmpty()) to
+                  (resolutionStr.takeIf(String::isNotBlank) ?: cached?.second.orEmpty())
+              updateMetadataCache(cacheKey, merged)
+              updates[cacheKey] = merged
             }
           }
 
           // Apply all batched updates at once (single playlist update)
-          if (updates.isNotEmpty()) {
+          val completedEntries = batch.mapTo(mutableSetOf()) { it.queueEntryId }
+          if (completedEntries.isNotEmpty()) {
             _playlistItems.value =
               _playlistItems.value.map { currentItem ->
+                if (currentItem.queueEntryId !in completedEntries) return@map currentItem
                 val cacheKey = currentItem.uri.toString()
-                val (durationStr, resolutionStr) = updates[cacheKey] ?: return@map currentItem
-                currentItem.copy(duration = durationStr, resolution = resolutionStr)
+                val (durationStr, resolutionStr) = updates[cacheKey] ?: (currentItem.duration to currentItem.resolution)
+                currentItem.copy(
+                  duration = durationStr.ifBlank { currentItem.duration },
+                  resolution = resolutionStr.ifBlank { currentItem.resolution },
+                  metadataLoading = false,
+                )
               }
           }
         }
@@ -6619,11 +7894,11 @@ val isBrightnessSliderShown = MutableStateFlow(false)
   fun hasPrevious(): Boolean = PlaybackSession.hasPrevious()
 
   fun playNext() {
-    host.playNextQueueItem()
+    host?.playNextQueueItem()
   }
 
   fun playPrevious() {
-    host.playPreviousQueueItem()
+    host?.playPreviousQueueItem()
   }
 
   // ==================== Repeat and Shuffle ====================
@@ -6631,48 +7906,102 @@ val isBrightnessSliderShown = MutableStateFlow(false)
   fun applyPersistedShuffleState() {
     PlaybackSession.setShuffleEnabled(_shuffleEnabled.value)
     if (_shuffleEnabled.value) {
-      host.onQueueShuffleChanged(true)
+      host?.onQueueShuffleChanged(true)
     }
   }
 
   fun cycleRepeatMode() {
-    val hasPlaylist = PlaybackSession.queue.value.isExplicitQueue
+    val queue = PlaybackSession.queue.value
+    val current = queue.currentItem
+    if (current?.audiobook != null) return
+    val kind = current?.declaredMediaKind() ?: DeclaredPlaybackMediaKind.UNKNOWN
 
-    _repeatMode.value =
-      when (_repeatMode.value) {
+    // Repeat is remembered separately per media kind: cycling while audio is current advances
+    // audio repeat, while video is current advances video repeat. The effective mode drives the
+    // queue and UI.
+    val was =
+      when (kind) {
+        DeclaredPlaybackMediaKind.AUDIO -> _audioRepeatMode.value
+        DeclaredPlaybackMediaKind.VIDEO -> _videoRepeatMode.value
+        else -> _repeatMode.value
+      }
+    val next =
+      when (was) {
         RepeatMode.OFF -> RepeatMode.ONE
-        RepeatMode.ONE -> if (hasPlaylist) RepeatMode.ALL else RepeatMode.OFF
+        RepeatMode.ONE -> if (queue.isExplicitQueue) RepeatMode.ALL else RepeatMode.OFF
         RepeatMode.ALL -> RepeatMode.OFF
       }
 
-    // Persist the repeat mode
-    playerPreferences.repeatMode.set(_repeatMode.value)
-    PlaybackSession.setRepeatMode(_repeatMode.value)
+    when (kind) {
+      DeclaredPlaybackMediaKind.AUDIO -> {
+        _audioRepeatMode.value = next
+        playerPreferences.audioRepeatMode.set(next)
+      }
+      DeclaredPlaybackMediaKind.VIDEO -> {
+        _videoRepeatMode.value = next
+        playerPreferences.videoRepeatMode.set(next)
+      }
+      else -> {
+        // The kind is not known yet, so let both kinds inherit this choice; applying it to only
+        // one later would undo the cycle as soon as the file reports its type.
+        _audioRepeatMode.value = next
+        _videoRepeatMode.value = next
+        playerPreferences.audioRepeatMode.set(next)
+        playerPreferences.videoRepeatMode.set(next)
+      }
+    }
+
+    // Keep the legacy flag as the last effective choice for launches that predate the media kind.
+    playerPreferences.repeatMode.set(next)
+    _repeatMode.value = next
+    PlaybackSession.setRepeatMode(next)
 
     // Show overlay update instead of toast
-    playerUpdate.value = PlayerUpdates.RepeatMode(_repeatMode.value)
+    playerUpdate.value = PlayerUpdates.RepeatMode(next)
   }
 
   fun toggleShuffle() {
-    _shuffleEnabled.value = !_shuffleEnabled.value
-
-    // Persist the shuffle state
-    playerPreferences.shuffleEnabled.set(_shuffleEnabled.value)
-    PlaybackSession.setShuffleEnabled(_shuffleEnabled.value)
+    // Shuffle is remembered separately per media kind: toggling while audio is current flips audio
+    // shuffle, while video flips video shuffle. The effective flag drives the queue and UI.
+    val current = PlaybackSession.queue.value.currentItem
+    if (current?.audiobook != null) return
+    val kind = current?.declaredMediaKind() ?: DeclaredPlaybackMediaKind.UNKNOWN
+    val was =
+      when (kind) {
+        DeclaredPlaybackMediaKind.AUDIO -> _audioShuffleEnabled.value
+        DeclaredPlaybackMediaKind.VIDEO -> _videoShuffleEnabled.value
+        else -> _shuffleEnabled.value
+      }
+    val next = !was
+    when (kind) {
+      DeclaredPlaybackMediaKind.AUDIO -> {
+        _audioShuffleEnabled.value = next
+        playerPreferences.audioShuffleEnabled.set(next)
+      }
+      DeclaredPlaybackMediaKind.VIDEO -> {
+        _videoShuffleEnabled.value = next
+        playerPreferences.videoShuffleEnabled.set(next)
+      }
+      else -> {
+        // The kind is not known yet, so let both kinds inherit this choice; applying it to only
+        // one later would undo the toggle as soon as the file reports its type.
+        _audioShuffleEnabled.value = next
+        _videoShuffleEnabled.value = next
+        playerPreferences.audioShuffleEnabled.set(next)
+        playerPreferences.videoShuffleEnabled.set(next)
+      }
+    }
+    // Keep the legacy flag as the last effective choice for launches that predate the media kind.
+    playerPreferences.shuffleEnabled.set(next)
+    _shuffleEnabled.value = next
+    PlaybackSession.setShuffleEnabled(next)
 
     // Notify activity to handle shuffle state change
-    host.onQueueShuffleChanged(_shuffleEnabled.value)
+    host?.onQueueShuffleChanged(next)
 
     // Show overlay update instead of toast
-    playerUpdate.value = PlayerUpdates.Shuffle(_shuffleEnabled.value)
+    playerUpdate.value = PlayerUpdates.Shuffle(next)
   }
-
-  fun shouldRepeatCurrentFile(): Boolean =
-    _repeatMode.value == RepeatMode.ONE ||
-      (_repeatMode.value == RepeatMode.ALL && !PlaybackSession.queue.value.isExplicitQueue)
-
-  fun shouldRepeatPlaylist(): Boolean =
-    _repeatMode.value == RepeatMode.ALL && PlaybackSession.queue.value.isExplicitQueue
 
   // ==================== A-B Loop ====================
 
@@ -6720,7 +8049,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
 
   fun toggleMirroring() {
     val newMirrorState = !_transformState.value.isMirrored
-    if (newMirrorState && blockedForSoftwareVideoFilter(R.string.btn_label_mirror)) return
+    if (newMirrorState && HwPlusGuard.blocks(appContext, R.string.btn_label_mirror, ::toggleMirroring)) return
     _transformState.update { it.copy(isMirrored = newMirrorState) }
 
     // Use labeled video filter for mirroring to avoid state desync
@@ -6739,7 +8068,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
 
   fun toggleVerticalFlip() {
     val newState = !_transformState.value.isVerticalFlipped
-    if (newState && blockedForSoftwareVideoFilter(R.string.btn_label_vertical_flip)) return
+    if (newState && HwPlusGuard.blocks(appContext, R.string.ui_vertical_flip, ::toggleVerticalFlip)) return
     _transformState.update { it.copy(isVerticalFlipped = newState) }
 
     // Use labeled video filter for vflip to avoid state desync
@@ -6760,60 +8089,37 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     val nextMode =
       if (_hdrScreenMode.value == HdrScreenMode.OFF) {
         val lastMode = decoderPreferences.lastHdrMode.get()
-        val targetMode = if (lastMode == HdrScreenMode.OFF) HdrScreenMode.defaultEnabledMode else lastMode
-        if (!supportsHdrMode(targetMode)) {
-          HdrScreenMode.defaultEnabledMode
-        } else {
-          targetMode
-        }
+        if (lastMode == HdrScreenMode.OFF) HdrScreenMode.defaultMode else lastMode
       } else {
         HdrScreenMode.OFF
       }
     setHdrScreenMode(nextMode)
   }
 
-  /** True, with the reason shown, when [feature] cannot reach a picture MediaCodec draws directly. */
-  private fun blockedByDirectOutput(
-    @androidx.annotation.StringRes feature: Int,
-  ): Boolean {
-    if (!MediaCodecEmbed.isActive()) return false
-    playerUpdate.value =
-      PlayerUpdates.ShowText(appContext.getString(R.string.player_mediacodec_embed_unsupported, appContext.getString(feature)))
-    return true
-  }
-
-  /**
-   * True, with the reason shown, when [feature] is a software video filter: HW+ (`mediacodec`, no
-   * copy) and direct output hand mpv frames it cannot filter, so mpv drops the filter silently (mpvRx a748a5c7).
-   */
-  private fun blockedForSoftwareVideoFilter(
-    @androidx.annotation.StringRes feature: Int,
-  ): Boolean {
-    if (blockedByDirectOutput(feature)) return true
-    if (PlaybackSession.getPropertyString("hwdec-current") != Decoder.HWPlus.value) return false
-    playerUpdate.value = PlayerUpdates.ShowText(appContext.getString(R.string.player_hwplus_unsupported, appContext.getString(feature)))
-    return true
-  }
-
   fun setHdrScreenMode(mode: HdrScreenMode) {
     if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.HDR_OUTPUT)) return
-    if (mode != HdrScreenMode.OFF && blockedByDirectOutput(R.string.ui_hdr_output)) return
-    val resolvedMode =
-      if (!supportsHdrMode(mode)) {
-        HdrScreenMode.defaultEnabledMode
-      } else {
-        mode
-      }
-    val pipelineReady = isHdrScreenOutputAvailable(resolvedMode)
-
-    _hdrScreenMode.value = resolvedMode
-    _isHdrScreenOutputEnabled.value = pipelineReady && resolvedMode != HdrScreenMode.OFF
-    decoderPreferences.hdrScreenMode.set(resolvedMode)
-    decoderPreferences.hdrScreenOutput.set(resolvedMode != HdrScreenMode.OFF)
-    if (resolvedMode != HdrScreenMode.OFF) {
-      decoderPreferences.lastHdrMode.set(resolvedMode)
+    if (mode != HdrScreenMode.OFF && MediaCodecEmbed.blocks(appContext, R.string.btn_label_hdr)) return
+    val resolvedMode = resolveHdrScreenMode(mode)
+    if (mode != HdrScreenMode.OFF && resolvedMode == HdrScreenMode.OFF) {
+      playerUpdate.value = PlayerUpdates.ShowText(appContext.getString(R.string.ui_hdr_cannot_be_enabled))
+      return
     }
-    applyHdrScreenOutput(resolvedMode)
+    // Apply before persisting: if applying the mode fails (or the process dies inside the native
+    // video-output reconfiguration it triggers), the stored preference must not keep asking for a
+    // mode that already crashed once, or every later playback of HDR content crashes the same
+    // way at startup (#1134).
+    val previousMode = _hdrScreenMode.value
+    val applied = applyHdrScreenOutput(mode)
+    if (!applied && mode != HdrScreenMode.OFF) {
+      updateHdrScreenOutputState(previousMode)
+      playerUpdate.value = PlayerUpdates.ShowText(appContext.getString(R.string.ui_hdr_cannot_be_enabled))
+      return
+    }
+    decoderPreferences.hdrScreenMode.set(mode)
+    decoderPreferences.hdrScreenOutput.set(mode != HdrScreenMode.OFF)
+    if (mode != HdrScreenMode.OFF) {
+      decoderPreferences.lastHdrMode.set(mode)
+    }
     restartAmbientIfActive()
     playerUpdate.value =
       PlayerUpdates.ShowText(
@@ -6821,82 +8127,64 @@ val isBrightnessSliderShown = MutableStateFlow(false)
       )
   }
 
-  private fun isHdrScreenOutputAvailable(mode: HdrScreenMode = _hdrScreenMode.value): Boolean = supportsHdrMode(mode)
+  private fun requestedHdrScreenMode(): HdrScreenMode =
+    if (decoderPreferences.hdrScreenOutput.get()) decoderPreferences.hdrScreenMode.get() else HdrScreenMode.OFF
 
-  /**
-   * Whether the renderer can run [mode]: the one the running core uses, which mpv.conf may have
-   * chosen, else the one the Decoder settings select (MPVView resolves the start the same way).
-   */
-  fun supportsHdrMode(mode: HdrScreenMode): Boolean {
-    val gpuNext = decoderPreferences.gpuNext.get()
-    val vulkan = gpuNext && decoderPreferences.useVulkan.get()
-    val output =
-      PlaybackSession.configuredVideoOutput?.takeUnless { it.isBlank() || it == "null" || it == MediaCodecEmbed.VO }
-        ?: if (gpuNext) "gpu-next" else "gpu"
-    val gpuApi =
-      PlaybackSession.getPropertyString("gpu-api")
-        ?.takeIf { MpvConfigOverridePolicy.isOwnedByMpvConf("gpu-api") && it.isNotBlank() && it != "auto" }
-        ?: if (vulkan) "vulkan" else "opengl"
-    return mode.isSupportedBy(output, gpuApi)
-  }
-
-  private fun initialHdrScreenMode(): HdrScreenMode {
-    if (!decoderPreferences.hdrScreenOutput.get()) {
-      return HdrScreenMode.OFF
-    }
-    val savedMode = decoderPreferences.hdrScreenMode.get()
-    if (savedMode == HdrScreenMode.OFF) {
-      return HdrScreenMode.OFF
-    }
-    return if (supportsHdrMode(savedMode)) savedMode else HdrScreenMode.defaultEnabledMode
-  }
-
-  private fun reconcileHdrModeWithRenderer() {
-    if (!supportsHdrMode(_hdrScreenMode.value)) {
-      setHdrScreenMode(HdrScreenMode.defaultEnabledMode)
-    } else {
-      refreshHdrScreenOutputPipelineState()
-    }
-  }
-
-  private fun refreshHdrScreenOutputPipelineState(): Boolean {
-    val pipelineReady = isHdrScreenOutputAvailable()
-    _isHdrScreenOutputPipelineReady.value = pipelineReady
-    _isHdrScreenOutputEnabled.value = pipelineReady && _hdrScreenMode.value != HdrScreenMode.OFF
-    return pipelineReady
-  }
-
-  private fun applyHdrScreenOutput(mode: HdrScreenMode) {
+  private fun resolveHdrScreenMode(
+    mode: HdrScreenMode,
+    videoOutput: String = PlaybackSession.videoOutput,
+  ): HdrScreenMode {
     if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.HDR_OUTPUT)) {
-      _isHdrScreenOutputPipelineReady.value = false
-      _isHdrScreenOutputEnabled.value = false
-      return
+      _supportedHdrScreenModes.value = emptySet()
+      return HdrScreenMode.OFF
     }
-    val pipelineReady = refreshHdrScreenOutputPipelineState()
-    runCatching {
-      val boostSdr = decoderPreferences.boostSdrToHdr.get()
-      val peakNits = hdrToysDisplayPeakNits(appContext)
-      applyHdrScreenOutputOptions(mode, pipelineReady, boostSdr, peakNits)
-      applyHdrScreenOutputProperties(mode, pipelineReady, boostSdr, peakNits)
-      applyHdrToysMode(mode, pipelineReady)
-    }.onFailure { e ->
-      Log.e(TAG, "Error applying HDR screen output: mode=$mode, pipelineReady=$pipelineReady", e)
-    }
+    val gpuApi = if (videoOutput == "gpu-next") PlaybackSession.getPropertyString("gpu-api").orEmpty() else ""
+    _supportedHdrScreenModes.value =
+      HdrScreenMode.selectableModes.filterTo(linkedSetOf()) { it.isSupportedBy(videoOutput, gpuApi) }
+    return mode.resolveForRenderer(videoOutput, gpuApi)
   }
+
+  private fun updateHdrScreenOutputState(mode: HdrScreenMode) {
+    _hdrScreenMode.value = mode
+    _isHdrScreenOutputEnabled.value = mode != HdrScreenMode.OFF
+  }
+
+  private fun applyHdrScreenOutput(mode: HdrScreenMode): Boolean =
+    PlaybackSession.withVideoOutput(false) { videoOutput ->
+      val resolvedMode = resolveHdrScreenMode(mode, videoOutput)
+      updateHdrScreenOutputState(resolvedMode)
+      if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.HDR_OUTPUT)) return@withVideoOutput false
+      runCatching {
+        val boostSdr = decoderPreferences.boostSdrToHdr.get()
+        // Init-time options are already applied by MPVView. Runtime transitions only need properties.
+        applyHdrScreenOutputProperties(resolvedMode, hdrToysDisplayPeakNits(appContext), boostSdr)
+        applyHdrToysMode(resolvedMode)
+        true
+      }.onFailure { e ->
+        Log.e(TAG, "Error applying HDR screen output: mode=$resolvedMode", e)
+      }.getOrDefault(false)
+    }
 
   /** Re-applies the current HDR mode to a newly loaded video. */
   fun refreshHdrScreenOutputForCurrentVideo() {
-    // The mode was chosen before the core ran; the saved one may suit the renderer mpv.conf picked.
-    // Every user choice is saved at once, so this only undoes a fallback, never a pick.
-    if (!MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.HDR_OUTPUT)) {
-      _hdrScreenMode.value = initialHdrScreenMode()
-    }
-    applyHdrScreenOutput(_hdrScreenMode.value)
+    applyHdrScreenOutput(requestedHdrScreenMode())
   }
 
   fun selectAnime4KMode(mode: Anime4KManager.Mode) {
-    if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.ANIME4K)) return
-    if (mode != Anime4KManager.Mode.OFF && blockedByDirectOutput(R.string.pref_anime4k_title)) return
+    if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.ANIME4K)) {
+      // Shader ownership sits with mpv.conf: the app must not fight it, but say so instead of
+      // silently ignoring the selection while the UI chip suggests otherwise.
+      playerUpdate.value =
+        PlayerUpdates.ShowText(appContext.getString(R.string.mpv_config_owned_message))
+      return
+    }
+    if (mode != Anime4KManager.Mode.OFF && MediaCodecEmbed.blocks(appContext, R.string.pref_anime4k_title)) return
+    // ArtCNN only hooks the LUMA plane, which HW+ frames don't have.
+    if (mode == Anime4KManager.Mode.ARTCNN &&
+      HwPlusGuard.blocks(appContext, R.string.anime4k_mode_artcnn) { selectAnime4KMode(mode) }
+    ) {
+      return
+    }
     decoderPreferences.anime4kMode.set(mode.name)
     viewModelScope.launch(Dispatchers.Default) {
       runCatching {
@@ -6909,11 +8197,13 @@ val isBrightnessSliderShown = MutableStateFlow(false)
               selectRuntimeStableAnime4K(
                 mode = mode,
                 quality = decoderPreferences.anime4kQuality.get(),
-                context = appContext,
                 enableIn4k = decoderPreferences.anime4kIn4k.get(),
               )
             if (selection.mode == Anime4KManager.Mode.OFF) {
               clearAnime4KShaders()
+              selection.reason?.let { reason ->
+                playerUpdate.value = PlayerUpdates.ShowText(reason)
+              }
               true
             } else {
               anime4kManager.setPostFilters(
@@ -6933,6 +8223,12 @@ val isBrightnessSliderShown = MutableStateFlow(false)
 
         if (shouldRefreshShaderStack) {
           restartHdrScreenOutputAndAmbientIfActive()
+        } else {
+          // The chain could not be built (shader files unavailable): the preference was
+          // already written, so tell the user instead of leaving a mode selected that
+          // nothing in mpv actually applied.
+          playerUpdate.value =
+            PlayerUpdates.ShowText(appContext.getString(R.string.player_anime4k_unavailable))
         }
       }.onFailure { error ->
         Log.e(TAG, "Failed to apply Anime4K mode ${mode.name}", error)
@@ -6946,15 +8242,13 @@ val isBrightnessSliderShown = MutableStateFlow(false)
    */
   fun restartHdrScreenOutputAndAmbientIfActive() {
     refreshHdrScreenOutputForCurrentVideo()
+    restartPostProcessingIfActive()
     restartAmbientIfActive()
   }
 
-  private fun applyHdrToysMode(
-    mode: HdrScreenMode,
-    pipelineReady: Boolean,
-  ) {
+  private fun applyHdrToysMode(mode: HdrScreenMode) {
     val profile = mode.hdrToysProfile
-    if (!pipelineReady || profile == null) {
+    if (profile == null) {
       hdrToysManager.clear()
       return
     }
@@ -6977,22 +8271,41 @@ val isBrightnessSliderShown = MutableStateFlow(false)
 
   private fun isAmbientRuntimeActive(): Boolean =
     _isAmbientLifecycleActive.value &&
-      isMpvCoreReadyFlow.value &&
+      mpvCoreReadyState.value &&
       _isAmbientEnabled.value &&
+      !isAmbientPipActive &&
+      !isAudioOnly.value &&
+      PlaybackSession.state.value.surfaceAttached &&
+      PlaybackSession.state.value.phase in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND) &&
       !MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.AMBIENT)
 
-  /** Every style except YouTube is an mpv shader pass; YouTube is captured frames. */
+  /** All shader styles share the same renderer and lifecycle. YouTube retains its capture renderer. */
   private fun isAmbientShaderRuntimeActive(): Boolean =
     isAmbientRuntimeActive() && _ambientStyle.value != AmbientStyle.YouTube
 
+  fun setAmbientPipActive(active: Boolean) {
+    isAmbientPipActive = active
+    if (active) disableAmbientShader() else scheduleAmbientUpdate(0)
+  }
+
+  fun onAmbientGeometryChanged() {
+    if (isAmbientShaderRuntimeActive()) scheduleAmbientUpdate(0)
+  }
+
   fun toggleAmbientMode() {
     if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.AMBIENT)) return
-    if (!_isAmbientEnabled.value && blockedByDirectOutput(R.string.btn_label_ambient)) return
+    // Every style but YouTube is a shader, which MediaCodec embed never draws.
+    if (!_isAmbientEnabled.value &&
+      _ambientStyle.value != AmbientStyle.YouTube &&
+      MediaCodecEmbed.blocks(appContext, R.string.btn_label_ambient)
+    ) {
+      return
+    }
     _isAmbientEnabled.value = !_isAmbientEnabled.value
     playerPreferences.isAmbientEnabled.set(_isAmbientEnabled.value)
     if (_isAmbientEnabled.value) {
       if (_ambientStyle.value != AmbientStyle.YouTube) {
-        lastAmbientScaleX = -1.0
+        lastAmbientGeometry = null
         scheduleAmbientUpdate(0)
       }
       playerUpdate.value = PlayerUpdates.ShowText(appContext.getString(R.string.player_ambience_on))
@@ -7002,53 +8315,90 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     }
   }
 
-  /** Loads the saved parameters of [style] into the sliders; YouTube has none. */
   private fun syncAmbientParamsForStyle(style: AmbientStyle) {
-    val fx = playerPreferences.ambientFx[style]
-    if (fx != null) {
-      _ambientBlurSamples.value = fx.blurSamples.get()
-      _ambientMaxRadius.value = fx.spread.get()
-      _ambientGlowIntensity.value = fx.intensity.get()
-      _ambientSatBoost.value = fx.satBoost.get()
-      _ambientVignetteStrength.value = fx.vignette.get()
-      _ambientWarmth.value = fx.warmth.get()
-      _ambientFadeCurve.value = fx.fadeCurve.get()
-      _ambientOpacity.value = fx.opacity.get()
-    } else if (style == AmbientStyle.Glow) {
-      _ambientBlurSamples.value = playerPreferences.ambientBlurSamples.get()
-      _ambientMaxRadius.value = playerPreferences.ambientMaxRadius.get()
-      _ambientGlowIntensity.value = playerPreferences.ambientGlowIntensity.get()
-      _ambientSatBoost.value = playerPreferences.ambientSatBoost.get()
-      _ambientVignetteStrength.value = playerPreferences.ambientVignetteStrength.get()
-      _ambientWarmth.value = playerPreferences.ambientWarmth.get()
-      _ambientFadeCurve.value = playerPreferences.ambientFadeCurve.get()
-      _ambientOpacity.value = playerPreferences.ambientOpacity.get()
+    when (style) {
+      AmbientStyle.Glow -> {
+        _ambientBlurSamples.value = playerPreferences.ambientBlurSamples.get()
+        _ambientMaxRadius.value = playerPreferences.ambientMaxRadius.get()
+        _ambientGlowIntensity.value = playerPreferences.ambientGlowIntensity.get()
+        _ambientSatBoost.value = playerPreferences.ambientSatBoost.get()
+        _ambientVignetteStrength.value = playerPreferences.ambientVignetteStrength.get()
+        _ambientWarmth.value = playerPreferences.ambientWarmth.get()
+        _ambientFadeCurve.value = playerPreferences.ambientFadeCurve.get()
+        _ambientOpacity.value = playerPreferences.ambientOpacity.get()
+      }
+      AmbientStyle.Cinema -> {
+        _ambientBlurSamples.value = playerPreferences.ambientCinemaBlurSamples.get()
+        _ambientMaxRadius.value = playerPreferences.ambientCinemaSpread.get()
+        _ambientGlowIntensity.value = playerPreferences.ambientCinemaIntensity.get()
+        _ambientSatBoost.value = playerPreferences.ambientCinemaSatBoost.get()
+        _ambientVignetteStrength.value = playerPreferences.ambientCinemaVignette.get()
+        _ambientWarmth.value = playerPreferences.ambientCinemaWarmth.get()
+        _ambientFadeCurve.value = playerPreferences.ambientCinemaFadeCurve.get()
+        _ambientOpacity.value = playerPreferences.ambientCinemaOpacity.get()
+      }
+      AmbientStyle.Ambilight -> {
+        _ambientBlurSamples.value = playerPreferences.ambientAmbilightBlurSamples.get()
+        _ambientMaxRadius.value = playerPreferences.ambientAmbilightSpread.get()
+        _ambientGlowIntensity.value = playerPreferences.ambientAmbilightIntensity.get()
+        _ambientSatBoost.value = playerPreferences.ambientAmbilightSatBoost.get()
+        _ambientVignetteStrength.value = playerPreferences.ambientAmbilightVignette.get()
+        _ambientWarmth.value = playerPreferences.ambientAmbilightWarmth.get()
+        _ambientFadeCurve.value = playerPreferences.ambientAmbilightFadeCurve.get()
+        _ambientOpacity.value = playerPreferences.ambientAmbilightOpacity.get()
+      }
+      AmbientStyle.Echo -> {
+        _ambientBlurSamples.value = playerPreferences.ambientEchoBlurSamples.get()
+        _ambientMaxRadius.value = playerPreferences.ambientEchoSpread.get()
+        _ambientGlowIntensity.value = playerPreferences.ambientEchoIntensity.get()
+        _ambientSatBoost.value = playerPreferences.ambientEchoSatBoost.get()
+        _ambientVignetteStrength.value = playerPreferences.ambientEchoVignette.get()
+        _ambientWarmth.value = playerPreferences.ambientEchoWarmth.get()
+        _ambientFadeCurve.value = playerPreferences.ambientEchoFadeCurve.get()
+        _ambientOpacity.value = playerPreferences.ambientEchoOpacity.get()
+      }
+      AmbientStyle.Mirror -> {
+        _ambientBlurSamples.value = playerPreferences.ambientMirrorBlurSamples.get()
+        _ambientMaxRadius.value = playerPreferences.ambientMirrorSpread.get()
+        _ambientGlowIntensity.value = playerPreferences.ambientMirrorIntensity.get()
+        _ambientSatBoost.value = playerPreferences.ambientMirrorSatBoost.get()
+        _ambientVignetteStrength.value = playerPreferences.ambientMirrorVignette.get()
+        _ambientWarmth.value = playerPreferences.ambientMirrorWarmth.get()
+        _ambientFadeCurve.value = playerPreferences.ambientMirrorFadeCurve.get()
+        _ambientOpacity.value = playerPreferences.ambientMirrorOpacity.get()
+      }
+      AmbientStyle.YouTube -> Unit
     }
   }
 
-  /** Switches between the shader-backed styles and the frame-captured YouTube style. */
+  /** Switches between Glow, YouTube, Cinema, Echo, and Mirror styles. */
   fun setAmbientStyle(style: AmbientStyle) {
     if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.AMBIENT)) return
     if (_ambientStyle.value == style) return
-    // Put the outgoing style's pre-battery-saver values back first, so its snapshot is saved under its own style.
-    val throttled = ambientWasOnBattery
-    restoreFromBatterySaver()
+    if (_isAmbientEnabled.value &&
+      style != AmbientStyle.YouTube &&
+      MediaCodecEmbed.blocks(appContext, R.string.btn_label_ambient)
+    ) {
+      return
+    }
     _ambientStyle.value = style
     playerPreferences.ambientStyle.set(style)
     syncAmbientParamsForStyle(style)
-    // The incoming style was throttled too; it takes its own snapshot and gets the fast profile.
-    if (throttled && _isAmbientBatterySaver.value) applyBatterySaverPolicy()
     playerUpdate.value =
       PlayerUpdates.ShowText(
         appContext.getString(R.string.ambient_style_update, appContext.getString(style.titleRes)),
       )
-    if (style != AmbientStyle.YouTube) {
-      // A new style must never reuse the previous style's compiled shader.
-      lastCompiledSpec = null
-      lastAmbientScaleX = -1.0
-      scheduleAmbientUpdate(0)
-    } else {
-      disableAmbientShader()
+    when (style) {
+      AmbientStyle.Glow, AmbientStyle.Ambilight, AmbientStyle.Cinema, AmbientStyle.Echo, AmbientStyle.Mirror -> {
+        // Any shader-based mode: invalidate scale and spec caches so a fresh shader is compiled
+        // for the new mode. Both lastCompiledSpec and lastCompiledFxSpec are cleared so
+        // switching between Glow and Fx modes (or between Fx modes) never hits a stale shader cache.
+        lastAmbientGeometry = null
+        lastCompiledSpec = null
+        lastCompiledFxSpec = null
+        scheduleAmbientUpdate(0)
+      }
+      AmbientStyle.YouTube -> disableAmbientShader()
     }
   }
 
@@ -7059,33 +8409,26 @@ val isBrightnessSliderShown = MutableStateFlow(false)
       ambientDebounceJob?.cancel()
       ambientDebounceJob = null
     }
+    clearAmbientRenderState()
+  }
+
+  private fun clearAmbientRenderState() {
     synchronized(ambientRenderLock) {
-      ambientShaderFile?.let { file ->
-        runCatching { PlaybackSession.command("change-list", "glsl-shaders", "remove", file.absolutePath) }
-        file.delete()
-      }
+      if (!PlaybackSession.clearAmbientShader()) return@synchronized
+      ambientShaderFile?.delete()
       ambientShaderFile = null
-      // Reset the shader cache and scale tracking so a subsequent enable always
-      // compiles a fresh shader and recalculates the correct video-scale offsets.
       lastCompiledSpec = null
-      lastAmbientScaleX = -1.0
-      lastAmbientScaleY = -1.0
-      runCatching {
-        PlaybackSession.setPropertyDouble("video-scale-x", 1.0)
-        PlaybackSession.setPropertyDouble("video-scale-y", 1.0)
-        PlaybackSession.setPropertyString("blend-subtitles", "no")
-      }
+      lastCompiledFxSpec = null
+      lastAmbientGeometry = null
     }
   }
 
-  /** Called when the device orientation changes. Refreshes Glow for the new output dimensions. */
+  /** Called when the device orientation changes. Refreshes all shader-based modes for new output dimensions. */
   fun onOrientationChanged() {
     if (!isAmbientShaderRuntimeActive()) return
 
-    // The compiled spec is the cache key; scale sentinels alone do not force a rebuild.
-    lastCompiledSpec = null
-    lastAmbientScaleX = -1.0
-    lastAmbientScaleY = -1.0
+    // The output dimensions are part of the compiled spec. Keep the cache intact here so a
+    // redundant orientation callback cannot recompile the same Vulkan shader.
     scheduleAmbientUpdate(200)
   }
 
@@ -7093,8 +8436,7 @@ val isBrightnessSliderShown = MutableStateFlow(false)
   fun prepareAmbientForNewVideo() {
     if (!_isAmbientEnabled.value || MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.AMBIENT)) return
     disableAmbientShader()
-    lastAmbientScaleX = -1.0
-    lastAmbientScaleY = -1.0
+    lastAmbientGeometry = null
   }
 
   /**
@@ -7103,9 +8445,37 @@ val isBrightnessSliderShown = MutableStateFlow(false)
    */
   fun restartAmbientIfActive() {
     if (!isAmbientShaderRuntimeActive()) return
-    disableAmbientShader()
-    // Small delay to let Anime4K shaders settle.
+
+    // Move the existing Ambient program back to the final OUTPUT pass without invalidating the
+    // compiled-spec cache. Rebuilding an identical file was forcing avoidable SPIR-V/pipeline work.
+    synchronized(ambientRenderLock) {
+      ambientShaderFile
+        ?.takeIf { it.exists() }
+        ?.let { file ->
+          PlaybackSession.command("change-list", "glsl-shaders", "append", file.absolutePath)
+        }
+    }
     scheduleAmbientUpdate(200)
+  }
+
+  fun setAmbientEdgeBlend(
+    style: AmbientStyle,
+    edgeBlend: Float,
+  ) {
+    val clamped = edgeBlend.takeIf { it.isFinite() }?.coerceIn(0f, 0.1f) ?: 0f
+    when (style) {
+      AmbientStyle.Glow -> {
+        _ambientGlowEdgeBlend.value = clamped
+        playerPreferences.ambientGlowEdgeBlend.set(clamped)
+        scheduleAmbientUpdate()
+      }
+      AmbientStyle.YouTube -> {
+        _ambientYouTubeEdgeBlend.value = clamped
+        playerPreferences.ambientYouTubeEdgeBlend.set(clamped)
+      }
+      // Fx modes have fixed internal blending — edge-blend slider is hidden in the UI.
+      AmbientStyle.Ambilight, AmbientStyle.Cinema, AmbientStyle.Echo, AmbientStyle.Mirror -> Unit
+    }
   }
 
   fun updateAmbientParams(
@@ -7118,41 +8488,111 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     fadeCurve: Float = _ambientFadeCurve.value,
     opacity: Float = _ambientOpacity.value,
   ) {
-    _ambientBlurSamples.value = blurSamples
-    _ambientMaxRadius.value = maxRadius
-    _ambientGlowIntensity.value = glowIntensity
-    _ambientSatBoost.value = satBoost
-    _ambientVignetteStrength.value = vignetteStrength
-    _ambientWarmth.value = warmth
-    _ambientFadeCurve.value = fadeCurve
-    _ambientOpacity.value = opacity
-
-    // Persist to the current style's preferences
-    val fx = playerPreferences.ambientFx[_ambientStyle.value]
-    if (fx != null) {
-      fx.blurSamples.set(blurSamples)
-      fx.spread.set(maxRadius)
-      fx.intensity.set(glowIntensity)
-      fx.satBoost.set(satBoost)
-      fx.vignette.set(vignetteStrength)
-      fx.warmth.set(warmth)
-      fx.fadeCurve.set(fadeCurve)
-      fx.opacity.set(opacity)
-    } else {
-      playerPreferences.ambientBlurSamples.set(blurSamples)
-      playerPreferences.ambientMaxRadius.set(maxRadius)
-      playerPreferences.ambientGlowIntensity.set(glowIntensity)
-      playerPreferences.ambientSatBoost.set(satBoost)
-      playerPreferences.ambientVignetteStrength.set(vignetteStrength)
-      playerPreferences.ambientWarmth.set(warmth)
-      playerPreferences.ambientFadeCurve.set(fadeCurve)
-      playerPreferences.ambientOpacity.set(opacity)
+    // Slider updates are frequent. Persist only actual changes: writing eight preferences for
+    // a single moving slider forced unnecessary flows/disk work alongside shader compilation.
+    var changed = false
+    val style = _ambientStyle.value
+    if (_ambientBlurSamples.value != blurSamples) {
+      _ambientBlurSamples.value = blurSamples
+      when (style) {
+        AmbientStyle.Glow -> playerPreferences.ambientBlurSamples.set(blurSamples)
+        AmbientStyle.Ambilight -> playerPreferences.ambientAmbilightBlurSamples.set(blurSamples)
+        AmbientStyle.Cinema -> playerPreferences.ambientCinemaBlurSamples.set(blurSamples)
+        AmbientStyle.Echo -> playerPreferences.ambientEchoBlurSamples.set(blurSamples)
+        AmbientStyle.Mirror -> playerPreferences.ambientMirrorBlurSamples.set(blurSamples)
+        AmbientStyle.YouTube -> Unit
+      }
+      changed = true
+    }
+    if (_ambientMaxRadius.value != maxRadius) {
+      _ambientMaxRadius.value = maxRadius
+      when (style) {
+        AmbientStyle.Glow -> playerPreferences.ambientMaxRadius.set(maxRadius)
+        AmbientStyle.Ambilight -> playerPreferences.ambientAmbilightSpread.set(maxRadius)
+        AmbientStyle.Cinema -> playerPreferences.ambientCinemaSpread.set(maxRadius)
+        AmbientStyle.Echo -> playerPreferences.ambientEchoSpread.set(maxRadius)
+        AmbientStyle.Mirror -> playerPreferences.ambientMirrorSpread.set(maxRadius)
+        AmbientStyle.YouTube -> Unit
+      }
+      changed = true
+    }
+    if (_ambientGlowIntensity.value != glowIntensity) {
+      _ambientGlowIntensity.value = glowIntensity
+      when (style) {
+        AmbientStyle.Glow -> playerPreferences.ambientGlowIntensity.set(glowIntensity)
+        AmbientStyle.Ambilight -> playerPreferences.ambientAmbilightIntensity.set(glowIntensity)
+        AmbientStyle.Cinema -> playerPreferences.ambientCinemaIntensity.set(glowIntensity)
+        AmbientStyle.Echo -> playerPreferences.ambientEchoIntensity.set(glowIntensity)
+        AmbientStyle.Mirror -> playerPreferences.ambientMirrorIntensity.set(glowIntensity)
+        AmbientStyle.YouTube -> Unit
+      }
+      changed = true
+    }
+    if (_ambientSatBoost.value != satBoost) {
+      _ambientSatBoost.value = satBoost
+      when (style) {
+        AmbientStyle.Glow -> playerPreferences.ambientSatBoost.set(satBoost)
+        AmbientStyle.Ambilight -> playerPreferences.ambientAmbilightSatBoost.set(satBoost)
+        AmbientStyle.Cinema -> playerPreferences.ambientCinemaSatBoost.set(satBoost)
+        AmbientStyle.Echo -> playerPreferences.ambientEchoSatBoost.set(satBoost)
+        AmbientStyle.Mirror -> playerPreferences.ambientMirrorSatBoost.set(satBoost)
+        AmbientStyle.YouTube -> Unit
+      }
+      changed = true
+    }
+    if (_ambientVignetteStrength.value != vignetteStrength) {
+      _ambientVignetteStrength.value = vignetteStrength
+      when (style) {
+        AmbientStyle.Glow -> playerPreferences.ambientVignetteStrength.set(vignetteStrength)
+        AmbientStyle.Ambilight -> playerPreferences.ambientAmbilightVignette.set(vignetteStrength)
+        AmbientStyle.Cinema -> playerPreferences.ambientCinemaVignette.set(vignetteStrength)
+        AmbientStyle.Echo -> playerPreferences.ambientEchoVignette.set(vignetteStrength)
+        AmbientStyle.Mirror -> playerPreferences.ambientMirrorVignette.set(vignetteStrength)
+        AmbientStyle.YouTube -> Unit
+      }
+      changed = true
+    }
+    if (_ambientWarmth.value != warmth) {
+      _ambientWarmth.value = warmth
+      when (style) {
+        AmbientStyle.Glow -> playerPreferences.ambientWarmth.set(warmth)
+        AmbientStyle.Ambilight -> playerPreferences.ambientAmbilightWarmth.set(warmth)
+        AmbientStyle.Cinema -> playerPreferences.ambientCinemaWarmth.set(warmth)
+        AmbientStyle.Echo -> playerPreferences.ambientEchoWarmth.set(warmth)
+        AmbientStyle.Mirror -> playerPreferences.ambientMirrorWarmth.set(warmth)
+        AmbientStyle.YouTube -> Unit
+      }
+      changed = true
+    }
+    if (_ambientFadeCurve.value != fadeCurve) {
+      _ambientFadeCurve.value = fadeCurve
+      when (style) {
+        AmbientStyle.Glow -> playerPreferences.ambientFadeCurve.set(fadeCurve)
+        AmbientStyle.Ambilight -> playerPreferences.ambientAmbilightFadeCurve.set(fadeCurve)
+        AmbientStyle.Cinema -> playerPreferences.ambientCinemaFadeCurve.set(fadeCurve)
+        AmbientStyle.Echo -> playerPreferences.ambientEchoFadeCurve.set(fadeCurve)
+        AmbientStyle.Mirror -> playerPreferences.ambientMirrorFadeCurve.set(fadeCurve)
+        AmbientStyle.YouTube -> Unit
+      }
+      changed = true
+    }
+    if (_ambientOpacity.value != opacity) {
+      _ambientOpacity.value = opacity
+      when (style) {
+        AmbientStyle.Glow -> playerPreferences.ambientOpacity.set(opacity)
+        AmbientStyle.Ambilight -> playerPreferences.ambientAmbilightOpacity.set(opacity)
+        AmbientStyle.Cinema -> playerPreferences.ambientCinemaOpacity.set(opacity)
+        AmbientStyle.Echo -> playerPreferences.ambientEchoOpacity.set(opacity)
+        AmbientStyle.Mirror -> playerPreferences.ambientMirrorOpacity.set(opacity)
+        AmbientStyle.YouTube -> Unit
+      }
+      changed = true
     }
 
-    scheduleAmbientUpdate()
+    if (changed) scheduleAmbientUpdate()
   }
 
-  private fun scheduleAmbientUpdate(delayMs: Long = 150L) {
+  private fun scheduleAmbientUpdate(delayMs: Long = 275L) {
     synchronized(ambientScheduleLock) {
       if (!isAmbientShaderRuntimeActive()) return
 
@@ -7167,56 +8607,217 @@ val isBrightnessSliderShown = MutableStateFlow(false)
   }
 
   fun applyAmbientProfileFast() {
-    val preset = ambientPresetsFor(_ambientStyle.value).first
-    updateAmbientParams(
-      blurSamples = preset.blurSamples,
-      maxRadius = preset.maxRadius,
-      glowIntensity = preset.glowIntensity,
-      satBoost = preset.satBoost,
-      vignetteStrength = preset.vignetteStrength,
-      warmth = preset.warmth,
-      fadeCurve = preset.fadeCurve,
-      opacity = preset.opacity,
-    )
+    when (_ambientStyle.value) {
+      AmbientStyle.Glow -> {
+        val preset = AmbientShaderPresets.glowFast
+        updateAmbientParams(
+          blurSamples = preset.blurSamples,
+          maxRadius = preset.maxRadius,
+          glowIntensity = preset.glowIntensity,
+          satBoost = preset.satBoost,
+          vignetteStrength = preset.vignetteStrength,
+          warmth = preset.warmth,
+          fadeCurve = preset.fadeCurve,
+          opacity = preset.opacity,
+        )
+      }
+      AmbientStyle.Cinema -> {
+        val preset = FxAmbientPresets.cinemaFast
+        updateAmbientParams(
+          blurSamples = preset.blurSamples,
+          maxRadius = preset.spread,
+          glowIntensity = preset.intensity,
+          satBoost = preset.satBoost,
+          vignetteStrength = preset.vignetteStrength,
+          warmth = preset.warmth,
+          fadeCurve = preset.fadeCurve,
+          opacity = preset.opacity,
+        )
+      }
+      AmbientStyle.Ambilight -> {
+        val preset = FxAmbientPresets.ambilightFast
+        updateAmbientParams(
+          blurSamples = preset.blurSamples,
+          maxRadius = preset.spread,
+          glowIntensity = preset.intensity,
+          satBoost = preset.satBoost,
+          vignetteStrength = preset.vignetteStrength,
+          warmth = preset.warmth,
+          fadeCurve = preset.fadeCurve,
+          opacity = preset.opacity,
+        )
+      }
+      AmbientStyle.Echo -> {
+        val preset = FxAmbientPresets.echoFast
+        updateAmbientParams(
+          blurSamples = preset.blurSamples,
+          maxRadius = preset.spread,
+          glowIntensity = preset.intensity,
+          satBoost = preset.satBoost,
+          vignetteStrength = preset.vignetteStrength,
+          warmth = preset.warmth,
+          fadeCurve = preset.fadeCurve,
+          opacity = preset.opacity,
+        )
+      }
+      AmbientStyle.Mirror -> {
+        val preset = FxAmbientPresets.mirrorFast
+        updateAmbientParams(
+          blurSamples = preset.blurSamples,
+          maxRadius = preset.spread,
+          glowIntensity = preset.intensity,
+          satBoost = preset.satBoost,
+          vignetteStrength = preset.vignetteStrength,
+          warmth = preset.warmth,
+          fadeCurve = preset.fadeCurve,
+          opacity = preset.opacity,
+        )
+      }
+      AmbientStyle.YouTube -> Unit
+    }
   }
 
   /** Balanced profile — good quality/performance trade-off for most devices. */
   fun applyAmbientProfileBalanced() {
-    val preset = ambientPresetsFor(_ambientStyle.value).second
-    updateAmbientParams(
-      blurSamples = preset.blurSamples,
-      maxRadius = preset.maxRadius,
-      glowIntensity = preset.glowIntensity,
-      satBoost = preset.satBoost,
-      vignetteStrength = preset.vignetteStrength,
-      warmth = preset.warmth,
-      fadeCurve = preset.fadeCurve,
-      opacity = preset.opacity,
-    )
+    when (_ambientStyle.value) {
+      AmbientStyle.Glow -> {
+        val preset = AmbientShaderPresets.glowBalanced
+        updateAmbientParams(
+          blurSamples = preset.blurSamples,
+          maxRadius = preset.maxRadius,
+          glowIntensity = preset.glowIntensity,
+          satBoost = preset.satBoost,
+          vignetteStrength = preset.vignetteStrength,
+          warmth = preset.warmth,
+          fadeCurve = preset.fadeCurve,
+          opacity = preset.opacity,
+        )
+      }
+      AmbientStyle.Cinema -> {
+        val preset = FxAmbientPresets.cinemaBalanced
+        updateAmbientParams(
+          blurSamples = preset.blurSamples,
+          maxRadius = preset.spread,
+          glowIntensity = preset.intensity,
+          satBoost = preset.satBoost,
+          vignetteStrength = preset.vignetteStrength,
+          warmth = preset.warmth,
+          fadeCurve = preset.fadeCurve,
+          opacity = preset.opacity,
+        )
+      }
+      AmbientStyle.Ambilight -> {
+        val preset = FxAmbientPresets.ambilightBalanced
+        updateAmbientParams(
+          blurSamples = preset.blurSamples,
+          maxRadius = preset.spread,
+          glowIntensity = preset.intensity,
+          satBoost = preset.satBoost,
+          vignetteStrength = preset.vignetteStrength,
+          warmth = preset.warmth,
+          fadeCurve = preset.fadeCurve,
+          opacity = preset.opacity,
+        )
+      }
+      AmbientStyle.Echo -> {
+        val preset = FxAmbientPresets.echoBalanced
+        updateAmbientParams(
+          blurSamples = preset.blurSamples,
+          maxRadius = preset.spread,
+          glowIntensity = preset.intensity,
+          satBoost = preset.satBoost,
+          vignetteStrength = preset.vignetteStrength,
+          warmth = preset.warmth,
+          fadeCurve = preset.fadeCurve,
+          opacity = preset.opacity,
+        )
+      }
+      AmbientStyle.Mirror -> {
+        val preset = FxAmbientPresets.mirrorBalanced
+        updateAmbientParams(
+          blurSamples = preset.blurSamples,
+          maxRadius = preset.spread,
+          glowIntensity = preset.intensity,
+          satBoost = preset.satBoost,
+          vignetteStrength = preset.vignetteStrength,
+          warmth = preset.warmth,
+          fadeCurve = preset.fadeCurve,
+          opacity = preset.opacity,
+        )
+      }
+      AmbientStyle.YouTube -> Unit
+    }
   }
 
   /** High Quality profile — maximum visual fidelity for high-end devices. */
   fun applyAmbientProfileHighQuality() {
-    val preset = ambientPresetsFor(_ambientStyle.value).third
-    updateAmbientParams(
-      blurSamples = preset.blurSamples,
-      maxRadius = preset.maxRadius,
-      glowIntensity = preset.glowIntensity,
-      satBoost = preset.satBoost,
-      vignetteStrength = preset.vignetteStrength,
-      warmth = preset.warmth,
-      fadeCurve = preset.fadeCurve,
-      opacity = preset.opacity,
-    )
-  }
-
-  fun updateAmbientBatterySaver(enabled: Boolean) {
-    _isAmbientBatterySaver.value = enabled
-    playerPreferences.ambientBatterySaver.set(enabled)
-    if (enabled && _isAmbientEnabled.value) {
-      applyBatterySaverPolicy()
-    } else if (!enabled && ambientWasOnBattery && _isAmbientEnabled.value) {
-      restoreFromBatterySaver()
+    when (_ambientStyle.value) {
+      AmbientStyle.Glow -> {
+        val preset = AmbientShaderPresets.glowHighQuality
+        updateAmbientParams(
+          blurSamples = preset.blurSamples,
+          maxRadius = preset.maxRadius,
+          glowIntensity = preset.glowIntensity,
+          satBoost = preset.satBoost,
+          vignetteStrength = preset.vignetteStrength,
+          warmth = preset.warmth,
+          fadeCurve = preset.fadeCurve,
+          opacity = preset.opacity,
+        )
+      }
+      AmbientStyle.Cinema -> {
+        val preset = FxAmbientPresets.cinemaHighQuality
+        updateAmbientParams(
+          blurSamples = preset.blurSamples,
+          maxRadius = preset.spread,
+          glowIntensity = preset.intensity,
+          satBoost = preset.satBoost,
+          vignetteStrength = preset.vignetteStrength,
+          warmth = preset.warmth,
+          fadeCurve = preset.fadeCurve,
+          opacity = preset.opacity,
+        )
+      }
+      AmbientStyle.Ambilight -> {
+        val preset = FxAmbientPresets.ambilightHighQuality
+        updateAmbientParams(
+          blurSamples = preset.blurSamples,
+          maxRadius = preset.spread,
+          glowIntensity = preset.intensity,
+          satBoost = preset.satBoost,
+          vignetteStrength = preset.vignetteStrength,
+          warmth = preset.warmth,
+          fadeCurve = preset.fadeCurve,
+          opacity = preset.opacity,
+        )
+      }
+      AmbientStyle.Echo -> {
+        val preset = FxAmbientPresets.echoHighQuality
+        updateAmbientParams(
+          blurSamples = preset.blurSamples,
+          maxRadius = preset.spread,
+          glowIntensity = preset.intensity,
+          satBoost = preset.satBoost,
+          vignetteStrength = preset.vignetteStrength,
+          warmth = preset.warmth,
+          fadeCurve = preset.fadeCurve,
+          opacity = preset.opacity,
+        )
+      }
+      AmbientStyle.Mirror -> {
+        val preset = FxAmbientPresets.mirrorHighQuality
+        updateAmbientParams(
+          blurSamples = preset.blurSamples,
+          maxRadius = preset.spread,
+          glowIntensity = preset.intensity,
+          satBoost = preset.satBoost,
+          vignetteStrength = preset.vignetteStrength,
+          warmth = preset.warmth,
+          fadeCurve = preset.fadeCurve,
+          opacity = preset.opacity,
+        )
+      }
+      AmbientStyle.YouTube -> Unit
     }
   }
 
@@ -7251,157 +8852,133 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     playerUpdate.value = PlayerUpdates.ShowText(appContext.getString(R.string.player_ambient_battery_saver_off))
   }
 
-  fun onBatteryStateChanged(isCharging: Boolean) {
-    if (!_isAmbientBatterySaver.value || !_isAmbientEnabled.value) return
-    if (isCharging) {
-      restoreFromBatterySaver()
-    } else {
+  fun onBatteryStateChanged(
+    isCharging: Boolean,
+    level: Int = -1,
+    isPowerSaveMode: Boolean = false,
+  ) {
+    if (!_isAmbientEnabled.value) return
+    val shouldThrottle =
+      _isAmbientBatterySaver.value &&
+        (!isCharging || isPowerSaveMode || (level in 0..19))
+
+    if (shouldThrottle) {
       applyBatterySaverPolicy()
+    } else if (ambientWasOnBattery && (isCharging || (!isPowerSaveMode && (level < 0 || level >= 20)))) {
+      restoreFromBatterySaver()
     }
   }
 
   private suspend fun updateAmbientStretch(generation: Long) {
     if (!isAmbientShaderRuntimeActive() || generation != ambientUpdateGeneration.get()) return
-
-    runCatching {
-      val osdW = PlaybackSession.getPropertyInt("osd-width") ?: 1920
-      val osdH = PlaybackSession.getPropertyInt("osd-height") ?: 1080
-
-      // Portrait mode: ambient glow goes on top/bottom (letterbox)
-      // Landscape mode: ambient glow goes on left/right (pillarbox)
-      // Both are handled by the same scaleX/scaleY math below
-
-      val vidAr = VideoAspectGeometry.currentEffectiveDisplayAspect() ?: return
-
-      if (osdW <= 0 || osdH <= 0) return
-
-      val screenAr = osdW.toDouble() / osdH.toDouble()
-
-      // Scale the video to fill the screen — the shader remaps it back to the
-      // correct aspect ratio, so only the "overflow" area receives ambient glow.
-      val scaleX = if (screenAr > vidAr) screenAr / vidAr else 1.0
-      val scaleY = if (vidAr > screenAr) vidAr / screenAr else 1.0
-
-      // ── Snapshot current parameter values ─────────────────────────────────
-      val sx = scaleX
-      val sy = scaleY
-      // Thermal-aware sample budget: cap shader complexity before the device enters
-      // hard CPU/GPU throttling.  On a cool device this is a no-op.
-      val rawSamples = _ambientBlurSamples.value
-      val samples = ThermalMonitor.clampAmbientSampleBudget(rawSamples, thermalHeadroom)
-      val radius = _ambientMaxRadius.value
-      val glow = _ambientGlowIntensity.value
-      val sat = _ambientSatBoost.value
-      val vignette = _ambientVignetteStrength.value
-      val warmth = _ambientWarmth.value
-      val curve = _ambientFadeCurve.value
-      val opacity = _ambientOpacity.value
-
-      // ── Generate GLSL shader ───────────────────────────────────────────────
-      val style = _ambientStyle.value
-      val spec: Any =
-        if (style == AmbientStyle.Glow) {
-          buildAmbientSpec(
-            sx = sx,
-            sy = sy,
-            blurSamples = samples,
-            maxRadius = radius,
-            glowIntensity = glow,
-            satBoost = sat,
-            vignetteStrength = vignette,
-            warmth = warmth,
-            fadeCurve = curve,
-            opacity = opacity,
-          )
-        } else {
-          FxAmbientShaderSpec(
-            style = style,
-            scaleX = sx,
-            scaleY = sy,
-            blurSamples = samples,
-            spread = radius,
-            intensity = glow,
-            satBoost = sat,
-            vignetteStrength = vignette,
-            warmth = warmth,
-            fadeCurve = curve,
-            opacity = opacity,
-          )
-        }
-
-      // ── Shader parameter cache ──────────────────────────────────────────────────────
-      // Compare the AmbientGlowShaderSpec data class (cheap equality) before building
-      // the GLSL string. This avoids allocating the multi-KB shader string and
-      // running buildSpiralTapTable trig math on no-op refreshes (e.g. thermal
-      // monitor ticks that don't change the effective sample budget, orientation
-      // callbacks that fire with unchanged video dimensions).
-      val shaderIsCurrent =
+    try {
+      val playbackGeneration = PlaybackSession.state.value.generation
+      val geometry = PlaybackSession.ambientGeometry()
+      if (geometry == null || !geometry.hasBars) {
         synchronized(ambientRenderLock) {
-          spec == lastCompiledSpec && ambientShaderFile?.exists() == true
+          if (generation == ambientUpdateGeneration.get()) clearAmbientRenderState()
         }
-      if (shaderIsCurrent) {
         return
       }
-
-      // Each reload gets a unique filename so MPV never reuses a cached
-      // compiled shader — incrementing seq guarantees a fresh compile every time.
-      val shaderCode =
-        when (spec) {
-          is AmbientGlowShaderSpec -> AmbientShaderBuilder.build(appContext, spec)
-          is FxAmbientShaderSpec -> FxAmbientShaderBuilder.build(spec)
-          else -> return
+      val currentStyle = _ambientStyle.value
+      val samples = ThermalMonitor.clampAmbientSampleBudget(_ambientBlurSamples.value, thermalHeadroom)
+      val glowSpec =
+        if (currentStyle == AmbientStyle.Glow) {
+          buildAmbientSpec(
+            context = geometry.picture,
+            blurSamples = samples,
+            maxRadius = _ambientMaxRadius.value,
+            glowIntensity = _ambientGlowIntensity.value,
+            satBoost = _ambientSatBoost.value,
+            vignetteStrength = _ambientVignetteStrength.value,
+            warmth = _ambientWarmth.value,
+            fadeCurve = _ambientFadeCurve.value,
+            opacity = _ambientOpacity.value,
+            edgeBlend = _ambientGlowEdgeBlend.value,
+          )
+        } else {
+          null
         }
-      val newFile = File(appContext.cacheDir, "ambient_${ambientShaderSeq.incrementAndGet()}.glsl")
-      // Blocking file write — dispatched to IO pool to avoid stalling renderPrepDispatcher.
-      // Catch CancellationException here: IO is not preemptible, so the write always
-      // completes fully even when the job is cancelled mid-flight. Without this guard,
-      // the file would be written but never tracked or deleted (disk leak on every
-      // superseded debounced update — fast slider drags, orientation flips, etc.).
+      val fxSpec =
+        if (currentStyle != AmbientStyle.Glow && currentStyle != AmbientStyle.YouTube) {
+          FxAmbientShaderSpec(
+            style = currentStyle,
+            scaleX = geometry.picture.scaleX,
+            scaleY = geometry.picture.scaleY,
+            centerX = geometry.picture.centerX,
+            centerY = geometry.picture.centerY,
+            blurSamples = samples,
+            spread = _ambientMaxRadius.value,
+            intensity = _ambientGlowIntensity.value,
+            satBoost = _ambientSatBoost.value,
+            vignetteStrength = _ambientVignetteStrength.value,
+            warmth = _ambientWarmth.value,
+            fadeCurve = _ambientFadeCurve.value,
+            opacity = _ambientOpacity.value,
+          )
+        } else {
+          null
+        }
+      if (glowSpec == null && fxSpec == null) return
+      val shaderIsCurrent =
+        synchronized(ambientRenderLock) {
+          geometry == lastAmbientGeometry &&
+            glowSpec == lastCompiledSpec &&
+            fxSpec == lastCompiledFxSpec &&
+            ambientShaderFile?.exists() == true &&
+            PlaybackSession.isAmbientShaderActive
+        }
+      if (shaderIsCurrent) return
+      val shaderCode =
+        when (currentStyle) {
+          AmbientStyle.Glow -> AmbientShaderBuilder.build(appContext, checkNotNull(glowSpec))
+          AmbientStyle.Ambilight -> FxAmbientShaderBuilder.buildAmbilight(appContext, checkNotNull(fxSpec))
+          AmbientStyle.Cinema -> FxAmbientShaderBuilder.buildCinema(appContext, checkNotNull(fxSpec))
+          AmbientStyle.Echo -> FxAmbientShaderBuilder.buildEcho(appContext, checkNotNull(fxSpec))
+          AmbientStyle.Mirror -> FxAmbientShaderBuilder.buildMirror(appContext, checkNotNull(fxSpec))
+          AmbientStyle.YouTube -> return
+        }
+      val newFile = File.createTempFile("ambient_", ".glsl", appContext.cacheDir)
+      var installed = false
       try {
         withContext(kotlinx.coroutines.Dispatchers.IO) { newFile.writeText(shaderCode) }
-      } catch (error: Throwable) {
-        newFile.delete()
-        throw error
-      }
-      currentCoroutineContext().ensureActive()
-
-      synchronized(ambientRenderLock) {
-        if (!isAmbientShaderRuntimeActive() || generation != ambientUpdateGeneration.get()) {
-          newFile.delete()
-          return@synchronized
+        currentCoroutineContext().ensureActive()
+        synchronized(ambientRenderLock) {
+          if (generation != ambientUpdateGeneration.get() ||
+            !isAmbientShaderRuntimeActive() ||
+            currentStyle != _ambientStyle.value
+          ) {
+            return@synchronized
+          }
+          installed = PlaybackSession.installAmbientShader(newFile.absolutePath, geometry, playbackGeneration)
+          if (installed) {
+            val previous = ambientShaderFile
+            ambientShaderFile = newFile
+            lastAmbientGeometry = geometry
+            lastCompiledSpec = glowSpec
+            lastCompiledFxSpec = fxSpec
+            previous?.delete()
+          }
         }
-        ambientShaderFile?.let { oldFile ->
-          runCatching { PlaybackSession.command("change-list", "glsl-shaders", "remove", oldFile.absolutePath) }
-          oldFile.delete()
-        }
-        PlaybackSession.setPropertyDouble("video-scale-x", scaleX)
-        PlaybackSession.setPropertyDouble("video-scale-y", scaleY)
-        val blendMode = if (subtitlesPreferences.blendSubtitlesWithVideo.get()) "video" else "no"
-        PlaybackSession.setPropertyString("blend-subtitles", blendMode)
-        PlaybackSession.command("change-list", "glsl-shaders", "append", newFile.absolutePath)
-        lastAmbientScaleX = scaleX
-        lastAmbientScaleY = scaleY
-        ambientShaderFile = newFile
-        lastCompiledSpec = spec
+      } finally {
+        // Includes cancellation during writeText/withContext, not only stale installs under the lock.
+        if (!installed) newFile.delete()
       }
-    }.onFailure { e ->
-      // runCatching catches Throwable including CancellationException — rethrow it so
-      // structured concurrency is not broken and debounce cancellation does not log
-      // spurious "Failed to update ambient stretch" stack traces that would mask real errors.
-      if (e is kotlinx.coroutines.CancellationException) throw e
-      Log.e(TAG, "Failed to update ambient stretch", e)
+    } catch (error: kotlinx.coroutines.CancellationException) {
+      throw error
+    } catch (error: Exception) {
+      Log.e(TAG, "Failed to update Ambient renderer", error)
     }
   }
 
   /**
-  * Builds an [AmbientGlowShaderSpec] from the current ambient parameter values.
+   * Builds an [AmbientGlowShaderSpec] from the current ambient parameter values.
    * The spec is a lightweight data class that captures all shader inputs;
    * [AmbientShaderBuilder.build] converts it to a GLSL string only when the
    * spec has actually changed from the last compiled version.
    */
   private fun buildAmbientSpec(
-    sx: Double,
-    sy: Double,
+    context: AmbientRenderContext,
     blurSamples: Int,
     maxRadius: Float,
     glowIntensity: Float,
@@ -7410,13 +8987,14 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     warmth: Float,
     fadeCurve: Float,
     opacity: Float,
+    edgeBlend: Float,
   ): AmbientGlowShaderSpec {
-    val context = AmbientRenderContext(scaleX = sx, scaleY = sy)
     val shared =
       AmbientSharedShaderConfig(
         bezelDepth = 0f,
         vignetteStrength = vignetteStrength,
         opacity = opacity,
+        edgeBlend = edgeBlend,
       )
 
     return AmbientGlowShaderSpec(
@@ -7431,16 +9009,332 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     )
   }
 
+  // ==================== Post-Processing Implementation ====================
+
+  fun togglePostProcessing() {
+    if (!_isPostProcessingEnabled.value &&
+      MediaCodecEmbed.blocks(appContext, R.string.btn_label_post_processing)
+    ) {
+      return
+    }
+    _isPostProcessingEnabled.value = !_isPostProcessingEnabled.value
+    playerPreferences.isPostProcessingEnabled.set(_isPostProcessingEnabled.value)
+    if (_isPostProcessingEnabled.value) {
+      if (_postProcessingPreset.value == PostProcessingPreset.None) {
+        setPostProcessingPreset(PostProcessingPreset.Natural)
+      } else {
+        schedulePostProcessingUpdate(0)
+      }
+      playerUpdate.value = PlayerUpdates.ShowText(appContext.getString(R.string.pp_on))
+    } else {
+      clearPostProcessingShaders()
+      playerUpdate.value = PlayerUpdates.ShowText(appContext.getString(R.string.pp_off))
+    }
+  }
+
+  fun setPostProcessingPreset(preset: PostProcessingPreset) {
+    if (_postProcessingPreset.value == preset) return
+    _postProcessingPreset.value = preset
+    playerPreferences.postProcessingPreset.set(preset)
+    val name = appContext.getString(preset.displayNameRes)
+    playerUpdate.value = PlayerUpdates.ShowText(name)
+    if (_isPostProcessingEnabled.value) {
+      if (preset == PostProcessingPreset.None) {
+        clearPostProcessingShaders()
+      } else {
+        schedulePostProcessingUpdate(0)
+      }
+    }
+  }
+
+  fun updatePostProcessingParams(params: PostProcessingParams) {
+    _postProcessingParams.value = params
+    savePostProcessingParamsToPrefs(params)
+    if (_isPostProcessingEnabled.value && _postProcessingPreset.value != PostProcessingPreset.None) {
+      schedulePostProcessingUpdate(150L)
+    }
+  }
+
+  fun resetPostProcessingParams() {
+    updatePostProcessingParams(PostProcessingParams())
+  }
+
+  fun clearPostProcessingShaders() {
+    synchronized(ppScheduleLock) {
+      ppUpdateGeneration.incrementAndGet()
+      ppDebounceJob?.cancel()
+      ppDebounceJob = null
+    }
+    synchronized(ppRenderLock) {
+      ppShaderFiles.forEach { file ->
+        val _ = runCatching { PlaybackSession.command("change-list", "glsl-shaders", "remove", file.absolutePath) }
+        file.delete()
+      }
+      ppShaderFiles = emptyList()
+      lastCompiledPpSpec = null
+    }
+  }
+
+  fun preparePostProcessingForNewVideo() {
+    if (!_isPostProcessingEnabled.value) return
+    clearPostProcessingShaders()
+  }
+
+  fun restartPostProcessingIfActive() {
+    if (!_isPostProcessingEnabled.value || _postProcessingPreset.value == PostProcessingPreset.None) return
+    clearPostProcessingShaders()
+    schedulePostProcessingUpdate(200)
+  }
+
+  private fun schedulePostProcessingUpdate(delayMs: Long = 150L) {
+    synchronized(ppScheduleLock) {
+      if (!_isPostProcessingEnabled.value || _postProcessingPreset.value == PostProcessingPreset.None) return
+
+      val generation = ppUpdateGeneration.incrementAndGet()
+      ppDebounceJob?.cancel()
+      ppDebounceJob =
+        viewModelScope.launch(renderPrepDispatcher) {
+          delay(delayMs)
+          updatePostProcessingShaders(generation)
+        }
+    }
+  }
+
+  private suspend fun updatePostProcessingShaders(generation: Long) {
+    if (!_isPostProcessingEnabled.value || generation != ppUpdateGeneration.get()) return
+
+    runCatching {
+      val preset = _postProcessingPreset.value
+      if (preset == PostProcessingPreset.None) {
+        clearPostProcessingShaders()
+        return
+      }
+      val params = _postProcessingParams.value
+      val spec = Pair(preset, params)
+
+      val isCurrent =
+        synchronized(ppRenderLock) {
+          spec == lastCompiledPpSpec && ppShaderFiles.isNotEmpty() && ppShaderFiles.all { it.exists() }
+        }
+      if (isCurrent) return
+
+      val shaderSources = preset.buildShaders(params)
+      if (shaderSources.isEmpty()) {
+        clearPostProcessingShaders()
+        return
+      }
+
+      val baseSeq = ppShaderSeq.incrementAndGet()
+      val writtenFiles = mutableListOf<java.io.File>()
+      try {
+        withContext(kotlinx.coroutines.Dispatchers.IO) {
+          shaderSources.forEachIndexed { index, source ->
+            val file = java.io.File(appContext.cacheDir, "pp_${baseSeq}_$index.glsl")
+            file.writeText(source)
+            writtenFiles.add(file)
+          }
+        }
+      } catch (error: Throwable) {
+        writtenFiles.forEach { it.delete() }
+        throw error
+      }
+      currentCoroutineContext().ensureActive()
+
+      synchronized(ppRenderLock) {
+        if (!_isPostProcessingEnabled.value || generation != ppUpdateGeneration.get()) {
+          writtenFiles.forEach { it.delete() }
+          return@synchronized
+        }
+        ppShaderFiles.forEach { oldFile ->
+          val _ = runCatching { PlaybackSession.command("change-list", "glsl-shaders", "remove", oldFile.absolutePath) }
+          oldFile.delete()
+        }
+        writtenFiles.forEach { newFile ->
+          PlaybackSession.command("change-list", "glsl-shaders", "append", newFile.absolutePath)
+        }
+        ppShaderFiles = writtenFiles
+        lastCompiledPpSpec = spec
+      }
+      restartAmbientIfActive()
+    }.onFailure { e ->
+      if (e is kotlinx.coroutines.CancellationException) throw e
+      Log.e(TAG, "Failed to update post-processing shaders", e)
+    }
+  }
+
+  private fun loadPostProcessingParamsFromPrefs(): PostProcessingParams =
+    PostProcessingParams(
+      naturalLuma = playerPreferences.ppNaturalLuma.get(),
+      naturalChroma = playerPreferences.ppNaturalChroma.get(),
+      levelsInputBlack = playerPreferences.ppLevelsInputBlack.get(),
+      levelsInputWhite = playerPreferences.ppLevelsInputWhite.get(),
+      levelsGamma = playerPreferences.ppLevelsGamma.get(),
+      levelsOutputBlack = playerPreferences.ppLevelsOutputBlack.get(),
+      levelsOutputWhite = playerPreferences.ppLevelsOutputWhite.get(),
+      sharpenAmount = playerPreferences.ppSharpenAmount.get(),
+      bloomRadius = playerPreferences.ppBloomRadius.get(),
+      bloomAmount = playerPreferences.ppBloomAmount.get(),
+      cgSaturation = playerPreferences.ppCgSaturation.get(),
+      cgBrightness = playerPreferences.ppCgBrightness.get(),
+      cgContrast = playerPreferences.ppCgContrast.get(),
+      cgGamma = playerPreferences.ppCgGamma.get(),
+      denoiseStrength = playerPreferences.ppDenoiseStrength.get(),
+      denoiseRadius = playerPreferences.ppDenoiseRadius.get(),
+      denoiseCurve = playerPreferences.ppDenoiseCurve.get(),
+      celBands = playerPreferences.ppCelBands.get(),
+      celBandContrast = playerPreferences.ppCelBandContrast.get(),
+      celBandEdge = playerPreferences.ppCelBandEdge.get(),
+      celDetail = playerPreferences.ppCelDetail.get(),
+      celOutlineStrength = playerPreferences.ppCelOutlineStrength.get(),
+      celOutlineThreshold = playerPreferences.ppCelOutlineThreshold.get(),
+      celSaturation = playerPreferences.ppCelSaturation.get(),
+      filmicExposure = playerPreferences.ppFilmicExposure.get(),
+      filmicToe = playerPreferences.ppFilmicToe.get(),
+      filmicShoulder = playerPreferences.ppFilmicShoulder.get(),
+      filmicAmount = playerPreferences.ppFilmicAmount.get(),
+      blurRadius = playerPreferences.ppBlurRadius.get(),
+      blurStrength = playerPreferences.ppBlurStrength.get(),
+      blurFocusSize = playerPreferences.ppBlurFocusSize.get(),
+      blurFocusSoftness = playerPreferences.ppBlurFocusSoftness.get(),
+      cartoonEdgeStrength = playerPreferences.ppCartoonEdgeStrength.get(),
+      cartoonLevels = playerPreferences.ppCartoonLevels.get(),
+      cartoonSoftEdgeStrength = playerPreferences.ppCartoonSoftEdgeStrength.get(),
+      cartoonSoftShadowGuard = playerPreferences.ppCartoonSoftShadowGuard.get(),
+      cartoonSoftLevels = playerPreferences.ppCartoonSoftLevels.get(),
+      cartoonSoftSmoothing = playerPreferences.ppCartoonSoftSmoothing.get(),
+      cartoonSoftSaturation = playerPreferences.ppCartoonSoftSaturation.get(),
+      caStrength = playerPreferences.ppCaStrength.get(),
+      caFalloff = playerPreferences.ppCaFalloff.get(),
+      debandThreshold = playerPreferences.ppDebandThreshold.get(),
+      debandRadius = playerPreferences.ppDebandRadius.get(),
+      debandGrain = playerPreferences.ppDebandGrain.get(),
+      grainIntensity = playerPreferences.ppGrainIntensity.get(),
+      grainSize = playerPreferences.ppGrainSize.get(),
+      grainColored = playerPreferences.ppGrainColored.get(),
+      lensDistortion = playerPreferences.ppLensDistortion.get(),
+      lensZoom = playerPreferences.ppLensZoom.get(),
+      motionLength = playerPreferences.ppMotionLength.get(),
+      motionZoom = playerPreferences.ppMotionZoom.get(),
+      motionPan = playerPreferences.ppMotionPan.get(),
+      motionAngle = playerPreferences.ppMotionAngle.get(),
+      motionSpin = playerPreferences.ppMotionSpin.get(),
+      reflHorizon = playerPreferences.ppReflHorizon.get(),
+      reflAmount = playerPreferences.ppReflAmount.get(),
+      reflFalloff = playerPreferences.ppReflFalloff.get(),
+      reflPerspective = playerPreferences.ppReflPerspective.get(),
+      reflRipple = playerPreferences.ppReflRipple.get(),
+      reflRippleSpeed = playerPreferences.ppReflRippleSpeed.get(),
+      scanlinesDensity = playerPreferences.ppScanlinesDensity.get(),
+      scanlinesIntensity = playerPreferences.ppScanlinesIntensity.get(),
+      scanlinesTint = playerPreferences.ppScanlinesTint.get(),
+      splitShadowHue = playerPreferences.ppSplitShadowHue.get(),
+      splitShadowStrength = playerPreferences.ppSplitShadowStrength.get(),
+      splitHighlightHue = playerPreferences.ppSplitHighlightHue.get(),
+      splitHighlightStrength = playerPreferences.ppSplitHighlightStrength.get(),
+      splitBalance = playerPreferences.ppSplitBalance.get(),
+      vignetteStrength = playerPreferences.ppVignetteStrength.get(),
+      vignetteAspect = playerPreferences.ppVignetteAspect.get(),
+      wbTemperature = playerPreferences.ppWbTemperature.get(),
+      wbTint = playerPreferences.ppWbTint.get(),
+      crtDensity = playerPreferences.ppCrtDensity.get(),
+      crtRollSpeed = playerPreferences.ppCrtRollSpeed.get(),
+      crtBleed = playerPreferences.ppCrtBleed.get(),
+    )
+
+  private fun savePostProcessingParamsToPrefs(p: PostProcessingParams) {
+    playerPreferences.ppNaturalLuma.set(p.naturalLuma)
+    playerPreferences.ppNaturalChroma.set(p.naturalChroma)
+    playerPreferences.ppLevelsInputBlack.set(p.levelsInputBlack)
+    playerPreferences.ppLevelsInputWhite.set(p.levelsInputWhite)
+    playerPreferences.ppLevelsGamma.set(p.levelsGamma)
+    playerPreferences.ppLevelsOutputBlack.set(p.levelsOutputBlack)
+    playerPreferences.ppLevelsOutputWhite.set(p.levelsOutputWhite)
+    playerPreferences.ppSharpenAmount.set(p.sharpenAmount)
+    playerPreferences.ppBloomRadius.set(p.bloomRadius)
+    playerPreferences.ppBloomAmount.set(p.bloomAmount)
+    playerPreferences.ppCgSaturation.set(p.cgSaturation)
+    playerPreferences.ppCgBrightness.set(p.cgBrightness)
+    playerPreferences.ppCgContrast.set(p.cgContrast)
+    playerPreferences.ppCgGamma.set(p.cgGamma)
+    playerPreferences.ppDenoiseStrength.set(p.denoiseStrength)
+    playerPreferences.ppDenoiseRadius.set(p.denoiseRadius)
+    playerPreferences.ppDenoiseCurve.set(p.denoiseCurve)
+    playerPreferences.ppCelBands.set(p.celBands)
+    playerPreferences.ppCelBandContrast.set(p.celBandContrast)
+    playerPreferences.ppCelBandEdge.set(p.celBandEdge)
+    playerPreferences.ppCelDetail.set(p.celDetail)
+    playerPreferences.ppCelOutlineStrength.set(p.celOutlineStrength)
+    playerPreferences.ppCelOutlineThreshold.set(p.celOutlineThreshold)
+    playerPreferences.ppCelSaturation.set(p.celSaturation)
+    playerPreferences.ppFilmicExposure.set(p.filmicExposure)
+    playerPreferences.ppFilmicToe.set(p.filmicToe)
+    playerPreferences.ppFilmicShoulder.set(p.filmicShoulder)
+    playerPreferences.ppFilmicAmount.set(p.filmicAmount)
+    playerPreferences.ppBlurRadius.set(p.blurRadius)
+    playerPreferences.ppBlurStrength.set(p.blurStrength)
+    playerPreferences.ppBlurFocusSize.set(p.blurFocusSize)
+    playerPreferences.ppBlurFocusSoftness.set(p.blurFocusSoftness)
+    playerPreferences.ppCartoonEdgeStrength.set(p.cartoonEdgeStrength)
+    playerPreferences.ppCartoonLevels.set(p.cartoonLevels)
+    playerPreferences.ppCartoonSoftEdgeStrength.set(p.cartoonSoftEdgeStrength)
+    playerPreferences.ppCartoonSoftShadowGuard.set(p.cartoonSoftShadowGuard)
+    playerPreferences.ppCartoonSoftLevels.set(p.cartoonSoftLevels)
+    playerPreferences.ppCartoonSoftSmoothing.set(p.cartoonSoftSmoothing)
+    playerPreferences.ppCartoonSoftSaturation.set(p.cartoonSoftSaturation)
+    playerPreferences.ppCaStrength.set(p.caStrength)
+    playerPreferences.ppCaFalloff.set(p.caFalloff)
+    playerPreferences.ppDebandThreshold.set(p.debandThreshold)
+    playerPreferences.ppDebandRadius.set(p.debandRadius)
+    playerPreferences.ppDebandGrain.set(p.debandGrain)
+    playerPreferences.ppGrainIntensity.set(p.grainIntensity)
+    playerPreferences.ppGrainSize.set(p.grainSize)
+    playerPreferences.ppGrainColored.set(p.grainColored)
+    playerPreferences.ppLensDistortion.set(p.lensDistortion)
+    playerPreferences.ppLensZoom.set(p.lensZoom)
+    playerPreferences.ppMotionLength.set(p.motionLength)
+    playerPreferences.ppMotionZoom.set(p.motionZoom)
+    playerPreferences.ppMotionPan.set(p.motionPan)
+    playerPreferences.ppMotionAngle.set(p.motionAngle)
+    playerPreferences.ppMotionSpin.set(p.motionSpin)
+    playerPreferences.ppReflHorizon.set(p.reflHorizon)
+    playerPreferences.ppReflAmount.set(p.reflAmount)
+    playerPreferences.ppReflFalloff.set(p.reflFalloff)
+    playerPreferences.ppReflPerspective.set(p.reflPerspective)
+    playerPreferences.ppReflRipple.set(p.reflRipple)
+    playerPreferences.ppReflRippleSpeed.set(p.reflRippleSpeed)
+    playerPreferences.ppScanlinesDensity.set(p.scanlinesDensity)
+    playerPreferences.ppScanlinesIntensity.set(p.scanlinesIntensity)
+    playerPreferences.ppScanlinesTint.set(p.scanlinesTint)
+    playerPreferences.ppSplitShadowHue.set(p.splitShadowHue)
+    playerPreferences.ppSplitShadowStrength.set(p.splitShadowStrength)
+    playerPreferences.ppSplitHighlightHue.set(p.splitHighlightHue)
+    playerPreferences.ppSplitHighlightStrength.set(p.splitHighlightStrength)
+    playerPreferences.ppSplitBalance.set(p.splitBalance)
+    playerPreferences.ppVignetteStrength.set(p.vignetteStrength)
+    playerPreferences.ppVignetteAspect.set(p.vignetteAspect)
+    playerPreferences.ppWbTemperature.set(p.wbTemperature)
+    playerPreferences.ppWbTint.set(p.wbTint)
+    playerPreferences.ppCrtDensity.set(p.crtDensity)
+    playerPreferences.ppCrtRollSpeed.set(p.crtRollSpeed)
+    playerPreferences.ppCrtBleed.set(p.crtBleed)
+  }
+
   // ==================== Utility ====================
 
-  /** Messages for [com.quantummpv.app.ui.player.controls.components.PlayerToastHost]. */
-  val playerToast = MutableStateFlow<com.quantummpv.app.ui.player.controls.components.PlayerToast?>(null)
-
   fun showToast(message: String) {
-    if (!playerToast.offer(message)) Toast.makeText(appContext, message, Toast.LENGTH_SHORT).show()
+    Toast.makeText(appContext, message, Toast.LENGTH_SHORT).show()
   }
 
   override fun onCleared() {
+    releaseLyricsPublisher()
+    if (hostedInBrowser) {
+      // The core, its shaders, subtitle styling and Syncplay bindings belong to the playback owner.
+      val _ = runCatching { metadataCache.evictAll() }
+      super.onCleared()
+      return
+    }
+    // The core can outlive this screen (background playback), so never leave the gesture style behind.
+    restoreSubtitleGestureHighlight()
     // Deterministic cleanup of resources that previously relied on GC.
     // viewModelScope is auto-cancelled by ViewModel, but the following
     // resources are not coroutine-scoped and need explicit release.
@@ -7449,17 +9343,17 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     // Stop the realtime subtitle service and delete its temp .srt file.
     // Without this the file lingers in cacheDir until the system reclaims
     // it, and the service may keep an active session open.
-    runCatching { stopRealtimeSubtitles(showToastMessage = false) }
-    runCatching { cancelAutoCropAnalysis() }
+    val _ = runCatching { stopRealtimeSubtitles(showToastMessage = false) }
 
     // The metadataCache (Pair<String, String> entries) is small and
     // bounded at 100 entries, so it is not urgent to clear, but clearing
     // here keeps the working set fresh for the next session.
-    runCatching { metadataCache.evictAll() }
+    val _ = runCatching { metadataCache.evictAll() }
 
-    runCatching { syncplayManager.clearPlayerBindings() }
+    val _ = runCatching { syncplayManager.clearPlayerBindings() }
     _isAmbientLifecycleActive.value = false
-    runCatching { disableAmbientShader() }
+    val _ = runCatching { disableAmbientShader() }
+    val _ = runCatching { clearPostProcessingShaders() }
 
     super.onCleared()
   }

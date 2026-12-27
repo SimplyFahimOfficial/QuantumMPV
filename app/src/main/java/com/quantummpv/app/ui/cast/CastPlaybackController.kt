@@ -11,16 +11,23 @@ package com.quantummpv.app.ui.cast
 
 import android.content.Intent
 import android.net.Uri
-import android.util.Log
 import android.webkit.MimeTypeMap
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import com.quantummpv.app.utils.logging.Log
 import com.google.android.gms.cast.MediaInfo
 import com.google.android.gms.cast.MediaLoadRequestData
 import com.google.android.gms.cast.MediaMetadata
+import com.google.android.gms.cast.MediaStatus
 import com.google.android.gms.cast.framework.CastContext
 import com.google.android.gms.cast.framework.CastSession
 import com.google.android.gms.cast.framework.SessionManagerListener
+import com.google.android.gms.cast.framework.media.RemoteMediaClient
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import java.net.InetAddress
 
 data class CastMediaSnapshot(
@@ -44,13 +51,17 @@ class CastPlaybackController(
   private val restoreLocal: (positionMs: Long, play: Boolean) -> Unit,
   private val notifyUser: (String) -> Unit,
 ) {
+  private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+
   private var castContext: CastContext? = null
+  private var remoteMediaClient: RemoteMediaClient? = null
   private var released = false
   private var localWasPlaying = false
   private var lastRemotePositionMs = 0L
   private var remoteWasPlaying = false
   private var capturedRemoteEndState = false
   private var transferredByThisController = false
+  private var transferredContentId: String? = null
 
   private val sessionListener =
     object : SessionManagerListener<CastSession> {
@@ -58,6 +69,7 @@ class CastPlaybackController(
         session: CastSession,
         sessionId: String,
       ) {
+        remoteMediaClient = session.remoteMediaClient
         loadCurrentMedia(session)
       }
 
@@ -66,9 +78,13 @@ class CastPlaybackController(
         wasSuspended: Boolean,
       ) {
         val remote = session.remoteMediaClient
+        remoteMediaClient = remote
         if (remote?.mediaInfo != null) {
           transferredByThisController = true
+          transferredContentId = remote.mediaInfo?.contentId
           localWasPlaying = currentMedia()?.isPlaying == true
+          remoteWasPlaying = localWasPlaying
+          captureRemotePlayback(remote)
           pauseLocal()
         } else {
           loadCurrentMedia(session)
@@ -76,11 +92,7 @@ class CastPlaybackController(
       }
 
       override fun onSessionEnding(session: CastSession) {
-        session.remoteMediaClient?.let { remote ->
-          lastRemotePositionMs = remote.approximateStreamPosition
-          remoteWasPlaying = remote.isPlaying
-          capturedRemoteEndState = true
-        }
+        session.remoteMediaClient?.let { captureRemotePlayback(it) }
       }
 
       override fun onSessionEnded(
@@ -96,6 +108,8 @@ class CastPlaybackController(
         }
         capturedRemoteEndState = false
         transferredByThisController = false
+        transferredContentId = null
+        remoteMediaClient = null
       }
 
       override fun onSessionStartFailed(
@@ -129,6 +143,8 @@ class CastPlaybackController(
   fun start() {
     released = false
     CastRemote.attach(activity)
+    // CastRemote polls the receiver while anyone collects its state, which keeps the resume point current.
+    scope.launch { CastRemote.state.collect { remoteMediaClient?.let(::captureRemotePlayback) } }
     try {
       CastContext
         .getSharedInstance(activity.applicationContext, ContextCompat.getMainExecutor(activity))
@@ -149,8 +165,10 @@ class CastPlaybackController(
 
   fun release() {
     released = true
+    scope.cancel() // cancel all coroutines so they don't hold references after destroy
     val context = castContext
     castContext = null
+    remoteMediaClient = null
     context?.sessionManager?.removeSessionManagerListener(sessionListener, CastSession::class.java)
     if (context?.sessionManager?.currentCastSession?.isConnected != true) {
       CastMediaServer.stop()
@@ -219,6 +237,8 @@ class CastPlaybackController(
           remoteWasPlaying = snapshot.isPlaying
           capturedRemoteEndState = false
           transferredByThisController = true
+          transferredContentId = contentUrl
+          captureRemotePlayback(remote)
           pauseLocal()
           openRemoteController()
         } else {
@@ -227,6 +247,29 @@ class CastPlaybackController(
         }
       }
     }
+  }
+
+  /** Keeps the local resume snapshot current, so an unexpected disconnect resumes near the receiver position. */
+  private fun captureRemotePlayback(client: RemoteMediaClient) {
+    if (!transferredByThisController ||
+      client !== remoteMediaClient ||
+      transferredContentId == null ||
+      client.mediaInfo?.contentId != transferredContentId
+    ) {
+      return
+    }
+    val state = client.mediaStatus?.playerState ?: return
+    if (state != MediaStatus.PLAYER_STATE_PLAYING &&
+      state != MediaStatus.PLAYER_STATE_PAUSED &&
+      state != MediaStatus.PLAYER_STATE_BUFFERING
+    ) {
+      return
+    }
+    val position = client.approximateStreamPosition
+    if (position < 0L) return
+    lastRemotePositionMs = position
+    if (state != MediaStatus.PLAYER_STATE_BUFFERING) remoteWasPlaying = state == MediaStatus.PLAYER_STATE_PLAYING
+    capturedRemoteEndState = true
   }
 
   private fun resolveContentUrl(

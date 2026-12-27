@@ -30,6 +30,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.quantummpv.app.R
 import com.quantummpv.app.preferences.DecoderPreferences
@@ -41,17 +43,23 @@ import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
 import com.quantummpv.app.ui.player.DebandSettings
 import com.quantummpv.app.ui.player.Debanding
+import com.quantummpv.app.ui.player.HwPlusGuard
 import com.quantummpv.app.ui.player.PlaybackSession
 import com.quantummpv.app.ui.player.controls.CARDS_MAX_WIDTH
 import com.quantummpv.app.ui.player.controls.panelCardsColors
+import com.quantummpv.app.ui.theme.AppConnectedShapeTokens
 import com.quantummpv.app.ui.theme.spacing
 import com.quantummpv.app.ui.utils.currentMpvConfigOverrideOptions
 import me.zhanghai.compose.preference.ProvidePreferenceLocals
 import org.koin.compose.koinInject
 
 @Composable
-fun VideoSettingsDebandCard(modifier: Modifier = Modifier) {
+fun VideoSettingsDebandCard(
+  modifier: Modifier = Modifier,
+  shape: Shape = MaterialTheme.shapes.large,
+) {
   val decoderPreferences = koinInject<DecoderPreferences>()
+  val context = LocalContext.current
   val configOwnedOptions = currentMpvConfigOverrideOptions()
   val modeOptions = setOf("deband", "vf")
   val modeEnabled = modeOptions.none(configOwnedOptions::contains)
@@ -70,9 +78,10 @@ fun VideoSettingsDebandCard(modifier: Modifier = Modifier) {
     onExpand = { isExpanded = !isExpanded },
     modifier.widthIn(max = CARDS_MAX_WIDTH),
     colors = panelCardsColors(),
+    shape = shape,
   ) {
     ProvidePreferenceLocals {
-      Column {
+      Column(verticalArrangement = Arrangement.spacedBy(AppConnectedShapeTokens.spacing)) {
         Row(
           Modifier
             .fillMaxWidth()
@@ -80,29 +89,21 @@ fun VideoSettingsDebandCard(modifier: Modifier = Modifier) {
             .padding(start = MaterialTheme.spacing.extraSmall, end = MaterialTheme.spacing.medium),
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Debanding.entries.forEach {
+          Debanding.entries.forEach { mode ->
             IconToggleButton(
-              checked = deband == it,
+              checked = deband == mode,
               enabled = modeEnabled,
               onCheckedChange = { _ ->
-                decoderPreferences.debanding.set(it)
-                when (it) {
-                  Debanding.None -> {
-                    PlaybackSession.setOptionString("deband", "no")
-                    PlaybackSession.command("vf", "remove", "@deband")
-                  }
-                  Debanding.CPU -> {
-                    PlaybackSession.setOptionString("deband", "no")
-                    PlaybackSession.command("vf", "add", "@deband:gradfun=radius=12")
-                  }
-                  Debanding.GPU -> {
-                    PlaybackSession.setOptionString("deband", "yes")
-                    PlaybackSession.command("vf", "remove", "@deband")
-                  }
+                val select: () -> Unit = {
+                  decoderPreferences.debanding.set(mode)
+                  PlaybackSession.applyDebanding(mode)
                 }
+                val blocked =
+                  mode == Debanding.CPU && HwPlusGuard.blocks(context, R.string.player_hwplus_cpu_deband, select)
+                if (!blocked) select()
               },
             ) {
-              when (it) {
+              when (mode) {
                 Debanding.None -> Icon(Icons.RoundedFilled.NotInterested, null)
                 Debanding.CPU -> Icon(Icons.RoundedFilled.Memory, null)
                 Debanding.GPU -> Icon(Icons.RoundedFilled.DeveloperBoard, null)
@@ -117,8 +118,7 @@ fun VideoSettingsDebandCard(modifier: Modifier = Modifier) {
             enabled = debandOptions.none(configOwnedOptions::contains),
             onClick = {
               decoderPreferences.debanding.set(Debanding.None)
-              PlaybackSession.setOptionString("deband", "no")
-              PlaybackSession.command("vf", "remove", "@deband")
+              PlaybackSession.applyDebanding(Debanding.None)
               DebandSettings.entries.forEach {
                 PlaybackSession.setPropertyInt(it.mpvProperty, it.preference(decoderPreferences).deleteAndGet())
               }
@@ -134,20 +134,22 @@ fun VideoSettingsDebandCard(modifier: Modifier = Modifier) {
           }
         }
 
-        DebandSettings.entries.forEach { debandSettings ->
+        DebandSettings.entries.forEachIndexed { index, debandSettings ->
           val value by debandSettings.preference(decoderPreferences).collectAsState()
-          SliderItem(
-            label = stringResource(debandSettings.titleRes),
-            value = value,
-            valueText = value.toString(),
-            onChange = {
-              debandSettings.preference(decoderPreferences).set(it)
-              PlaybackSession.setPropertyInt(debandSettings.mpvProperty, it)
-            },
-            min = debandSettings.start,
-            max = debandSettings.end,
-            enabled = debandSettings.mpvProperty !in configOwnedOptions,
-          )
+          PanelConnectedTile(index = index, itemCount = DebandSettings.entries.size) {
+            SliderItem(
+              label = stringResource(debandSettings.titleRes),
+              value = value,
+              valueText = value.toString(),
+              onChange = {
+                debandSettings.preference(decoderPreferences).set(it)
+                PlaybackSession.setPropertyInt(debandSettings.mpvProperty, it)
+              },
+              min = debandSettings.start,
+              max = debandSettings.end,
+              enabled = debandSettings.mpvProperty !in configOwnedOptions,
+            )
+          }
         }
       }
     }

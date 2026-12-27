@@ -11,14 +11,17 @@ package com.quantummpv.app.utils.media
 
 import android.content.Context
 import android.net.Uri
-import android.util.Log
 import com.quantummpv.app.database.repository.VideoMetadataCacheRepository
+import com.quantummpv.app.domain.archive.ZipArchiveMedia
 import com.quantummpv.app.domain.media.model.Video
 import com.quantummpv.app.domain.media.model.VideoFolder
 import com.quantummpv.app.preferences.BrowserPreferences
+import com.quantummpv.app.utils.logging.Log
+import com.quantummpv.app.utils.storage.FileTypeUtils
+import com.quantummpv.app.utils.storage.VideoScanUtils
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -33,28 +36,11 @@ object MetadataRetrieval {
   private const val TAG = "MetadataRetrieval"
 
   /**
-   * Checks if any metadata-dependent chips are enabled
-   * If all chips are disabled, we can skip metadata extraction entirely
-   */
-  fun isMetadataNeeded(browserPreferences: BrowserPreferences): Boolean {
-    // Video card chips
-    val needsVideoMetadata =
-      browserPreferences.showResolutionChip.get() ||
-        browserPreferences.showFramerateInResolution.get() ||
-        browserPreferences.showSubtitleIndicator.get() ||
-        browserPreferences.showCodecSupportIndicator.get()
-
-    // Folder card chips
-    val needsFolderMetadata = browserPreferences.showTotalDurationChip.get()
-
-    return needsVideoMetadata || needsFolderMetadata
-  }
-
-  /**
    * Checks if video-specific metadata is needed
    */
   fun isVideoMetadataNeeded(browserPreferences: BrowserPreferences): Boolean =
-    browserPreferences.showResolutionChip.get() ||
+    browserPreferences.showDurationField.get() ||
+      browserPreferences.showResolutionChip.get() ||
       browserPreferences.showFramerateInResolution.get() ||
       browserPreferences.showSubtitleIndicator.get() ||
       browserPreferences.showCodecSupportIndicator.get()
@@ -66,57 +52,116 @@ object MetadataRetrieval {
     browserPreferences.showTotalDurationChip.get()
 
   /**
-   * Enriches a video with metadata only if needed
-   * Returns the video with metadata populated, or the original if metadata is disabled
+   * [probed]: the persistent cache already holds a complete probe of this file version, so probing
+   * again would only read the same values, except for the video codec, which is not persisted.
    */
-  suspend fun enrichVideoIfNeeded(
-    context: Context,
+  fun needsVideoMetadata(
     video: Video,
-    browserPreferences: BrowserPreferences,
-    metadataCache: VideoMetadataCacheRepository,
-  ): Video =
-    withContext(Dispatchers.IO) {
-      // If metadata chips are disabled, return video as-is
-      if (!isVideoMetadataNeeded(browserPreferences)) {
-        return@withContext video
-      }
-
-      val needsVideoCodec = browserPreferences.showCodecSupportIndicator.get() && !video.isAudio
-
-      // If video already has metadata (including FPS and subtitle info), return as-is
-      if (video.width > 0 &&
-        video.height > 0 &&
-        video.duration > 0 &&
-        video.fps > 0f &&
-        video.subtitleCodec.isNotEmpty() &&
-        (!needsVideoCodec || video.videoCodec.isNotBlank())
-      ) {
-        return@withContext video
-      }
-
-      // Extract metadata
-      try {
-        val file = File(video.path)
-        if (!file.exists()) {
-          return@withContext video
-        }
-
-        val metadata =
-          metadataCache.getOrExtractMetadata(
-            file = file,
-            uri = video.uri,
-            displayName = video.displayName,
-            includeVideoCodec = needsVideoCodec,
+    preferences: BrowserPreferences,
+    probed: Boolean = false,
+  ): Boolean {
+    if (ZipArchiveMedia.isPlaybackUri(video.uri.toString())) return false
+    if (probed) return preferences.showCodecSupportIndicator.get() && !video.isAudio && video.videoCodec.isBlank()
+    return (preferences.showDurationField.get() && video.duration <= 0L) ||
+      (
+        !video.isAudio &&
+          (
+            (preferences.showResolutionChip.get() && (video.width == 0 || video.height == 0)) ||
+              (preferences.showFramerateInResolution.get() && (!video.fps.isFinite() || video.fps <= 0f)) ||
+              (preferences.showSubtitleIndicator.get() && video.subtitleCodec.isEmpty()) ||
+              (preferences.showCodecSupportIndicator.get() && video.videoCodec.isBlank())
           )
-        if (metadata != null) {
-          withProbe(video, metadata)
-        } else {
-          video
-        }
-      } catch (e: Exception) {
-        Log.e(TAG, "Error enriching video metadata: ${video.displayName}", e)
-        video
+      )
+  }
+
+  internal fun withMetadata(
+    video: Video,
+    metadata: MediaInfoOps.VideoMetadata,
+  ): Video {
+    val duration = metadata.durationMs.takeIf { it > 0L } ?: video.duration
+    // MediaStore's dimensions are what the library and resolution chip report; a probe only
+    // fills them in when the index has none, so enrichment never changes a shown resolution.
+    val hasIndexedSize = video.width > 0 && video.height > 0
+    val width = if (hasIndexedSize) video.width else metadata.width.takeIf { it > 0 } ?: video.width
+    val height = if (hasIndexedSize) video.height else metadata.height.takeIf { it > 0 } ?: video.height
+    val fps = metadata.fps.takeIf { it.isFinite() && it > 0f } ?: video.fps
+    return video.copy(
+      duration = duration,
+      durationFormatted = if (duration > 0L) formatDuration(duration) else "",
+      width = width,
+      height = height,
+      fps = fps,
+      resolution = VideoScanUtils.formatResolutionWithFps(width, height, fps),
+      hasEmbeddedSubtitles = metadata.hasEmbeddedSubtitles || video.hasEmbeddedSubtitles,
+      subtitleCodec = metadata.subtitleCodec.ifBlank { video.subtitleCodec },
+      videoCodec = metadata.videoCodec.ifBlank { video.videoCodec },
+      videoCodecMimeType = metadata.videoCodecMimeType.ifBlank { video.videoCodecMimeType },
+    )
+  }
+
+  suspend fun restoreCachedMetadata(
+    videos: List<Video>,
+    metadataCache: VideoMetadataCacheRepository,
+    includeLocalFiles: Boolean = false,
+  ): List<Video> {
+    val cached = metadataCache.getCachedListingMetadata(videos, includeLocalFiles)
+    return videos.map { video -> cached[video.path]?.let { withMetadata(video, it) } ?: video }
+  }
+
+  /** A fresh listing carrying the metadata already known for its files. */
+  class KnownMetadata(
+    val videos: List<Video>,
+    /** Rows with a complete cached probe; see [needsVideoMetadata]. */
+    val probedPaths: Set<String>,
+  )
+
+  /**
+   * Gives a fresh listing everything already known about the same file version (path, size and
+   * modification date): the rows on screen ([shown]), then the persistent cache, which wins. This is
+   * one batched cache read without opening any file, so it runs before rows are published: a rescan
+   * must never blank durations, chips or watched marks while the files that were never probed catch up.
+   */
+  suspend fun restoreKnownMetadata(
+    videos: List<Video>,
+    metadataCache: VideoMetadataCacheRepository,
+    shown: List<Video> = emptyList(),
+  ): KnownMetadata {
+    if (videos.isEmpty()) return KnownMetadata(videos, emptySet())
+    val cached = metadataCache.getCachedListingMetadata(videos, includeLocalFiles = true)
+    val shownByPath = shown.filter { it.duration > 0L }.associateBy { it.path }
+    val restored =
+      videos.map { video ->
+        val previous =
+          shownByPath[video.path]?.takeIf { it.size == video.size && it.dateModified == video.dateModified }
+        val known = previous?.let { withMetadata(video, it.knownMetadata()) } ?: video
+        cached[video.path]?.let { withMetadata(known, it) } ?: known
       }
+    return KnownMetadata(restored, cached.keys)
+  }
+
+  private fun Video.knownMetadata() =
+    MediaInfoOps.VideoMetadata(
+      sizeBytes = size,
+      durationMs = duration,
+      width = width,
+      height = height,
+      fps = fps,
+      hasEmbeddedSubtitles = hasEmbeddedSubtitles,
+      subtitleCodec = subtitleCodec,
+      videoCodec = videoCodec,
+      videoCodecMimeType = videoCodecMimeType,
+    )
+
+  /** The rows a probe can still add something to. */
+  fun pendingMetadata(
+    videos: List<Video>,
+    preferences: BrowserPreferences,
+    probedPaths: Set<String> = emptySet(),
+    needsDuration: Boolean = false,
+  ): List<Video> =
+    videos.filter { video ->
+      needsVideoMetadata(video, preferences, probed = video.path in probedPaths) ||
+        (needsDuration && video.duration <= 0L && !ZipArchiveMedia.isPlaybackUri(video.uri.toString()))
     }
 
   /**
@@ -128,28 +173,18 @@ object MetadataRetrieval {
     videos: List<Video>,
     browserPreferences: BrowserPreferences,
     metadataCache: VideoMetadataCacheRepository,
+    needsDuration: Boolean = false,
   ): List<Video> =
     withContext(Dispatchers.IO) {
-      // If metadata chips are disabled, return videos as-is
-      if (!isVideoMetadataNeeded(browserPreferences)) {
+      val metadataChipsEnabled = isVideoMetadataNeeded(browserPreferences)
+      if (!metadataChipsEnabled && !needsDuration) {
         return@withContext videos
       }
 
       // Filter videos that need metadata extraction
       // MediaStore provides width, height, duration but NOT FPS or subtitle info
       // So we need to extract metadata if FPS or subtitle info is missing
-      // Read once per pass rather than once per video.
-      val showCodecSupport = browserPreferences.showCodecSupportIndicator.get()
-      val videosNeedingMetadata =
-        videos.filter { video ->
-          val needsVideoCodec = showCodecSupport && !video.isAudio
-          video.width == 0 ||
-            video.height == 0 ||
-            video.duration == 0L ||
-            !video.fps.isFinite() || video.fps <= 0f ||
-            video.subtitleCodec.isEmpty() ||
-            (needsVideoCodec && video.videoCodec.isBlank())
-        }
+      val videosNeedingMetadata = pendingMetadata(videos, browserPreferences, needsDuration = needsDuration)
 
       if (videosNeedingMetadata.isEmpty()) {
         return@withContext videos
@@ -157,101 +192,60 @@ object MetadataRetrieval {
 
       Log.d(TAG, "Enriching ${videosNeedingMetadata.size} videos with metadata")
 
-      // Prepare batch extraction
-      val fileTriples =
-        videosNeedingMetadata.mapNotNull { video ->
-          val file = File(video.path)
-          if (file.exists()) {
-            Triple(file, video.uri, video.displayName)
-          } else {
-            null
-          }
-        }
-
-      // Batch extract metadata
-      val videoCodecPaths =
-        if (showCodecSupport) {
-          videosNeedingMetadata.filterNot { it.isAudio }.mapTo(mutableSetOf()) { it.path }
-        } else {
-          emptySet()
-        }
       val metadataMap =
-        metadataCache.getOrExtractMetadataBatch(
-          files = fileTriples,
-          videoCodecPaths = videoCodecPaths,
+        extractMetadataByVideoPath(
+          videos = videosNeedingMetadata,
+          metadataCache = metadataCache,
+          includeVideoCodec = browserPreferences.showCodecSupportIndicator.get(),
         )
 
       // Update videos with metadata
       videos.map { video ->
-        val metadata = metadataMap[video.path]
-        if (metadata != null) {
-          withProbe(video, metadata)
-        } else {
-          video
-        }
+        metadataMap[video.path]?.let { withMetadata(video, it) } ?: video
       }
     }
 
-  /**
-   * Enriches videos progressively with metadata
-   * Emits videos as they are processed, allowing UI to update incrementally
-   */
-  fun enrichVideosProgressively(
-    context: Context,
+  private suspend fun extractMetadataByVideoPath(
     videos: List<Video>,
-    browserPreferences: BrowserPreferences,
     metadataCache: VideoMetadataCacheRepository,
-  ): Flow<Video> =
-    flow {
-      // If metadata chips are disabled, emit all videos as-is
-      if (!isVideoMetadataNeeded(browserPreferences)) {
-        videos.forEach { emit(it) }
-        return@flow
-      }
-
-      // Process each video
-      for (video in videos) {
-        val needsVideoCodec = browserPreferences.showCodecSupportIndicator.get() && !video.isAudio
-        // If video already has metadata (including FPS and subtitle info), emit as-is
-        if (video.width > 0 &&
-          video.height > 0 &&
-          video.duration > 0 &&
-          video.fps > 0f &&
-          video.subtitleCodec.isNotEmpty() &&
-          (!needsVideoCodec || video.videoCodec.isNotBlank())
-        ) {
-          emit(video)
-          continue
+    includeVideoCodec: Boolean,
+  ): Map<String, MediaInfoOps.VideoMetadata> {
+    val metadataByVideoPath = mutableMapOf<String, MediaInfoOps.VideoMetadata>()
+    for (video in videos.filter { it.uri.scheme == "content" }) {
+      kotlinx.coroutines.currentCoroutineContext().ensureActive()
+      metadataCache
+        .getOrExtractContentMetadata(
+          video,
+          includeVideoCodec && !video.isAudio && video.videoCodec.isBlank(),
+        )?.let {
+          metadataByVideoPath[video.path] = it
         }
-
-        // Extract metadata
-        try {
-          val file = File(video.path)
-          if (!file.exists()) {
-            emit(video)
-            continue
-          }
-
-          val metadata =
-            metadataCache.getOrExtractMetadata(
-              file = file,
-              uri = video.uri,
-              displayName = video.displayName,
-              includeVideoCodec = needsVideoCodec,
-            )
-          if (metadata != null) {
-            emit(
-              withProbe(video, metadata),
-            )
-          } else {
-            emit(video)
-          }
-        } catch (e: Exception) {
-          Log.e(TAG, "Error enriching video metadata: ${video.displayName}", e)
-          emit(video)
-        }
-      }
     }
+    val localFiles =
+      videos.mapNotNull { video ->
+        if (ZipArchiveMedia.isPlaybackUri(video.uri.toString()) ||
+          video.uri.scheme == "content"
+        ) {
+          return@mapNotNull null
+        }
+        File(video.path).takeIf(File::isFile)?.let { file -> video to file }
+      }
+
+    val localMetadata =
+      metadataCache.getOrExtractMetadataBatch(
+        files = localFiles.map { (video, file) -> Triple(file, video.uri, video.displayName) },
+        videoCodecPaths =
+          localFiles
+            .asSequence()
+            .filter { (video, _) -> includeVideoCodec && !video.isAudio }
+            .mapTo(mutableSetOf()) { (_, file) -> file.absolutePath },
+      )
+    localFiles.forEach { (video, file) ->
+      localMetadata[file.absolutePath]?.let { metadata -> metadataByVideoPath[video.path] = metadata }
+    }
+
+    return metadataByVideoPath
+  }
 
   /**
    * Enriches a folder with metadata only if needed
@@ -262,6 +256,7 @@ object MetadataRetrieval {
     folder: VideoFolder,
     browserPreferences: BrowserPreferences,
     metadataCache: VideoMetadataCacheRepository,
+    audioOnly: Boolean = false,
   ): VideoFolder =
     withContext(Dispatchers.IO) {
       // If folder duration chip is disabled, return folder as-is
@@ -270,12 +265,35 @@ object MetadataRetrieval {
       }
 
       // If folder already has duration, return as-is
-      if (folder.totalDuration > 0) {
+      if (folder.totalDuration > 0 && !ScopedHiddenFolderScanner.isScopedFolder(folder.bucketId)) {
         return@withContext folder
       }
 
       // Extract metadata for all videos in folder
       try {
+        if (ZipArchiveMedia.isBrowserPath(folder.path)) {
+          return@withContext folder
+        }
+
+        if (com.quantummpv.app.BuildConfig.SCOPED_STORAGE_ONLY) {
+          val videos =
+            restoreCachedMetadata(
+              com.quantummpv.app.repository.MediaFileRepository
+                .getVideosInFolder(
+                  context,
+                  folder.bucketId,
+                  includeAudioOverride = if (audioOnly) true else null,
+                ).filter { !audioOnly || it.isAudio },
+              metadataCache,
+            )
+          var totalDuration = 0L
+          for (video in videos) {
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            totalDuration += video.duration.takeIf { it > 0 }
+              ?: metadataCache.getOrExtractContentMetadata(video)?.durationMs ?: 0L
+          }
+          return@withContext folder.copy(totalDuration = totalDuration)
+        }
         val directory = File(folder.path)
         if (!directory.exists() || !directory.isDirectory) {
           return@withContext folder
@@ -283,7 +301,7 @@ object MetadataRetrieval {
 
         val videoFiles =
           directory.listFiles()?.filter { file ->
-            file.isFile && file.extension.lowercase() in VIDEO_EXTENSIONS
+            file.isFile && FileTypeUtils.isVideoFile(file)
           } ?: emptyList()
 
         if (videoFiles.isEmpty()) {
@@ -302,6 +320,8 @@ object MetadataRetrieval {
         val totalDuration = metadataMap.values.sumOf { it.durationMs }
 
         folder.copy(totalDuration = totalDuration)
+      } catch (cancelled: CancellationException) {
+        throw cancelled
       } catch (e: Exception) {
         Log.e(TAG, "Error enriching folder metadata: ${folder.name}", e)
         folder
@@ -353,34 +373,6 @@ object MetadataRetrieval {
     }
 
   // Helper: Video file extensions
-  private val VIDEO_EXTENSIONS =
-    setOf(
-      "mp4",
-      "mkv",
-      "avi",
-      "mov",
-      "wmv",
-      "flv",
-      "webm",
-      "m4v",
-      "3gp",
-      "3g2",
-      "mpg",
-      "mpeg",
-      "m2v",
-      "ogv",
-      "ts",
-      "mts",
-      "m2ts",
-      "vob",
-      "divx",
-      "xvid",
-      "f4v",
-      "rm",
-      "rmvb",
-      "asf",
-    )
-
   // Formatting utilities
   private fun formatDuration(durationMs: Long): String {
     if (durationMs <= 0) return "0s"
@@ -396,73 +388,4 @@ object MetadataRetrieval {
       else -> "${secs}s"
     }
   }
-
-  private fun formatResolutionWithFps(
-    width: Int,
-    height: Int,
-    fps: Float,
-  ): String {
-    val baseResolution = formatResolution(width, height)
-    if (baseResolution == "--" || fps <= 0f) return baseResolution
-
-    val fpsFormatted = fps.toInt().toString()
-    return "$baseResolution@$fpsFormatted"
-  }
-
-  private fun formatResolution(
-    width: Int,
-    height: Int,
-  ): String {
-    if (width <= 0 || height <= 0) return "--"
-
-    return when {
-      width >= 7680 || height >= 4320 -> "4320p"
-      width >= 3840 || height >= 2160 -> "2160p"
-      width >= 2560 || height >= 1440 -> "1440p"
-      width >= 1920 || height >= 1080 -> "1080p"
-      width >= 1280 || height >= 720 -> "720p"
-      width >= 854 || height >= 480 -> "480p"
-      width >= 640 || height >= 360 -> "360p"
-      width >= 426 || height >= 240 -> "240p"
-      else -> "${height}p"
-    }
-  }
-
-  /** [video] completed by a probe. MediaStore's size is what the library reports; a probe only fills in a missing one (mpvRx 047b18ee). */
-  internal fun withProbe(
-    video: Video,
-    metadata: MediaInfoOps.VideoMetadata,
-  ): Video {
-    // Each value the library already knows stays; a probe's zero never replaces it.
-    val width = video.width.takeIf { it > 0 } ?: metadata.width
-    val height = video.height.takeIf { it > 0 } ?: metadata.height
-    val fps = probedFps(metadata.fps, video.fps)
-    val duration = metadata.durationMs.takeIf { it > 0 } ?: video.duration
-    return video.copy(
-      duration = duration,
-      durationFormatted = formatDuration(duration),
-      width = width,
-      height = height,
-      fps = fps,
-      resolution = formatResolutionWithFps(width, height, fps),
-      hasEmbeddedSubtitles = metadata.hasEmbeddedSubtitles || video.hasEmbeddedSubtitles,
-      subtitleCodec = metadata.subtitleCodec.ifBlank { video.subtitleCodec },
-      videoCodec = metadata.videoCodec.ifBlank { video.videoCodec },
-      videoCodecMimeType = metadata.videoCodecMimeType.ifBlank { video.videoCodecMimeType },
-    )
-  }
 }
-
-/**
- * The probe's frame rate when it read one, else the one already known: a NaN or zero from a probe must not replace a
- * real value or reach the resolution chip (mpvRx a675cf17). Codecs and subtitle flags merge the same way at the call sites.
- */
-internal fun probedFps(
-  probed: Float,
-  known: Float,
-): Float =
-  when {
-    probed.isFinite() && probed > 0f -> probed
-    known.isFinite() && known > 0f -> known
-    else -> 0f
-  }

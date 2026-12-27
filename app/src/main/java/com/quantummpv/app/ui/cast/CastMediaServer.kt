@@ -13,31 +13,24 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Uri
 import android.provider.OpenableColumns
-import android.util.Log
+import com.quantummpv.app.utils.logging.Log
 import fi.iki.elonen.NanoHTTPD
 import java.io.FilterInputStream
 import java.io.InputStream
 import java.net.Inet4Address
 import java.net.InetAddress
+import java.net.InterfaceAddress
 import java.net.NetworkInterface
-import java.security.SecureRandom
+import java.util.UUID
 
-/**
- * Serves one Android-local media item to the selected Cast receiver.
- *
- * The server listens only on the Wi-Fi/Ethernet address it advertises to the receiver (never on
- * mobile data, VPN or hotspot interfaces), and every request must carry the random 128-bit path
- * token. CORS stays open because the Default Media Receiver is a web app that may fetch media
- * cross-origin; the token, not the origin, is the access control.
- */
+/** Serves one Android-local media item to the selected Cast receiver. */
 internal class CastMediaServer private constructor(
   private val appContext: Context,
   private val source: Uri,
   private val mimeType: String,
   private val contentLength: Long,
   private val token: String,
-  bindAddress: String,
-) : NanoHTTPD(bindAddress, 0) {
+) : NanoHTTPD("0.0.0.0", 0) {
   override fun serve(session: IHTTPSession): Response {
     if (session.uri != "/$token") return textResponse(Response.Status.NOT_FOUND, "Not found")
     if (session.method == Method.OPTIONS) {
@@ -128,8 +121,8 @@ internal class CastMediaServer private constructor(
     }
     return object : FilterInputStream(input) {
       override fun close() {
-        runCatching { super.close() }
-        runCatching { descriptor.close() }
+        val _ = runCatching { super.close() }
+        val _ = runCatching { descriptor.close() }
       }
     }
   }
@@ -176,11 +169,11 @@ internal class CastMediaServer private constructor(
       context: Context,
       source: Uri,
       mimeType: String,
-      receiver: InetAddress? = null,
+      receiver: InetAddress?,
     ): String? {
       stop()
       val host = runCatching { findLanAddress(context, receiver) }.getOrNull() ?: return null
-      val token = ByteArray(16).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
+      val token = UUID.randomUUID().toString().replace("-", "")
       val server =
         CastMediaServer(
           appContext = context.applicationContext,
@@ -188,7 +181,6 @@ internal class CastMediaServer private constructor(
           mimeType = mimeType,
           contentLength = runCatching { queryLength(context, source) }.getOrDefault(-1L),
           token = token,
-          bindAddress = host,
         )
       return runCatching {
         server.start(SOCKET_READ_TIMEOUT, false)
@@ -218,11 +210,6 @@ internal class CastMediaServer private constructor(
       } ?: -1L
     }
 
-    /**
-     * Address the receiver can reach, preferring the interface on the receiver's own subnet. A hotspot, VPN or
-     * mobile-data default network otherwise hides it (mpvRx 4c4216c80). Only private IPv4 addresses qualify, so
-     * the server, which binds to this address alone, is never exposed on a public or link-local interface.
-     */
     private fun findLanAddress(
       context: Context,
       receiver: InetAddress?,
@@ -234,10 +221,11 @@ internal class CastMediaServer private constructor(
           .filter { runCatching { it.isUp && !it.isLoopback }.getOrDefault(false) }
           .sortedBy { it.isVpn() }
           .flatMap { network -> network.interfaceAddresses.map { network to it } }
-          .filter { (_, address) -> (address.address as? Inet4Address)?.isSiteLocalAddress == true }
+          .filter { (_, address) -> address.address is Inet4Address }
+      // Hotspot, VPN or mobile-data setups put the receiver outside the active network, so match its subnet first.
       if (receiver is Inet4Address) {
         local
-          .firstOrNull { (_, address) -> sameSubnet(address.address, address.networkPrefixLength.toInt(), receiver) }
+          .firstOrNull { (_, address) -> address.sharesSubnet(receiver) }
           ?.let { return it.second.address.hostAddress }
       }
       val connectivity = context.getSystemService(ConnectivityManager::class.java)
@@ -249,19 +237,20 @@ internal class CastMediaServer private constructor(
         ?.filterIsInstance<Inet4Address>()
         ?.firstOrNull { !it.isLoopbackAddress && it.isSiteLocalAddress }
         ?.let { return it.hostAddress }
-      return local.firstOrNull { (network, _) -> !network.isVpn() }?.second?.address?.hostAddress
+      return local
+        .firstOrNull { (network, address) -> !network.isVpn() && address.address.isSiteLocalAddress }
+        ?.second
+        ?.address
+        ?.hostAddress
     }
 
     private fun NetworkInterface.isVpn(): Boolean = name.startsWith("tun") || name.startsWith("ppp")
 
-    internal fun sameSubnet(
-      local: InetAddress,
-      prefixLength: Int,
-      target: InetAddress,
-    ): Boolean {
-      if (local !is Inet4Address || target !is Inet4Address || prefixLength !in 1..32) return false
-      val mask = -1 shl (32 - prefixLength)
-      return (local.ipv4Bits() and mask) == (target.ipv4Bits() and mask)
+    private fun InterfaceAddress.sharesSubnet(target: Inet4Address): Boolean {
+      val prefix = networkPrefixLength.toInt()
+      if (prefix !in 1..32) return false
+      val mask = -1 shl (32 - prefix)
+      return (address.ipv4Bits() and mask) == (target.ipv4Bits() and mask)
     }
 
     private fun InetAddress.ipv4Bits(): Int = address.fold(0) { bits, byte -> (bits shl 8) or (byte.toInt() and 0xFF) }

@@ -32,15 +32,14 @@ internal class GalaxyRenderer(
   reducedMotion: Boolean,
 ) : GLSurfaceView.Renderer {
   private val audioSmoother = AudioReactiveSmoother()
+  private val voice = VoiceMotion()
 
   @Volatile private var requestedPalette = palette
 
   @Volatile private var reducedMotionEnabled = reducedMotion
 
-  private val rotationLock = Any()
-  private val trackball = VisualizerTrackball()
-  private val rotationMatrix = FloatArray(16)
-  private val rotatedModel = FloatArray(16)
+  // Drags tumble the galaxy a full 360 degrees in every direction.
+  private val trackball = TrackballRotation(degreesPerWidth = 125f, degreesPerHeight = 90f)
 
   private var appliedPalette: VisualizerPalette? = null
   private var primaryR = 1f
@@ -93,6 +92,18 @@ internal class GalaxyRenderer(
   private var uFlux = -1
 
   @Suppress("LocalVariableName")
+  private var uVocal = -1
+
+  @Suppress("LocalVariableName")
+  private var uVocalTone = -1
+
+  @Suppress("LocalVariableName")
+  private var uWordAge = -1
+
+  @Suppress("LocalVariableName")
+  private var uWordAmp = -1
+
+  @Suppress("LocalVariableName")
   private var uViewportHeight = -1
 
   @Suppress("LocalVariableName")
@@ -130,23 +141,8 @@ internal class GalaxyRenderer(
   fun addTouchRotation(
     normalizedDx: Float,
     normalizedDy: Float,
-    dtSeconds: Float = 1f / 60f,
   ) {
-    synchronized(rotationLock) {
-      trackball.drag(normalizedDx, normalizedDy, dtSeconds)
-    }
-  }
-
-  fun hover(xNormalized: Float, yNormalized: Float) {
-    synchronized(rotationLock) { trackball.hover(xNormalized, yNormalized) }
-  }
-
-  fun grabTouch() {
-    synchronized(rotationLock) { trackball.grab() }
-  }
-
-  fun releaseTouch() {
-    synchronized(rotationLock) { trackball.release() }
+    trackball.drag(normalizedDx, normalizedDy)
   }
 
   override fun onSurfaceCreated(
@@ -191,32 +187,23 @@ internal class GalaxyRenderer(
     val time = elapsedSeconds
     frameTimeEmaMs += (frameMs - frameTimeEmaMs) * FRAME_TIME_EMA_WEIGHT
 
-    val audio =
-      audioSmoother.update(
-        AudioFeatureFrame(
-          energy = sourceAudio.scaledEnergy(),
-          subBass = sourceAudio.scaledSubBass(),
-          bass = sourceAudio.scaledBass(),
-          lowMid = sourceAudio.scaledLowMid(),
-          mid = sourceAudio.scaledMid(),
-          highMid = sourceAudio.scaledHighMid(),
-          treble = sourceAudio.scaledTreble(),
-          centroid = sourceAudio.scaledCentroid(),
-          beat = sourceAudio.scaledBeat(),
-          spectralFlux = sourceAudio.scaledSpectralFlux(),
-        ),
-        frameMs / MILLISECONDS_PER_SECOND,
-      )
+    val audio = audioSmoother.update(sourceAudio.scaledFrame(), frameMs / MILLISECONDS_PER_SECOND)
+    voice.advance(sourceAudio, frameMs / MILLISECONDS_PER_SECOND)
 
     applyPalette(force = false)
     updateAdaptiveDrawCount()
-    updateMatrices(time, audio, frameMs / MILLISECONDS_PER_SECOND)
+    updateMatrices(time, audio)
 
     GLES30.glViewport(0, 0, surfaceWidth, surfaceHeight)
     GLES30.glClearColor(0f, 0f, 0f, 0f)
     GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
     GLES30.glEnable(GLES30.GL_BLEND)
-    GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+    GLES30.glBlendFuncSeparate(
+      GLES30.GL_SRC_ALPHA,
+      GLES30.GL_ONE,
+      GLES30.GL_ONE,
+      GLES30.GL_ONE_MINUS_SRC_ALPHA,
+    )
     GLES30.glDepthMask(false)
 
     GLES30.glUseProgram(program)
@@ -231,6 +218,10 @@ internal class GalaxyRenderer(
     GLES30.glUniform1f(uTreble, audio.treble)
     GLES30.glUniform1f(uBeat, audio.beat)
     GLES30.glUniform1f(uFlux, audio.spectralFlux)
+    GLES30.glUniform1f(uVocal, voice.level)
+    GLES30.glUniform1f(uVocalTone, voice.tone)
+    GLES30.glUniform4fv(uWordAge, 2, voice.ages, 0)
+    GLES30.glUniform4fv(uWordAmp, 2, voice.amplitudes, 0)
     GLES30.glUniform1f(uViewportHeight, surfaceHeight.toFloat())
     GLES30.glUniform1f(uReducedMotion, if (reducedMotionEnabled) 1f else 0f)
     GLES30.glUniform3f(uPrimaryColor, primaryR, primaryG, primaryB)
@@ -246,25 +237,23 @@ internal class GalaxyRenderer(
   private fun updateMatrices(
     time: Float,
     audio: AudioFeatureFrame,
-    deltaSeconds: Float,
   ) {
-    synchronized(rotationLock) {
-      trackball.advance(deltaSeconds, reducedMotionEnabled)
-      trackball.writeRotationMatrix(rotationMatrix)
-    }
+    trackball.advance(TOUCH_EASING)
 
     Matrix.setIdentityM(model, 0)
+    // Drags turn the galaxy about the screen's axes; its tilt and spin stay its own.
+    trackball.applyTo(model)
     Matrix.rotateM(model, 0, GALAXY_TILT_DEGREES, 1f, 0f, 0f)
     val automaticRotation = if (reducedMotionEnabled) 0f else time * (2.4f + audio.mid * 2.8f)
     Matrix.rotateM(model, 0, automaticRotation, 0f, 0f, 1f)
 
-    val fullScale = BASE_SCALE + audio.energy * 0.012f + audio.bass * 0.030f + audio.beat * 0.024f
+    val fullScale =
+      BASE_SCALE + audio.energy * 0.012f + audio.bass * 0.030f + audio.beat * 0.024f + voice.level * 0.010f
     val reducedScale = BASE_SCALE + audio.energy * 0.005f
     val scale = if (reducedMotionEnabled) reducedScale else fullScale
     Matrix.scaleM(model, 0, scale, scale, scale)
 
-    Matrix.multiplyMM(rotatedModel, 0, rotationMatrix, 0, model, 0)
-    Matrix.multiplyMM(viewModel, 0, view, 0, rotatedModel, 0)
+    Matrix.multiplyMM(viewModel, 0, view, 0, model, 0)
     Matrix.multiplyMM(mvp, 0, projection, 0, viewModel, 0)
   }
 
@@ -387,6 +376,10 @@ internal class GalaxyRenderer(
     uTreble = GLES30.glGetUniformLocation(program, "uTreble")
     uBeat = GLES30.glGetUniformLocation(program, "uBeat")
     uFlux = GLES30.glGetUniformLocation(program, "uFlux")
+    uVocal = GLES30.glGetUniformLocation(program, "uVocal")
+    uVocalTone = GLES30.glGetUniformLocation(program, "uVocalTone")
+    uWordAge = GLES30.glGetUniformLocation(program, "uWordAge")
+    uWordAmp = GLES30.glGetUniformLocation(program, "uWordAmp")
     uViewportHeight = GLES30.glGetUniformLocation(program, "uViewportHeight")
     uReducedMotion = GLES30.glGetUniformLocation(program, "uReducedMotion")
     uPrimaryColor = GLES30.glGetUniformLocation(program, "uPrimaryColor")
@@ -406,6 +399,7 @@ internal class GalaxyRenderer(
     const val SLOW_FRAME_THRESHOLD_MS = 20.5f
     const val FAST_FRAME_THRESHOLD_MS = 14.5f
     const val FRAME_TIME_EMA_WEIGHT = 0.025f
+    const val TOUCH_EASING = 0.075f
     const val GALAXY_TILT_DEGREES = 56f
     const val BASE_SCALE = 1.10f
     const val MIN_RADIUS = 0.035f

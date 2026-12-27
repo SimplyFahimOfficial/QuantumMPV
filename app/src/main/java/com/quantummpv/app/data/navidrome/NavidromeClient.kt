@@ -10,12 +10,13 @@
 package com.quantummpv.app.data.navidrome
 
 import android.net.Uri
-import android.util.Log
 import com.quantummpv.app.domain.navidrome.NavidromeAlbum
 import com.quantummpv.app.domain.navidrome.NavidromeArtist
+import com.quantummpv.app.domain.navidrome.NavidromeAuthMode
 import com.quantummpv.app.domain.navidrome.NavidromePlaylist
 import com.quantummpv.app.domain.navidrome.NavidromeServer
 import com.quantummpv.app.domain.navidrome.NavidromeSong
+import com.quantummpv.app.utils.logging.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -92,7 +93,7 @@ class NavidromeClient(
   ): String {
     val cleanBase = server.serverUrl.trimEnd('/')
     val secret =
-      if (server.authMode == com.quantummpv.app.domain.navidrome.NavidromeAuthMode.TOKEN &&
+      if (server.authMode == NavidromeAuthMode.TOKEN &&
         server.token.isNotBlank()
       ) {
         server.token
@@ -183,8 +184,7 @@ class NavidromeClient(
           if (status != "ok") {
             val errorObj = subsonicResponse["error"]?.jsonObject
             val errorCode = errorObj?.get("code")?.jsonPrimitive?.intOrNull ?: -1
-            val errorMsg =
-              errorObj?.get("message")?.jsonPrimitive?.content ?: "Unknown error"
+            val errorMsg = errorObj?.get("message")?.jsonPrimitive?.content ?: "Unknown error"
             return@withContext Result.failure(Exception("Subsonic error $errorCode: $errorMsg"))
           }
 
@@ -193,8 +193,7 @@ class NavidromeClient(
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
-        // The query carries the Subsonic auth token and salt; never log it.
-        Log.e(TAG, "Request failed: ${Uri.parse(url).let { "${it.host}${it.path}" }}", e)
+        Log.e(TAG, "Request failed: $url", e)
         Result.failure(e)
       }
     }
@@ -204,8 +203,7 @@ class NavidromeClient(
     username: String,
     password: String = "",
     token: String = "",
-    authMode: com.quantummpv.app.domain.navidrome.NavidromeAuthMode =
-      com.quantummpv.app.domain.navidrome.NavidromeAuthMode.CREDENTIALS,
+    authMode: NavidromeAuthMode = NavidromeAuthMode.CREDENTIALS,
   ): Result<Boolean> =
     withContext(Dispatchers.IO) {
       val tempServer =
@@ -257,20 +255,6 @@ class NavidromeClient(
         val baseArtist = parseArtist(artistObj)
         val albumsList = artistObj["album"]?.jsonArray?.map { parseAlbum(it.jsonObject) } ?: emptyList()
         baseArtist.copy(albums = albumsList)
-      }
-    }
-
-  suspend fun getArtistInfo(
-    server: NavidromeServer,
-    artistId: String,
-  ): Result<String?> =
-    withContext(Dispatchers.IO) {
-      val url = buildSubsonicUrl(server, "getArtistInfo2.view", mapOf("id" to artistId))
-      executeGet(url).map { response ->
-        val info = response["artistInfo2"]?.jsonObject ?: response["artistInfo"]?.jsonObject
-        info?.get("largeImageUrl")?.jsonPrimitive?.content
-          ?: info?.get("mediumImageUrl")?.jsonPrimitive?.content
-          ?: info?.get("smallImageUrl")?.jsonPrimitive?.content
       }
     }
 
@@ -458,6 +442,9 @@ class NavidromeClient(
       coverArtId = obj["coverArt"]?.jsonPrimitive?.content,
       suffix = obj["suffix"]?.jsonPrimitive?.content,
       isFavorite = !starred.isNullOrBlank(),
+      contentType = obj["contentType"]?.jsonPrimitive?.content,
+      samplingRate = obj["samplingRate"]?.jsonPrimitive?.intOrNull,
+      bitDepth = obj["bitDepth"]?.jsonPrimitive?.intOrNull,
     )
   }
 

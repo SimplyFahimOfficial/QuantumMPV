@@ -45,67 +45,80 @@ fun PostProcessingPreset.buildShaders(p: PostProcessingParams): List<String> =
   when (this) {
     PostProcessingPreset.None -> emptyList()
 
-    PostProcessingPreset.Natural -> listOf(
-      NaturalColorsShaderBuilder.build(p),
-    )
+    PostProcessingPreset.Natural ->
+      listOf(
+        NaturalColorsShaderBuilder.build(p),
+      )
 
-    PostProcessingPreset.Vivid -> listOf(
-      NaturalColorsShaderBuilder.build(p),
-      LevelsShaderBuilder.build(p),
-    )
+    PostProcessingPreset.Vivid ->
+      listOf(
+        NaturalColorsShaderBuilder.build(p),
+        LevelsShaderBuilder.build(p),
+      )
 
-    PostProcessingPreset.Anime -> listOf(
-      DenoiseShaderBuilder.build(p),
-      SharpenShaderBuilder.build(p),
-    )
+    PostProcessingPreset.Anime ->
+      listOf(
+        DenoiseShaderBuilder.build(p),
+        SharpenShaderBuilder.build(p),
+      )
 
-    PostProcessingPreset.Clean -> listOf( // Eden: Clean.fxp
-      DenoiseShaderBuilder.build(p),
-      DebandShaderBuilder.build(p),
-      SharpenShaderBuilder.build(p),
-    )
+    PostProcessingPreset.Clean ->
+      listOf( // Eden: Clean.fxp
+        DenoiseShaderBuilder.build(p),
+        DebandShaderBuilder.build(p),
+        SharpenShaderBuilder.build(p),
+      )
 
-    PostProcessingPreset.CelShaded -> listOf(
-      CelShadingShaderBuilder.build(p),
-    )
+    PostProcessingPreset.CelShaded ->
+      listOf(
+        CelShadingShaderBuilder.build(p),
+      )
 
-    PostProcessingPreset.Cartoon -> listOf(
-      CartoonSoftShaderBuilder.build(p),
-    )
+    PostProcessingPreset.Cartoon ->
+      listOf(
+        CartoonSoftShaderBuilder.build(p),
+      )
 
-    PostProcessingPreset.Cinematic -> listOf( // Eden: Cinematic.fxp
-      BloomShaderBuilder.build(p),
-      FilmicCurveShaderBuilder.build(p),
-      SplitToningShaderBuilder.build(p),
-      FilmGrainShaderBuilder.build(p),
-      VignetteShaderBuilder.build(p),
-    )
+    PostProcessingPreset.Cinematic ->
+      listOf( // Eden: Cinematic.fxp
+        BloomShaderBuilder.build(p),
+        FilmicCurveShaderBuilder.build(p),
+        SplitToningShaderBuilder.build(p),
+        FilmGrainShaderBuilder.build(p),
+        VignetteShaderBuilder.build(p),
+      )
 
-    PostProcessingPreset.Dreamy -> listOf( // Eden: Dreamy.fxp
-      BlurShaderBuilder.build(p),
-      BloomShaderBuilder.build(p),
-    )
+    PostProcessingPreset.Dreamy ->
+      listOf( // Eden: Dreamy.fxp
+        BlurShaderBuilder.build(p),
+        BloomShaderBuilder.build(p),
+      )
 
-    PostProcessingPreset.Retro -> listOf( // Eden: Retro.fxp
-      ChromaticAberrationShaderBuilder.build(p),
-      CRTShaderBuilder.build(p),
-      VignetteShaderBuilder.build(p),
-    )
+    PostProcessingPreset.Retro ->
+      listOf( // Eden: Retro.fxp
+        ChromaticAberrationShaderBuilder.build(p),
+        CRTShaderBuilder.build(p),
+        VignetteShaderBuilder.build(p),
+      )
 
-    PostProcessingPreset.Bloom -> listOf(
-      BloomShaderBuilder.build(p),
-    )
+    PostProcessingPreset.Bloom ->
+      listOf(
+        BloomShaderBuilder.build(p),
+      )
 
-    PostProcessingPreset.Scanlines -> listOf(
-      ScanlinesShaderBuilder.build(p),
-    )
+    PostProcessingPreset.Scanlines ->
+      listOf(
+        ScanlinesShaderBuilder.build(p),
+      )
 
-    PostProcessingPreset.WhiteBalance -> listOf(
-      WhiteBalanceShaderBuilder.build(p),
-    )
+    PostProcessingPreset.WhiteBalance ->
+      listOf(
+        WhiteBalanceShaderBuilder.build(p),
+      )
 
-    PostProcessingPreset.Film -> listOf(
-      FilmGrainShaderBuilder.build(p),
-      VignetteShaderBuilder.build(p),
-    )
+    PostProcessingPreset.Film ->
+      listOf(
+        FilmGrainShaderBuilder.build(p),
+        VignetteShaderBuilder.build(p),
+      )
   }

@@ -1,15 +1,11 @@
 package com.quantummpv.app.ui.browser.components
 
-import android.util.Log
-import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -31,15 +27,18 @@ import com.quantummpv.app.domain.playbackstate.repository.PlaybackStateRepositor
 import com.quantummpv.app.preferences.AppearancePreferences
 import com.quantummpv.app.preferences.BrowserPreferences
 import com.quantummpv.app.preferences.VideoSwipeAction
+import com.quantummpv.app.preferences.isAudioCompatible
 import com.quantummpv.app.preferences.preference.collectAsState
 import com.quantummpv.app.repository.MediaFileRepository
 import com.quantummpv.app.ui.browser.dialogs.AddToPlaylistDialog
+import com.quantummpv.app.ui.browser.dialogs.toPlaylistCandidates
 import com.quantummpv.app.ui.browser.videolist.VideoWithPlaybackInfo
 import com.quantummpv.app.ui.browser.videolist.buildVideoWithPlaybackInfo
 import com.quantummpv.app.ui.browser.videolist.videoPlaybackIdentifiers
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
 import com.quantummpv.app.ui.utils.rememberAppHaptics
+import com.quantummpv.app.utils.logging.Log
 import com.quantummpv.app.utils.media.PlaybackStateEvents
 import com.quantummpv.app.utils.media.PlaybackStateOps
 import com.quantummpv.app.utils.permission.PermissionUtils.StorageOps
@@ -56,13 +55,19 @@ import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
 import java.io.File
 import java.nio.file.Files
+import com.quantummpv.app.presentation.components.AppAlertDialog as AlertDialog
+import com.quantummpv.app.presentation.components.AppDialogTextButton as TextButton
+import com.quantummpv.app.ui.components.AppToast as Toast
 
 internal class VideoSwipeActions(
   val video: (Video, Boolean, VideoSwipeAction) -> Unit,
   val folder: (VideoFolder, VideoSwipeAction) -> Unit,
 )
 
-private data class SwipeTarget(val videos: List<Video>, val folderName: String? = null)
+private data class SwipeTarget(
+  val videos: List<Video>,
+  val folderName: String? = null,
+)
 
 @Composable
 internal fun rememberSwipePlaybackInfo(videos: List<Video>): Map<String, VideoWithPlaybackInfo> {
@@ -73,20 +78,56 @@ internal fun rememberSwipePlaybackInfo(videos: List<Video>): Map<String, VideoWi
   val newDays by appearance.unplayedOldVideoDays.collectAsState()
   var playbackInfo by remember { mutableStateOf(emptyMap<String, VideoWithPlaybackInfo>()) }
   LaunchedEffect(videos, threshold, newDays) {
-    PlaybackStateEvents.changes.onStart { emit("") }.collectLatest {
-      playbackInfo = withContext(Dispatchers.IO) {
-        val states = repository.getAllPlaybackStates().associateBy { it.mediaTitle }
-        val now = System.currentTimeMillis()
-        videos.associate { video ->
-          video.path to buildVideoWithPlaybackInfo(
-            video = video,
-            playbackState = videoPlaybackIdentifiers(video).firstNotNullOfOrNull(states::get),
-            currentTimeMillis = now,
-            newLabelDays = newDays,
-            watchedThreshold = threshold,
-          )
-        }
+    // Playback saves arrive every few seconds while anything plays and name a single item. Rebuilding
+    // the whole list for each one recomputed every song or video; only matching entries change.
+    var videosByIdentifier: Map<String, List<Video>>? = null
+    PlaybackStateEvents.changes.onStart { emit("") }.collectLatest { identifier ->
+      val index = videosByIdentifier
+      if (identifier.isNotBlank() && index != null) {
+        val affected = index[identifier] ?: return@collectLatest
+        val current = playbackInfo
+        playbackInfo =
+          withContext(Dispatchers.IO) {
+            val now = System.currentTimeMillis()
+            current +
+              affected.associate { video ->
+                video.path to
+                  buildVideoWithPlaybackInfo(
+                    video = video,
+                    playbackState =
+                      videoPlaybackIdentifiers(
+                        video,
+                      ).firstNotNullOfOrNull { repository.getVideoDataByTitle(it) },
+                    currentTimeMillis = now,
+                    newLabelDays = newDays,
+                    watchedThreshold = threshold,
+                  )
+              }
+          }
+        return@collectLatest
       }
+      val (rebuiltInfo, rebuiltIndex) =
+        withContext(Dispatchers.IO) {
+          val states = repository.getAllPlaybackStates().associateBy { it.mediaTitle }
+          val now = System.currentTimeMillis()
+          val byIdentifier = HashMap<String, MutableList<Video>>()
+          val info =
+            videos.associate { video ->
+              val identifiers = videoPlaybackIdentifiers(video)
+              identifiers.forEach { byIdentifier.getOrPut(it) { ArrayList(1) }.add(video) }
+              video.path to
+                buildVideoWithPlaybackInfo(
+                  video = video,
+                  playbackState = identifiers.firstNotNullOfOrNull(states::get),
+                  currentTimeMillis = now,
+                  newLabelDays = newDays,
+                  watchedThreshold = threshold,
+                )
+            }
+          info to byIdentifier
+        }
+      videosByIdentifier = rebuiltIndex
+      playbackInfo = rebuiltInfo
     }
   }
   return playbackInfo
@@ -103,6 +144,7 @@ internal fun rememberVideoSwipeActions(
   val haptics = rememberAppHaptics()
   val metadataCache = koinInject<VideoMetadataCacheRepository>()
   val preferences = koinInject<BrowserPreferences>()
+  val foldersPreferences = koinInject<com.quantummpv.app.preferences.FoldersPreferences>()
   val currentOnChanged by rememberUpdatedState(onChanged)
   val currentOnDeleted by rememberUpdatedState(onDeleted)
   var deleteTarget by remember { mutableStateOf<SwipeTarget?>(null) }
@@ -132,7 +174,11 @@ internal fun rememberVideoSwipeActions(
     AlertDialog(
       onDismissRequest = { if (!busy) deleteTarget = null },
       icon = { Icon(Icons.RoundedFilled.Delete, null, tint = MaterialTheme.colorScheme.error) },
-      title = { Text(stringResource(if (isAudio) R.string.audio_swipe_delete_title else R.string.video_swipe_delete_title)) },
+      title = {
+        Text(
+          stringResource(if (isAudio) R.string.audio_swipe_delete_title else R.string.video_swipe_delete_title),
+        )
+      },
       text = {
         Text(
           if (target.folderName != null) {
@@ -154,19 +200,25 @@ internal fun rememberVideoSwipeActions(
               busy = true
               scope.launch {
                 try {
-                  val (deleted, failed) = StorageOps.deleteVideos(context, target.videos)
+                  val confirmedDeletes = mutableListOf<Video>()
+                  val (deleted, failed) = StorageOps.deleteVideos(context, target.videos) { confirmedDeletes += it }
                   if (deleted > 0) {
-                    metadataCache.invalidateVideos(target.videos.map { it.path })
-                    val deletedVideos = withContext(Dispatchers.IO) {
-                      target.videos.filter { video ->
-                        runCatching { Files.notExists(File(video.path).toPath()) }.getOrDefault(false)
+                    metadataCache.invalidateVideos(confirmedDeletes.map { it.path })
+                    val deletedVideos =
+                      if (com.quantummpv.app.BuildConfig.SCOPED_STORAGE_ONLY) {
+                        confirmedDeletes
+                      } else {
+                        withContext(Dispatchers.IO) {
+                          confirmedDeletes.filter { video ->
+                            runCatching { Files.notExists(File(video.path).toPath()) }.getOrDefault(false)
+                          }
+                        }
                       }
-                    }
                     currentOnDeleted(deletedVideos)
                     haptics.confirm()
                     currentOnChanged()
                   }
-                  val message = context.resources.getString(R.string.video_swipe_delete_result, deleted, failed)
+                  val message = context.getString(R.string.video_swipe_delete_result, deleted, failed)
                   Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                 } catch (cancelled: CancellationException) {
                   throw cancelled
@@ -181,8 +233,11 @@ internal fun rememberVideoSwipeActions(
             }
           },
         ) {
-          if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-          else Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error)
+          if (busy) {
+            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+          } else {
+            Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error)
+          }
         }
       },
       dismissButton = {
@@ -194,14 +249,15 @@ internal fun rememberVideoSwipeActions(
   playlistTarget?.let { target ->
     AddToPlaylistDialog(
       isOpen = true,
-      videos = target.videos,
+      candidates = target.videos.toPlaylistCandidates(),
       onDismiss = { playlistTarget = null },
       onSuccess = { currentOnChanged() },
       onItemsAdded = haptics::confirm,
     )
   }
 
-  val perform: (SwipeTarget, VideoSwipeAction) -> Unit = { target, action ->
+  val perform: (SwipeTarget, VideoSwipeAction) -> Unit = perform@{ target, action ->
+    if (audioOnly && !action.isAudioCompatible) return@perform
     when (action) {
       VideoSwipeAction.None -> Unit
       VideoSwipeAction.Delete -> deleteTarget = target
@@ -240,7 +296,6 @@ internal fun rememberVideoSwipeActions(
                   Toast.makeText(context, R.string.video_swipe_recent_disabled, Toast.LENGTH_SHORT).show()
                 }
               }
-              else -> Unit
             }
             currentOnChanged()
           } catch (cancelled: CancellationException) {
@@ -258,55 +313,120 @@ internal fun rememberVideoSwipeActions(
 
   return VideoSwipeActions(
     video = { video, _, action ->
-      if (!busy && !collecting && deleteTarget == null && playlistTarget == null &&
-        video.path.startsWith('/')) {
+      if (!busy &&
+        !collecting &&
+        deleteTarget == null &&
+        playlistTarget == null &&
+        (
+          video.path.startsWith('/') ||
+            (
+              com.quantummpv.app.BuildConfig.SCOPED_STORAGE_ONLY &&
+                video.uri.scheme == "content" &&
+                android.provider.DocumentsContract.isDocumentUri(context, video.uri)
+            )
+        )
+      ) {
         perform(SwipeTarget(listOf(video)), action)
       }
     },
     folder = { folder, action ->
-      if (!busy && !collecting && deleteTarget == null && playlistTarget == null && action != VideoSwipeAction.None) {
+      val isScopedDirectory = com.quantummpv.app.BuildConfig.SCOPED_STORAGE_ONLY
+      if (!busy &&
+        !collecting &&
+        deleteTarget == null &&
+        playlistTarget == null &&
+        action != VideoSwipeAction.None &&
+        !(isScopedDirectory && action == VideoSwipeAction.Delete)
+      ) {
         collecting = true
-        scanJob = scope.launch {
-          try {
-            val videos = withContext(Dispatchers.IO) {
-              val root = File(folder.path).canonicalFile
-              require(root.isDirectory && root.canRead())
-              val coroutineContext = currentCoroutineContext()
-              val files = root.walkTopDown()
-                .onEnter { directory ->
+        scanJob =
+          scope.launch {
+            try {
+              val videos =
+                withContext(Dispatchers.IO) {
+                  if (com.quantummpv.app.BuildConfig.SCOPED_STORAGE_ONLY &&
+                    com.quantummpv.app.utils.media.ScopedHiddenFolderScanner
+                      .isScopedFolder(folder.bucketId)
+                  ) {
+                    // SAF folder buckets are document-tree URIs, not File paths.
+                    return@withContext com.quantummpv.app.utils.media.ScopedHiddenFolderScanner
+                      .getVideosRecursively(
+                        context = context,
+                        bucketId = folder.bucketId,
+                        grantedTreeUris = foldersPreferences.scopedHiddenFolderUris.get(),
+                        includeAudio = audioOnly || preferences.includeAudioBrowser.get(),
+                        audioOnly = audioOnly,
+                      )
+                  }
+                  if (com.quantummpv.app.BuildConfig.SCOPED_STORAGE_ONLY) {
+                    val folders =
+                      if (audioOnly) {
+                        MediaFileRepository.getAllAudioFolders(context, preferences.minimumAudioDurationSeconds.get())
+                      } else {
+                        MediaFileRepository.getAllVideoFolders(
+                          context,
+                          includeAudioOverride = preferences.includeAudioBrowser.get(),
+                        )
+                      }
+                    val buckets =
+                      folders
+                        .filter {
+                          com.quantummpv.app.utils.storage
+                            .isMediaPathInFolder(it.path, folder.path)
+                        }.mapTo(mutableSetOf()) { it.bucketId }
+                    return@withContext MediaFileRepository
+                      .getVideosForBuckets(
+                        context,
+                        buckets,
+                        includeAudioOverride = audioOnly || preferences.includeAudioBrowser.get(),
+                      ).filter { !audioOnly || it.isAudio }
+                  }
+                  val root = File(folder.path).canonicalFile
+                  require(root.isDirectory && root.canRead())
+                  val coroutineContext = currentCoroutineContext()
+                  val files =
+                    root
+                      .walkTopDown()
+                      .onEnter { directory ->
+                        coroutineContext.ensureActive()
+                        !Files.isSymbolicLink(directory.toPath())
+                      }.onFail { _, error -> throw error }
+                      .filter { file ->
+                        coroutineContext.ensureActive()
+                        file.isFile &&
+                          !Files.isSymbolicLink(file.toPath()) &&
+                          (if (audioOnly) FileTypeUtils.isAudioFile(file) else FileTypeUtils.isVideoFile(file))
+                      }.toList()
+                  val resolved =
+                    MediaFileRepository.getVideosFromFiles(context, files).let { videos ->
+                      if (audioOnly) videos.map { it.copy(isAudio = true) } else videos.filterNot { it.isAudio }
+                    }
                   coroutineContext.ensureActive()
-                  !Files.isSymbolicLink(directory.toPath())
+                  check(resolved.size == files.size)
+                  resolved.distinctBy { it.path }.sortedBy { it.path.lowercase() }
                 }
-                .onFail { _, error -> throw error }
-                .filter { file ->
-                  coroutineContext.ensureActive()
-                  file.isFile && !Files.isSymbolicLink(file.toPath()) &&
-                    (if (audioOnly) FileTypeUtils.isAudioFile(file) else FileTypeUtils.isVideoFile(file))
-                }.toList()
-              val resolved = MediaFileRepository.getVideosFromFiles(context, files).let { videos ->
-                if (audioOnly) videos.map { it.copy(isAudio = true) } else videos.filterNot { it.isAudio }
+              currentCoroutineContext().ensureActive()
+              val eligibleVideos = if (action.isAudioCompatible) videos else videos.filterNot { it.isAudio }
+              if (eligibleVideos.isEmpty()) {
+                Toast
+                  .makeText(
+                    context,
+                    if (audioOnly) R.string.audio_swipe_folder_empty else R.string.video_swipe_folder_empty,
+                    Toast.LENGTH_SHORT,
+                  ).show()
+              } else {
+                perform(SwipeTarget(eligibleVideos, folder.name), action)
               }
-              coroutineContext.ensureActive()
-              check(resolved.size == files.size)
-              resolved.distinctBy { it.path }.sortedBy { it.path.lowercase() }
+            } catch (cancelled: CancellationException) {
+              throw cancelled
+            } catch (error: Exception) {
+              Log.e("VideoSwipeActions", "Unable to collect folder videos", error)
+              Toast.makeText(context, R.string.generic_unknown_error, Toast.LENGTH_SHORT).show()
+            } finally {
+              collecting = false
+              scanJob = null
             }
-            currentCoroutineContext().ensureActive()
-            if (videos.isEmpty()) {
-              Toast.makeText(context, if (audioOnly) R.string.audio_swipe_folder_empty else R.string.video_swipe_folder_empty,
-                Toast.LENGTH_SHORT).show()
-            } else {
-              perform(SwipeTarget(videos, folder.name), action)
-            }
-          } catch (cancelled: CancellationException) {
-            throw cancelled
-          } catch (error: Exception) {
-            Log.e("VideoSwipeActions", "Unable to collect folder videos", error)
-            Toast.makeText(context, R.string.generic_unknown_error, Toast.LENGTH_SHORT).show()
-          } finally {
-            collecting = false
-            scanJob = null
           }
-        }
       }
     },
   )

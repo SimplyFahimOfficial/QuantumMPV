@@ -17,11 +17,14 @@ import androidx.compose.ui.unit.dp
 import com.quantummpv.app.R
 import com.quantummpv.app.preferences.AppearancePreferences
 import com.quantummpv.app.preferences.AudiobookSortType
+import com.quantummpv.app.preferences.BrowserPageViewPreferences
 import com.quantummpv.app.preferences.BrowserPreferences
 import com.quantummpv.app.preferences.FolderSortType
 import com.quantummpv.app.preferences.FolderViewMode
 import com.quantummpv.app.preferences.MediaLayoutMode
 import com.quantummpv.app.preferences.NetworkSortType
+import com.quantummpv.app.preferences.PlaylistSortType
+import com.quantummpv.app.preferences.RecentSortType
 import com.quantummpv.app.preferences.SortOrder
 import com.quantummpv.app.preferences.VideoSortType
 import com.quantummpv.app.preferences.preference.collectAsState
@@ -30,6 +33,392 @@ import com.quantummpv.app.ui.browser.music.MusicSortOrder
 import com.quantummpv.app.ui.browser.music.MusicViewMode
 import com.quantummpv.app.ui.icons.Icons
 import org.koin.compose.koinInject
+
+@Composable
+fun PlaylistSortDialog(
+  isOpen: Boolean,
+  onDismiss: () -> Unit,
+  isLibrary: Boolean = false,
+  isM3uPlaylist: Boolean = false,
+  availableWidthDp: Int? = null,
+  isAudio: Boolean = false,
+) {
+  if (!isOpen) return
+  val preferences = koinInject<BrowserPreferences>()
+  val viewPreferences = if (isLibrary) preferences.playlistView else preferences.playlistItemView
+  val typePreference = if (isLibrary) preferences.playlistSortType else preferences.playlistItemSortType
+  val orderPreference = if (isLibrary) preferences.playlistSortOrder else preferences.playlistItemSortOrder
+  val thumbnailPreference = viewPreferences.showThumbnails
+  val portraitColumnsPreference = viewPreferences.gridColumnsPortrait
+  val landscapeColumnsPreference = viewPreferences.gridColumnsLandscape
+  val sortType by typePreference.collectAsState()
+  val sortOrder by orderPreference.collectAsState()
+  val layoutMode by viewPreferences.layoutMode.collectAsState()
+  val showThumbnails by thumbnailPreference.collectAsState()
+  val showLocation by viewPreferences.showLocation.collectAsState()
+  val showCategory by viewPreferences.showCategory.collectAsState()
+  val showStreamDetails by viewPreferences.showStreamDetails.collectAsState()
+  val showExtension by viewPreferences.showExtensionField.collectAsState()
+  val showCount by viewPreferences.showItemCount.collectAsState()
+  val fullNames by viewPreferences.unlimitedNameLines.collectAsState()
+  val centerTitles by viewPreferences.centerGridTitles.collectAsState()
+  val manualGrid by viewPreferences.manualGridColumnsEnabled.collectAsState()
+  val audioCoverArtSize by viewPreferences.audioCoverArtSize.collectAsState()
+  val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+  val landscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+  val columnsPreference = if (landscape) landscapeColumnsPreference else portraitColumnsPreference
+  val requestedColumns by columnsPreference.collectAsState()
+  val maxColumns =
+    com.quantummpv.app.ui.browser.playlist.playlistGridColumnLimit(
+      availableWidthDp ?: configuration.screenWidthDp,
+      isLibrary,
+    )
+  val columns = if (requestedColumns > 0) requestedColumns.coerceIn(1, maxColumns) else maxColumns
+  val labels =
+    PlaylistSortType.entries.associateWith { type ->
+      stringResource(
+        com.quantummpv.app.ui.browser.playlist
+          .playlistSortLabelRes(type),
+      )
+    }
+  val types =
+    buildList {
+      add(PlaylistSortType.Original)
+      add(PlaylistSortType.Name)
+      add(PlaylistSortType.Location)
+      add(PlaylistSortType.DateAdded)
+      add(if (isLibrary) PlaylistSortType.ItemCount else PlaylistSortType.LastPlayed)
+      if (isM3uPlaylist) add(PlaylistSortType.Category)
+    }
+  val ascendingLabel = stringResource(R.string.playlist_sort_ascending)
+  val descendingLabel = stringResource(R.string.playlist_sort_descending)
+
+  SortDialog(
+    isOpen = isOpen,
+    onDismiss = onDismiss,
+    title = stringResource(R.string.sort_view_options),
+    sortType = labels.getValue(sortType.takeIf { it in types } ?: PlaylistSortType.Original),
+    onSortTypeChange = { selected -> types.firstOrNull { labels[it] == selected }?.let(typePreference::set) },
+    sortOrderAsc = sortOrder.isAscending,
+    onSortOrderChange = { orderPreference.set(if (it) SortOrder.Ascending else SortOrder.Descending) },
+    types = types.map(labels::getValue),
+    icons =
+      types.map { type ->
+        when (type) {
+          PlaylistSortType.Original, PlaylistSortType.ItemCount -> Icons.RoundedFilled.PlaylistPlay
+          PlaylistSortType.Name -> Icons.RoundedFilled.Title
+          PlaylistSortType.Location, PlaylistSortType.Category -> Icons.RoundedFilled.Folder
+          PlaylistSortType.DateAdded -> Icons.RoundedFilled.CalendarToday
+          PlaylistSortType.LastPlayed -> Icons.RoundedFilled.AccessTime
+        }
+      },
+    getLabelForType = { type, _ ->
+      if (type == labels[PlaylistSortType.Name]) "A-Z" to "Z-A" else ascendingLabel to descendingLabel
+    },
+    layoutModeSelector =
+      ViewModeSelector(
+        label = stringResource(R.string.playlist_layout),
+        firstOptionLabel = stringResource(R.string.playlist_view_list),
+        secondOptionLabel = stringResource(R.string.playlist_view_grid),
+        firstOptionIcon = Icons.RoundedFilled.ViewList,
+        secondOptionIcon = Icons.RoundedFilled.GridView,
+        isFirstOptionSelected = layoutMode == MediaLayoutMode.LIST,
+        onViewModeChange = { viewPreferences.layoutMode.set(if (it) MediaLayoutMode.LIST else MediaLayoutMode.GRID) },
+      ),
+    visibilityToggles =
+      buildList {
+        add(
+          VisibilityToggle(
+            stringResource(R.string.pref_appearance_category_thumbnails),
+            showThumbnails,
+            thumbnailPreference::set,
+          ),
+        )
+        add(
+          VisibilityToggle(
+            stringResource(R.string.playlist_full_names),
+            fullNames,
+            viewPreferences.unlimitedNameLines::set,
+          ),
+        )
+        add(
+          VisibilityToggle(stringResource(R.string.playlist_location), showLocation, viewPreferences.showLocation::set),
+        )
+        if (isLibrary) {
+          add(
+            VisibilityToggle(
+              stringResource(R.string.playlist_item_count),
+              showCount,
+              viewPreferences.showItemCount::set,
+            ),
+          )
+        } else if (!isM3uPlaylist) {
+          add(
+            VisibilityToggle(
+              stringResource(R.string.playlist_extension),
+              showExtension,
+              viewPreferences.showExtensionField::set,
+            ),
+          )
+          addAll(mediaDetailsToggles(viewPreferences, isAudio))
+        }
+        if (isM3uPlaylist) {
+          add(
+            VisibilityToggle(
+              stringResource(R.string.playlist_category),
+              showCategory,
+              viewPreferences.showCategory::set,
+            ),
+          )
+          add(
+            VisibilityToggle(
+              stringResource(R.string.playlist_stream_details),
+              showStreamDetails,
+              viewPreferences.showStreamDetails::set,
+            ),
+          )
+        }
+        if (layoutMode == MediaLayoutMode.GRID) {
+          add(
+            VisibilityToggle(
+              stringResource(R.string.playlist_center_titles),
+              centerTitles,
+              viewPreferences.centerGridTitles::set,
+            ),
+          )
+        }
+      },
+    manualGridToggle =
+      if (layoutMode == MediaLayoutMode.GRID) {
+        VisibilityToggle(
+          label = stringResource(R.string.playlist_manual_grid),
+          checked = manualGrid,
+          onCheckedChange = { enabled ->
+            if (enabled && requestedColumns <= 0) columnsPreference.set(columns)
+            viewPreferences.manualGridColumnsEnabled.set(enabled)
+          },
+        )
+      } else {
+        null
+      },
+    videoGridColumnSelector =
+      when {
+        isAudio && layoutMode == MediaLayoutMode.LIST ->
+          coverArtSizeSelector(
+            audioCoverArtSize,
+            viewPreferences.audioCoverArtSize::set,
+          )
+        layoutMode == MediaLayoutMode.GRID && manualGrid && maxColumns > 1 ->
+          GridColumnSelector(
+            label =
+              stringResource(
+                if (landscape) R.string.playlist_columns_landscape else R.string.playlist_columns_portrait,
+              ),
+            currentValue = columns,
+            onValueChange = columnsPreference::set,
+            valueRange = 1f..maxColumns.toFloat(),
+            steps = maxColumns - 2,
+          )
+        else -> null
+      },
+  )
+}
+
+private const val MIN_COVER_ART_SIZE_DP = 40
+private const val MAX_COVER_ART_SIZE_DP = 128
+
+@Composable
+private fun coverArtSizeSelector(
+  currentValue: Int,
+  onValueChange: (Int) -> Unit,
+): GridColumnSelector =
+  GridColumnSelector(
+    label = stringResource(R.string.cover_art_size),
+    currentValue = currentValue.coerceIn(MIN_COVER_ART_SIZE_DP, MAX_COVER_ART_SIZE_DP),
+    onValueChange = onValueChange,
+    valueRange = MIN_COVER_ART_SIZE_DP.toFloat()..MAX_COVER_ART_SIZE_DP.toFloat(),
+    steps = (MAX_COVER_ART_SIZE_DP - MIN_COVER_ART_SIZE_DP) / 4 - 1,
+    unitSuffix = "dp",
+  )
+
+@Composable
+fun RecentSortDialog(
+  isOpen: Boolean,
+  onDismiss: () -> Unit,
+  isAudioTab: Boolean,
+  availableWidthDp: Int? = null,
+) {
+  if (!isOpen) return
+  val preferences = koinInject<BrowserPreferences>()
+  val viewPreferences = preferences.recentView
+  val sortType by preferences.recentSortType.collectAsState()
+  val sortOrder by preferences.recentSortOrder.collectAsState()
+  val layoutMode by viewPreferences.layoutMode.collectAsState()
+  val showThumbnails by viewPreferences.showThumbnails.collectAsState()
+  val fullNames by viewPreferences.unlimitedNameLines.collectAsState()
+  val showExtension by viewPreferences.showExtensionField.collectAsState()
+  val showDuration by viewPreferences.showDurationField.collectAsState()
+  val showCount by viewPreferences.showItemCount.collectAsState()
+  val centerTitles by viewPreferences.centerGridTitles.collectAsState()
+  val manualGrid by viewPreferences.manualGridColumnsEnabled.collectAsState()
+  val audioCoverArtSize by viewPreferences.audioCoverArtSize.collectAsState()
+  val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+  val landscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+  val columnsPreference = if (landscape) viewPreferences.gridColumnsLandscape else viewPreferences.gridColumnsPortrait
+  val requestedColumns by columnsPreference.collectAsState()
+  val isTelevision =
+    com.quantummpv.app.utils.device.DeviceFormFactor
+      .isTelevision(androidx.compose.ui.platform.LocalContext.current)
+  val maxColumns =
+    com.quantummpv.app.ui.browser.recentlyplayed.recentGridColumns(
+      availableWidthDp ?: configuration.screenWidthDp,
+      isTelevision = isTelevision,
+    )
+  val columns = if (requestedColumns > 0) requestedColumns.coerceIn(1, maxColumns) else maxColumns
+  val labels =
+    mapOf(
+      RecentSortType.LastPlayed to stringResource(R.string.video_swipe_last_played),
+      RecentSortType.Name to stringResource(R.string.ui_name),
+    )
+  val ascendingLabel = stringResource(R.string.playlist_sort_ascending)
+  val descendingLabel = stringResource(R.string.playlist_sort_descending)
+
+  SortDialog(
+    isOpen = isOpen,
+    onDismiss = onDismiss,
+    title = stringResource(R.string.sort_view_options),
+    sortType = labels.getValue(sortType),
+    onSortTypeChange = { selected ->
+      RecentSortType.entries.firstOrNull { labels[it] == selected }?.let(preferences.recentSortType::set)
+    },
+    sortOrderAsc = sortOrder.isAscending,
+    onSortOrderChange = { preferences.recentSortOrder.set(if (it) SortOrder.Ascending else SortOrder.Descending) },
+    types = RecentSortType.entries.map(labels::getValue),
+    icons = listOf(Icons.RoundedFilled.AccessTime, Icons.RoundedFilled.Title),
+    getLabelForType = { type, _ ->
+      if (type == labels[RecentSortType.Name]) "A-Z" to "Z-A" else ascendingLabel to descendingLabel
+    },
+    layoutModeSelector =
+      ViewModeSelector(
+        label = stringResource(R.string.playlist_layout),
+        firstOptionLabel = stringResource(R.string.playlist_view_list),
+        secondOptionLabel = stringResource(R.string.playlist_view_grid),
+        firstOptionIcon = Icons.RoundedFilled.ViewList,
+        secondOptionIcon = Icons.RoundedFilled.GridView,
+        isFirstOptionSelected = layoutMode == MediaLayoutMode.LIST,
+        onViewModeChange = { viewPreferences.layoutMode.set(if (it) MediaLayoutMode.LIST else MediaLayoutMode.GRID) },
+      ),
+    visibilityToggles =
+      buildList {
+        add(
+          VisibilityToggle(
+            stringResource(R.string.pref_appearance_category_thumbnails),
+            showThumbnails,
+            viewPreferences.showThumbnails::set,
+          ),
+        )
+        add(
+          VisibilityToggle(
+            stringResource(R.string.playlist_full_names),
+            fullNames,
+            viewPreferences.unlimitedNameLines::set,
+          ),
+        )
+        add(
+          VisibilityToggle(
+            stringResource(R.string.playlist_extension),
+            showExtension,
+            viewPreferences.showExtensionField::set,
+          ),
+        )
+        add(
+          VisibilityToggle(stringResource(R.string.ui_duration), showDuration, viewPreferences.showDurationField::set),
+        )
+        addAll(mediaDetailsToggles(viewPreferences, isAudioTab, includeDuration = false))
+        add(
+          VisibilityToggle(stringResource(R.string.playlist_item_count), showCount, viewPreferences.showItemCount::set),
+        )
+        if (layoutMode == MediaLayoutMode.GRID) {
+          add(
+            VisibilityToggle(
+              stringResource(R.string.playlist_center_titles),
+              centerTitles,
+              viewPreferences.centerGridTitles::set,
+            ),
+          )
+        }
+      },
+    manualGridToggle =
+      if (layoutMode == MediaLayoutMode.GRID) {
+        VisibilityToggle(
+          label = stringResource(R.string.playlist_manual_grid),
+          checked = manualGrid,
+          onCheckedChange = { enabled ->
+            if (enabled && requestedColumns <= 0) columnsPreference.set(columns)
+            viewPreferences.manualGridColumnsEnabled.set(enabled)
+          },
+        )
+      } else {
+        null
+      },
+    videoGridColumnSelector =
+      when {
+        isAudioTab && layoutMode == MediaLayoutMode.LIST ->
+          coverArtSizeSelector(audioCoverArtSize, viewPreferences.audioCoverArtSize::set)
+        layoutMode == MediaLayoutMode.GRID && manualGrid && maxColumns > 1 ->
+          GridColumnSelector(
+            label =
+              stringResource(
+                if (landscape) R.string.playlist_columns_landscape else R.string.playlist_columns_portrait,
+              ),
+            currentValue = columns,
+            onValueChange = columnsPreference::set,
+            valueRange = 1f..maxColumns.toFloat(),
+            steps = maxColumns - 2,
+          )
+        else -> null
+      },
+  )
+}
+
+/** Uses the same page preferences consumed by the playlist and recent-media cards. */
+@Composable
+private fun mediaDetailsToggles(
+  preferences: BrowserPageViewPreferences,
+  isAudio: Boolean,
+  includeDuration: Boolean = true,
+): List<VisibilityToggle> {
+  val duration by preferences.showDurationField.collectAsState()
+  val size by preferences.showSizeChip.collectAsState()
+  val resolution by preferences.showResolutionChip.collectAsState()
+  val framerate by preferences.showFramerateInResolution.collectAsState()
+  val subtitles by preferences.showSubtitleIndicator.collectAsState()
+  val codecSupport by preferences.showCodecSupportIndicator.collectAsState()
+  val date by preferences.showDateChip.collectAsState()
+  val progress by preferences.showProgressBar.collectAsState()
+  val grayscaleWatchedThumbnails by preferences.grayscaleWatchedThumbnails.collectAsState()
+  return buildList {
+    if (includeDuration) {
+      add(VisibilityToggle(stringResource(R.string.ui_duration), duration, preferences.showDurationField::set))
+    }
+    add(VisibilityToggle("Size", size, preferences.showSizeChip::set))
+    if (!isAudio) {
+      add(
+        VisibilityToggle(
+          stringResource(R.string.grayscale_watched_thumbnails),
+          grayscaleWatchedThumbnails,
+          preferences.grayscaleWatchedThumbnails::set,
+        ),
+      )
+      add(VisibilityToggle("Resolution", resolution, preferences.showResolutionChip::set))
+      add(VisibilityToggle("Framerate", framerate, preferences.showFramerateInResolution::set))
+      add(VisibilityToggle("Subtitle Indicator", subtitles, preferences.showSubtitleIndicator::set))
+      add(VisibilityToggle("Codec support", codecSupport, preferences.showCodecSupportIndicator::set))
+    }
+    add(VisibilityToggle("Date", date, preferences.showDateChip::set))
+    add(VisibilityToggle("Progress Bar", progress, preferences.showProgressBar::set))
+  }
+}
 
 @Composable
 fun FolderSortDialog(
@@ -41,6 +430,9 @@ fun FolderSortDialog(
   onSortOrderChange: (SortOrder) -> Unit,
   isDualPane: Boolean = false,
   embeddedAlbumView: Boolean = false,
+  pickerMode: Boolean = false,
+  availableWidthDp: Int? = null,
+  fixedLayoutMode: MediaLayoutMode? = null,
 ) {
   val browserPreferences = koinInject<BrowserPreferences>()
   val appearancePreferences = koinInject<AppearancePreferences>()
@@ -63,16 +455,16 @@ fun FolderSortDialog(
   val folderGridColumnsLandscape by browserPreferences.folderGridColumnsLandscape.collectAsState()
   val videoGridColumnsPortrait by browserPreferences.videoGridColumnsPortrait.collectAsState()
   val videoGridColumnsLandscape by browserPreferences.videoGridColumnsLandscape.collectAsState()
+  val folderGridColumnsDualPanePortrait by browserPreferences.folderGridColumnsDualPanePortrait.collectAsState()
+  val folderGridColumnsDualPaneLandscape by browserPreferences.folderGridColumnsDualPaneLandscape.collectAsState()
+  val videoGridColumnsDualPanePortrait by browserPreferences.videoGridColumnsDualPanePortrait.collectAsState()
+  val videoGridColumnsDualPaneLandscape by browserPreferences.videoGridColumnsDualPaneLandscape.collectAsState()
 
   val configuration = androidx.compose.ui.platform.LocalConfiguration.current
   val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
   val isTablet = configuration.smallestScreenWidthDp >= 600
-  val maxColumns = if (isTablet || isLandscape) 8 else 4
 
-  val folderGridColumns = if (isLandscape) folderGridColumnsLandscape else folderGridColumnsPortrait
-  val videoGridColumns = if (isLandscape) videoGridColumnsLandscape else videoGridColumnsPortrait
-
-  val screenWidthDp = configuration.screenWidthDp.dp
+  val screenWidthDp = (availableWidthDp ?: configuration.screenWidthDp).dp
   val contentHorizontalPadding = 8.dp
   val itemSpacing = 2.dp
   val folderPaneWidth = if (isDualPane) screenWidthDp * 0.4f else screenWidthDp
@@ -81,50 +473,101 @@ fun FolderSortDialog(
   val usableFolderWidth = folderPaneWidth - (contentHorizontalPadding * 2) - itemSpacing
   val usableVideoWidth = videoPaneWidth - (contentHorizontalPadding * 2) - itemSpacing
 
-  val folderMinWidth = 100.dp
-  val videoMinWidth = 130.dp
-  val dynamicFolderColumns = (usableFolderWidth / folderMinWidth).toInt().coerceIn(1, maxColumns)
-  val dynamicVideoColumns = (usableVideoWidth / videoMinWidth).toInt().coerceIn(1, maxColumns)
+  val isTelevision =
+    com.quantummpv.app.utils.device.DeviceFormFactor
+      .isTelevision(androidx.compose.ui.platform.LocalContext.current)
+  val folderMinWidth = if (isTelevision) 160.dp else 90.dp
+  val videoMinWidth = if (isTelevision) 240.dp else 130.dp
+  val dynamicFolderColumns = (usableFolderWidth / folderMinWidth).toInt().coerceAtLeast(1)
+  val dynamicVideoColumns = (usableVideoWidth / videoMinWidth).toInt().coerceAtLeast(1)
+
+  val folderGridColumns =
+    if (isDualPane) {
+      val dualPref = if (isLandscape) folderGridColumnsDualPaneLandscape else folderGridColumnsDualPanePortrait
+      if (dualPref > 0) dualPref else dynamicFolderColumns
+    } else {
+      val pref = if (isLandscape) folderGridColumnsLandscape else folderGridColumnsPortrait
+      if (pref > 0) pref else dynamicFolderColumns
+    }
+  val videoGridColumns =
+    if (isDualPane) {
+      val dualPref = if (isLandscape) videoGridColumnsDualPaneLandscape else videoGridColumnsDualPanePortrait
+      if (dualPref > 0) dualPref else dynamicVideoColumns
+    } else {
+      val pref = if (isLandscape) videoGridColumnsLandscape else videoGridColumnsPortrait
+      if (pref > 0) pref else dynamicVideoColumns
+    }
+
+  val maxFolderColumns =
+    if (pickerMode) {
+      com.quantummpv.app.ui.browser.playlist
+        .playlistGridColumnLimit(screenWidthDp.value.toInt(), true)
+    } else {
+      maxOf(if (isTablet || isLandscape) 8 else 4, dynamicFolderColumns + 3).coerceIn(4, 16)
+    }
+  val maxVideoColumns =
+    if (pickerMode) {
+      com.quantummpv.app.ui.browser.playlist
+        .playlistGridColumnLimit(screenWidthDp.value.toInt())
+    } else {
+      maxOf(if (isTablet || isLandscape) 8 else 4, dynamicVideoColumns + 3).coerceIn(4, 16)
+    }
 
   // The Music > Folders tab embeds the album-style folder list regardless of the Home screen's
   // selected folder view. Its controls must therefore read and update the album-view preferences,
   // and must not offer navigation modes that the embedded host cannot display.
   val isAlbumView = embeddedAlbumView || folderViewMode == FolderViewMode.AlbumView
-  val activeLayoutMode = if (isAlbumView) folderViewFolderLayoutMode else mediaLayoutMode
+  val activeLayoutMode = fixedLayoutMode ?: if (isAlbumView) folderViewFolderLayoutMode else mediaLayoutMode
 
   val folderGridColumnSelector =
-    if (activeLayoutMode == MediaLayoutMode.GRID && manualGridColumnsEnabled) {
+    if (activeLayoutMode == MediaLayoutMode.GRID && manualGridColumnsEnabled && maxFolderColumns > 1) {
       GridColumnSelector(
         label = "Folder (${if (isLandscape) "Landscape" else "Portrait"})",
-        currentValue = folderGridColumns.coerceIn(1, maxColumns),
+        currentValue = folderGridColumns.coerceIn(1, maxFolderColumns),
         onValueChange = {
-          if (isLandscape) {
-            browserPreferences.folderGridColumnsLandscape.set(it)
+          if (isDualPane) {
+            if (isLandscape) {
+              browserPreferences.folderGridColumnsDualPaneLandscape.set(it)
+            } else {
+              browserPreferences.folderGridColumnsDualPanePortrait.set(it)
+            }
           } else {
-            browserPreferences.folderGridColumnsPortrait.set(it)
+            if (isLandscape) {
+              browserPreferences.folderGridColumnsLandscape.set(it)
+            } else {
+              browserPreferences.folderGridColumnsPortrait.set(it)
+            }
           }
         },
-        valueRange = 1f..maxColumns.toFloat(),
-        steps = maxColumns - 2,
+        valueRange = 1f..maxFolderColumns.toFloat(),
+        steps = maxFolderColumns - 2,
       )
     } else {
       null
     }
 
   val videoGridColumnSelector =
-    if (activeLayoutMode == MediaLayoutMode.GRID && manualGridColumnsEnabled) {
+    if (activeLayoutMode == MediaLayoutMode.GRID && manualGridColumnsEnabled && maxVideoColumns > 1) {
       GridColumnSelector(
         label = "Video (${if (isLandscape) "Landscape" else "Portrait"})",
-        currentValue = videoGridColumns.coerceIn(1, maxColumns),
+        currentValue = videoGridColumns.coerceIn(1, maxVideoColumns),
         onValueChange = {
-          if (isLandscape) {
-            browserPreferences.videoGridColumnsLandscape.set(it)
+          if (isDualPane) {
+            if (isLandscape) {
+              browserPreferences.videoGridColumnsDualPaneLandscape.set(it)
+            } else {
+              browserPreferences.videoGridColumnsDualPanePortrait.set(it)
+            }
           } else {
-            browserPreferences.videoGridColumnsPortrait.set(it)
+            if (isLandscape) {
+              browserPreferences.videoGridColumnsLandscape.set(it)
+            } else {
+              browserPreferences.videoGridColumnsPortrait.set(it)
+            }
           }
         },
-        valueRange = 1f..maxColumns.toFloat(),
-        steps = maxColumns - 2,
+        valueRange = 1f..maxVideoColumns.toFloat(),
+        steps = maxVideoColumns - 2,
       )
     } else {
       null
@@ -198,38 +641,49 @@ fun FolderSortDialog(
         )
       },
     layoutModeSelector =
-      ViewModeSelector(
-        label = "Layout",
-        firstOptionLabel = "List",
-        secondOptionLabel = "Grid",
-        firstOptionIcon = Icons.RoundedFilled.ViewList,
-        secondOptionIcon = Icons.RoundedFilled.GridView,
-        isFirstOptionSelected = activeLayoutMode == MediaLayoutMode.LIST,
-        onViewModeChange = { isFirstOption ->
-          val newLayout = if (isFirstOption) MediaLayoutMode.LIST else MediaLayoutMode.GRID
-          if (isAlbumView) {
-            browserPreferences.folderViewFolderLayoutMode.set(newLayout)
-            if (!separateFolderVideoLayout) {
-              browserPreferences.folderViewVideoLayoutMode.set(newLayout)
-            }
-          } else {
-            browserPreferences.mediaLayoutMode.set(newLayout)
-          }
-        },
-        checkboxLabel = if (isAlbumView) "Only for folder list" else null,
-        isCheckboxChecked = separateFolderVideoLayout,
-        onCheckboxChange =
-          if (isAlbumView) {
-            { checked ->
-              browserPreferences.separateFolderVideoLayout.set(checked)
-              if (!checked) {
-                browserPreferences.folderViewVideoLayoutMode.set(browserPreferences.folderViewFolderLayoutMode.get())
+      if (fixedLayoutMode == null) {
+        ViewModeSelector(
+          label = "Layout",
+          firstOptionLabel = "List",
+          secondOptionLabel = "Grid",
+          firstOptionIcon = Icons.RoundedFilled.ViewList,
+          secondOptionIcon = Icons.RoundedFilled.GridView,
+          isFirstOptionSelected = activeLayoutMode == MediaLayoutMode.LIST,
+          onViewModeChange = { isFirstOption ->
+            val newLayout = if (isFirstOption) MediaLayoutMode.LIST else MediaLayoutMode.GRID
+            if (isAlbumView) {
+              browserPreferences.folderViewFolderLayoutMode.set(newLayout)
+              if (!separateFolderVideoLayout) {
+                browserPreferences.folderViewVideoLayoutMode.set(newLayout)
               }
+            } else {
+              browserPreferences.mediaLayoutMode.set(newLayout)
             }
-          } else {
-            null
           },
-      ),
+          checkboxLabel =
+            if (isAlbumView &&
+              activeLayoutMode == MediaLayoutMode.GRID
+            ) {
+              stringResource(R.string.only_for_folder_list)
+            } else {
+              null
+            },
+          isCheckboxChecked = separateFolderVideoLayout,
+          onCheckboxChange =
+            if (isAlbumView && activeLayoutMode == MediaLayoutMode.GRID) {
+              { checked ->
+                browserPreferences.separateFolderVideoLayout.set(checked)
+                if (!checked) {
+                  browserPreferences.folderViewVideoLayoutMode.set(browserPreferences.folderViewFolderLayoutMode.get())
+                }
+              }
+            } else {
+              null
+            },
+        )
+      } else {
+        null
+      },
     visibilityToggles =
       buildList {
         add(
@@ -244,6 +698,7 @@ fun FolderSortDialog(
             label = "Path",
             checked = showFolderPath,
             onCheckedChange = { browserPreferences.showFolderPath.set(it) },
+            enabled = activeLayoutMode == MediaLayoutMode.LIST,
           ),
         )
         add(
@@ -265,6 +720,7 @@ fun FolderSortDialog(
             label = "Folder Size",
             checked = showTotalSizeChip,
             onCheckedChange = { browserPreferences.showTotalSizeChip.set(it) },
+            enabled = activeLayoutMode == MediaLayoutMode.LIST,
           ),
         )
         add(
@@ -272,27 +728,10 @@ fun FolderSortDialog(
             label = "Date",
             checked = showDateChip,
             onCheckedChange = { browserPreferences.showDateChip.set(it) },
+            enabled = activeLayoutMode == MediaLayoutMode.LIST,
           ),
         )
         if (activeLayoutMode == MediaLayoutMode.GRID) {
-          add(
-            VisibilityToggle(
-              label = "Manual Grid Columns",
-              checked = manualGridColumnsEnabled,
-              onCheckedChange = { enabled ->
-                if (enabled) {
-                  if (isLandscape) {
-                    browserPreferences.folderGridColumnsLandscape.set(dynamicFolderColumns)
-                    browserPreferences.videoGridColumnsLandscape.set(dynamicVideoColumns)
-                  } else {
-                    browserPreferences.folderGridColumnsPortrait.set(dynamicFolderColumns)
-                    browserPreferences.videoGridColumnsPortrait.set(dynamicVideoColumns)
-                  }
-                }
-                browserPreferences.manualGridColumnsEnabled.set(enabled)
-              },
-            ),
-          )
           add(
             VisibilityToggle(
               label = "Folder Thumbnails",
@@ -309,8 +748,45 @@ fun FolderSortDialog(
           )
         }
       },
+    manualGridToggle =
+      VisibilityToggle(
+        label = "Manual Grid",
+        checked = manualGridColumnsEnabled,
+        onCheckedChange = { enabled ->
+          if (enabled) {
+            if (isDualPane) {
+              if (isLandscape) {
+                browserPreferences.folderGridColumnsDualPaneLandscape.set(dynamicFolderColumns)
+                browserPreferences.videoGridColumnsDualPaneLandscape.set(dynamicVideoColumns)
+              } else {
+                browserPreferences.folderGridColumnsDualPanePortrait.set(dynamicFolderColumns)
+                browserPreferences.videoGridColumnsDualPanePortrait.set(dynamicVideoColumns)
+              }
+            } else {
+              if (isLandscape) {
+                browserPreferences.folderGridColumnsLandscape.set(dynamicFolderColumns)
+                browserPreferences.videoGridColumnsLandscape.set(dynamicVideoColumns)
+              } else {
+                browserPreferences.folderGridColumnsPortrait.set(dynamicFolderColumns)
+                browserPreferences.videoGridColumnsPortrait.set(dynamicVideoColumns)
+              }
+            }
+          } else {
+            browserPreferences.folderGridColumnsPortrait.set(0)
+            browserPreferences.folderGridColumnsLandscape.set(0)
+            browserPreferences.videoGridColumnsPortrait.set(0)
+            browserPreferences.videoGridColumnsLandscape.set(0)
+            browserPreferences.folderGridColumnsDualPanePortrait.set(0)
+            browserPreferences.folderGridColumnsDualPaneLandscape.set(0)
+            browserPreferences.videoGridColumnsDualPanePortrait.set(0)
+            browserPreferences.videoGridColumnsDualPaneLandscape.set(0)
+          }
+          browserPreferences.manualGridColumnsEnabled.set(enabled)
+        },
+        enabled = !pickerMode || activeLayoutMode == MediaLayoutMode.GRID,
+      ),
     folderGridColumnSelector = folderGridColumnSelector,
-    videoGridColumnSelector = videoGridColumnSelector,
+    videoGridColumnSelector = videoGridColumnSelector.takeUnless { pickerMode },
   )
 }
 
@@ -326,16 +802,23 @@ fun VideoSortDialog(
   isFolderView: Boolean = true,
   enableViewModeOptions: Boolean = true,
   enableLayoutModeOptions: Boolean = true,
+  pickerMode: Boolean = false,
+  availableWidthDp: Int? = null,
+  fixedLayoutMode: MediaLayoutMode? = null,
+  isAudio: Boolean = false,
+  onMetadataFieldEnabled: (() -> Unit)? = null,
 ) {
   val browserPreferences = koinInject<BrowserPreferences>()
   val appearancePreferences = koinInject<AppearancePreferences>()
+  val musicCoverArtSize by browserPreferences.musicCoverArtSize.collectAsState()
+  val includeAudioBrowser by browserPreferences.includeAudioBrowser.collectAsState()
   val showThumbnails by browserPreferences.showVideoThumbnails.collectAsState()
   val showSizeChip by browserPreferences.showSizeChip.collectAsState()
   val showResolutionChip by browserPreferences.showResolutionChip.collectAsState()
   val showFramerateInResolution by browserPreferences.showFramerateInResolution.collectAsState()
   val showCodecSupportIndicator by browserPreferences.showCodecSupportIndicator.collectAsState()
   val showProgressBar by browserPreferences.showProgressBar.collectAsState()
-  val grayscaleWatched by browserPreferences.grayscaleWatchedThumbnails.collectAsState()
+  val grayscaleWatchedThumbnails by browserPreferences.grayscaleWatchedThumbnails.collectAsState()
   val showDateChip by browserPreferences.showDateChip.collectAsState()
   val showSubtitleIndicator by browserPreferences.showSubtitleIndicator.collectAsState()
   val showExtensionField by browserPreferences.showExtensionField.collectAsState()
@@ -352,18 +835,18 @@ fun VideoSortDialog(
   val folderGridColumnsLandscape by browserPreferences.folderGridColumnsLandscape.collectAsState()
   val videoGridColumnsPortrait by browserPreferences.videoGridColumnsPortrait.collectAsState()
   val videoGridColumnsLandscape by browserPreferences.videoGridColumnsLandscape.collectAsState()
+  val folderGridColumnsDualPanePortrait by browserPreferences.folderGridColumnsDualPanePortrait.collectAsState()
+  val folderGridColumnsDualPaneLandscape by browserPreferences.folderGridColumnsDualPaneLandscape.collectAsState()
+  val videoGridColumnsDualPanePortrait by browserPreferences.videoGridColumnsDualPanePortrait.collectAsState()
+  val videoGridColumnsDualPaneLandscape by browserPreferences.videoGridColumnsDualPaneLandscape.collectAsState()
 
-  val activeLayoutMode = if (isFolderView) folderViewVideoLayoutMode else mediaLayoutMode
+  val activeLayoutMode = fixedLayoutMode ?: if (isFolderView) folderViewVideoLayoutMode else mediaLayoutMode
 
   val configuration = androidx.compose.ui.platform.LocalConfiguration.current
   val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
   val isTablet = configuration.smallestScreenWidthDp >= 600
-  val maxColumns = if (isTablet || isLandscape) 8 else 4
 
-  val folderGridColumns = if (isLandscape) folderGridColumnsLandscape else folderGridColumnsPortrait
-  val videoGridColumns = if (isLandscape) videoGridColumnsLandscape else videoGridColumnsPortrait
-
-  val screenWidthDp = configuration.screenWidthDp.dp
+  val screenWidthDp = (availableWidthDp ?: configuration.screenWidthDp).dp
   val contentHorizontalPadding = 8.dp
   val itemSpacing = 2.dp
   val folderPaneWidth = if (isDualPane) screenWidthDp * 0.4f else screenWidthDp
@@ -372,44 +855,99 @@ fun VideoSortDialog(
   val usableFolderWidth = folderPaneWidth - (contentHorizontalPadding * 2) - itemSpacing
   val usableVideoWidth = videoPaneWidth - (contentHorizontalPadding * 2) - itemSpacing
 
-  val folderMinWidth = 100.dp
-  val videoMinWidth = 130.dp
-  val dynamicFolderColumns = (usableFolderWidth / folderMinWidth).toInt().coerceIn(1, maxColumns)
-  val dynamicVideoColumns = (usableVideoWidth / videoMinWidth).toInt().coerceIn(1, maxColumns)
+  val isTelevision =
+    com.quantummpv.app.utils.device.DeviceFormFactor
+      .isTelevision(androidx.compose.ui.platform.LocalContext.current)
+  val folderMinWidth = if (isTelevision) 160.dp else 90.dp
+  val videoMinWidth = if (isTelevision) 240.dp else 130.dp
+  val dynamicFolderColumns = (usableFolderWidth / folderMinWidth).toInt().coerceAtLeast(1)
+  val dynamicVideoColumns = (usableVideoWidth / videoMinWidth).toInt().coerceAtLeast(1)
+
+  val folderGridColumns =
+    if (isDualPane) {
+      val dualPref = if (isLandscape) folderGridColumnsDualPaneLandscape else folderGridColumnsDualPanePortrait
+      if (dualPref > 0) dualPref else dynamicFolderColumns
+    } else {
+      val pref = if (isLandscape) folderGridColumnsLandscape else folderGridColumnsPortrait
+      if (pref > 0) pref else dynamicFolderColumns
+    }
+  val videoGridColumns =
+    if (isDualPane) {
+      val dualPref = if (isLandscape) videoGridColumnsDualPaneLandscape else videoGridColumnsDualPanePortrait
+      if (dualPref > 0) dualPref else dynamicVideoColumns
+    } else {
+      val pref = if (isLandscape) videoGridColumnsLandscape else videoGridColumnsPortrait
+      if (pref > 0) pref else dynamicVideoColumns
+    }
+
+  val maxFolderColumns =
+    if (pickerMode) {
+      com.quantummpv.app.ui.browser.playlist
+        .playlistGridColumnLimit(screenWidthDp.value.toInt(), true)
+    } else {
+      maxOf(if (isTablet || isLandscape) 8 else 4, dynamicFolderColumns + 3).coerceIn(4, 16)
+    }
+  val maxVideoColumns =
+    if (pickerMode) {
+      com.quantummpv.app.ui.browser.playlist
+        .playlistGridColumnLimit(screenWidthDp.value.toInt())
+    } else {
+      maxOf(if (isTablet || isLandscape) 8 else 4, dynamicVideoColumns + 3).coerceIn(4, 16)
+    }
 
   val folderGridColumnSelector =
-    if (activeLayoutMode == MediaLayoutMode.GRID && manualGridColumnsEnabled) {
+    if (isFolderView &&
+      activeLayoutMode == MediaLayoutMode.GRID &&
+      manualGridColumnsEnabled &&
+      maxFolderColumns > 1
+    ) {
       GridColumnSelector(
         label = "Folder (${if (isLandscape) "Landscape" else "Portrait"})",
-        currentValue = folderGridColumns.coerceIn(1, maxColumns),
+        currentValue = folderGridColumns.coerceIn(1, maxFolderColumns),
         onValueChange = {
-          if (isLandscape) {
-            browserPreferences.folderGridColumnsLandscape.set(it)
+          if (isDualPane) {
+            if (isLandscape) {
+              browserPreferences.folderGridColumnsDualPaneLandscape.set(it)
+            } else {
+              browserPreferences.folderGridColumnsDualPanePortrait.set(it)
+            }
           } else {
-            browserPreferences.folderGridColumnsPortrait.set(it)
+            if (isLandscape) {
+              browserPreferences.folderGridColumnsLandscape.set(it)
+            } else {
+              browserPreferences.folderGridColumnsPortrait.set(it)
+            }
           }
         },
-        valueRange = 1f..maxColumns.toFloat(),
-        steps = maxColumns - 2,
+        valueRange = 1f..maxFolderColumns.toFloat(),
+        steps = maxFolderColumns - 2,
       )
     } else {
       null
     }
 
   val videoGridColumnSelector =
-    if (activeLayoutMode == MediaLayoutMode.GRID && manualGridColumnsEnabled) {
+    if (activeLayoutMode == MediaLayoutMode.GRID && manualGridColumnsEnabled && maxVideoColumns > 1) {
       GridColumnSelector(
         label = "Video (${if (isLandscape) "Landscape" else "Portrait"})",
-        currentValue = videoGridColumns.coerceIn(1, maxColumns),
+        currentValue = videoGridColumns.coerceIn(1, maxVideoColumns),
         onValueChange = {
-          if (isLandscape) {
-            browserPreferences.videoGridColumnsLandscape.set(it)
+          if (isDualPane) {
+            if (isLandscape) {
+              browserPreferences.videoGridColumnsDualPaneLandscape.set(it)
+            } else {
+              browserPreferences.videoGridColumnsDualPanePortrait.set(it)
+            }
           } else {
-            browserPreferences.videoGridColumnsPortrait.set(it)
+            if (isLandscape) {
+              browserPreferences.videoGridColumnsLandscape.set(it)
+            } else {
+              browserPreferences.videoGridColumnsPortrait.set(it)
+            }
           }
         },
-        valueRange = 1f..maxColumns.toFloat(),
-        steps = maxColumns - 2,
+        valueRange = 1f..maxVideoColumns.toFloat(),
+        steps = maxVideoColumns - 2,
       )
     } else {
       null
@@ -451,7 +989,7 @@ fun VideoSortDialog(
       }
     },
     viewModeSelector =
-      if (enableViewModeOptions)
+      if (enableViewModeOptions) {
         MultiViewModeSelector(
           label = "View Mode",
           options =
@@ -476,9 +1014,11 @@ fun VideoSortDialog(
               ),
             ),
         )
-      else null,
+      } else {
+        null
+      },
     layoutModeSelector =
-      if (enableLayoutModeOptions)
+      if (enableLayoutModeOptions && fixedLayoutMode == null) {
         ViewModeSelector(
           label = "Layout",
           firstOptionLabel = "List",
@@ -497,10 +1037,17 @@ fun VideoSortDialog(
               browserPreferences.mediaLayoutMode.set(newLayout)
             }
           },
-          checkboxLabel = if (isFolderView) "Only for video list" else null,
+          checkboxLabel =
+            if (isFolderView &&
+              activeLayoutMode == MediaLayoutMode.GRID
+            ) {
+              stringResource(R.string.only_for_video_list)
+            } else {
+              null
+            },
           isCheckboxChecked = separateFolderVideoLayout,
           onCheckboxChange =
-            if (isFolderView) {
+            if (isFolderView && activeLayoutMode == MediaLayoutMode.GRID) {
               { checked ->
                 browserPreferences.separateFolderVideoLayout.set(checked)
                 if (!checked) {
@@ -511,7 +1058,9 @@ fun VideoSortDialog(
               null
             },
         )
-      else null,
+      } else {
+        null
+      },
     visibilityToggles =
       buildList {
         add(
@@ -521,6 +1070,15 @@ fun VideoSortDialog(
             onCheckedChange = { browserPreferences.showVideoThumbnails.set(it) },
           ),
         )
+        if (!isAudio && !pickerMode) {
+          add(
+            VisibilityToggle(
+              label = stringResource(R.string.grayscale_watched_thumbnails),
+              checked = grayscaleWatchedThumbnails,
+              onCheckedChange = browserPreferences.grayscaleWatchedThumbnails::set,
+            ),
+          )
+        }
         add(
           VisibilityToggle(
             label = "Extension",
@@ -532,14 +1090,21 @@ fun VideoSortDialog(
           VisibilityToggle(
             label = "Duration",
             checked = showDurationField,
-            onCheckedChange = { browserPreferences.showDurationField.set(it) },
+            onCheckedChange = { enabled ->
+              browserPreferences.showDurationField.set(enabled)
+              if (enabled) onMetadataFieldEnabled?.invoke()
+            },
           ),
         )
         add(
           VisibilityToggle(
             label = "Subtitle Indicator",
             checked = showSubtitleIndicator,
-            onCheckedChange = { browserPreferences.showSubtitleIndicator.set(it) },
+            onCheckedChange = { enabled ->
+              browserPreferences.showSubtitleIndicator.set(enabled)
+              if (enabled) onMetadataFieldEnabled?.invoke()
+            },
+            enabled = !isAudio,
           ),
         )
         add(
@@ -560,21 +1125,33 @@ fun VideoSortDialog(
           VisibilityToggle(
             label = "Resolution",
             checked = showResolutionChip,
-            onCheckedChange = { browserPreferences.showResolutionChip.set(it) },
+            onCheckedChange = { enabled ->
+              browserPreferences.showResolutionChip.set(enabled)
+              if (enabled) onMetadataFieldEnabled?.invoke()
+            },
+            enabled = !isAudio,
           ),
         )
         add(
           VisibilityToggle(
             label = "Framerate",
             checked = showFramerateInResolution,
-            onCheckedChange = { browserPreferences.showFramerateInResolution.set(it) },
+            onCheckedChange = { enabled ->
+              browserPreferences.showFramerateInResolution.set(enabled)
+              if (enabled) onMetadataFieldEnabled?.invoke()
+            },
+            enabled = !isAudio,
           ),
         )
         add(
           VisibilityToggle(
             label = "Codec support",
             checked = showCodecSupportIndicator,
-            onCheckedChange = { browserPreferences.showCodecSupportIndicator.set(it) },
+            onCheckedChange = { enabled ->
+              browserPreferences.showCodecSupportIndicator.set(enabled)
+              if (enabled) onMetadataFieldEnabled?.invoke()
+            },
+            enabled = !isAudio,
           ),
         )
         add(
@@ -584,39 +1161,16 @@ fun VideoSortDialog(
             onCheckedChange = { browserPreferences.showDateChip.set(it) },
           ),
         )
-        add(
-          VisibilityToggle(
-            label = "Progress Bar",
-            checked = showProgressBar,
-            onCheckedChange = { browserPreferences.showProgressBar.set(it) },
-          ),
-        )
-        add(
-          VisibilityToggle(
-            label = "Grey Watched Thumbnails",
-            checked = grayscaleWatched,
-            onCheckedChange = { browserPreferences.grayscaleWatchedThumbnails.set(it) },
-          ),
-        )
-        if (mediaLayoutMode == MediaLayoutMode.GRID) {
+        if (!pickerMode) {
           add(
             VisibilityToggle(
-              label = "Manual Grid Columns",
-              checked = manualGridColumnsEnabled,
-              onCheckedChange = { enabled ->
-                if (enabled) {
-                  if (isLandscape) {
-                    browserPreferences.folderGridColumnsLandscape.set(dynamicFolderColumns)
-                    browserPreferences.videoGridColumnsLandscape.set(dynamicVideoColumns)
-                  } else {
-                    browserPreferences.folderGridColumnsPortrait.set(dynamicFolderColumns)
-                    browserPreferences.videoGridColumnsPortrait.set(dynamicVideoColumns)
-                  }
-                }
-                browserPreferences.manualGridColumnsEnabled.set(enabled)
-              },
+              label = "Progress Bar",
+              checked = showProgressBar,
+              onCheckedChange = { browserPreferences.showProgressBar.set(it) },
             ),
           )
+        }
+        if (activeLayoutMode == MediaLayoutMode.GRID) {
           add(
             VisibilityToggle(
               label = "Center Titles",
@@ -626,34 +1180,93 @@ fun VideoSortDialog(
           )
         }
       },
-    folderGridColumnSelector = folderGridColumnSelector,
-    videoGridColumnSelector = videoGridColumnSelector,
+    manualGridToggle =
+      VisibilityToggle(
+        label = "Manual Grid",
+        checked = manualGridColumnsEnabled,
+        onCheckedChange = { enabled ->
+          if (enabled) {
+            if (isDualPane) {
+              if (isLandscape) {
+                browserPreferences.folderGridColumnsDualPaneLandscape.set(dynamicFolderColumns)
+                browserPreferences.videoGridColumnsDualPaneLandscape.set(dynamicVideoColumns)
+              } else {
+                browserPreferences.folderGridColumnsDualPanePortrait.set(dynamicFolderColumns)
+                browserPreferences.videoGridColumnsDualPanePortrait.set(dynamicVideoColumns)
+              }
+            } else {
+              if (isLandscape) {
+                browserPreferences.folderGridColumnsLandscape.set(dynamicFolderColumns)
+                browserPreferences.videoGridColumnsLandscape.set(dynamicVideoColumns)
+              } else {
+                browserPreferences.folderGridColumnsPortrait.set(dynamicFolderColumns)
+                browserPreferences.videoGridColumnsPortrait.set(dynamicVideoColumns)
+              }
+            }
+          } else {
+            browserPreferences.folderGridColumnsPortrait.set(0)
+            browserPreferences.folderGridColumnsLandscape.set(0)
+            browserPreferences.videoGridColumnsPortrait.set(0)
+            browserPreferences.videoGridColumnsLandscape.set(0)
+            browserPreferences.folderGridColumnsDualPanePortrait.set(0)
+            browserPreferences.folderGridColumnsDualPaneLandscape.set(0)
+            browserPreferences.videoGridColumnsDualPanePortrait.set(0)
+            browserPreferences.videoGridColumnsDualPaneLandscape.set(0)
+          }
+          browserPreferences.manualGridColumnsEnabled.set(enabled)
+        },
+        enabled = !pickerMode || activeLayoutMode == MediaLayoutMode.GRID,
+      ),
+    folderGridColumnSelector = folderGridColumnSelector.takeUnless { pickerMode },
+    videoGridColumnSelector =
+      if ((isAudio || includeAudioBrowser) && activeLayoutMode == MediaLayoutMode.LIST) {
+        coverArtSizeSelector(musicCoverArtSize) { browserPreferences.musicCoverArtSize.set(it) }
+      } else {
+        videoGridColumnSelector
+      },
   )
 }
+
+private val ARCHIVE_UNSUPPORTED_TOGGLES =
+  setOf(
+    "Duration",
+    "Total Duration",
+    "Resolution",
+    "Framerate",
+    "Codec support",
+    "Subtitle",
+  )
 
 @Composable
 fun FileSystemSortDialog(
   isOpen: Boolean,
   onDismiss: () -> Unit,
   isAtRoot: Boolean = true,
+  onMetadataFieldEnabled: (() -> Unit)? = null,
+  // ZIP entries support thumbnails, but have no scanned duration or codec metadata.
+  isArchive: Boolean = false,
 ) {
   val browserPreferences = koinInject<BrowserPreferences>()
   val appearancePreferences = koinInject<AppearancePreferences>()
+  val includeAudioBrowser by browserPreferences.includeAudioBrowser.collectAsState()
+  val musicCoverArtSize by browserPreferences.musicCoverArtSize.collectAsState()
   val folderViewMode by browserPreferences.folderViewMode.collectAsState()
   val folderSortType by browserPreferences.folderSortType.collectAsState()
   val folderSortOrder by browserPreferences.folderSortOrder.collectAsState()
   val showVideoThumbnails by browserPreferences.showVideoThumbnails.collectAsState()
   val showTotalVideosChip by browserPreferences.showTotalVideosChip.collectAsState()
+  val showTotalDurationChip by browserPreferences.showTotalDurationChip.collectAsState()
   val showTotalSizeChip by browserPreferences.showTotalSizeChip.collectAsState()
+  val showDateChip by browserPreferences.showDateChip.collectAsState()
+  val showFolderThumbnails by browserPreferences.showFolderThumbnails.collectAsState()
+  val centerGridTitles by browserPreferences.centerGridTitles.collectAsState()
   val showFolderPath by browserPreferences.showFolderPath.collectAsState()
   val showSizeChip by browserPreferences.showSizeChip.collectAsState()
   val showResolutionChip by browserPreferences.showResolutionChip.collectAsState()
   val showFramerateInResolution by browserPreferences.showFramerateInResolution.collectAsState()
   val showCodecSupportIndicator by browserPreferences.showCodecSupportIndicator.collectAsState()
   val showProgressBar by browserPreferences.showProgressBar.collectAsState()
-  val grayscaleWatched by browserPreferences.grayscaleWatchedThumbnails.collectAsState()
-  val showZipArchives by browserPreferences.showZipArchives.collectAsState()
-  val showImages by browserPreferences.showImages.collectAsState()
+  val grayscaleWatchedThumbnails by browserPreferences.grayscaleWatchedThumbnails.collectAsState()
   val showSubtitleIndicator by browserPreferences.showSubtitleIndicator.collectAsState()
   val showExtensionField by browserPreferences.showExtensionField.collectAsState()
   val showDurationField by browserPreferences.showDurationField.collectAsState()
@@ -668,25 +1281,33 @@ fun FileSystemSortDialog(
   val configuration = androidx.compose.ui.platform.LocalConfiguration.current
   val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
   val isTablet = configuration.smallestScreenWidthDp >= 600
-  val maxColumns = if (isTablet || isLandscape) 8 else 4
-
-  val folderGridColumns = if (isLandscape) folderGridColumnsLandscape else folderGridColumnsPortrait
-  val videoGridColumns = if (isLandscape) videoGridColumnsLandscape else videoGridColumnsPortrait
 
   val screenWidthDp = configuration.screenWidthDp.dp
   val contentHorizontalPadding = 8.dp
   val itemSpacing = 2.dp
   val usableWidth = screenWidthDp - (contentHorizontalPadding * 2) - itemSpacing
-  val folderMinWidth = 100.dp
-  val videoMinWidth = 130.dp
-  val dynamicFolderColumns = (usableWidth / folderMinWidth).toInt().coerceIn(1, maxColumns)
-  val dynamicVideoColumns = (usableWidth / videoMinWidth).toInt().coerceIn(1, maxColumns)
+
+  val isTelevision =
+    com.quantummpv.app.utils.device.DeviceFormFactor
+      .isTelevision(androidx.compose.ui.platform.LocalContext.current)
+  val folderMinWidth = if (isTelevision) 160.dp else 90.dp
+  val videoMinWidth = if (isTelevision) 240.dp else 130.dp
+  val dynamicFolderColumns = (usableWidth / folderMinWidth).toInt().coerceAtLeast(1)
+  val dynamicVideoColumns = (usableWidth / videoMinWidth).toInt().coerceAtLeast(1)
+
+  val folderPref = if (isLandscape) folderGridColumnsLandscape else folderGridColumnsPortrait
+  val videoPref = if (isLandscape) videoGridColumnsLandscape else videoGridColumnsPortrait
+  val folderGridColumns = if (folderPref > 0) folderPref else dynamicFolderColumns
+  val videoGridColumns = if (videoPref > 0) videoPref else dynamicVideoColumns
+
+  val maxFolderColumns = maxOf(if (isTablet || isLandscape) 8 else 4, dynamicFolderColumns + 3).coerceIn(4, 16)
+  val maxVideoColumns = maxOf(if (isTablet || isLandscape) 8 else 4, dynamicVideoColumns + 3).coerceIn(4, 16)
 
   val folderGridColumnSelector =
     if (mediaLayoutMode == MediaLayoutMode.GRID && manualGridColumnsEnabled) {
       GridColumnSelector(
         label = "Folder (${if (isLandscape) "Landscape" else "Portrait"})",
-        currentValue = folderGridColumns.coerceIn(1, maxColumns),
+        currentValue = folderGridColumns.coerceIn(1, maxFolderColumns),
         onValueChange = {
           if (isLandscape) {
             browserPreferences.folderGridColumnsLandscape.set(it)
@@ -694,18 +1315,20 @@ fun FileSystemSortDialog(
             browserPreferences.folderGridColumnsPortrait.set(it)
           }
         },
-        valueRange = 1f..maxColumns.toFloat(),
-        steps = maxColumns - 2,
+        valueRange = 1f..maxFolderColumns.toFloat(),
+        steps = maxFolderColumns - 2,
       )
     } else {
       null
     }
 
   val videoGridColumnSelector =
-    if (mediaLayoutMode == MediaLayoutMode.GRID && manualGridColumnsEnabled) {
+    if (includeAudioBrowser && mediaLayoutMode == MediaLayoutMode.LIST) {
+      coverArtSizeSelector(musicCoverArtSize) { browserPreferences.musicCoverArtSize.set(it) }
+    } else if (mediaLayoutMode == MediaLayoutMode.GRID && manualGridColumnsEnabled) {
       GridColumnSelector(
         label = "Video (${if (isLandscape) "Landscape" else "Portrait"})",
-        currentValue = videoGridColumns.coerceIn(1, maxColumns),
+        currentValue = videoGridColumns.coerceIn(1, maxVideoColumns),
         onValueChange = {
           if (isLandscape) {
             browserPreferences.videoGridColumnsLandscape.set(it)
@@ -713,8 +1336,8 @@ fun FileSystemSortDialog(
             browserPreferences.videoGridColumnsPortrait.set(it)
           }
         },
-        valueRange = 1f..maxColumns.toFloat(),
-        steps = maxColumns - 2,
+        valueRange = 1f..maxVideoColumns.toFloat(),
+        steps = maxVideoColumns - 2,
       )
     } else {
       null
@@ -808,9 +1431,16 @@ fun FileSystemSortDialog(
       buildList {
         add(
           VisibilityToggle(
-            label = "Video Thumbnails",
+            label = "Thumbnails",
             checked = showVideoThumbnails,
             onCheckedChange = { browserPreferences.showVideoThumbnails.set(it) },
+          ),
+        )
+        add(
+          VisibilityToggle(
+            label = stringResource(R.string.grayscale_watched_thumbnails),
+            checked = grayscaleWatchedThumbnails,
+            onCheckedChange = browserPreferences.grayscaleWatchedThumbnails::set,
           ),
         )
         add(
@@ -831,7 +1461,10 @@ fun FileSystemSortDialog(
           VisibilityToggle(
             label = "Duration",
             checked = showDurationField,
-            onCheckedChange = { browserPreferences.showDurationField.set(it) },
+            onCheckedChange = { enabled ->
+              browserPreferences.showDurationField.set(enabled)
+              if (enabled) onMetadataFieldEnabled?.invoke()
+            },
           ),
         )
         add(
@@ -839,6 +1472,7 @@ fun FileSystemSortDialog(
             label = "Path",
             checked = showFolderPath,
             onCheckedChange = { browserPreferences.showFolderPath.set(it) },
+            enabled = mediaLayoutMode == MediaLayoutMode.LIST,
           ),
         )
         add(
@@ -853,6 +1487,21 @@ fun FileSystemSortDialog(
             label = "Folder Size",
             checked = showTotalSizeChip,
             onCheckedChange = { browserPreferences.showTotalSizeChip.set(it) },
+            enabled = mediaLayoutMode == MediaLayoutMode.LIST,
+          ),
+        )
+        add(
+          VisibilityToggle(
+            label = "Total Duration",
+            checked = showTotalDurationChip,
+            onCheckedChange = { browserPreferences.showTotalDurationChip.set(it) },
+          ),
+        )
+        add(
+          VisibilityToggle(
+            label = "Date",
+            checked = showDateChip,
+            onCheckedChange = { browserPreferences.showDateChip.set(it) },
           ),
         )
         add(
@@ -866,28 +1515,40 @@ fun FileSystemSortDialog(
           VisibilityToggle(
             label = "Resolution",
             checked = showResolutionChip,
-            onCheckedChange = { browserPreferences.showResolutionChip.set(it) },
+            onCheckedChange = { enabled ->
+              browserPreferences.showResolutionChip.set(enabled)
+              if (enabled) onMetadataFieldEnabled?.invoke()
+            },
           ),
         )
         add(
           VisibilityToggle(
             label = "Framerate",
             checked = showFramerateInResolution,
-            onCheckedChange = { browserPreferences.showFramerateInResolution.set(it) },
+            onCheckedChange = { enabled ->
+              browserPreferences.showFramerateInResolution.set(enabled)
+              if (enabled) onMetadataFieldEnabled?.invoke()
+            },
           ),
         )
         add(
           VisibilityToggle(
             label = "Codec support",
             checked = showCodecSupportIndicator,
-            onCheckedChange = { browserPreferences.showCodecSupportIndicator.set(it) },
+            onCheckedChange = { enabled ->
+              browserPreferences.showCodecSupportIndicator.set(enabled)
+              if (enabled) onMetadataFieldEnabled?.invoke()
+            },
           ),
         )
         add(
           VisibilityToggle(
             label = "Subtitle",
             checked = showSubtitleIndicator,
-            onCheckedChange = { browserPreferences.showSubtitleIndicator.set(it) },
+            onCheckedChange = { enabled ->
+              browserPreferences.showSubtitleIndicator.set(enabled)
+              if (enabled) onMetadataFieldEnabled?.invoke()
+            },
           ),
         )
         add(
@@ -897,48 +1558,51 @@ fun FileSystemSortDialog(
             onCheckedChange = { browserPreferences.showProgressBar.set(it) },
           ),
         )
-        add(
-          VisibilityToggle(
-            label = "Grey Watched Thumbnails",
-            checked = grayscaleWatched,
-            onCheckedChange = { browserPreferences.grayscaleWatchedThumbnails.set(it) },
-          ),
-        )
-        add(
-          VisibilityToggle(
-            label = "ZIP Archives",
-            checked = showZipArchives,
-            onCheckedChange = { browserPreferences.showZipArchives.set(it) },
-          ),
-        )
-        add(
-          VisibilityToggle(
-            label = "Images",
-            checked = showImages,
-            onCheckedChange = { browserPreferences.showImages.set(it) },
-          ),
-        )
         if (mediaLayoutMode == MediaLayoutMode.GRID) {
           add(
             VisibilityToggle(
-              label = "Manual Grid Columns",
-              checked = manualGridColumnsEnabled,
-              onCheckedChange = { enabled ->
-                if (enabled) {
-                  if (isLandscape) {
-                    browserPreferences.folderGridColumnsLandscape.set(dynamicFolderColumns)
-                    browserPreferences.videoGridColumnsLandscape.set(dynamicVideoColumns)
-                  } else {
-                    browserPreferences.folderGridColumnsPortrait.set(dynamicFolderColumns)
-                    browserPreferences.videoGridColumnsPortrait.set(dynamicVideoColumns)
-                  }
-                }
-                browserPreferences.manualGridColumnsEnabled.set(enabled)
-              },
+              label = "Folder Thumbnails",
+              checked = showFolderThumbnails,
+              onCheckedChange = { browserPreferences.showFolderThumbnails.set(it) },
+            ),
+          )
+          add(
+            VisibilityToggle(
+              label = "Center Titles",
+              checked = centerGridTitles,
+              onCheckedChange = { browserPreferences.centerGridTitles.set(it) },
             ),
           )
         }
+      }.let { toggles ->
+        if (isArchive) toggles.filterNot { it.label in ARCHIVE_UNSUPPORTED_TOGGLES } else toggles
       },
+    manualGridToggle =
+      VisibilityToggle(
+        label = "Manual Grid",
+        checked = manualGridColumnsEnabled,
+        onCheckedChange = { enabled ->
+          if (enabled) {
+            if (isLandscape) {
+              browserPreferences.folderGridColumnsLandscape.set(dynamicFolderColumns)
+              browserPreferences.videoGridColumnsLandscape.set(dynamicVideoColumns)
+            } else {
+              browserPreferences.folderGridColumnsPortrait.set(dynamicFolderColumns)
+              browserPreferences.videoGridColumnsPortrait.set(dynamicVideoColumns)
+            }
+          } else {
+            browserPreferences.folderGridColumnsPortrait.set(0)
+            browserPreferences.folderGridColumnsLandscape.set(0)
+            browserPreferences.videoGridColumnsPortrait.set(0)
+            browserPreferences.videoGridColumnsLandscape.set(0)
+            browserPreferences.folderGridColumnsDualPanePortrait.set(0)
+            browserPreferences.folderGridColumnsDualPaneLandscape.set(0)
+            browserPreferences.videoGridColumnsDualPanePortrait.set(0)
+            browserPreferences.videoGridColumnsDualPaneLandscape.set(0)
+          }
+          browserPreferences.manualGridColumnsEnabled.set(enabled)
+        },
+      ),
   )
 }
 
@@ -946,6 +1610,7 @@ fun FileSystemSortDialog(
 fun NetworkSortDialog(
   isOpen: Boolean,
   onDismiss: () -> Unit,
+  showSortOptions: Boolean = true,
 ) {
   val browserPreferences = koinInject<BrowserPreferences>()
   val appearancePreferences = koinInject<AppearancePreferences>()
@@ -953,11 +1618,13 @@ fun NetworkSortDialog(
   val networkSortOrder by browserPreferences.networkSortOrder.collectAsState()
   val networkLayoutMode by browserPreferences.networkLayoutMode.collectAsState()
   val showVideoThumbnails by browserPreferences.showVideoThumbnails.collectAsState()
+  val showNetworkThumbnails by appearancePreferences.showNetworkThumbnails.collectAsState()
   val showSizeChip by browserPreferences.showSizeChip.collectAsState()
   val showDateChip by browserPreferences.showDateChip.collectAsState()
   val showExtensionField by browserPreferences.showExtensionField.collectAsState()
   val unlimitedNameLines by appearancePreferences.unlimitedNameLines.collectAsState()
   val centerGridTitles by browserPreferences.centerGridTitles.collectAsState()
+  val includeImages by browserPreferences.includeImagesInBrowser.collectAsState()
   val manualGridColumnsEnabled by browserPreferences.manualGridColumnsEnabled.collectAsState()
   val videoGridColumnsPortrait by browserPreferences.videoGridColumnsPortrait.collectAsState()
   val videoGridColumnsLandscape by browserPreferences.videoGridColumnsLandscape.collectAsState()
@@ -965,15 +1632,27 @@ fun NetworkSortDialog(
   val configuration = androidx.compose.ui.platform.LocalConfiguration.current
   val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
   val isTablet = configuration.smallestScreenWidthDp >= 600
-  val maxColumns = if (isTablet || isLandscape) 8 else 4
 
-  val videoGridColumns = if (isLandscape) videoGridColumnsLandscape else videoGridColumnsPortrait
+  val screenWidthDp = configuration.screenWidthDp.dp
+  val contentHorizontalPadding = 8.dp
+  val itemSpacing = 2.dp
+  val usableWidth = screenWidthDp - (contentHorizontalPadding * 2) - itemSpacing
+  val isTelevision =
+    com.quantummpv.app.utils.device.DeviceFormFactor
+      .isTelevision(androidx.compose.ui.platform.LocalContext.current)
+  val videoMinWidth = if (isTelevision) 240.dp else 130.dp
+  val dynamicVideoColumns = (usableWidth / videoMinWidth).toInt().coerceAtLeast(1)
+
+  val maxVideoColumns = maxOf(if (isTablet || isLandscape) 8 else 4, dynamicVideoColumns + 3).coerceIn(4, 16)
+
+  val videoPref = if (isLandscape) videoGridColumnsLandscape else videoGridColumnsPortrait
+  val videoGridColumns = if (videoPref > 0) videoPref else dynamicVideoColumns
 
   val videoGridColumnSelector =
     if (networkLayoutMode == MediaLayoutMode.GRID && manualGridColumnsEnabled) {
       GridColumnSelector(
         label = "Grid Columns (${if (isLandscape) "Landscape" else "Portrait"})",
-        currentValue = videoGridColumns.coerceIn(1, maxColumns),
+        currentValue = videoGridColumns.coerceIn(1, maxVideoColumns),
         onValueChange = {
           if (isLandscape) {
             browserPreferences.videoGridColumnsLandscape.set(it)
@@ -981,8 +1660,8 @@ fun NetworkSortDialog(
             browserPreferences.videoGridColumnsPortrait.set(it)
           }
         },
-        valueRange = 1f..maxColumns.toFloat(),
-        steps = maxColumns - 2,
+        valueRange = 1f..maxVideoColumns.toFloat(),
+        steps = maxVideoColumns - 2,
       )
     } else {
       null
@@ -1024,7 +1703,7 @@ fun NetworkSortDialog(
         else -> Pair("Asc", "Desc")
       }
     },
-    showSortOptions = true,
+    showSortOptions = showSortOptions,
     layoutModeSelector =
       ViewModeSelector(
         label = "Layout",
@@ -1041,13 +1720,30 @@ fun NetworkSortDialog(
       ),
     videoGridColumnSelector = videoGridColumnSelector,
     enableLayoutModeOptions = true,
+    mediaTypeToggles =
+      listOf(
+        VisibilityToggle(
+          label = "Videos",
+          checked = true,
+          onCheckedChange = { },
+          enabled = false,
+        ),
+        VisibilityToggle(
+          label = "Images",
+          checked = includeImages,
+          onCheckedChange = { browserPreferences.includeImagesInBrowser.set(it) },
+        ),
+      ),
     visibilityToggles =
       buildList {
         add(
           VisibilityToggle(
             label = "Thumbnails",
-            checked = showVideoThumbnails,
-            onCheckedChange = { browserPreferences.showVideoThumbnails.set(it) },
+            checked = showVideoThumbnails && showNetworkThumbnails,
+            onCheckedChange = {
+              browserPreferences.showVideoThumbnails.set(it)
+              appearancePreferences.showNetworkThumbnails.set(it)
+            },
           ),
         )
         add(
@@ -1081,15 +1777,6 @@ fun NetworkSortDialog(
         if (networkLayoutMode == MediaLayoutMode.GRID) {
           add(
             VisibilityToggle(
-              label = "Manual Grid Columns",
-              checked = manualGridColumnsEnabled,
-              onCheckedChange = { enabled ->
-                browserPreferences.manualGridColumnsEnabled.set(enabled)
-              },
-            ),
-          )
-          add(
-            VisibilityToggle(
               label = "Center Titles",
               checked = centerGridTitles,
               onCheckedChange = { browserPreferences.centerGridTitles.set(it) },
@@ -1097,6 +1784,30 @@ fun NetworkSortDialog(
           )
         }
       },
+    manualGridToggle =
+      VisibilityToggle(
+        label = "Manual Grid",
+        checked = manualGridColumnsEnabled,
+        onCheckedChange = { enabled ->
+          if (enabled) {
+            if (isLandscape) {
+              browserPreferences.videoGridColumnsLandscape.set(dynamicVideoColumns)
+            } else {
+              browserPreferences.videoGridColumnsPortrait.set(dynamicVideoColumns)
+            }
+          } else {
+            browserPreferences.folderGridColumnsPortrait.set(0)
+            browserPreferences.folderGridColumnsLandscape.set(0)
+            browserPreferences.videoGridColumnsPortrait.set(0)
+            browserPreferences.videoGridColumnsLandscape.set(0)
+            browserPreferences.folderGridColumnsDualPanePortrait.set(0)
+            browserPreferences.folderGridColumnsDualPaneLandscape.set(0)
+            browserPreferences.videoGridColumnsDualPanePortrait.set(0)
+            browserPreferences.videoGridColumnsDualPaneLandscape.set(0)
+          }
+          browserPreferences.manualGridColumnsEnabled.set(enabled)
+        },
+      ),
   )
 }
 
@@ -1122,10 +1833,15 @@ fun MusicSortDialog(
       MusicSortField.DURATION,
       MusicSortField.DATE_ADDED,
     ),
+  trackCountLabel: String = MusicSortField.TRACK_COUNT.displayName,
 ) {
   val browserPreferences = koinInject<BrowserPreferences>()
   val musicCoverArtSize by browserPreferences.musicCoverArtSize.collectAsState()
   val musicGridCoverArtSize by browserPreferences.musicGridCoverArtSize.collectAsState()
+  val effectiveSortField = sortField.takeIf { it in availableFields } ?: availableFields.firstOrNull() ?: sortField
+  val fieldLabel = { field: MusicSortField ->
+    if (field == MusicSortField.TRACK_COUNT) trackCountLabel else field.displayName
+  }
 
   val fieldIcon = { field: MusicSortField ->
     when (field) {
@@ -1143,23 +1859,27 @@ fun MusicSortDialog(
     isOpen = isOpen,
     onDismiss = onDismiss,
     title = stringResource(R.string.sort_view_options),
-    sortType = sortField.displayName,
+    sortType = fieldLabel(effectiveSortField),
     onSortTypeChange = { typeName ->
-      availableFields.find { it.displayName == typeName }?.let(onSortFieldChange)
+      availableFields.find { fieldLabel(it) == typeName }?.let(onSortFieldChange)
     },
     sortOrderAsc = sortOrder == MusicSortOrder.ASCENDING,
     onSortOrderChange = { isAsc ->
       onSortOrderChange(if (isAsc) MusicSortOrder.ASCENDING else MusicSortOrder.DESCENDING)
     },
-    types = availableFields.map { it.displayName },
+    types = availableFields.map(fieldLabel),
     icons = availableFields.map(fieldIcon),
+    showSortOptions = availableFields.isNotEmpty(),
     getLabelForType = { type, _ ->
       when (type) {
         MusicSortField.TITLE.displayName,
         MusicSortField.ARTIST.displayName,
-        MusicSortField.ALBUM.displayName -> Pair("A-Z", "Z-A")
+        MusicSortField.ALBUM.displayName,
+        -> Pair("A-Z", "Z-A")
         MusicSortField.DURATION.displayName -> Pair("Shortest", "Longest")
         MusicSortField.DATE_ADDED.displayName -> Pair("Oldest", "Newest")
+        MusicSortField.YEAR.displayName -> Pair("Oldest", "Newest")
+        trackCountLabel -> Pair("Fewest", "Most")
         else -> Pair("Asc", "Desc")
       }
     },
@@ -1177,14 +1897,7 @@ fun MusicSortDialog(
       ),
     videoGridColumnSelector =
       if (viewMode == MusicViewMode.LIST) {
-        GridColumnSelector(
-          label = "Cover Art Size",
-          currentValue = musicCoverArtSize,
-          onValueChange = { browserPreferences.musicCoverArtSize.set(it) },
-          valueRange = 56f..126f,
-          steps = 40,
-          unitSuffix = "dp",
-        )
+        coverArtSizeSelector(musicCoverArtSize, browserPreferences.musicCoverArtSize::set)
       } else {
         GridColumnSelector(
           label = "Cover Art Size",
@@ -1317,7 +2030,8 @@ fun AudiobookSortDialog(
     getLabelForType = { type, _ ->
       when (type) {
         AudiobookSortType.Title.displayName,
-        AudiobookSortType.Author.displayName -> Pair("A-Z", "Z-A")
+        AudiobookSortType.Author.displayName,
+        -> Pair("A-Z", "Z-A")
         AudiobookSortType.Duration.displayName -> Pair("Shortest", "Longest")
         AudiobookSortType.Progress.displayName -> Pair("Least", "Most")
         AudiobookSortType.LastPlayed.displayName -> Pair("Oldest", "Newest")

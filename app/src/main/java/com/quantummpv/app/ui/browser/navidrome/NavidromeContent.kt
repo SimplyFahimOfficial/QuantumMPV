@@ -10,32 +10,25 @@
 package com.quantummpv.app.ui.browser.navidrome
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
@@ -58,33 +51,39 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.quantummpv.app.R
 import com.quantummpv.app.domain.navidrome.NavidromeMusicTab
 import com.quantummpv.app.preferences.MediaServerPreferences
-import com.quantummpv.app.preferences.MusicSourceProvider
 import com.quantummpv.app.preferences.preference.collectAsState
 import com.quantummpv.app.repository.JellyfinRepository
 import com.quantummpv.app.repository.NavidromeRepository
 import com.quantummpv.app.ui.browser.LocalNavigationBarHeight
+import com.quantummpv.app.ui.browser.components.BrowserHeaderCornerRadius
+import com.quantummpv.app.ui.browser.components.BrowserHeaderShape
 import com.quantummpv.app.ui.browser.components.BrowserTopBar
+import com.quantummpv.app.ui.browser.components.browserHeaderColor
+import com.quantummpv.app.ui.browser.components.browserTopBarColors
 import com.quantummpv.app.ui.browser.dialogs.MusicSortDialog
 import com.quantummpv.app.ui.browser.music.MusicSortField
 import com.quantummpv.app.ui.browser.music.SharedMusicTrackListItem
+import com.quantummpv.app.ui.components.InlineSearchBar
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
+import com.quantummpv.app.ui.theme.AppConnectedShapeTokens
+import com.quantummpv.app.ui.theme.ConnectedLayout
+import com.quantummpv.app.ui.theme.rememberConnectedShape
+import com.quantummpv.app.ui.tv.TvRefreshContainer
+import com.quantummpv.app.ui.tv.isTelevision
 import com.quantummpv.app.ui.utils.LocalBackStack
 import com.quantummpv.app.ui.utils.navigateTo
 import com.quantummpv.app.ui.utils.rememberTabNavigation
 import org.koin.compose.koinInject
-import com.quantummpv.app.presentation.components.AppDropdownMenu as DropdownMenu
-import com.quantummpv.app.presentation.components.AppDropdownMenuItem as DropdownMenuItem
 import com.quantummpv.app.ui.utils.NavigationBackHandler as BackHandler
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun NavidromeContent(
   viewModel: NavidromeViewModel,
@@ -102,28 +101,26 @@ fun NavidromeContent(
   val navidromeRepository = koinInject<NavidromeRepository>()
 
   var isSearching by rememberSaveable { mutableStateOf(false) }
-  val topBarSearchAction =
-    com.quantummpv.app.ui.browser.mainTabSearchAction(isSearching) {
-      isSearching = true
-    }
   var isAddDialogOpen by remember { mutableStateOf(false) }
   var isSortDialogOpen by rememberSaveable { mutableStateOf(false) }
   val searchFocusRequester = remember { FocusRequester() }
 
-  val musicTabs = remember {
-    listOf(
-      NavidromeMusicTab.HOME,
-      NavidromeMusicTab.TRACKS,
-      NavidromeMusicTab.ALBUMS,
-      NavidromeMusicTab.ARTISTS,
-      NavidromeMusicTab.PLAYLISTS,
-    )
-  }
+  val musicTabs =
+    remember {
+      listOf(
+        NavidromeMusicTab.HOME,
+        NavidromeMusicTab.TRACKS,
+        NavidromeMusicTab.ALBUMS,
+        NavidromeMusicTab.ARTISTS,
+        NavidromeMusicTab.PLAYLISTS,
+      )
+    }
 
-  val musicPagerState = rememberPagerState(
-    initialPage = 0,
-    pageCount = { musicTabs.size },
-  )
+  val musicPagerState =
+    rememberPagerState(
+      initialPage = 0,
+      pageCount = { musicTabs.size },
+    )
   val navigateMusicTab = rememberTabNavigation(musicPagerState)
 
   LaunchedEffect(musicPagerState.settledPage, musicPagerState.isScrollInProgress) {
@@ -141,7 +138,8 @@ fun NavidromeContent(
   }
 
   // Intercept back button if searching or detail open
-  val isBackEnabled = isSearching || uiState.detailAlbum != null || uiState.detailArtist != null || uiState.detailPlaylist != null
+  val isBackEnabled =
+    isSearching || uiState.detailAlbum != null || uiState.detailArtist != null || uiState.detailPlaylist != null
 
   BackHandler(enabled = isBackEnabled) {
     when {
@@ -155,288 +153,125 @@ fun NavidromeContent(
     }
   }
 
-  val headerContainerColor =
-    if (MaterialTheme.colorScheme.background == Color.Black) Color.Black else MaterialTheme.colorScheme.surfaceContainer
-
   Column(
-    modifier = modifier
-      .fillMaxSize()
-      .background(MaterialTheme.colorScheme.background),
+    modifier =
+      modifier
+        .fillMaxSize()
+        .background(
+          com.quantummpv.app.ui.theme
+            .wallpaperAwareBackgroundColor(),
+        ),
   ) {
     // Top Bar Container
     Column(
-      modifier = Modifier
-        .fillMaxWidth()
-        .background(headerContainerColor),
+      modifier = Modifier.fillMaxWidth().background(browserHeaderColor(), BrowserHeaderShape),
     ) {
-      com.quantummpv.app.ui.browser.DockSearchTopBarSwitcher(
-        searchActive = isSearching,
-        searchBar = {
-          Column(
-            modifier = Modifier
+      if (isSearching) {
+        Column(
+          modifier =
+            Modifier
               .fillMaxWidth()
               .padding(horizontal = 16.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
-            OutlinedTextField(
-              value = uiState.searchQuery,
-              onValueChange = viewModel::onSearchQueryChanged,
-              placeholder = { Text("Search songs, albums, artists...") },
-              leadingIcon = {
-                IconButton(onClick = {
-                  isSearching = false
-                  viewModel.onSearchQueryChanged("")
-                }) {
-                  Icon(
-                    Icons.RoundedFilled.ArrowBack,
-                    contentDescription = stringResource(R.string.back),
-                    tint = MaterialTheme.colorScheme.secondary,
-                  )
-                }
-              },
-              trailingIcon = {
-                if (uiState.searchQuery.isNotEmpty()) {
-                  IconButton(onClick = { viewModel.onSearchQueryChanged("") }) {
-                    Icon(
-                      Icons.RoundedFilled.Close,
-                      contentDescription = stringResource(R.string.pref_clear_content_desc),
-                      tint = MaterialTheme.colorScheme.secondary,
-                    )
-                  }
-                }
-              },
-              singleLine = true,
-              shape = RoundedCornerShape(28.dp),
-              colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                focusedBorderColor = Color.Transparent,
-                unfocusedBorderColor = Color.Transparent,
-              ),
-              modifier = Modifier
-                .fillMaxWidth()
-                .focusRequester(searchFocusRequester)
-                .then(com.quantummpv.app.ui.utils.LocalInlineSearchMorphModifier.current),
-              keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-              keyboardActions = KeyboardActions(onSearch = { }),
-            )
-          }
-        },
-        topBar = {
-          BrowserTopBar(
-            title = if (isMusicOnlyMode) stringResource(R.string.ui_music) else (uiState.activeServer?.name ?: stringResource(R.string.pref_navidrome_title)),
-            isInSelectionMode = false,
-            selectedCount = 0,
-            totalCount = 0,
-            onCancelSelection = { },
-            onSortClick = if (uiState.activeTab != NavidromeMusicTab.HOME) {
-              { isSortDialogOpen = true }
-            } else null,
-            onSearchClick = topBarSearchAction,
-            onSettingsClick = {
-              backstack.navigateTo(com.quantummpv.app.ui.preferences.PreferencesScreen)
-            },
-            preSearchActions = {
-              if (isMusicOnlyMode) {
-                var isSourceDropdownOpen by remember { mutableStateOf(false) }
-                Box {
-                  Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.8f),
-                    modifier = Modifier
-                      .padding(horizontal = 4.dp, vertical = 6.dp)
-                      .clickable { isSourceDropdownOpen = true },
-                  ) {
-                    Row(
-                      verticalAlignment = Alignment.CenterVertically,
-                      modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    ) {
-                      androidx.compose.material3.Icon(
-                        painter = painterResource(R.drawable.ic_navidrome),
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                      )
-                      Spacer(Modifier.width(6.dp))
-                      Text(
-                        text = stringResource(R.string.pref_navidrome_title),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                      )
-                      Spacer(Modifier.width(2.dp))
-                      Icon(
-                        Icons.RoundedFilled.ArrowDropDown,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                      )
-                    }
-                  }
-
-                  DropdownMenu(
-                    expanded = isSourceDropdownOpen,
-                    onDismissRequest = { isSourceDropdownOpen = false },
-                  ) {
-                    val sourceCount = if (jellyfinServers.isNotEmpty()) 3 else 2
-                    DropdownMenuItem(index = 0, itemCount = sourceCount,
-                      text = {
-                        Row(
-                          verticalAlignment = Alignment.CenterVertically,
-                          horizontalArrangement = Arrangement.SpaceBetween,
-                          modifier = Modifier.fillMaxWidth(),
-                        ) {
-                          Text(stringResource(R.string.music_source_local))
-                          if (currentMusicSource == MusicSourceProvider.LOCAL) {
-                            Spacer(Modifier.width(12.dp))
-                            Icon(
-                              Icons.RoundedFilled.Check,
-                              contentDescription = null,
-                              modifier = Modifier.size(18.dp),
-                              tint = MaterialTheme.colorScheme.primary,
-                            )
-                          }
-                        }
-                      },
-                      leadingIcon = {
-                        Icon(Icons.RoundedFilled.Folder, contentDescription = null)
-                      },
-                      onClick = {
-                        mediaServerPreferences.musicSourceProvider.set(MusicSourceProvider.LOCAL)
-                        isSourceDropdownOpen = false
-                      },
-                    )
-
-                    if (jellyfinServers.isNotEmpty()) {
-                      DropdownMenuItem(index = 1, itemCount = sourceCount,
-                        text = {
-                          Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth(),
-                          ) {
-                            Text(stringResource(R.string.music_source_jellyfin))
-                            if (currentMusicSource == MusicSourceProvider.JELLYFIN) {
-                              Spacer(Modifier.width(12.dp))
-                              Icon(
-                                Icons.RoundedFilled.Check,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                                tint = MaterialTheme.colorScheme.primary,
-                              )
-                            }
-                          }
-                        },
-                        leadingIcon = {
-                          androidx.compose.material3.Icon(
-                            painter = painterResource(R.drawable.ic_jellyfin),
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp),
-                            tint = MaterialTheme.colorScheme.primary,
-                          )
-                        },
-                        onClick = {
-                          mediaServerPreferences.musicSourceProvider.set(MusicSourceProvider.JELLYFIN)
-                          isSourceDropdownOpen = false
-                        },
-                      )
-                    }
-
-                    DropdownMenuItem(index = sourceCount - 1, itemCount = sourceCount,
-                      text = {
-                        Row(
-                          verticalAlignment = Alignment.CenterVertically,
-                          horizontalArrangement = Arrangement.SpaceBetween,
-                          modifier = Modifier.fillMaxWidth(),
-                        ) {
-                          Text(stringResource(R.string.music_source_navidrome))
-                          if (currentMusicSource == MusicSourceProvider.NAVIDROME) {
-                            Spacer(Modifier.width(12.dp))
-                            Icon(
-                              Icons.RoundedFilled.Check,
-                              contentDescription = null,
-                              modifier = Modifier.size(18.dp),
-                              tint = MaterialTheme.colorScheme.primary,
-                            )
-                          }
-                        }
-                      },
-                      leadingIcon = {
-                        androidx.compose.material3.Icon(
-                          painter = painterResource(R.drawable.ic_navidrome),
-                          contentDescription = null,
-                          modifier = Modifier.size(20.dp),
-                          tint = MaterialTheme.colorScheme.primary,
-                        )
-                      },
-                      onClick = {
-                        mediaServerPreferences.musicSourceProvider.set(MusicSourceProvider.NAVIDROME)
-                        isSourceDropdownOpen = false
-                      },
-                    )
-
-                    HorizontalDivider()
-
-                    DropdownMenuItem(index = 0, itemCount = 1,
-                      text = { Text(stringResource(R.string.pref_media_servers_title)) },
-                      leadingIcon = {
-                        Icon(Icons.RoundedFilled.Settings, contentDescription = null)
-                      },
-                      onClick = {
-                        isSourceDropdownOpen = false
-                        backstack.navigateTo(com.quantummpv.app.ui.preferences.MediaServersPreferencesScreen)
-                      },
-                    )
-                  }
-                }
-              }
-            },
-            postSearchActions = {
-              IconButton(
-                onClick = { backstack.navigateTo(com.quantummpv.app.ui.downloads.DownloadsScreen) },
-                modifier = Modifier.padding(horizontal = 2.dp),
-              ) {
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          InlineSearchBar(
+            query = uiState.searchQuery,
+            onQueryChange = viewModel::onSearchQueryChanged,
+            onSearch = { },
+            placeholder = { Text(stringResource(R.string.settings_search_title)) },
+            leadingIcon = {
+              IconButton(onClick = {
+                isSearching = false
+                viewModel.onSearchQueryChanged("")
+              }) {
                 Icon(
-                  imageVector = Icons.RoundedFilled.Download,
-                  contentDescription = stringResource(R.string.downloads_open_downloads),
-                  modifier = Modifier.size(24.dp),
+                  Icons.RoundedFilled.ArrowBack,
+                  contentDescription = stringResource(R.string.back),
                   tint = MaterialTheme.colorScheme.secondary,
                 )
               }
             },
+            trailingIcon = {
+              if (uiState.searchQuery.isNotEmpty()) {
+                IconButton(onClick = { viewModel.onSearchQueryChanged("") }) {
+                  Icon(
+                    Icons.RoundedFilled.Close,
+                    contentDescription = stringResource(R.string.pref_clear_content_desc),
+                    tint = MaterialTheme.colorScheme.secondary,
+                  )
+                }
+              }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            inputFieldModifier = Modifier.focusRequester(searchFocusRequester),
           )
-        },
-      )
+        }
+      } else {
+        BrowserTopBar(
+          colors = browserTopBarColors(containerColor = Color.Transparent),
+          title =
+            if (isMusicOnlyMode) {
+              stringResource(R.string.ui_music)
+            } else {
+              (
+                uiState.activeServer?.name
+                  ?: stringResource(R.string.pref_navidrome_title)
+              )
+            },
+          isInSelectionMode = false,
+          selectedCount = 0,
+          totalCount = 0,
+          onCancelSelection = { },
+          onSortClick =
+            if (uiState.activeTab != NavidromeMusicTab.HOME) {
+              { isSortDialogOpen = true }
+            } else {
+              null
+            },
+          onSearchClick = { isSearching = true },
+          onSettingsClick = {
+            backstack.navigateTo(com.quantummpv.app.ui.preferences.PreferencesScreen)
+          },
+          titleTrailing =
+            if (isMusicOnlyMode) {
+              {
+                com.quantummpv.app.ui.browser.music
+                  .MusicSourceDropdown()
+              }
+            } else {
+              null
+            },
+        )
+      }
 
       if (!isSearching) {
         val selectedTabIndex = musicPagerState.currentPage.coerceIn(0, (musicTabs.size - 1).coerceAtLeast(0))
         PrimaryScrollableTabRow(
           selectedTabIndex = selectedTabIndex,
           containerColor = Color.Transparent,
-          contentColor = MaterialTheme.colorScheme.onSurface,
+          contentColor = MaterialTheme.colorScheme.primary,
           edgePadding = 8.dp,
           divider = {},
         ) {
           musicTabs.forEachIndexed { index, tab ->
+            val selected = selectedTabIndex == index
             Tab(
-              selected = selectedTabIndex == index,
+              selected = selected,
               onClick = { navigateMusicTab(index) },
               text = {
                 Text(
                   text = tab.title,
                   style = MaterialTheme.typography.titleMedium,
-                  fontWeight = if (selectedTabIndex == index) FontWeight.Bold else FontWeight.Medium,
+                  fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                   maxLines = 1,
                   softWrap = false,
                   overflow = TextOverflow.Ellipsis,
                 )
               },
-              selectedContentColor = MaterialTheme.colorScheme.onSurface,
-              unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             )
           }
         }
-        HorizontalDivider()
+        HorizontalDivider(Modifier.padding(horizontal = BrowserHeaderCornerRadius))
       }
     }
 
@@ -449,39 +284,32 @@ fun NavidromeContent(
         modifier = Modifier.fillMaxSize().padding(24.dp),
         contentAlignment = Alignment.Center,
       ) {
-        androidx.compose.material3.Card(
-          shape = RoundedCornerShape(24.dp),
-          colors = androidx.compose.material3.CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-          ),
+        Column(
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-          Column(
-            modifier = Modifier.padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-          ) {
-            androidx.compose.material3.Icon(
-              painter = painterResource(R.drawable.ic_navidrome),
-              contentDescription = null,
-              modifier = Modifier.size(56.dp),
-              tint = MaterialTheme.colorScheme.primary,
-            )
-            Text(
-              text = stringResource(R.string.pref_navidrome_title),
-              style = MaterialTheme.typography.titleLarge,
-              fontWeight = FontWeight.Bold,
-            )
-            Text(
-              text = stringResource(R.string.pref_navidrome_no_server),
-              style = MaterialTheme.typography.bodyMedium,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            )
-            FilledTonalButton(
-              onClick = { isAddDialogOpen = true },
-            ) {
-              Text(stringResource(R.string.generic_configure))
+          Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.secondaryContainer) {
+            Box(Modifier.size(88.dp), contentAlignment = Alignment.Center) {
+              androidx.compose.material3.Icon(
+                painter = painterResource(R.drawable.ic_navidrome),
+                contentDescription = null,
+                modifier = Modifier.size(48.dp),
+                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+              )
             }
+          }
+          Text(
+            text = stringResource(R.string.pref_navidrome_title),
+            style = MaterialTheme.typography.titleLargeEmphasized,
+          )
+          Text(
+            text = stringResource(R.string.pref_navidrome_no_server),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+          )
+          FilledTonalButton(onClick = { isAddDialogOpen = true }, shapes = ButtonDefaults.shapes()) {
+            Text(stringResource(R.string.generic_configure))
           }
         }
       }
@@ -491,6 +319,7 @@ fun NavidromeContent(
       LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = 8.dp, bottom = navigationBarHeight + 84.dp),
+        verticalArrangement = Arrangement.spacedBy(AppConnectedShapeTokens.spacing),
       ) {
         if (result.songs.isNotEmpty()) {
           item {
@@ -501,13 +330,16 @@ fun NavidromeContent(
               modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
           }
-          items(result.songs, key = { it.id }) { song ->
+          itemsIndexed(result.songs, key = { _, song -> "song_${song.id}" }) { index, song ->
             SharedMusicTrackListItem(
               title = song.title,
               subtitle = song.artist,
               durationSeconds = song.durationSeconds.toLong(),
               artworkUrl = navidromeRepository.getSongCoverArtUrl(server, song),
               onClick = { viewModel.playSong(context, song) },
+              modifier = Modifier.padding(horizontal = 16.dp),
+              shape = rememberConnectedShape(index, result.songs.size, ConnectedLayout.Vertical),
+              containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             )
           }
         }
@@ -521,13 +353,16 @@ fun NavidromeContent(
               modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
           }
-          items(result.albums, key = { it.id }) { album ->
+          itemsIndexed(result.albums, key = { _, album -> "album_${album.id}" }) { index, album ->
             SharedMusicTrackListItem(
               title = album.title,
               subtitle = album.artist,
               durationSeconds = null,
               artworkUrl = navidromeRepository.getCoverArtUrl(server, album.coverArtId),
               onClick = { viewModel.openAlbumDetail(album) },
+              modifier = Modifier.padding(horizontal = 16.dp),
+              shape = rememberConnectedShape(index, result.albums.size, ConnectedLayout.Vertical),
+              containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             )
           }
         }
@@ -541,23 +376,22 @@ fun NavidromeContent(
               modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
           }
-          items(result.artists, key = { it.id }) { artist ->
+          itemsIndexed(result.artists, key = { _, artist -> "artist_${artist.id}" }) { index, artist ->
             SharedMusicTrackListItem(
               title = artist.name,
               subtitle = "${artist.albumCount} albums",
               durationSeconds = null,
               artworkUrl = navidromeRepository.getArtistImageUrl(server, artist),
               onClick = { viewModel.openArtistDetail(artist) },
+              modifier = Modifier.padding(horizontal = 16.dp),
+              shape = rememberConnectedShape(index, result.artists.size, ConnectedLayout.Vertical),
+              containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             )
           }
         }
       }
     } else {
-      PullToRefreshBox(
-        isRefreshing = uiState.isLoading,
-        onRefresh = { viewModel.refresh() },
-        modifier = Modifier.fillMaxSize(),
-      ) {
+      val musicView: @Composable () -> Unit = {
         NavidromeMusicView(
           uiState = uiState,
           server = server,
@@ -574,6 +408,23 @@ fun NavidromeContent(
           navigationBarHeight = navigationBarHeight,
         )
       }
+      if (isTelevision()) {
+        TvRefreshContainer(
+          isRefreshing = uiState.isLoading,
+          onRefresh = { viewModel.refresh() },
+          modifier = Modifier.fillMaxSize(),
+        ) {
+          musicView()
+        }
+      } else {
+        PullToRefreshBox(
+          isRefreshing = uiState.isLoading,
+          onRefresh = { viewModel.refresh() },
+          modifier = Modifier.fillMaxSize(),
+        ) {
+          musicView()
+        }
+      }
     }
 
     // Detail sheet
@@ -587,34 +438,39 @@ fun NavidromeContent(
     }
 
     // Sort & View dialog
-    val availableFields = remember(uiState.activeTab) {
-      when (uiState.activeTab) {
-        NavidromeMusicTab.TRACKS -> listOf(
-          MusicSortField.TITLE,
-          MusicSortField.ARTIST,
-          MusicSortField.ALBUM,
-          MusicSortField.DURATION,
-          MusicSortField.YEAR,
-        )
-        NavidromeMusicTab.ALBUMS -> listOf(
-          MusicSortField.TITLE,
-          MusicSortField.ARTIST,
-          MusicSortField.YEAR,
-          MusicSortField.TRACK_COUNT,
-          MusicSortField.DURATION,
-        )
-        NavidromeMusicTab.ARTISTS -> listOf(
-          MusicSortField.ARTIST,
-          MusicSortField.TRACK_COUNT,
-        )
-        NavidromeMusicTab.PLAYLISTS -> listOf(
-          MusicSortField.TITLE,
-          MusicSortField.TRACK_COUNT,
-          MusicSortField.DURATION,
-        )
-        else -> emptyList()
+    val availableFields =
+      remember(uiState.activeTab) {
+        when (uiState.activeTab) {
+          NavidromeMusicTab.TRACKS ->
+            listOf(
+              MusicSortField.TITLE,
+              MusicSortField.ARTIST,
+              MusicSortField.ALBUM,
+              MusicSortField.DURATION,
+              MusicSortField.YEAR,
+            )
+          NavidromeMusicTab.ALBUMS ->
+            listOf(
+              MusicSortField.TITLE,
+              MusicSortField.ARTIST,
+              MusicSortField.YEAR,
+              MusicSortField.TRACK_COUNT,
+              MusicSortField.DURATION,
+            )
+          NavidromeMusicTab.ARTISTS ->
+            listOf(
+              MusicSortField.ARTIST,
+              MusicSortField.TRACK_COUNT,
+            )
+          NavidromeMusicTab.PLAYLISTS ->
+            listOf(
+              MusicSortField.TITLE,
+              MusicSortField.TRACK_COUNT,
+              MusicSortField.DURATION,
+            )
+          else -> emptyList()
+        }
       }
-    }
 
     MusicSortDialog(
       isOpen = isSortDialogOpen,
@@ -626,6 +482,12 @@ fun NavidromeContent(
       onSortOrderChange = { viewModel.setSortOrder(it) },
       onViewModeChange = { viewModel.setViewMode(it) },
       availableFields = availableFields,
+      trackCountLabel =
+        if (uiState.activeTab == NavidromeMusicTab.ARTISTS) {
+          stringResource(R.string.ui_albums)
+        } else {
+          MusicSortField.TRACK_COUNT.displayName
+        },
     )
 
     // Add server dialog

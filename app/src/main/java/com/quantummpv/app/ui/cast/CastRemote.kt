@@ -10,9 +10,9 @@
 package com.quantummpv.app.ui.cast
 
 import android.content.Context
-import android.util.Log
 import androidx.annotation.MainThread
 import androidx.core.content.ContextCompat
+import com.quantummpv.app.utils.logging.Log
 import com.google.android.gms.cast.MediaMetadata
 import com.google.android.gms.cast.MediaSeekOptions
 import com.google.android.gms.cast.MediaStatus
@@ -39,8 +39,7 @@ import kotlinx.coroutines.launch
 /**
  * The running Cast session, for the whole process. The remote controller and the player's Cast button read and
  * control the receiver through this, so neither depends on the player screen that started the cast: that screen can
- * be closed, or Android can recreate QuantumMPV, while the TV keeps playing. All Cast SDK calls happen on the main
- * thread, as the SDK requires.
+ * be closed, or Android can recreate mpvRx, while the TV keeps playing.
  */
 object CastRemote {
   private const val TAG = "CastRemote"
@@ -53,19 +52,6 @@ object CastRemote {
 
   // Kept apart from [_state], whose subscriber count says whether anyone needs the moving position.
   private val connected = MutableStateFlow(false)
-
-  /** Connection only; observing this does not keep the receiver position polling. */
-  val isConnected: StateFlow<Boolean> = connected.asStateFlow()
-
-  private val connecting = MutableStateFlow(false)
-
-  /** Like [isConnected], for a session that is still starting or resuming. */
-  val isConnecting: StateFlow<Boolean> = connecting.asStateFlow()
-
-  private fun setConnecting(value: Boolean) {
-    connecting.value = value
-    _state.update { it.copy(isConnecting = value) }
-  }
 
   private var attached = false
   private var castContext: CastContext? = null
@@ -82,7 +68,7 @@ object CastRemote {
 
   private val castStateListener =
     CastStateListener { castState ->
-      if (castSession == null) setConnecting(castState == CastState.CONNECTING)
+      if (castSession == null) _state.update { it.copy(isConnecting = castState == CastState.CONNECTING) }
     }
 
   private val sessionListener =
@@ -97,7 +83,7 @@ object CastRemote {
       override fun onSessionStartFailed(
         session: CastSession,
         error: Int,
-      ) = end(session)
+      ) = forget(session)
 
       override fun onSessionResuming(
         session: CastSession,
@@ -112,7 +98,7 @@ object CastRemote {
       override fun onSessionResumeFailed(
         session: CastSession,
         error: Int,
-      ) = end(session)
+      ) = forget(session)
 
       override fun onSessionSuspended(
         session: CastSession,
@@ -124,7 +110,11 @@ object CastRemote {
       override fun onSessionEnded(
         session: CastSession,
         error: Int,
-      ) = end(session)
+      ) {
+        // The local file server only feeds the receiver, also when no player is open any more.
+        CastMediaServer.stop()
+        forget(session)
+      }
     }
 
   init {
@@ -146,7 +136,7 @@ object CastRemote {
   fun attach(context: Context) {
     if (attached) return
     attached = true
-    setConnecting(true)
+    _state.update { it.copy(isConnecting = true) }
     val appContext = context.applicationContext
     try {
       CastContext
@@ -159,7 +149,7 @@ object CastRemote {
           if (session?.isConnected == true) {
             adopt(session)
           } else {
-            setConnecting(cast.castState == CastState.CONNECTING)
+            _state.update { it.copy(isConnecting = cast.castState == CastState.CONNECTING) }
           }
         }.addOnFailureListener { error ->
           Log.w(TAG, "Google Cast is unavailable", error)
@@ -220,39 +210,38 @@ object CastRemote {
 
   private fun detach() {
     attached = false
-    setConnecting(false)
+    _state.update { it.copy(isConnecting = false) }
   }
 
   private fun markConnecting() {
-    if (castSession == null) setConnecting(true)
+    if (castSession == null) _state.update { it.copy(isConnecting = true) }
   }
 
   private fun adopt(session: CastSession) {
     castSession = session
     val client = session.remoteMediaClient
-    // A resume hands back the same client; registering it again would double every status callback.
     if (client !== remoteMediaClient) {
       remoteMediaClient?.unregisterCallback(statusCallback)
       remoteMediaClient = client?.also { it.registerCallback(statusCallback) }
     }
     connected.value = true
-    connecting.value = false
     _state.update {
-      it.copy(isConnected = true, isConnecting = false, deviceName = session.castDevice?.friendlyName ?: it.deviceName)
+      it.copy(
+        isConnected = true,
+        isConnecting = false,
+        deviceName = session.castDevice?.friendlyName ?: it.deviceName,
+      )
     }
     refresh()
   }
 
-  private fun end(session: CastSession) {
-    if (isStaleSession(castSession, session)) return
-    // The local file server only feeds the receiver; stop it even when no player is open any more.
-    CastMediaServer.stop()
+  private fun forget(session: CastSession) {
+    if (castSession != null && castSession !== session) return
     remoteMediaClient?.unregisterCallback(statusCallback)
     remoteMediaClient = null
     castSession = null
     volumeJob?.cancel()
     connected.value = false
-    connecting.value = false
     _state.value = CastSessionState()
   }
 
@@ -262,19 +251,27 @@ object CastRemote {
     try {
       val status = client?.mediaStatus
       val media = status?.mediaInfo ?: client?.mediaInfo
-      val reading =
-        _state.value.withReceiverStatus(
-          deviceName = session.castDevice?.friendlyName,
-          playerState = status?.playerState ?: MediaStatus.PLAYER_STATE_UNKNOWN,
-          positionMs = client?.approximateStreamPosition ?: -1L,
-          durationMs = media?.streamDuration,
-          hasMedia = media != null,
-          mediaTitle = media?.metadata?.getString(MediaMetadata.KEY_TITLE),
-          playbackRate = status?.playbackRate,
-          volume = session.volume,
-          isMuted = session.isMute,
+      val playerState = status?.playerState ?: MediaStatus.PLAYER_STATE_UNKNOWN
+      val position = client?.approximateStreamPosition ?: -1L
+      val volume = session.volume
+      val muted = session.isMute
+      _state.update { current ->
+        current.copy(
+          isConnected = true,
+          isConnecting = false,
+          deviceName = session.castDevice?.friendlyName ?: current.deviceName,
+          isPlaying = playerState == MediaStatus.PLAYER_STATE_PLAYING,
+          isPaused = playerState == MediaStatus.PLAYER_STATE_PAUSED,
+          isBuffering =
+            playerState == MediaStatus.PLAYER_STATE_BUFFERING || playerState == MediaStatus.PLAYER_STATE_LOADING,
+          currentPosition = if (position >= 0L) position else current.currentPosition,
+          duration = media?.streamDuration?.takeIf { it > 0L } ?: current.duration,
+          title = if (media != null) media.metadata?.getString(MediaMetadata.KEY_TITLE).orEmpty() else current.title,
+          playbackSpeed = status?.playbackRate?.takeIf { it > 0.0 }?.toFloat() ?: current.playbackSpeed,
+          volume = volume,
+          isMuted = muted,
         )
-      _state.value = reading
+      }
     } catch (error: RuntimeException) {
       // The session can drop between its callback and this read.
       Log.w(TAG, "Could not read the Cast receiver status", error)

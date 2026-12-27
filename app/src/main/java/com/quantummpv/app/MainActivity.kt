@@ -9,112 +9,164 @@
 
 package com.quantummpv.app
 
-import android.app.Activity
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
-import android.util.Log
-import android.view.SurfaceHolder
-import android.view.SurfaceView
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import androidx.compose.animation.SharedTransitionLayout
-import androidx.compose.foundation.background
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.tappableElement
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.rememberNavBackStack
 import com.quantummpv.app.preferences.AppearancePreferences
-import com.quantummpv.app.preferences.PlayerPreferences
+import com.quantummpv.app.preferences.BrowserPreferences
+import com.quantummpv.app.preferences.GesturePreferences
 import com.quantummpv.app.preferences.preference.collectAsState
 import com.quantummpv.app.presentation.Screen
+import com.quantummpv.app.presentation.components.ProvideLiquidGlassBackdrop
+import com.quantummpv.app.presentation.components.captureLiquidGlassBackdrop
+import com.quantummpv.app.presentation.components.rememberLiquidGlassBackdrop
+import com.quantummpv.app.ui.browser.LocalNavigationBarHeight
 import com.quantummpv.app.ui.browser.MainScreen
 import com.quantummpv.app.ui.browser.NavigationBarState
+import com.quantummpv.app.ui.browser.TvSideNavigationDefaults
 import com.quantummpv.app.ui.browser.components.MiniPlayer
-import com.quantummpv.app.ui.liquidglass.ProvideLiquidGlassBackdrop
-import com.quantummpv.app.ui.liquidglass.captureLiquidGlass
-import com.quantummpv.app.ui.liquidglass.rememberLiquidGlassCapture
-import com.quantummpv.app.ui.player.MPVPipHelper
-import com.quantummpv.app.ui.player.MediaPlaybackService
-import com.quantummpv.app.ui.player.PlaybackPhase
-import com.quantummpv.app.ui.player.PlaybackSession
-import com.quantummpv.app.ui.player.PlayerActivity
-import com.quantummpv.app.ui.player.TrackNode
-import com.quantummpv.app.ui.player.toObject
+import com.quantummpv.app.ui.browser.recentlyplayed.RecentlyPlayedScreen
+import com.quantummpv.app.ui.browser.rememberMiniPlayerShape
+import com.quantummpv.app.ui.browser.states.PlayStoreWelcomeDialog
+import com.quantummpv.app.ui.player.InAppMusicPlayerSheet
+import com.quantummpv.app.ui.player.LocalInAppMusicSheet
+import com.quantummpv.app.ui.player.PlayerSheetDestination
+import com.quantummpv.app.ui.player.PlayerSheetTransitionOverlay
+import com.quantummpv.app.ui.player.PlayerSheetTransitions
+import com.quantummpv.app.ui.player.coveredByInAppMusicSheet
+import com.quantummpv.app.ui.player.inAppMusicSheetMiniSource
+import com.quantummpv.app.ui.player.playerSheetBackdrop
+import com.quantummpv.app.ui.player.playerSheetMiniPlacement
+import com.quantummpv.app.ui.player.rememberInAppMusicSheetState
+import com.quantummpv.app.ui.remote.RemotePairingPrompt
+import com.quantummpv.app.ui.theme.AppMotion
+import com.quantummpv.app.utils.enableEdgeToEdgeCompat
+import com.quantummpv.app.ui.theme.AppWallpaperHost
 import com.quantummpv.app.ui.theme.DarkMode
 import com.quantummpv.app.ui.theme.MpvrxTheme
-import com.quantummpv.app.ui.theme.rememberThemeReveal
+import com.quantummpv.app.ui.theme.rememberThemeTransitionState
+import com.quantummpv.app.ui.tv.TvSafeArea
+import com.quantummpv.app.ui.tv.startForResultOrToast
 import com.quantummpv.app.ui.update.UpdateSheet
+import com.quantummpv.app.ui.update.UpdateUiState
 import com.quantummpv.app.ui.update.UpdateViewModel
 import com.quantummpv.app.ui.utils.LocalBackStack
-import com.quantummpv.app.ui.utils.LocalSharedTransitionScope
+import com.quantummpv.app.ui.utils.LocalRootBackStack
 import com.quantummpv.app.ui.utils.ScreenNavDisplay
 import com.quantummpv.app.ui.utils.popSafely
-import com.quantummpv.app.ui.utils.startForResultOrToast
 import com.quantummpv.app.utils.device.DeviceFormFactor
 import com.quantummpv.app.utils.device.VulkanCapabilities
-import com.quantummpv.app.utils.media.fileExtension
+import com.quantummpv.app.utils.device.appUiScaleOverrideConfiguration
+import com.quantummpv.app.utils.logging.Log
+import com.quantummpv.app.utils.permission.PermissionRecovery
 import com.quantummpv.app.utils.permission.PermissionUtils
-import com.quantummpv.app.utils.storage.FileTypeUtils
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.serialization.json.Json
-import org.koin.android.ext.android.getKoin
+import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
+import com.quantummpv.app.presentation.components.AppAlertDialog as AlertDialog
+import com.quantummpv.app.presentation.components.AppDialogTextButton as TextButton
+import com.quantummpv.app.ui.components.AppToast as Toast
 
 private const val RENDERER_NOTICE_PREFERENCES = "renderer_build_notice"
 private const val NON_VULKAN_NOTICE_SHOWN = "non_vulkan_notice_shown"
-private val MiniPlayerDockGap = 12.dp
-private val MiniPlayerEndPadding = 12.dp
 
 /**
  * Main entry point for the application
  */
-class MainActivity : AppCompatActivity() {
+open class MainActivity : AppCompatActivity() {
   private val appearancePreferences by inject<AppearancePreferences>()
-  private val playerPreferences by inject<PlayerPreferences>()
+  private val browserPreferences by inject<BrowserPreferences>()
+  private val gesturePreferences by inject<GesturePreferences>()
   private var appliedEdgeToEdgeDarkMode: Boolean? = null
-  private lateinit var pipHelper: MPVPipHelper
-  private var isPipMode by mutableStateOf(false)
-  private var wasInPipMode = false
-  private var pendingPipExitResolution = false
-  private var isExpandingFromPip by mutableStateOf(false)
+  private var openUpdateSheet by mutableStateOf(false)
+  private var mediaDiscoveryJob: Job? = null
+  private var lastExitBackPressAt = 0L
+
+  /**
+   * Registered before setContent, so it only receives Back once no screen, rail, sheet or
+   * navigation entry wants it, which is exactly when Android would leave the app.
+   */
+  private val tvExitBackCallback =
+    object : OnBackPressedCallback(true) {
+      override fun handleOnBackPressed() {
+        val now = SystemClock.elapsedRealtime()
+        val confirmed = lastExitBackPressAt != 0L && now - lastExitBackPressAt <= TV_EXIT_BACK_WINDOW_MS
+        if (gesturePreferences.confirmBackToExit.get() && !confirmed) {
+          lastExitBackPressAt = now
+          Toast.makeText(this@MainActivity, R.string.toast_press_back_again_to_exit, Toast.LENGTH_SHORT).show()
+          return
+        }
+        lastExitBackPressAt = 0L
+        // Hand the press back to Android so the usual exit (or move to background) still happens.
+        isEnabled = false
+        onBackPressedDispatcher.onBackPressed()
+        isEnabled = true
+      }
+    }
 
   // Register the ActivityResultLauncher at class level
   private val mediaAccessLauncher =
@@ -124,45 +176,30 @@ class MainActivity : AppCompatActivity() {
       PermissionUtils.handleMediaAccessResult(result.resultCode)
     }
 
+  // Re-asks for revoked runtime grants; the outcome is read back on the next resume.
+  private val runtimePermissionLauncher =
+    registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
+
   @Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
   override fun startActivityForResult(
     intent: Intent,
     requestCode: Int,
     options: Bundle?,
-  ) = startForResultOrToast(intent) { super.startActivityForResult(it, requestCode, options) }
+  ) =
+    startForResultOrToast(intent, requestCode) { target -> super.startActivityForResult(target, requestCode, options) }
 
   override fun onCreate(savedInstanceState: Bundle?) {
+    // Match REX Player's splash handoff: use only Android's system SplashScreen and hand
+    // directly into the real UI. Do not draw a second Compose logo/title layer afterwards.
+    installSplashScreen()
     super.onCreate(savedInstanceState)
+    openUpdateSheet = intent.getBooleanExtra("open_update_sheet", false)
+    intent.removeExtra("open_update_sheet")
 
     if (DeviceFormFactor.isTelevision(this)) {
       requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-      // Registered before setContent, so it only sees Back when nothing on screen wants it, i.e. Android would
-      // leave the app. A remote's Back is easy to press once too often (mpvRx 599ee8e5).
-      val gestures = org.koin.java.KoinJavaComponent.get<com.quantummpv.app.preferences.GesturePreferences>(
-        com.quantummpv.app.preferences.GesturePreferences::class.java,
-      )
-      val backToExit = com.quantummpv.app.ui.utils.BackToExit()
-      onBackPressedDispatcher.addCallback(
-        this,
-        object : androidx.activity.OnBackPressedCallback(true) {
-          override fun handleOnBackPressed() {
-            if (gestures.confirmBackToExit.get() && !backToExit.press()) {
-              android.widget.Toast.makeText(this@MainActivity, R.string.toast_press_back_again_to_exit, android.widget.Toast.LENGTH_SHORT).show()
-              return
-            }
-            isEnabled = false
-            onBackPressedDispatcher.onBackPressed()
-            isEnabled = true
-          }
-        },
-      )
+      onBackPressedDispatcher.addCallback(this, tvExitBackCallback)
     }
-
-    pipHelper = MPVPipHelper(
-      activity = this,
-      isAudioPlayer = { isCurrentMediaAudioOnly() },
-      isVideoLoaded = { isCurrentMediaVideoLoaded() },
-    )
 
     PermissionUtils.setMediaAccessLauncher(mediaAccessLauncher)
 
@@ -178,10 +215,6 @@ class MainActivity : AppCompatActivity() {
       // Set up theme and edge-to-edge display
       val dark by appearancePreferences.darkMode.collectAsState()
       val networkStreamingEnabled by appearancePreferences.showNetworkTab.collectAsState()
-      val sessionState by PlaybackSession.state.collectAsState()
-      val enableVideoMiniPlayer by playerPreferences.enableVideoMiniPlayer.collectAsState()
-      val autoPiPOnNavigation by playerPreferences.autoPiPOnNavigation.collectAsState()
-      val trackListNode by PlaybackSession.propNode["track-list"].collectAsState()
       val rendererNoticePreferences =
         remember { getSharedPreferences(RENDERER_NOTICE_PREFERENCES, MODE_PRIVATE) }
       var showRendererBuildNotice by remember {
@@ -192,27 +225,20 @@ class MainActivity : AppCompatActivity() {
       }
       val deviceSupportsVulkan = remember { VulkanCapabilities.isDeviceSupported(this@MainActivity) }
 
-      LaunchedEffect(
-        sessionState,
-        enableVideoMiniPlayer,
-        autoPiPOnNavigation,
-        trackListNode,
-        NavigationBarState.isMiniPlayerVisible,
-      ) {
-        pipHelper.updatePictureInPictureParams()
-      }
-
       val isSystemInDarkTheme = isSystemInDarkTheme()
       val isDarkMode =
         remember(dark, isSystemInDarkTheme) {
           dark == DarkMode.Dark || (dark == DarkMode.System && isSystemInDarkTheme)
         }
-      val themeReveal = rememberThemeReveal()
+      val themeTransitionState = rememberThemeTransitionState()
 
       LaunchedEffect(isDarkMode) {
-        if (themeReveal.isAnimating) {
-          snapshotFlow { themeReveal.isAnimating to themeReveal.progress }
-            .first { (isAnimating, progress) -> !isAnimating || progress >= SYSTEM_BAR_THEME_SWITCH_PROGRESS }
+        if (themeTransitionState.isAnimating) {
+          snapshotFlow {
+            themeTransitionState.animationProgress.value to themeTransitionState.isAnimating
+          }.first { (progress, isAnimating) ->
+            !isAnimating || progress >= SYSTEM_BAR_THEME_SWITCH_PROGRESS
+          }
         }
         applyEdgeToEdge(isDarkMode)
       }
@@ -231,53 +257,25 @@ class MainActivity : AppCompatActivity() {
         }
       }
 
-      if (isPipMode || isExpandingFromPip) {
-        Box(
-          modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black),
-          contentAlignment = Alignment.Center,
-        ) {
-          if (isPipMode) {
-            AndroidView(
-              modifier = Modifier.fillMaxSize(),
-              factory = { viewContext ->
-                SurfaceView(viewContext).apply {
-                  setZOrderMediaOverlay(true)
-                  holder.addCallback(object : SurfaceHolder.Callback {
-                    override fun surfaceCreated(holder: SurfaceHolder) {
-                      PlaybackSession.bindSurface(
-                        surface = holder.surface,
-                        owner = this@apply,
-                        ownerIsActive = { MediaPlaybackService.isForegroundActive() },
-                      )
-                    }
-
-                    override fun surfaceChanged(
-                      holder: SurfaceHolder,
-                      format: Int,
-                      width: Int,
-                      height: Int,
-                    ) {
-                      if (holder.surface.isValid) {
-                        PlaybackSession.resizeSurface(width, height, owner = this@apply)
-                      }
-                    }
-
-                    override fun surfaceDestroyed(holder: SurfaceHolder) {
-                      PlaybackSession.unbindSurface(this@apply)
-                    }
-                  })
-                }
-              },
-            )
+      MpvrxTheme(transitionState = themeTransitionState) {
+        AppWallpaperHost {
+          val musicSheet = rememberInAppMusicSheetState()
+          // Reserve the system button area once for every destination and overlay.
+          // Consuming it here lets nested Scaffolds/sheets avoid adding it twice.
+          CompositionLocalProvider(LocalInAppMusicSheet provides musicSheet) {
+            Surface(
+              modifier =
+                Modifier.fillMaxSize().windowInsetsPadding(
+                  WindowInsets.tappableElement.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
+                ),
+              color = Color.Transparent,
+            ) {
+              Navigator()
+            }
           }
-        }
-      } else {
-        MpvrxTheme(reveal = themeReveal) {
-          Surface(modifier = Modifier.fillMaxSize()) {
-            Navigator()
-          }
+          // Above the browser and outside its inset padding: the music player fills the window.
+          InAppMusicPlayerSheet(musicSheet)
+          RemotePairingPrompt()
           if (showRendererBuildNotice) {
             val acknowledgeNotice = {
               rendererNoticePreferences.edit().putBoolean(NON_VULKAN_NOTICE_SHOWN, true).apply()
@@ -309,166 +307,56 @@ class MainActivity : AppCompatActivity() {
     }
   }
 
-  override fun onStart() {
-    super.onStart()
-    pipHelper.updatePictureInPictureParams()
+  override fun attachBaseContext(newBase: android.content.Context?) {
+    if (newBase == null) {
+      super.attachBaseContext(null)
+      return
+    }
+
+    // An override configuration is re-merged by the framework on every configuration change.
+    // createConfigurationContext() is not, so rotation would drop the scale on devices that
+    // handle the rotation themselves instead of recreating the activity.
+    applyOverrideConfiguration(appUiScaleOverrideConfiguration(newBase, appearancePreferences.appUiScale.get()))
+    super.attachBaseContext(newBase)
   }
 
   override fun onResume() {
     super.onResume()
-    pipHelper.updatePictureInPictureParams()
-    if (!isPipMode && (pendingPipExitResolution || wasInPipMode)) {
-      window.decorView.post {
-        if (!isFinishing && !isDestroyed && !isPipMode && (pendingPipExitResolution || wasInPipMode)) {
-          completePipExpansion()
-        }
+    PermissionRecovery.requestRevoked(this, runtimePermissionLauncher)
+    // The browser is visible again; drop the frozen copy kept for in-player gestures.
+    PlayerSheetTransitions.clearBrowserCache()
+    // Interactive again without the player having taken over, so its expansion is void.
+    PlayerSheetTransitions.abandonExpansion()
+    mediaDiscoveryJob?.cancel()
+    mediaDiscoveryJob =
+      lifecycleScope.launch(Dispatchers.IO) {
+        // Let the cached browser draw first. A second bounded pass catches extraction that was
+        // still finishing when the user switched back; there is no continuous storage polling.
+        delay(350L)
+        com.quantummpv.app.utils.storage.UnindexedVideoDiscovery
+          .refresh(applicationContext)
+        delay(2_000L)
+        com.quantummpv.app.utils.storage.UnindexedVideoDiscovery
+          .refresh(applicationContext)
       }
-    }
   }
 
-  override fun onWindowFocusChanged(hasFocus: Boolean) {
-    super.onWindowFocusChanged(hasFocus)
-    if (hasFocus && !isPipMode && (pendingPipExitResolution || wasInPipMode)) {
-      completePipExpansion()
-    }
-  }
-
-  override fun onUserLeaveHint() {
-    super.onUserLeaveHint()
-    val isServiceRunning = MediaPlaybackService.isForegroundActive()
-    val sessionState = PlaybackSession.state.value
-    val isMediaActive = isServiceRunning && sessionState.currentItem != null &&
-      NavigationBarState.isMiniPlayerVisible &&
-      sessionState.phase != PlaybackPhase.IDLE &&
-      sessionState.phase != PlaybackPhase.UNINITIALIZED &&
-      sessionState.phase != PlaybackPhase.ERROR
-    if (
-      playerPreferences.autoPiPOnNavigation.get() &&
-      isMediaActive &&
-      !isCurrentMediaAudioOnly() &&
-      !isPipMode
-    ) {
-      pipHelper.enterPipMode()
-    }
-  }
-
-  override fun onPictureInPictureModeChanged(
-    isInPictureInPictureMode: Boolean,
-    newConfig: Configuration,
-  ) {
-    super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
-    this.isPipMode = isInPictureInPictureMode
-    pipHelper.onPictureInPictureModeChanged(isInPictureInPictureMode)
-    if (isInPictureInPictureMode) {
-      wasInPipMode = true
-      pendingPipExitResolution = false
-      isExpandingFromPip = false
-    } else if (wasInPipMode) {
-      isExpandingFromPip = true
-      schedulePipExitResolution()
-    }
-  }
-
-  private fun schedulePipExitResolution() {
-    pendingPipExitResolution = true
-    if (isFinishing || isDestroyed) {
-      pendingPipExitResolution = false
-      wasInPipMode = false
-      isExpandingFromPip = false
-      return
-    }
-    if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && hasWindowFocus()) {
-      completePipExpansion()
-    }
-  }
-
-  private fun completePipExpansion() {
-    if (!pendingPipExitResolution && !wasInPipMode) return
-    pendingPipExitResolution = false
-    wasInPipMode = false
-    this.isPipMode = false
-    openPlayerFromPipMaximize()
-  }
-
-  private fun openPlayerFromPipMaximize() {
-    val sessionState = PlaybackSession.state.value
-    val currentItem = sessionState.currentItem ?: PlaybackSession.queue.value.currentItem
-    if (
-      currentItem == null ||
-      sessionState.phase == PlaybackPhase.IDLE ||
-      sessionState.phase == PlaybackPhase.UNINITIALIZED ||
-      sessionState.phase == PlaybackPhase.ERROR
-    ) {
-      isExpandingFromPip = false
-      return
-    }
-
-    val intent = Intent(this, PlayerActivity::class.java).apply {
-      action = MediaPlaybackService.ACTION_OPEN_PLAYER
-      putExtra("is_audio", isCurrentMediaAudioOnly())
-      putExtra("internal_launch", true).also { com.quantummpv.app.ui.player.InternalPlayerLaunch.mark(it) }
-      putExtra("launch_source", "pip_maximize")
-      flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-    }
-    try {
-      startActivity(intent)
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-        overrideActivityTransition(Activity.OVERRIDE_TRANSITION_OPEN, 0, 0)
-      } else {
-        @Suppress("DEPRECATION")
-        overridePendingTransition(0, 0)
-      }
-    } catch (e: Exception) {
-      Log.e("MainActivity", "Failed to launch PlayerActivity from PiP maximize", e)
-      isExpandingFromPip = false
-    }
+  override fun onPause() {
+    mediaDiscoveryJob?.cancel()
+    mediaDiscoveryJob = null
+    // Still on screen here, so this is the last point where the browser layer can be frozen
+    // for the player's swipe-down and predictive-back previews.
+    PlayerSheetTransitions.captureBrowser()
+    super.onPause()
   }
 
   override fun onStop() {
     super.onStop()
-    pipHelper.onStop()
-    pendingPipExitResolution = false
-    wasInPipMode = false
-    isExpandingFromPip = false
-  }
-
-  private fun isCurrentMediaAudioOnly(): Boolean {
-    val sessionState = PlaybackSession.state.value
-    val currentItem = sessionState.currentItem ?: return true
-
-    val ext = (currentItem.originalUri.ifBlank { currentItem.title.orEmpty() }).fileExtension()
-    val mimeIsAudio = currentItem.mimeType?.startsWith("audio/", ignoreCase = true) == true
-    val extIsAudio = ext in FileTypeUtils.AUDIO_EXTENSIONS
-    val extIsVideo = ext in FileTypeUtils.VIDEO_EXTENSIONS
-
-    if (extIsVideo) return false
-    if (mimeIsAudio || extIsAudio) return true
-
-    val trackListNode = PlaybackSession.propNode["track-list"].value
-    if (trackListNode != null) {
-      val json: Json = getKoin().get()
-      val tracks = runCatching { trackListNode.toObject<List<TrackNode>>(json) }.getOrNull().orEmpty()
-      val hasRealVideo = tracks.any { it.isVideo && !it.isAlbumArtwork }
-      if (hasRealVideo) return false
-    }
-    return false
-  }
-
-  private fun isCurrentMediaVideoLoaded(): Boolean {
-    val isServiceRunning = MediaPlaybackService.isForegroundActive()
-    val sessionState = PlaybackSession.state.value
-    return isServiceRunning &&
-      sessionState.currentItem != null &&
-      NavigationBarState.isMiniPlayerVisible &&
-      sessionState.phase != PlaybackPhase.IDLE &&
-      sessionState.phase != PlaybackPhase.UNINITIALIZED &&
-      sessionState.phase != PlaybackPhase.ERROR
+    // The fullscreen window now covers the browser; its source mini player can leave composition.
+    PlayerSheetTransitions.releaseExpansionHold()
   }
 
   override fun onDestroy() {
-    pendingPipExitResolution = false
-    wasInPipMode = false
-    isExpandingFromPip = false
     try {
       super.onDestroy()
     } catch (e: Exception) {
@@ -487,15 +375,8 @@ class MainActivity : AppCompatActivity() {
   private fun applyEdgeToEdge(isDarkMode: Boolean) {
     if (appliedEdgeToEdgeDarkMode == isDarkMode) return
 
-    val synchronizedBarStyle =
-      SystemBarStyle.auto(
-        lightScrim = Color(0xFFF7F5F8).toArgb(),
-        darkScrim = Color(0xFF161217).toArgb(),
-      ) { isDarkMode }
-    enableEdgeToEdge(
-      statusBarStyle = synchronizedBarStyle,
-      navigationBarStyle = synchronizedBarStyle,
-    )
+    // Fully transparent so the wallpaper is visible behind the status/navigation bars.
+    enableEdgeToEdgeCompat(isDarkMode)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
       // In three-button navigation Android applies a contrast scrim behind the
       // system buttons. Gesture navigation remains transparent where supported.
@@ -503,16 +384,26 @@ class MainActivity : AppCompatActivity() {
       // to see against arbitrary artwork, wallpapers and expressive surfaces.
       window.isNavigationBarContrastEnforced = true
     }
+    // enableEdgeToEdge selects the supported cutout mode for this Android version.
+    // Overriding it with SHORT_EDGES conflicts with Android 15's edge-to-edge policy.
     appliedEdgeToEdgeDarkMode = isDarkMode
   }
 
   private companion object {
     const val SYSTEM_BAR_THEME_SWITCH_PROGRESS = 0.55f
+    const val TV_EXIT_BACK_WINDOW_MS = 2_000L
+
   }
 
-  /**
-   * Navigator that handles screen transitions and provides shared states
-   */
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    if (intent.getBooleanExtra("open_update_sheet", false)) {
+      openUpdateSheet = true
+      intent.removeExtra("open_update_sheet")
+    }
+  }
+
+  /** Navigator that handles screen transitions and provides shared states. */
   @Composable
   fun Navigator() {
     val backstack = rememberNavBackStack(MainScreen)
@@ -521,12 +412,7 @@ class MainActivity : AppCompatActivity() {
     val typedBackstack = backstack as NavBackStack<Screen>
 
     val context = LocalContext.current
-    val currentVersion =
-      if (BuildConfig.IS_PREVIEW_BUILD) {
-        stringResource(R.string.update_beta_build_format, BuildConfig.GIT_COUNT)
-      } else {
-        BuildConfig.VERSION_NAME.substringBefore('-')
-      }
+    val currentVersion = BuildConfig.VERSION_NAME.substringBefore('-')
 
     // Conditionally initialize update feature based on build config
     val updateViewModel: UpdateViewModel? =
@@ -536,22 +422,33 @@ class MainActivity : AppCompatActivity() {
         null
       }
 
-    // These flows are only fallback state for builds where the updater is compiled out. Remember
-    // them once so navigator recompositions do not allocate three new StateFlow instances and
-    // create fresh collectAsState subscriptions.
-    val fallbackUpdateState = remember {
-      MutableStateFlow<UpdateViewModel.UpdateState>(UpdateViewModel.UpdateState.Idle)
+    val fallbackUpdateState = remember { MutableStateFlow(UpdateUiState()) }
+    val updateState by (updateViewModel?.uiState ?: fallbackUpdateState).collectAsState()
+    if (updateViewModel != null) {
+      val usesCiUpdates by updateViewModel.usesCiUpdates.collectAsState()
+      LaunchedEffect(updateViewModel, usesCiUpdates) {
+        if (usesCiUpdates) {
+          this@MainActivity.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            updateViewModel.watchCiUpdates()
+          }
+        }
+      }
     }
-    val fallbackIsDownloading = remember { MutableStateFlow(false) }
-    val fallbackDownloadProgress = remember { MutableStateFlow(0f) }
-    val updateState by (updateViewModel?.updateState ?: fallbackUpdateState).collectAsState()
-    val isDownloading by (updateViewModel?.isDownloading ?: fallbackIsDownloading).collectAsState()
-    val downloadProgress by (updateViewModel?.downloadProgress ?: fallbackDownloadProgress).collectAsState()
-    val downloadError by (updateViewModel?.downloadError ?: MutableStateFlow(null)).collectAsState()
+    LaunchedEffect(openUpdateSheet, updateViewModel) {
+      if (openUpdateSheet && updateViewModel != null) {
+        updateViewModel.showPendingUpdate()
+        openUpdateSheet = false
+      }
+    }
+    val liquidGlassEnabled by appearancePreferences.liquidGlassEnabled.collectAsState()
+    val legacyNavigationBar by appearancePreferences.legacyNavigationBar.collectAsState()
+    val connectedMiniPlayerNavigation by appearancePreferences.connectedMiniPlayerNavigation.collectAsState()
+    val musicSheet = LocalInAppMusicSheet.current
 
     // Provide both LocalBackStack and the LazyList/Grid states to all screens
     CompositionLocalProvider(
       LocalBackStack provides typedBackstack,
+      LocalRootBackStack provides typedBackstack,
     ) {
       val hasNavEntries = typedBackstack.isNotEmpty()
 
@@ -562,142 +459,230 @@ class MainActivity : AppCompatActivity() {
       }
 
       if (hasNavEntries) {
-        // Experimental Liquid Glass: the mini player sits over the whole navigation display.
-        val miniPlayerGlassCapture = rememberLiquidGlassCapture()
-        Box(modifier = Modifier.fillMaxSize()) {
-          // Destinations share elements (e.g. the dock's Search button morphing into the Search
-          // bar) through this scope; each entry gets its own AnimatedVisibilityScope from NavDisplay.
-          SharedTransitionLayout(modifier = Modifier.fillMaxSize().captureLiquidGlass(miniPlayerGlassCapture)) {
-            CompositionLocalProvider(LocalSharedTransitionScope provides this) {
-              ScreenNavDisplay(
-                modifier = Modifier.fillMaxSize(),
-                backStack = typedBackstack,
-                sharedTransitionScope = this,
-                onBack = {
-                  if (typedBackstack.size <= 1 || !typedBackstack.popSafely()) {
-                    this@MainActivity.finish()
-                  }
-                },
+        val miniPlayerBackdrop = rememberLiquidGlassBackdrop()
+        var browserRootLeft by remember { mutableStateOf(0f) }
+        BoxWithConstraints(
+          modifier =
+            Modifier.fillMaxSize().onGloballyPositioned {
+              browserRootLeft =
+                it.positionInRoot().x
+            },
+        ) {
+          val density = LocalDensity.current
+          val layoutDirection = LocalLayoutDirection.current
+          val safeInsets =
+            WindowInsets.systemBars
+              .union(WindowInsets.displayCutout)
+              .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+          val leftInset = with(density) { safeInsets.getLeft(density, layoutDirection).toDp() }
+          val rightInset = with(density) { safeInsets.getRight(density, layoutDirection).toDp() }
+          val isMainScreen = typedBackstack.lastOrNull() == MainScreen
+          val isDualPane = isMainScreen && !legacyNavigationBar && NavigationBarState.isDualPaneLayout
+          val isNavBarVisible = isMainScreen && NavigationBarState.isNavBarVisible
+          val spacing = NavigationBarState.floatingBarSpacing
+          val canPlaceBeside =
+            isNavBarVisible &&
+              !legacyNavigationBar &&
+              !isDualPane &&
+              !DeviceFormFactor.isTelevision(context) &&
+              NavigationBarState.canPlaceMiniPlayerBesideNavigation(maxWidth - leftInset - rightInset)
+          val dockedPlayer =
+            connectedMiniPlayerNavigation &&
+              isNavBarVisible &&
+              !legacyNavigationBar &&
+              !isDualPane &&
+              !canPlaceBeside &&
+              !DeviceFormFactor.isTelevision(context) &&
+              NavigationBarState.isMiniPlayerVisible &&
+              NavigationBarState.miniPlayerConnectionEnabled
+          val reducedMotion = AppMotion.shouldReduceMotion()
+          val dockFraction by animateFloatAsState(
+            targetValue = if (dockedPlayer) 1f else 0f,
+            animationSpec = if (reducedMotion) snap() else tween(320, easing = FastOutSlowInEasing),
+            label = "mini_player_dock_placement",
+          )
+          val navigationStart =
+            if (layoutDirection == LayoutDirection.Ltr) {
+              NavigationBarState.navbarLeftOffset - leftInset
+            } else {
+              maxWidth - NavigationBarState.navbarLeftOffset - NavigationBarState.navbarWidth - rightInset
+            }
+          val dockLeft = NavigationBarState.navbarLeftOffset - with(density) { browserRootLeft.toDp() }
+          val dockStart =
+            if (layoutDirection == LayoutDirection.Ltr) {
+              dockLeft
+            } else {
+              maxWidth - dockLeft - NavigationBarState.navbarWidth
+            }
+          val targetBesideStartSpacing = spacing + NavigationBarState.navbarWidth + spacing
+          val currentBesideStartSpacing = (navigationStart + NavigationBarState.navbarWidth + spacing).coerceAtLeast(spacing)
+          val besideSlideOffset =
+            if (canPlaceBeside) {
+              (currentBesideStartSpacing - targetBesideStartSpacing).coerceAtLeast(0.dp)
+            } else {
+              0.dp
+            }
+          val besideNavigation = canPlaceBeside
+          SideEffect {
+            NavigationBarState.isMiniPlayerBesideNavigation = besideNavigation
+            NavigationBarState.isMiniPlayerDocked = dockedPlayer
+            NavigationBarState.dockProgress = dockFraction
+          }
+          val miniPlayerShape = rememberMiniPlayerShape()
+
+          CompositionLocalProvider(
+            LocalNavigationBarHeight provides NavigationBarState.bottomOverlayClearance,
+          ) {
+            ScreenNavDisplay(
+              modifier =
+                Modifier
+                  .fillMaxSize()
+                  .coveredByInAppMusicSheet(musicSheet)
+                  .playerSheetBackdrop()
+                  .captureLiquidGlassBackdrop(miniPlayerBackdrop, liquidGlassEnabled),
+              backStack = typedBackstack,
+              opaqueFrom = com.quantummpv.app.ui.preferences.PreferencesScreen,
+              tvSafeArea = true,
+              bottomOverlayClearance = NavigationBarState.miniPlayerClearance,
+              bottomOverlayExempt = setOf(MainScreen, RecentlyPlayedScreen),
+              onBack = {
+                if (typedBackstack.size <= 1 || !typedBackstack.popSafely()) {
+                  this@MainActivity.finish()
+                }
+              },
+            )
+          }
+
+          val playerHandoff =
+            PlayerSheetTransitions.motion != null ||
+              PlayerSheetTransitions.collapsedMediaId != null ||
+              PlayerSheetTransitions.expandingMediaId != null
+          val placementAnimation =
+            if (reducedMotion || playerHandoff) {
+              snap()
+            } else {
+              tween<Float>(
+                durationMillis = 320,
+                easing = FastOutSlowInEasing,
               )
             }
+          val targetLift =
+            when {
+              NavigationBarState.isInSelectionMode -> NavigationBarState.selectionBarClearance - spacing
+              isNavBarVisible && !besideNavigation && !isDualPane ->
+                NavigationBarState.navigationBarClearance - spacing -
+                  (spacing - NavigationBarState.connectedDockSpacing) * dockFraction
+              else -> 0.dp
+            }
+          var lastLift by remember { mutableStateOf(targetLift) }
+          SideEffect {
+            if (targetLift > 0.dp) lastLift = targetLift
           }
-
-          val miniPlayerConfig = LocalConfiguration.current
-          val isPortrait = miniPlayerConfig.orientation == Configuration.ORIENTATION_PORTRAIT
-          val isTablet = miniPlayerConfig.smallestScreenWidthDp >= 600
-          val isDualPane = NavigationBarState.isDualPaneFolderSelected
+          val liftFraction by animateFloatAsState(
+            targetValue = if (targetLift > 0.dp) 1f else 0f,
+            animationSpec = placementAnimation,
+            label = "mini_player_bottom_clearance",
+          )
+          // Animate visibility changes, not heights that the navigation is already animating.
+          val miniPlayerLift = (if (targetLift > 0.dp) targetLift else lastLift) * liftFraction
+          // Follow the measured navigation edge directly, including its alignment animation.
+          val startInset =
+            if (isDualPane) {
+              0.dp
+            } else if (layoutDirection ==
+              LayoutDirection.Ltr
+            ) {
+              leftInset
+            } else {
+              rightInset
+            }
+          val endInset =
+            if (isDualPane) {
+              0.dp
+            } else if (layoutDirection == LayoutDirection.Ltr) {
+              rightInset
+            } else {
+              leftInset
+            }
+          val standaloneStart = startInset + if (besideNavigation) targetBesideStartSpacing else spacing
+          val standaloneEnd = endInset + spacing
+          val dockEnd = (maxWidth - dockStart - NavigationBarState.navbarWidth).coerceAtLeast(0.dp)
+          val startSpacing = standaloneStart * (1f - dockFraction) + dockStart.coerceAtLeast(0.dp) * dockFraction
+          val endSpacing = standaloneEnd * (1f - dockFraction) + dockEnd * dockFraction
 
           val miniPlayerModifier =
-            when {
-              // Dual-pane tablets: the mini player lives inside the 2nd (right) pane.
-              isDualPane ->
-                Modifier
-                  .align(Alignment.BottomEnd)
-                  .fillMaxWidth(0.6f)
-                  .windowInsetsPadding(WindowInsets.navigationBars)
-                  .padding(bottom = 12.dp, start = 12.dp, end = 12.dp)
-
-              // Portrait phones: full width with a small side margin. During selection,
-              // lift the mini player above the edit actions instead of covering them.
-              isPortrait && !isTablet ->
-                Modifier
-                  .align(Alignment.BottomCenter)
-                  .fillMaxWidth()
-                  .windowInsetsPadding(WindowInsets.navigationBars)
-                  .padding(
-                    start = 12.dp,
-                    end = 12.dp,
-                    bottom =
-                      (if (NavigationBarState.isNavBarVisible) {
-                        NavigationBarState.navigationBarClearance
-                      } else {
-                        12.dp
-                      }) +
-                        (if (NavigationBarState.isInSelectionMode) {
-                          NavigationBarState.selectionBarClearance
-                        } else {
-                          0.dp
-                        }),
-                  )
-
-              // Landscape/tablet single-pane: keep the mini player beside the dock only while its
-              // fixed artwork and controls fit. Compact windows stack it above the dock instead of
-              // shrinking its actions into an unusable strip.
-              else -> {
-                val isNavBarOnScreen = NavigationBarState.isNavBarVisible
-                val navBarLeft =
-                  if (NavigationBarState.navbarLeftOffset > 0.dp) NavigationBarState.navbarLeftOffset else 16.dp
-                val navBarWidth =
-                  if (NavigationBarState.navbarWidth > 0.dp) NavigationBarState.navbarWidth else 320.dp
-                val startPadding = if (isNavBarOnScreen) navBarLeft + navBarWidth + MiniPlayerDockGap else MiniPlayerEndPadding
-                val endPadding = MiniPlayerEndPadding
-                // MainScreen decides this from the same width it measures the dock and menu in.
-                val stackAboveDock = isNavBarOnScreen && NavigationBarState.isMiniPlayerStackedAboveDock
-                val bottomPadding =
-                  if (stackAboveDock) {
-                    NavigationBarState.navigationBarClearance
-                  } else if (NavigationBarState.isInSelectionMode) {
-                    NavigationBarState.selectionBarClearance
+            if (DeviceFormFactor.isTelevision(context)) {
+              // TV: a compact card in the bottom-end corner, inside the overscan-safe area and clear
+              // of the side rail, instead of a full-width bar covering the rail's Settings item.
+              Modifier
+                .align(Alignment.BottomEnd)
+                .padding(
+                  start = TvSideNavigationDefaults.CollapsedWidth + spacing,
+                  end = TvSafeArea.Horizontal,
+                  bottom = TvSafeArea.Vertical,
+                ).widthIn(max = 480.dp)
+                .fillMaxWidth()
+                .offset(y = -miniPlayerLift)
+            } else {
+              Modifier
+                .align(if (isDualPane) Alignment.BottomEnd else Alignment.BottomStart)
+                .fillMaxWidth(if (isDualPane) 0.6f else 1f)
+                .windowInsetsPadding(
+                  if (isDualPane) {
+                    safeInsets.only(WindowInsetsSides.End + WindowInsetsSides.Bottom)
                   } else {
-                    12.dp
-                  }
-
-                if (stackAboveDock) {
-                  Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.navigationBars)
-                    .padding(start = 12.dp, end = 12.dp, bottom = bottomPadding)
-                } else {
-                  Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = startPadding, end = endPadding)
-                    .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.navigationBars)
-                    .padding(bottom = bottomPadding)
-                }
-              }
+                    safeInsets.only(WindowInsetsSides.Bottom)
+                  },
+                ).padding(start = startSpacing, end = endSpacing, bottom = spacing)
+                .graphicsLayer {
+                  val offsetPx = besideSlideOffset.toPx()
+                  translationX = if (layoutDirection == LayoutDirection.Ltr) offsetPx else -offsetPx
+                }.offset(y = -miniPlayerLift)
             }
 
-          ProvideLiquidGlassBackdrop(miniPlayerGlassCapture) {
-            MiniPlayer(modifier = miniPlayerModifier)
+          Box(
+            modifier =
+              miniPlayerModifier
+                .height(NavigationBarState.miniPlayerHeight)
+                .playerSheetMiniPlacement(
+                  miniPlayerShape,
+                  androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh
+                    .copy(alpha = 0.96f),
+                ),
+          )
+          ProvideLiquidGlassBackdrop(
+            backdrop = NavigationBarState.dockBackdrop?.takeIf { dockFraction > 0f } ?: miniPlayerBackdrop,
+            enabled = liquidGlassEnabled,
+          ) {
+            MiniPlayer(
+              modifier = miniPlayerModifier.inAppMusicSheetMiniSource(musicSheet, miniPlayerShape),
+            )
           }
+          PlayerSheetTransitionOverlay(PlayerSheetDestination.MINI, Modifier.matchParentSize())
         }
       }
 
-      // Display the update sheet when appropriate (only if update feature is enabled)
-      if (BuildConfig.ENABLE_UPDATE_FEATURE && updateViewModel != null) {
-        when (updateState) {
-          is UpdateViewModel.UpdateState.Available -> {
-            val release = (updateState as UpdateViewModel.UpdateState.Available).release
-            UpdateSheet(
-              release = release,
-              isDownloading = isDownloading,
-              error = downloadError,
-              progress = downloadProgress,
-              isInstallReady = false,
-              currentVersion = currentVersion,
-              onDismiss = { updateViewModel.dismiss() },
-              onAction = { updateViewModel.downloadUpdate(release) },
-              onIgnore = { updateViewModel.ignoreVersion(release.tagName) },
-            )
-          }
-          is UpdateViewModel.UpdateState.ReadyToInstall -> {
-            val release = (updateState as UpdateViewModel.UpdateState.ReadyToInstall).release
-            UpdateSheet(
-              release = release,
-              isDownloading = isDownloading,
-              error = downloadError,
-              progress = downloadProgress,
-              isInstallReady = true,
-              currentVersion = currentVersion,
-              onDismiss = { updateViewModel.dismiss() },
-              onAction = { updateViewModel.installUpdate(release) },
-              onIgnore = { updateViewModel.ignoreVersion(release.tagName) },
-            )
-          }
-          else -> {}
+      if (BuildConfig.IS_PLAY_STORE_BUILD) {
+        val onboardingCompleted by browserPreferences.onboardingCompleted.collectAsState()
+        // Only show the welcome when setup finishes during this navigation session.
+        var showWelcomeAfterSetup by rememberSaveable { mutableStateOf(!onboardingCompleted) }
+        if (onboardingCompleted && showWelcomeAfterSetup && typedBackstack.lastOrNull() == MainScreen) {
+          PlayStoreWelcomeDialog(onDismiss = { showWelcomeAfterSetup = false })
         }
+      }
+
+      // One call site preserves sheet state across loading, selection, errors and completion.
+      if (BuildConfig.ENABLE_UPDATE_FEATURE && updateViewModel != null && updateState.visible) {
+        UpdateSheet(
+          state = updateState,
+          currentVersion = currentVersion,
+          onDismiss = updateViewModel::dismiss,
+          onDownload = updateViewModel::downloadUpdate,
+          onCancelDownload = updateViewModel::cancelDownload,
+          onInstall = updateViewModel::installUpdate,
+          onIgnore = updateViewModel::ignoreVersion,
+          onRetryCheck = updateViewModel::retryCheck,
+        )
       }
     }
   }

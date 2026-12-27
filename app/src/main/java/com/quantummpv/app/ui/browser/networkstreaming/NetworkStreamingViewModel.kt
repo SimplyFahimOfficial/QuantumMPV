@@ -11,7 +11,6 @@ package com.quantummpv.app.ui.browser.networkstreaming
 
 import android.app.Application
 import android.net.Uri
-import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -22,7 +21,6 @@ import com.quantummpv.app.database.entities.NetworkStreamEntryEntity
 import com.quantummpv.app.database.repository.NetworkStreamEntryRepository
 import com.quantummpv.app.domain.network.ConnectionStatus
 import com.quantummpv.app.domain.network.NetworkConnection
-import com.quantummpv.app.domain.network.SftpHostKeyChallenge
 import com.quantummpv.app.domain.torrent.isTorrentSource
 import com.quantummpv.app.domain.torrent.parseMagnet
 import com.quantummpv.app.preferences.NetworkBookmarkPreferences
@@ -31,6 +29,9 @@ import com.quantummpv.app.repository.NetworkRepository
 import com.quantummpv.app.repository.wyzie.WyzieSearchRepository
 import com.quantummpv.app.repository.wyzie.WyzieTmdbResult
 import com.quantummpv.app.repository.wyzie.bestTmdbResult
+import com.quantummpv.app.ui.torrent.cleanSearchTitle
+import com.quantummpv.app.ui.torrent.tmdbImageUrl
+import com.quantummpv.app.utils.logging.Log
 import com.quantummpv.app.utils.media.HttpUtils
 import com.quantummpv.app.utils.media.MediaInfoParser
 import com.quantummpv.app.utils.media.MediaUtils
@@ -38,12 +39,12 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
-import java.net.URI
 
 enum class MediaGroupType {
   TORRENT,
@@ -105,20 +106,30 @@ class NetworkStreamingViewModel(
   val recentLinks: StateFlow<List<NetworkStreamEntryEntity>> =
     streamEntryRepository
       .observeRecentNormalEntries()
-      .stateIn(
+      .map { entries ->
+        if (com.quantummpv.app.BuildConfig.ENABLE_YTDLP) {
+          entries
+        } else {
+          entries.filterNot { HttpUtils.isYouTubeUrl(it.canonicalSourceUri) }
+        }
+      }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = emptyList(),
       )
 
   val torrentFiles: StateFlow<List<NetworkStreamEntryEntity>> =
-    streamEntryRepository
-      .observeTorrentFileEntries()
-      .stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList(),
-      )
+    (
+      if (com.quantummpv.app.BuildConfig.ENABLE_TORRENT) {
+        streamEntryRepository.observeTorrentFileEntries()
+      } else {
+        flowOf(emptyList<NetworkStreamEntryEntity>())
+      }
+    ).stateIn(
+      scope = viewModelScope,
+      started = SharingStarted.WhileSubscribed(5000),
+      initialValue = emptyList(),
+    )
 
   val torrentGroups: StateFlow<List<TorrentStreamGroup>> =
     torrentFiles
@@ -304,7 +315,10 @@ class NetworkStreamingViewModel(
           releaseYear = jellyfinMatch.productionYear?.toString(),
           mediaType = if (jellyfinMatch.isSeries) "tv" else "movie",
         )
-        Log.d(ENRICHMENT_TAG, "artwork fallback (jellyfin) raw=\"$fallbackTitle\" query=\"$query\" match=\"${jellyfinMatch.name}\"")
+        Log.d(
+          ENRICHMENT_TAG,
+          "artwork fallback (jellyfin) raw=\"$fallbackTitle\" query=\"$query\" match=\"${jellyfinMatch.name}\"",
+        )
         return
       }
     }
@@ -354,7 +368,11 @@ class NetworkStreamingViewModel(
         }
       } else {
         val betterTitle = HttpUtils.extractFilenameFromUrl(source)
-        if (betterTitle != null && !HttpUtils.isLikelyJunkTitle(betterTitle) && betterTitle != initialTitle && betterTitle != uri?.host) {
+        if (betterTitle != null &&
+          !HttpUtils.isLikelyJunkTitle(betterTitle) &&
+          betterTitle != initialTitle &&
+          betterTitle != uri?.host
+        ) {
           streamEntryRepository.saveNormalEntry(
             canonicalSourceUri = source,
             fileName = betterTitle,
@@ -389,7 +407,10 @@ class NetworkStreamingViewModel(
     }
   }
 
-  fun saveLinkToMedia(url: String, customTitle: String? = null) {
+  fun saveLinkToMedia(
+    url: String,
+    customTitle: String? = null,
+  ) {
     val source = url.trim()
     if (source.isBlank()) return
     viewModelScope.launch {
@@ -411,7 +432,11 @@ class NetworkStreamingViewModel(
         }
       } else {
         val betterTitle = HttpUtils.extractFilenameFromUrl(source)
-        if (betterTitle != null && !HttpUtils.isLikelyJunkTitle(betterTitle) && betterTitle != initialTitle && betterTitle != uri?.host) {
+        if (betterTitle != null &&
+          !HttpUtils.isLikelyJunkTitle(betterTitle) &&
+          betterTitle != initialTitle &&
+          betterTitle != uri?.host
+        ) {
           streamEntryRepository.saveNormalEntry(
             canonicalSourceUri = source,
             fileName = betterTitle,
@@ -461,20 +486,6 @@ class NetworkStreamingViewModel(
     }
   }
 
-  /** Trusts the SFTP host key the user confirmed and reconnects. */
-  fun trustSftpHostKey(
-    connection: NetworkConnection,
-    challenge: SftpHostKeyChallenge,
-  ) {
-    viewModelScope.launch {
-      repository.trustSftpHostKey(connection, challenge)
-    }
-  }
-
-  fun dismissSftpHostKey(connectionId: Long) {
-    repository.dismissSftpHostKey(connectionId)
-  }
-
   /**
    * Disconnect from a network share
    */
@@ -507,7 +518,11 @@ class NetworkStreamingViewModel(
               MediaInfoParser.compareMediaFiles(e1.fileName, e1.fileIndex, e2.fileName, e2.fileIndex)
             }
           val newestEntry = groupEntries.maxBy { it.updatedAt }
-          val infoHash = newestEntry.infoHash?.trim()?.lowercase()?.takeIf(String::isNotEmpty)
+          val infoHash =
+            newestEntry.infoHash
+              ?.trim()
+              ?.lowercase()
+              ?.takeIf(String::isNotEmpty)
           val groupTitle = groupEntries.firstNotNullOfOrNull { it.groupTitle?.takeIf(String::isNotBlank) }
           val posterUrl = groupEntries.firstNotNullOfOrNull { it.posterUrl?.takeIf(String::isNotBlank) }
           val backdropUrl = groupEntries.firstNotNullOfOrNull { it.backdropUrl?.takeIf(String::isNotBlank) }
@@ -530,8 +545,7 @@ class NetworkStreamingViewModel(
             releaseYear = releaseYear,
             mediaType = mediaType,
           )
-        }
-        .sortedWith(
+        }.sortedWith(
           compareByDescending<TorrentStreamGroup> { it.updatedAt }
             .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title },
         )
@@ -547,28 +561,35 @@ class NetworkStreamingViewModel(
         ?.let { return it }
 
       runCatching {
-        android.net.Uri.parse(source).lastPathSegment
+        android.net.Uri
+          .parse(source)
+          .lastPathSegment
           ?.substringAfterLast('/')
           ?.removeSuffix(".torrent")
           ?.trim()
-      }.getOrNull()?.takeIf {
-        it.isNotEmpty() &&
-          !it.startsWith("magnet:", ignoreCase = true) &&
-          !looksLikeHash(it) &&
-          !looksLikeGarbage(it)
-      }?.let { return it }
+      }.getOrNull()
+        ?.takeIf {
+          it.isNotEmpty() &&
+            !it.startsWith("magnet:", ignoreCase = true) &&
+            !looksLikeHash(it) &&
+            !looksLikeGarbage(it)
+        }?.let { return it }
 
       commonRoot(files)
         ?.takeIf { !looksLikeHash(it) && !looksLikeGarbage(it) }
         ?.let { return it }
 
-      files.firstOrNull()?.fileName
+      files
+        .firstOrNull()
+        ?.fileName
         ?.let { extractNameFromFileName(it) }
         ?.trim()
         ?.takeIf(String::isNotEmpty)
         ?.let { return it }
 
-      files.singleOrNull()?.fileName
+      files
+        .singleOrNull()
+        ?.fileName
         ?.substringBeforeLast('.', missingDelimiterValue = files.single().fileName)
         ?.trim()
         ?.takeIf { it.isNotEmpty() && !looksLikeHash(it) && !looksLikeGarbage(it) }
@@ -594,10 +615,11 @@ class NetworkStreamingViewModel(
     }
 
     private fun extractNameFromFileName(fileName: String): String? {
-      val cleaned = fileName
-        .substringBeforeLast('.')
-        .replace(Regex("[\\[\\]_-]"), " ")
-        .trim()
+      val cleaned =
+        fileName
+          .substringBeforeLast('.')
+          .replace(Regex("[\\[\\]_-]"), " ")
+          .trim()
 
       val seasonEpisodeMatch = Regex("(?i)\\b[Ss](\\d{1,2})[\\s.:_-]*[Ee](\\d{1,4})\\b").find(cleaned)
       if (seasonEpisodeMatch != null) {
@@ -617,7 +639,10 @@ class NetworkStreamingViewModel(
         if (beforeMatch.isNotEmpty()) return beforeMatch
       }
 
-      val qualityMatch = Regex("(?i)\\b(4K|2160p|1080p|720p|480p|HDR|HDRip|WEBRip|BluRay|BRRip|DVDRip)\\b").find(cleaned)
+      val qualityMatch =
+        Regex(
+          "(?i)\\b(4K|2160p|1080p|720p|480p|HDR|HDRip|WEBRip|BluRay|BRRip|DVDRip)\\b",
+        ).find(cleaned)
       if (qualityMatch != null) {
         val beforeMatch = cleaned.substring(0, qualityMatch.range.first).trim(' ', '-', ':', '.')
         if (beforeMatch.isNotEmpty()) return beforeMatch
@@ -648,16 +673,6 @@ class NetworkStreamingViewModel(
       second: Long,
     ): Long = if (Long.MAX_VALUE - first < second) Long.MAX_VALUE else first + second
 
-    private fun displayNameFor(source: String): String =
-      runCatching {
-        val uri = android.net.Uri.parse(source)
-        uri.lastPathSegment
-          ?.substringAfterLast('/')
-          ?.takeIf { it.isNotBlank() }
-          ?: uri.host?.takeIf { it.isNotBlank() }
-          ?: source
-      }.getOrDefault(source)
-
     fun factory(application: Application): ViewModelProvider.Factory =
       viewModelFactory {
         initializer {
@@ -665,61 +680,4 @@ class NetworkStreamingViewModel(
         }
       }
   }
-}
-
-private val seasonEpisodeRegex = Regex("(?i)\\bS\\d{1,2}[\\s.:_-]*E\\d{1,4}\\b")
-private val crossFormatRegex = Regex("(?i)\\b\\d{1,2}x\\d{1,4}\\b")
-private val episodeWordRegex = Regex("(?i)\\bep(?:isode)?[\\s.:_-]*\\d{1,4}\\b")
-private val seasonRegex = Regex("(?i)\\bS(?:eason)?[\\s.:_-]*\\d{1,2}\\b")
-private val knownExtensionRegex = Regex("(?i)\\.(?:torrent|mkv|mp4|m4v|webm|avi|mov|ts|m2ts|mp3|m4a|flac|ogg)$")
-private val releaseNoiseRegex =
-  Regex(
-    "(?i)\\b(?:2160p|1080p|720p|480p|uhd|hdr10?|dv|dolby[ ._-]*vision|bluray|brrip|" +
-      "web[ ._-]*dl|webrip|hdtv|x26[45]|hevc|av1|aac|dts|atmos|proper|repack)\\b.*$",
-  )
-
-private fun prettyTorrentTitle(value: String): String =
-  value
-    .substringAfterLast('/')
-    .replace(knownExtensionRegex, "")
-    .replace(seasonEpisodeRegex, " ")
-    .replace(crossFormatRegex, " ")
-    .replace(episodeWordRegex, " ")
-    .replace(seasonRegex, " ")
-    .replace(releaseNoiseRegex, " ")
-    .replace(Regex("[\\[\\]【】()（）]"), " ")
-    .replace(Regex("[._]+"), " ")
-    .replace(Regex("\\s+"), " ")
-    .trim(' ', '-', '_', ':', '.')
-    .ifBlank { "Torrent" }
-
-private fun cleanSearchTitle(value: String): String =
-  prettyTorrentTitle(value)
-    .replace(Regex("\\s+"), " ")
-    .trim()
-
-private fun tmdbImageUrl(
-  path: String?,
-  size: String,
-): String? {
-  val value = path?.trim()?.takeIf(String::isNotBlank) ?: return null
-  return when {
-    safeRemoteImageUrl(value) != null -> safeRemoteImageUrl(value)
-    value.startsWith('/') -> "https://image.tmdb.org/t/p/$size$value"
-    else -> "https://image.tmdb.org/t/p/$size/$value"
-  }
-}
-
-private fun safeRemoteImageUrl(value: String?): String? {
-  val candidate = value?.trim()?.takeIf(String::isNotBlank) ?: return null
-  return runCatching {
-    val uri = URI(candidate)
-    candidate.takeIf {
-      uri.scheme.equals("https", ignoreCase = true) &&
-        !uri.host.isNullOrBlank() &&
-        !uri.host.equals("localhost", ignoreCase = true) &&
-        uri.host != "127.0.0.1" &&
-        uri.host != "::1"
-    }
-  }.getOrNull()
 }

@@ -19,20 +19,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +42,7 @@ import com.quantummpv.app.database.repository.NetworkStreamEntryRepository
 import com.quantummpv.app.domain.torrent.isTorrentSource
 import com.quantummpv.app.domain.torrent.normalizeTorrentSource
 import com.quantummpv.app.preferences.YtdlPreferences
+import com.quantummpv.app.presentation.components.ResponsiveBottomSheet
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
 import com.quantummpv.app.ui.player.ytdlp.YtdlpManager
@@ -57,6 +53,7 @@ import com.quantummpv.app.utils.media.SharedUrlExtractor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
+import com.quantummpv.app.presentation.components.AppTextField as OutlinedTextField
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -100,12 +97,27 @@ fun PlayLinkSheet(
           val firstEntry = extractedPlaylist?.entries?.firstOrNull()
           val selectedSource = firstEntry?.url ?: playableSource
           val selectedName = firstEntry?.title ?: MediaInfoParser.parseStreamTitle(playableSource)
+          val selectedUri = runCatching { android.net.Uri.parse(selectedSource) }.getOrNull()
+          val artworkUrl =
+            firstEntry?.thumbnailUrl
+              ?: if (
+                com.quantummpv.app.utils.media.HttpUtils
+                  .isMusicStreamingUrl(selectedUri) ||
+                com.quantummpv.app.utils.media.HttpUtils
+                  .isYouTubeUrl(selectedUri)
+              ) {
+                com.quantummpv.app.utils.media.HttpUtils
+                  .fetchMusicStreamingArtwork(selectedSource)
+              } else {
+                null
+              }
           if (!isTorrentSource(selectedSource)) {
             try {
               RecentlyPlayedOps.addRecentlyPlayed(
                 filePath = selectedSource,
                 fileName = selectedName,
                 launchSource = "play_link",
+                artworkUrl = artworkUrl,
               )
               streamEntryRepository.saveNormalEntry(
                 canonicalSourceUri = selectedSource,
@@ -114,9 +126,14 @@ fun PlayLinkSheet(
                 backdropUrl = firstEntry?.thumbnailUrl,
               )
 
-              val uri = runCatching { android.net.Uri.parse(selectedSource) }.getOrNull()
-              if (firstEntry == null && com.quantummpv.app.utils.media.HttpUtils.isYouTubeUrl(uri)) {
-                val ytMeta = com.quantummpv.app.utils.media.HttpUtils.fetchYouTubeMetadata(playableSource)
+              val uri = selectedUri
+              if (firstEntry == null &&
+                com.quantummpv.app.utils.media.HttpUtils
+                  .isYouTubeUrl(uri)
+              ) {
+                val ytMeta =
+                  com.quantummpv.app.utils.media.HttpUtils
+                    .fetchYouTubeMetadata(playableSource)
                 if (ytMeta != null && ytMeta.title.isNotBlank()) {
                   RecentlyPlayedOps.updateVideoMetadata(
                     filePath = selectedSource,
@@ -153,32 +170,23 @@ fun PlayLinkSheet(
     }
   }
 
-  val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
-
-  ModalBottomSheet(
+  ResponsiveBottomSheet(
     onDismissRequest = handleDismiss,
-    sheetState = sheetState,
-    dragHandle = { BottomSheetDefaults.DragHandle() },
     modifier = modifier,
+    title =
+      androidx.compose.ui.res
+        .stringResource(com.quantummpv.app.R.string.ui_play_link),
+    leadingIcon = Icons.RoundedFilled.Link,
   ) {
     Column(
       modifier =
         Modifier
           .fillMaxWidth()
-          .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 16.dp)
-          .verticalScroll(rememberScrollState()),
-      verticalArrangement = Arrangement.spacedBy(16.dp),
+          .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
+          .verticalScroll(rememberScrollState())
+          .padding(top = 12.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-      // Title
-      Text(
-        text =
-          androidx.compose.ui.res
-            .stringResource(com.quantummpv.app.R.string.ui_play_link),
-        style = MaterialTheme.typography.headlineSmall,
-        fontWeight = FontWeight.Medium,
-        color = MaterialTheme.colorScheme.onSurface,
-      )
-
       // URL Input
       Column(
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -244,15 +252,26 @@ fun PlayLinkSheet(
                 // Torrents download through the torrent flow.
                 onPlayLink(playableSource)
               } else {
-                when (linkDownloadCoordinator.enqueue(playableSource, MediaInfoParser.parseStreamTitle(playableSource))) {
+                when (
+                  linkDownloadCoordinator.enqueue(
+                    playableSource,
+                    MediaInfoParser.parseStreamTitle(playableSource),
+                  )
+                ) {
                   com.quantummpv.app.domain.download.LinkDownloadCoordinator.Route.UNSUPPORTED ->
-                    android.widget.Toast
-                      .makeText(context, com.quantummpv.app.R.string.downloads_location_invalid, android.widget.Toast.LENGTH_SHORT)
-                      .show()
+                    com.quantummpv.app.ui.components.AppToast
+                      .makeText(
+                        context,
+                        com.quantummpv.app.R.string.downloads_location_invalid,
+                        com.quantummpv.app.ui.components.AppToast.LENGTH_SHORT,
+                      ).show()
                   else ->
-                    android.widget.Toast
-                      .makeText(context, com.quantummpv.app.R.string.downloads_started, android.widget.Toast.LENGTH_SHORT)
-                      .show()
+                    com.quantummpv.app.ui.components.AppToast
+                      .makeText(
+                        context,
+                        com.quantummpv.app.R.string.downloads_started,
+                        com.quantummpv.app.ui.components.AppToast.LENGTH_SHORT,
+                      ).show()
                 }
               }
               onDismiss()
@@ -283,7 +302,9 @@ fun PlayLinkSheet(
             )
           } else {
             Text(
-              text = androidx.compose.ui.res.stringResource(com.quantummpv.app.R.string.ui_play),
+              text =
+                androidx.compose.ui.res
+                  .stringResource(com.quantummpv.app.R.string.ui_play),
               fontWeight = FontWeight.SemiBold,
             )
           }

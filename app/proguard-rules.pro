@@ -19,12 +19,23 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
--dontobfuscate
+# Keep the #708 verifier workaround scoped to the affected types. Global -dontoptimize and
+# -dontobfuscate disable those R8 passes for the entire app and produce 0% Android vitals scores.
+# These rules intentionally prohibit optimization and renaming of the jsoup/AndroidX types involved
+# in the strict-ART hierarchy failure, while the rest of the app can be optimized and obfuscated.
+-keep class org.jsoup.** { *; }
+-keep class androidx.compose.runtime.Latch { *; }
+-keep class androidx.core.view.WindowInsetsControllerCompat* { *; }
+# Sora's EventManager dispatches by exact event class, but R8 merges look-alike
+# (CodeEditor, Boolean) event classes in release builds (LayoutStateChangeEvent has
+# no class of its own in the 3.3.0 mapping), so receivers registered for a sibling
+# event type are invoked with the wrong event instance and their bridge casts crash
+# editor construction. Keep every Sora event class distinct and unmerged.
+-keep class io.github.rosemoe.sora.event.** { *; }
 # Native code resolves bridge classes, fields and callbacks by their original JNI names/signatures.
 # Keep private members too; they are entry points that are invisible to R8's Java call graph.
 -keep class is.xyz.mpv.** { *; }
 -keep class net.mediaarea.mediainfo.lib.** { *; }
--keep class org.libtorrent4j.swig.libtorrent_jni { *; }
 -dontwarn org.xmlpull.v1.**
 -dontnote org.xmlpull.v1.**
 -dontwarn org.slf4j.impl.StaticLoggerBinder
@@ -83,11 +94,4 @@
     private void readObject(java.io.ObjectInputStream);
     java.lang.Object writeReplace();
     java.lang.Object readResolve();
-}
-
-# Release builds drop verbose/debug logging. Several call sites log stream URLs, file paths and
-# per-item scan details at these levels; error/warn logs are kept for diagnostics.
--assumenosideeffects class android.util.Log {
-    public static int v(...);
-    public static int d(...);
 }

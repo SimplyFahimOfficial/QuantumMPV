@@ -9,9 +9,6 @@
 
 package com.quantummpv.app.preferences.preference
 
-/** Storage type of a declared preference, used to validate settings backups. */
-enum class PreferenceValueType { STRING, INT, LONG, FLOAT, BOOLEAN, STRING_SET }
-
 interface PreferenceStore {
   fun getString(
     key: String,
@@ -52,8 +49,23 @@ interface PreferenceStore {
 
   fun getAll(): Map<String, *>
 
-  /** Keys requested through this store so far, with the type they are stored as. */
-  fun declaredTypes(): Map<String, PreferenceValueType> = emptyMap()
+  /** The kind the app reads [key] as, or null if no preference declared it. */
+  fun declaredKind(key: String): PreferenceKind? = null
+
+  /** Whether [value] loads for a structured preference stored as text under [key]. */
+  fun acceptsStoredText(
+    key: String,
+    value: String,
+  ): Boolean = true
+}
+
+enum class PreferenceKind {
+  STRING,
+  INT,
+  LONG,
+  FLOAT,
+  BOOLEAN,
+  STRING_SET,
 }
 
 inline fun <reified T : Enum<T>> PreferenceStore.getEnum(

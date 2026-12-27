@@ -9,89 +9,114 @@
 
 package com.quantummpv.app.ui.player.controls.components.sheets
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.quantummpv.app.R
 import com.quantummpv.app.presentation.components.PlayerSheet
-import com.quantummpv.app.ui.icons.Icon
+import com.quantummpv.app.presentation.components.PlayerSheetAction
 import com.quantummpv.app.ui.icons.Icons
 import com.quantummpv.app.ui.player.TrackNode
+import com.quantummpv.app.ui.theme.AppConnectedShapeTokens
+import com.quantummpv.app.ui.theme.AppMotion
+import com.quantummpv.app.ui.theme.ConnectedLayout
+import com.quantummpv.app.ui.theme.rememberConnectedShape
+import com.quantummpv.app.ui.utils.rememberAppHaptics
 
 @Composable
 fun VideoQualitySheet(
   tracks: List<TrackNode>,
   onSelect: (TrackNode) -> Unit,
+  onDownload: ((TrackNode) -> Unit)? = null,
   onDismissRequest: () -> Unit,
 ) {
-  PlayerSheet(onDismissRequest) {
+  PlayerSheet(onDismissRequest, title = stringResource(R.string.player_video_quality)) {
+    val haptics = rememberAppHaptics()
     Column(modifier = Modifier.fillMaxWidth()) {
-      Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+      LazyColumn(
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(AppConnectedShapeTokens.spacing),
       ) {
-        Icon(
-          imageVector = Icons.RoundedFilled.Hd,
-          contentDescription = stringResource(R.string.player_video_quality_button),
-          modifier = Modifier.size(24.dp),
-          tint = MaterialTheme.colorScheme.primary,
-        )
-        Column {
-          Text(
-            text = stringResource(R.string.player_video_quality),
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
+        itemsIndexed(tracks, key = { _, track -> track.id }) { index, track ->
+          val containerColor by animateColorAsState(
+            targetValue =
+              playerSheetSelectionColor(track.isSelected),
+            animationSpec = AppMotion.spatial(AppMotion.Effect.Color, snap()),
+            label = "videoQualitySelection",
           )
-          Text(
-            text = stringResource(R.string.player_video_quality_summary),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
-      }
-
-      LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-        items(tracks, key = TrackNode::id) { track ->
-          Row(
-            modifier =
-              Modifier
-                .fillMaxWidth()
-                .clickable {
-                  onSelect(track)
-                  onDismissRequest()
-                }.padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            RadioButton(
-              selected = track.isSelected,
-              onClick = {
-                onSelect(track)
-                onDismissRequest()
-              },
+          val shape =
+            rememberConnectedShape(
+              index = index,
+              itemCount = tracks.size,
+              layout = ConnectedLayout.Vertical,
             )
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-              Text(
-                text = qualityLabel(track),
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = if (track.isSelected) FontWeight.Bold else FontWeight.Medium,
+          Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = shape,
+            color = containerColor,
+            tonalElevation = if (track.isSelected) 1.dp else 0.dp,
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              modifier =
+                Modifier
+                  .fillMaxWidth()
+                  .heightIn(min = 64.dp)
+                  .selectable(selected = track.isSelected, role = Role.RadioButton) {
+                    onSelect(track)
+                    if (!track.isSelected) haptics.selection(true)
+                    onDismissRequest()
+                  }.padding(start = 16.dp, end = if (onDownload == null) 16.dp else 4.dp, top = 10.dp, bottom = 10.dp),
+            ) {
+              RadioButton(
+                selected = track.isSelected,
+                onClick = null,
               )
-              qualityDetails(track)?.let { details ->
+              Spacer(Modifier.width(12.dp))
+              Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                  text = details,
-                  style = MaterialTheme.typography.bodySmall,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  text = qualityLabel(track),
+                  style = MaterialTheme.typography.bodyLarge,
+                  fontWeight = if (track.isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                )
+                qualityDetails(track, dolbyVisionLabel(track))?.let { details ->
+                  Text(
+                    text = details,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+              }
+              if (onDownload != null) {
+                PlayerSheetAction(
+                  Icons.RoundedFilled.Download,
+                  stringResource(R.string.downloads_download),
+                  { onDownload(track) },
                 )
               }
             }
@@ -110,7 +135,12 @@ private fun qualityLabel(track: TrackNode): String {
       width != null && height != null -> minOf(width, height)
       height != null -> height
       width != null -> width
-      else -> QUALITY_HEIGHT_REGEX.find(track.effectiveTitle.orEmpty())?.groupValues?.getOrNull(1)?.toLongOrNull()
+      else ->
+        QUALITY_HEIGHT_REGEX
+          .find(track.effectiveTitle.orEmpty())
+          ?.groupValues
+          ?.getOrNull(1)
+          ?.toLongOrNull()
     }
   val resolution =
     when {
@@ -123,7 +153,19 @@ private fun qualityLabel(track: TrackNode): String {
   return listOfNotNull(resolution, fps).joinToString(" • ")
 }
 
-private fun qualityDetails(track: TrackNode): String? {
+/** "DV 8", or for a converted Profile 7 track "DV 8 (from DV 7)" / "HDR10 (from DV 7)". */
+@Composable
+private fun dolbyVisionLabel(track: TrackNode): String? {
+  val profile = track.dolbyVisionProfile?.takeIf { it > 0L }
+  val source = track.sourceDolbyVisionProfile?.takeIf { it > 0L && it != profile }
+  val output = profile?.let { "DV $it" } ?: source?.let { "HDR10" } ?: return null
+  return if (source == null) output else stringResource(R.string.video_track_from_dolby_vision, output, source.toInt())
+}
+
+private fun qualityDetails(
+  track: TrackNode,
+  dolbyVision: String?,
+): String? {
   val dimensions =
     if ((track.demuxW ?: 0L) > 0L && (track.demuxH ?: 0L) > 0L) {
       "${track.demuxW}×${track.demuxH}"
@@ -141,7 +183,20 @@ private fun qualityDetails(track: TrackNode): String? {
           "${bitsPerSecond / 1_000L} kbps"
         }
       }
-  return listOfNotNull(track.ytdlFormatId?.let { "#$it" }, dimensions, codec, bitrate)
+  val identifier =
+    if (track.editionIndex == null) {
+      track.ytdlFormatId?.let { "#$it" } ?: "#${track.id}"
+    } else {
+      null
+    }
+  return listOfNotNull(
+    identifier,
+    track.effectiveTitle?.takeUnless { it == qualityLabel(track) },
+    dimensions,
+    codec,
+    dolbyVision,
+    bitrate,
+  ).distinct()
     .joinToString(" • ")
     .takeIf(String::isNotBlank)
 }

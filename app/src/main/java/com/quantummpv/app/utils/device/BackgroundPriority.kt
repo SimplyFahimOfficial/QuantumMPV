@@ -20,7 +20,7 @@ internal fun <T> runAtLowThreadPriority(block: () -> T): T {
     return block()
   } finally {
     if (lowered) {
-      runCatching { Process.setThreadPriority(previous) }
+      val _ = runCatching { Process.setThreadPriority(previous) }
     }
   }
 }

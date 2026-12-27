@@ -69,11 +69,12 @@ data class TrackNode(
   @SerialName("replaygain-album-gain") val replayGainAlbumGain: Double? = null,
   @SerialName("dolby-vision-profile") val dolbyVisionProfile: Long? = null,
   @SerialName("dolby-vision-level") val dolbyVisionLevel: Long? = null,
+  // FongMi build: the profile before Profile 7 conversion (demuxer-dovi-profile7).
+  @SerialName("source-dolby-vision-profile") val sourceDolbyVisionProfile: Long? = null,
+  @SerialName("source-dolby-vision-level") val sourceDolbyVisionLevel: Long? = null,
   val metadata: Map<String, String?>? = null,
-  /** Set for quality entries built from mpv's edition-list (HLS variants and MPEG-TS programs). */
+  /** Set for synthetic quality entries built from mpv's edition-list (HLS variants / TS programs). */
   val editionIndex: Int? = null,
-  /** Generation when an edition quality row was built; never apply a stale row to a new file. */
-  val editionGeneration: Long? = null,
 ) {
   val isAudio = type == "audio"
   val isVideo = type == "video"
@@ -90,13 +91,30 @@ data class TrackNode(
   val effectiveTitle: String?
     get() =
       title?.takeIf { it.isNotBlank() }
-        ?: metadata?.entries?.firstOrNull { it.key.equals("title", ignoreCase = true) }?.value?.takeIf { it.isNotBlank() }
-        ?: metadata?.entries?.firstOrNull { it.key.equals("handler_name", ignoreCase = true) }?.value?.takeIf { it.isNotBlank() && !it.contains("handler", ignoreCase = true) }
+        ?: metadata
+          ?.entries
+          ?.firstOrNull {
+            it.key.equals(
+              "title",
+              ignoreCase = true,
+            )
+          }?.value
+          ?.takeIf { it.isNotBlank() }
+        ?: metadata?.entries?.firstOrNull { it.key.equals("handler_name", ignoreCase = true) }?.value?.takeIf {
+          it.isNotBlank() &&
+            !it.contains("handler", ignoreCase = true)
+        }
 
   val effectiveLang: String?
     get() =
       lang?.takeIf { it.isNotBlank() }
-        ?: metadata?.entries?.firstOrNull { it.key.equals("language", ignoreCase = true) || it.key.equals("lang", ignoreCase = true) }?.value?.takeIf { it.isNotBlank() }
+        ?: metadata
+          ?.entries
+          ?.firstOrNull {
+            it.key.equals("language", ignoreCase = true) ||
+              it.key.equals("lang", ignoreCase = true)
+          }?.value
+          ?.takeIf { it.isNotBlank() }
 
   val ytdlFormatId: String?
     get() =
@@ -104,46 +122,13 @@ data class TrackNode(
         ?: YTDL_MUXED_FORMAT_ID_REGEX.find(effectiveTitle.orEmpty())?.groupValues?.getOrNull(1)
 }
 
-/** One entry of mpv's `edition-list`; `id` is the value the `edition` property takes. */
+/** One entry of mpv's `edition-list`, used for HLS variants / MPEG-TS program quality switching. */
 @Serializable
-data class EditionNode(
+data class EditionQualityNode(
   val id: Long? = null,
   val title: String? = null,
+  val default: Boolean? = null,
 )
 
-/**
- * mpv exposes HLS variants and MPEG-TS programs as editions and lists only the selected one's
- * tracks, so the other qualities appear nowhere else (mpvRx 19851bc3). Highest bitrate first.
- */
-internal fun editionQualityTracks(
-  editions: List<EditionNode>,
-  activeEdition: Int?,
-  generation: Long = 0L,
-): List<TrackNode> {
-  if (editions.size <= 1) return emptyList()
-  return editions
-    .mapIndexed { index, edition ->
-      val editionIndex = edition.id?.toInt() ?: index
-      TrackNode(
-        id = -(editionIndex + 1),
-        type = "video",
-        title = edition.title?.takeIf(String::isNotBlank) ?: "#${editionIndex + 1}",
-        hlsBitrate = editionBitrate(edition.title),
-        selected = editionIndex == activeEdition,
-        editionIndex = editionIndex,
-        editionGeneration = generation,
-      )
-    }.sortedByDescending { it.hlsBitrate ?: 0L }
-}
-
-/** mpv titles a variant without a name "Bitrate: 800 kbps" or "Bitrate: 2.500 Mbps". */
-private fun editionBitrate(title: String?): Long? {
-  val match = EDITION_BITRATE_REGEX.find(title.orEmpty()) ?: return null
-  val value = match.groupValues[1].toDoubleOrNull() ?: return null
-  val factor = if (match.groupValues[2].equals("Mbps", ignoreCase = true)) 1_000_000L else 1_000L
-  return (value * factor).toLong().takeIf { it > 0L }
-}
-
-private val EDITION_BITRATE_REGEX = Regex("""Bitrate:\s*([\d.]+)\s*(kbps|Mbps)""", RegexOption.IGNORE_CASE)
 private val YTDL_FORMAT_ID_REGEX = Regex("""^\s*([^\s]+)\s+-\s+""")
 private val YTDL_MUXED_FORMAT_ID_REGEX = Regex("""(?:^|\s)muxed-([^\s]+)(?:\s|$)""")

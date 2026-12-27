@@ -7,21 +7,40 @@
  * (at your option) any later version.
  */
 
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package com.quantummpv.app.ui.player.ytdlp
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.quantummpv.app.R
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
+import com.quantummpv.app.ui.theme.AppMotion
+import com.quantummpv.app.ui.theme.AppShapeScale
 
 @Composable
 fun YtdlpInstallationStatus(
@@ -32,7 +51,7 @@ fun YtdlpInstallationStatus(
   val isInstalled = info?.isInstalled == true
   val version = info?.version
   val shortCommitHash = info?.shortCommitHash
-  val containerColor =
+  val targetContainerColor =
     when {
       info == null -> MaterialTheme.colorScheme.surfaceContainerHigh
       !isInstalled -> MaterialTheme.colorScheme.errorContainer
@@ -40,7 +59,7 @@ fun YtdlpInstallationStatus(
       info.channel == YtdlpReleaseChannel.MASTER -> MaterialTheme.colorScheme.secondaryContainer
       else -> MaterialTheme.colorScheme.primaryContainer
     }
-  val contentColor =
+  val targetContentColor =
     when {
       info == null -> MaterialTheme.colorScheme.onSurface
       !isInstalled -> MaterialTheme.colorScheme.onErrorContainer
@@ -48,6 +67,16 @@ fun YtdlpInstallationStatus(
       info.channel == YtdlpReleaseChannel.MASTER -> MaterialTheme.colorScheme.onSecondaryContainer
       else -> MaterialTheme.colorScheme.onPrimaryContainer
     }
+  val containerColor by animateColorAsState(
+    targetValue = targetContainerColor,
+    animationSpec = AppMotion.spatial(AppMotion.Effect.Color, snap()),
+    label = "ytdlpStatusContainer",
+  )
+  val contentColor by animateColorAsState(
+    targetValue = targetContentColor,
+    animationSpec = AppMotion.spatial(AppMotion.Effect.Color, snap()),
+    label = "ytdlpStatusContent",
+  )
   val title =
     when {
       info == null -> stringResource(R.string.ui_checking_yt_dlp)
@@ -62,7 +91,8 @@ fun YtdlpInstallationStatus(
     when {
       info == null -> stringResource(R.string.ui_reading_installed_version)
       !isInstalled -> stringResource(R.string.ui_install_stable_to_play_web_links)
-      version != null && shortCommitHash != null &&
+      version != null &&
+        shortCommitHash != null &&
         info.channel in setOf(YtdlpReleaseChannel.NIGHTLY, YtdlpReleaseChannel.MASTER) ->
         stringResource(R.string.ui_yt_dlp_build_and_commit, version, shortCommitHash)
       version != null -> stringResource(R.string.ui_yt_dlp_version, version)
@@ -72,7 +102,7 @@ fun YtdlpInstallationStatus(
 
   Surface(
     modifier = modifier.fillMaxWidth(),
-    shape = RoundedCornerShape(8.dp),
+    shape = AppShapeScale.extraLarge,
     color = containerColor,
     border = BorderStroke(1.dp, contentColor.copy(alpha = 0.18f)),
   ) {
@@ -82,7 +112,10 @@ fun YtdlpInstallationStatus(
       horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
       Box(
-        modifier = Modifier.size(40.dp),
+        modifier =
+          Modifier
+            .size(46.dp)
+            .background(contentColor.copy(alpha = 0.12f), CircleShape),
         contentAlignment = Alignment.Center,
       ) {
         if (isRunning) {
@@ -103,8 +136,7 @@ fun YtdlpInstallationStatus(
       Column(modifier = Modifier.weight(1f)) {
         Text(
           text = title,
-          style = MaterialTheme.typography.titleMedium,
-          fontWeight = FontWeight.Bold,
+          style = MaterialTheme.typography.titleMediumEmphasized,
           color = contentColor,
         )
         Spacer(Modifier.height(2.dp))

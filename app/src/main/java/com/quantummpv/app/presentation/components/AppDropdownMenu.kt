@@ -1,19 +1,21 @@
-/*
- * SPDX-License-Identifier: AGPL-3.0-or-later
- */
-
+// SPDX-License-Identifier: AGPL-3.0-or-later
 package com.quantummpv.app.presentation.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -21,81 +23,113 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.PopupProperties
+import com.quantummpv.app.ui.theme.AppConnectedControlShapeTokens
 import com.quantummpv.app.ui.theme.ConnectedLayout
-import com.quantummpv.app.ui.theme.ConnectedShapeTokens
+import com.quantummpv.app.ui.theme.animatedConnectedContainerColor
+import com.quantummpv.app.ui.theme.appPressFeedback
 import com.quantummpv.app.ui.theme.rememberConnectedShape
 
-/**
- * The app's dropdown menu (mpvRx 1d9053bc, on Quiet Geometry): one 20 dp menu panel on `surfaceContainerHigh`, at
- * most 300 dp tall so a long list scrolls inside the panel instead of covering the screen. Material's default 4 dp
- * panel is the chip radius, off the shape scale for a menu.
- */
 @Composable
 fun AppDropdownMenu(
   expanded: Boolean,
   onDismissRequest: () -> Unit,
   modifier: Modifier = Modifier,
   offset: DpOffset = DpOffset(0.dp, 0.dp),
-  shape: Shape = com.quantummpv.app.ui.theme.AppShapeScale.largeIncreased,
+  scrollState: ScrollState = rememberScrollState(),
+  properties: PopupProperties = PopupProperties(focusable = true),
+  shape: Shape = AppComboBoxDefaults.MenuShape,
   containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
-  border: BorderStroke? = null,
+  tonalElevation: Dp = MenuDefaults.TonalElevation,
+  shadowElevation: Dp = MenuDefaults.ShadowElevation,
+  border: BorderStroke? = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
   content: @Composable ColumnScope.() -> Unit,
 ) {
   androidx.compose.material3.DropdownMenu(
     expanded = expanded,
     onDismissRequest = onDismissRequest,
-    modifier = modifier.heightIn(max = 300.dp).widthIn(min = 160.dp),
+    modifier = modifier.heightIn(max = AppComboBoxDefaults.MenuMaxHeight).widthIn(min = 200.dp, max = 320.dp),
     offset = offset,
+    scrollState = scrollState,
+    properties = properties,
     shape = shape,
     containerColor = containerColor,
+    tonalElevation = tonalElevation,
+    shadowElevation = shadowElevation,
     border = border,
     content = content,
   )
 }
 
-/** Menu rows: the 12 dp menu tile outside, the 4 dp chip radius between rows, a 4 dp gap (concentric in the 20 dp panel). */
-private val MenuRowShapeTokens =
-  ConnectedShapeTokens(outerCorner = 12.dp, innerCorner = 4.dp, spacing = 4.dp)
-
 /**
- * One row of a connected menu (mpvRx 1d9053bc, connected items on Quiet Geometry): row [index] of [itemCount] keeps the
- * group's outer corners at the menu tile radius and joins its neighbours with small corners, on a tonal row inset
- * 8 dp from the panel so the radii stay concentric. Pressing morphs the corners, honouring reduced motion.
+ * Shared expressive menu option. Tonal rows are inset from the outer rounded
+ * popup so actions have their own visible but unclipped interaction surfaces.
  */
 @Composable
 fun AppDropdownMenuItem(
   text: @Composable () -> Unit,
   onClick: () -> Unit,
-  index: Int,
-  itemCount: Int,
   modifier: Modifier = Modifier,
   enabled: Boolean = true,
+  selected: Boolean = false,
+  index: Int? = null,
+  itemCount: Int? = null,
   leadingIcon: (@Composable () -> Unit)? = null,
   trailingIcon: (@Composable () -> Unit)? = null,
 ) {
   val interactionSource = remember { MutableInteractionSource() }
   val pressed by interactionSource.collectIsPressedAsState()
-  val shape =
-    rememberConnectedShape(
-      index = index,
-      itemCount = itemCount,
-      layout = ConnectedLayout.Vertical,
-      tokens = MenuRowShapeTokens,
-      pressed = pressed && enabled,
+  // A popup has one rounded outer shell. Its inner rows use small shared corners;
+  // when the item positions are known the exposed group corners stay expressive.
+  val rowShape =
+    if (index != null && itemCount != null && itemCount > 0 && index in 0 until itemCount) {
+      rememberConnectedShape(
+        index,
+        itemCount,
+        ConnectedLayout.Vertical,
+        tokens = AppConnectedControlShapeTokens,
+        pressed = pressed && enabled,
+        selected = selected,
+      )
+    } else {
+      RoundedCornerShape(6.dp)
+    }
+  val rowColor =
+    animatedConnectedContainerColor(
+      selected = selected,
+      pressed = pressed,
+      enabled = enabled,
+      containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
     )
+  val contentColor =
+    if (selected) {
+      MaterialTheme.colorScheme.onSecondaryContainer
+    } else {
+      MaterialTheme.colorScheme.onSurface
+    }
+
   DropdownMenuItem(
     text = text,
     onClick = onClick,
-    enabled = enabled,
-    leadingIcon = leadingIcon,
-    trailingIcon = trailingIcon,
-    interactionSource = interactionSource,
     modifier =
       modifier
-        .padding(horizontal = 8.dp, vertical = MenuRowShapeTokens.spacing / 2)
-        .clip(shape)
-        .background(MaterialTheme.colorScheme.surfaceContainerHighest, shape),
+        .padding(horizontal = 6.dp, vertical = 2.dp)
+        .appPressFeedback(interactionSource, enabled = enabled, pressedScale = 0.985f)
+        .clip(rowShape)
+        .background(rowColor),
+    enabled = enabled,
+    interactionSource = interactionSource,
+    leadingIcon = leadingIcon,
+    trailingIcon = trailingIcon,
+    contentPadding = PaddingValues(horizontal = 14.dp),
+    colors =
+      MenuDefaults.itemColors(
+        textColor = contentColor,
+        leadingIconColor = contentColor,
+        trailingIconColor = contentColor,
+      ),
   )
 }

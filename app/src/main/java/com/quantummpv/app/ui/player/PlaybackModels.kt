@@ -9,17 +9,16 @@
 
 package com.quantummpv.app.ui.player
 
-import android.content.Intent
 import android.net.Uri
-import com.quantummpv.app.domain.jellyfin.JellyfinResourceIdentity
 import com.quantummpv.app.utils.media.HttpUtils
 import com.quantummpv.app.utils.media.fileExtension
 import com.quantummpv.app.utils.storage.FileTypeUtils
 import java.net.URI
 import java.security.MessageDigest
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 
-private val nextPlaybackQueueEntryId = java.util.concurrent.atomic.AtomicLong(1L)
+private val nextPlaybackQueueEntryId = AtomicLong(1L)
 
 enum class RepeatMode {
   OFF,
@@ -42,6 +41,8 @@ enum class PlaybackPhase {
 data class NetworkPlaybackSource(
   val connectionId: Long,
   val relativePath: String,
+  /** Size already supplied by a fresh directory listing, or -1 when reopening a saved reference. */
+  val fileSize: Long = -1L,
 )
 
 /**
@@ -56,18 +57,16 @@ data class PlaybackItem(
   val artist: String? = null,
   val mimeType: String? = null,
   val headers: Map<String, String> = emptyMap(),
-  /** Headers supplied before URI-derived Referer/User-Agent fallbacks are added. */
-  val callerSuppliedHeaders: Map<String, String> = headers,
   val networkSource: NetworkPlaybackSource? = null,
   val playlistItemId: Int? = null,
   val artworkUri: String? = null,
   val durationSeconds: Int? = null,
+  val videoWidth: Int = 0,
+  val videoHeight: Int = 0,
   /** File index inside a multi-file torrent; lets a series episode restart its stream. */
   val torrentFileIndex: Int? = null,
   val audiobook: AudiobookPlaybackInfo? = null,
-  /** Jellyfin identity for this queue item only; other queue items never inherit it. */
-  val jellyfinIdentity: JellyfinResourceIdentity? = null,
-  /** UI identity of this queue entry: copies and moves keep it, even for the same media twice (mpvRx 1f40eb7c). */
+  /** UI identity for this queue entry; copies and moves retain it even for duplicate media. */
   val queueEntryId: Long = nextPlaybackQueueEntryId.getAndIncrement(),
 ) {
   /** True while this torrent episode still points at its magnet/torrent source instead of a live stream URL. */
@@ -82,12 +81,12 @@ data class PlaybackItem(
       artist: String? = null,
       mimeType: String? = null,
       headers: Map<String, String> = emptyMap(),
-      callerSuppliedHeaders: Map<String, String> = headers,
       networkSource: NetworkPlaybackSource? = null,
       playlistItemId: Int? = null,
       artworkUri: String? = null,
       durationSeconds: Int? = null,
-      jellyfinIdentity: JellyfinResourceIdentity? = null,
+      videoWidth: Int = 0,
+      videoHeight: Int = 0,
     ): PlaybackItem =
       PlaybackItem(
         stableId =
@@ -100,12 +99,12 @@ data class PlaybackItem(
         artist = artist,
         mimeType = mimeType,
         headers = headers,
-        callerSuppliedHeaders = callerSuppliedHeaders,
         networkSource = networkSource,
         playlistItemId = playlistItemId,
         artworkUri = artworkUri,
         durationSeconds = durationSeconds,
-        jellyfinIdentity = jellyfinIdentity,
+        videoWidth = videoWidth,
+        videoHeight = videoHeight,
       )
   }
 }
@@ -119,6 +118,13 @@ internal enum class DeclaredPlaybackMediaKind {
 internal fun PlaybackItem.declaredMediaKind(): DeclaredPlaybackMediaKind {
   if (mimeType?.startsWith("audio/", ignoreCase = true) == true) return DeclaredPlaybackMediaKind.AUDIO
   if (mimeType?.startsWith("video/", ignoreCase = true) == true) return DeclaredPlaybackMediaKind.VIDEO
+  if (HttpUtils.isMusicStreamingUrl(originalUri) ||
+    HttpUtils.isMusicStreamingUrl(playableUri) ||
+    HttpUtils.isDirectRadioUrl(Uri.parse(originalUri)) ||
+    (playableUri != originalUri && HttpUtils.isDirectRadioUrl(Uri.parse(playableUri)))
+  ) {
+    return DeclaredPlaybackMediaKind.AUDIO
+  }
 
   val extensions =
     sequenceOf(originalUri, playableUri, title)
@@ -131,24 +137,36 @@ internal fun PlaybackItem.declaredMediaKind(): DeclaredPlaybackMediaKind {
   if (sequenceOf(originalUri, playableUri).any { candidate ->
       candidate.contains("/Audio/", ignoreCase = true) ||
         candidate.contains("includeItemTypes=Audio", ignoreCase = true)
-    } ||
-    HttpUtils.isDirectRadioUrl(Uri.parse(originalUri)) ||
-    (playableUri != originalUri && HttpUtils.isDirectRadioUrl(Uri.parse(playableUri)))
+    }
   ) {
     return DeclaredPlaybackMediaKind.AUDIO
   }
   return DeclaredPlaybackMediaKind.UNKNOWN
 }
 
-data class AudiobookPlaybackInfo(val bookId: Long, val trackId: Long)
+/**
+ * A disc image that [loadUri], the URI given to mpv, no longer names, e.g. a content:// file opened
+ * as fd://N. Paths that keep the name are left to mpv's own disc probing, which prefers DVD-Audio
+ * on hybrid discs.
+ */
+internal fun PlaybackItem.isIsoWithoutIsoUri(loadUri: String): Boolean =
+  !loadUri.endsWith(".iso", ignoreCase = true) &&
+    sequenceOf(
+      originalUri,
+      playableUri,
+      title,
+    ).filterNotNull().any { it.fileExtension().equals("iso", ignoreCase = true) }
 
-internal fun PlaybackItem.isDefinitelyAudioOnly(): Boolean =
-  declaredMediaKind() == DeclaredPlaybackMediaKind.AUDIO
+data class AudiobookPlaybackInfo(
+  val bookId: Long,
+  val trackId: Long,
+)
+
+internal fun PlaybackItem.isDefinitelyAudioOnly(): Boolean = declaredMediaKind() == DeclaredPlaybackMediaKind.AUDIO
 
 internal enum class PlaybackVideoSelection {
   DISABLED,
   IMMEDIATE,
-  DEFERRED,
 }
 
 internal fun PlaybackItem.videoSelection(): PlaybackVideoSelection =
@@ -175,21 +193,27 @@ data class PlaybackQueueState(
   val hasItems: Boolean
     get() = items.isNotEmpty()
 
-  /** Several files queued only so autoplay has a next one; skip and shuffle controls leave it alone. */
-  val isAutoplayOnly: Boolean
-    get() = !isExplicitQueue && items.size > 1
+  internal val playbackMode: QueuePlaybackMode
+    get() =
+      if (shuffleEnabled) {
+        QueuePlaybackMode.SHUFFLE
+      } else {
+        when (repeatMode) {
+          RepeatMode.OFF -> QueuePlaybackMode.OFF
+          RepeatMode.ALL -> QueuePlaybackMode.REPEAT_ALL
+          RepeatMode.ONE -> QueuePlaybackMode.REPEAT_ONE
+        }
+      }
+}
 
-  /** Whether titles come from the queue: after it advances, the launch intent names the previous file. */
-  val namesItsItems: Boolean
-    get() = isExplicitQueue || isAutoplayOnly
-
-  /** Shuffle reorders only a queue the user chose; one built for autoplay plays in order. */
-  val shuffles: Boolean
-    get() = shuffleEnabled && isExplicitQueue
-
-  /** True when the current item starts over at its end instead of the queue moving on. */
-  val repeatsCurrentItem: Boolean
-    get() = repeatMode == RepeatMode.ONE || (repeatMode == RepeatMode.ALL && !isExplicitQueue)
+internal enum class QueuePlaybackMode(
+  val repeatMode: RepeatMode,
+  val shuffleEnabled: Boolean = false,
+) {
+  OFF(RepeatMode.OFF),
+  REPEAT_ALL(RepeatMode.ALL),
+  REPEAT_ONE(RepeatMode.ONE),
+  SHUFFLE(RepeatMode.OFF, shuffleEnabled = true),
 }
 
 internal object PlaybackQueueReducer {
@@ -269,6 +293,28 @@ internal object PlaybackQueueReducer {
     additions: List<PlaybackItem>,
   ): PlaybackQueueState? = insert(previous, additions, playNext = false)
 
+  fun remove(
+    previous: PlaybackQueueState,
+    index: Int,
+  ): PlaybackQueueState? {
+    if (index !in previous.items.indices) return null
+    val items = previous.items.toMutableList()
+    items.removeAt(index)
+    val newCurrentIndex =
+      if (items.isEmpty()) -1
+      else when {
+        index == previous.currentIndex -> previous.currentIndex.coerceIn(0, items.lastIndex)
+        index < previous.currentIndex -> previous.currentIndex - 1
+        else -> previous.currentIndex
+      }
+    return previous.copy(
+      items = items.toList(),
+      currentIndex = newCurrentIndex,
+      shuffleOrder = emptyList(),
+      shufflePosition = -1,
+    )
+  }
+
   fun setRepeatMode(
     previous: PlaybackQueueState,
     repeatMode: RepeatMode,
@@ -290,6 +336,20 @@ internal object PlaybackQueueReducer {
       )
     }
 
+  fun cyclePlaybackMode(previous: PlaybackQueueState): PlaybackQueueState? {
+    val item = previous.currentItem ?: return null
+    if (item.audiobook != null) return null
+    val hasPlaylist = previous.isExplicitQueue
+    val nextMode =
+      when (previous.playbackMode) {
+        QueuePlaybackMode.OFF -> if (hasPlaylist) QueuePlaybackMode.REPEAT_ALL else QueuePlaybackMode.REPEAT_ONE
+        QueuePlaybackMode.REPEAT_ALL -> QueuePlaybackMode.REPEAT_ONE
+        QueuePlaybackMode.REPEAT_ONE -> if (hasPlaylist) QueuePlaybackMode.SHUFFLE else QueuePlaybackMode.OFF
+        QueuePlaybackMode.SHUFFLE -> QueuePlaybackMode.OFF
+      }
+    return setShuffleEnabled(setRepeatMode(previous, nextMode.repeatMode), nextMode.shuffleEnabled)
+  }
+
   fun next(previous: PlaybackQueueState): PlaybackQueueState? = advance(previous, forward = true)
 
   fun previous(previous: PlaybackQueueState): PlaybackQueueState? = advance(previous, forward = false)
@@ -308,14 +368,15 @@ internal object PlaybackQueueReducer {
   ): PlaybackQueueState? {
     if (previous.items.isEmpty()) return null
 
-    val prepared = if (previous.shuffleEnabled && previous.shuffleOrder.size != previous.items.size) {
-      rebuildShuffle(previous)
-    } else {
-      previous
-    }
+    val prepared =
+      if (previous.shuffleEnabled && previous.shuffleOrder.size != previous.items.size) {
+        rebuildShuffle(previous)
+      } else {
+        previous
+      }
 
     val nextIndex = peekIndex(prepared, forward) ?: return null
-    return if (prepared.shuffles) {
+    return if (prepared.shuffleEnabled) {
       prepared.copy(
         currentIndex = prepared.shuffleOrder[nextIndex],
         shufflePosition = nextIndex,
@@ -330,13 +391,14 @@ internal object PlaybackQueueReducer {
     forward: Boolean,
   ): PlaybackItem? {
     if (previous.items.isEmpty()) return null
-    val prepared = if (previous.shuffleEnabled && previous.shuffleOrder.size != previous.items.size) {
-      rebuildShuffle(previous)
-    } else {
-      previous
-    }
+    val prepared =
+      if (previous.shuffleEnabled && previous.shuffleOrder.size != previous.items.size) {
+        rebuildShuffle(previous)
+      } else {
+        previous
+      }
     val nextIndex = peekIndex(prepared, forward) ?: return null
-    val itemIndex = if (prepared.shuffles) prepared.shuffleOrder[nextIndex] else nextIndex
+    val itemIndex = if (prepared.shuffleEnabled) prepared.shuffleOrder[nextIndex] else nextIndex
     return prepared.items.getOrNull(itemIndex)
   }
 
@@ -344,8 +406,8 @@ internal object PlaybackQueueReducer {
     state: PlaybackQueueState,
     forward: Boolean,
   ): Int? {
-    val position = if (state.shuffles) state.shufflePosition else state.currentIndex
-    val lastIndex = if (state.shuffles) state.shuffleOrder.lastIndex else state.items.lastIndex
+    val position = if (state.shuffleEnabled) state.shufflePosition else state.currentIndex
+    val lastIndex = if (state.shuffleEnabled) state.shuffleOrder.lastIndex else state.items.lastIndex
     if (position !in 0..lastIndex) return null
 
     return if (forward) {
@@ -364,24 +426,11 @@ internal object PlaybackQueueReducer {
   }
 
   private fun insert(
-    queued: PlaybackQueueState,
+    previous: PlaybackQueueState,
     additions: List<PlaybackItem>,
     playNext: Boolean,
   ): PlaybackQueueState? {
-    if (additions.isEmpty() || queued.currentIndex !in queued.items.indices) return null
-    // Queueing onto an autoplay-only queue drops the files still to come, so the addition plays next. Files already
-    // passed stay, which keeps the playing item's index: the player reads an index change as a new track.
-    val previous =
-      if (queued.isExplicitQueue) {
-        queued
-      } else {
-        val passed = queued.items.take(queued.currentIndex + 1)
-        queued.copy(
-          items = passed,
-          shuffleOrder = if (queued.shuffleEnabled) passed.indices.toList() else emptyList(),
-          shufflePosition = if (queued.shuffleEnabled) queued.currentIndex else -1,
-        )
-      }
+    if (additions.isEmpty() || previous.currentIndex !in previous.items.indices) return null
 
     if (!previous.shuffleEnabled) {
       val insertionIndex = if (playNext) previous.currentIndex + 1 else previous.items.size
@@ -421,7 +470,10 @@ internal object PlaybackQueueReducer {
       return state.copy(shuffleOrder = emptyList(), shufflePosition = -1)
     }
     val currentIndex = state.currentIndex.coerceIn(state.items.indices)
-    val remaining = state.items.indices.filter { it != currentIndex }.shuffled()
+    val remaining =
+      state.items.indices
+        .filter { it != currentIndex }
+        .shuffled()
     return state.copy(
       currentIndex = currentIndex,
       shuffleOrder = listOf(currentIndex) + remaining,
@@ -448,18 +500,6 @@ object PlaybackIdentity {
     fileIndex: Int,
   ): String = digest("torrent\u0000${infoHash.trim().lowercase(Locale.ROOT)}\u0000$fileIndex")
 
-  /** Binds Jellyfin playback state to server, account, item and edition instead of a credentialed URL. */
-  fun forJellyfin(
-    serverId: Long,
-    accountId: String,
-    itemId: String,
-    editionId: String? = null,
-  ): String =
-    digest(
-      "jellyfin\u0000" +
-        com.quantummpv.app.domain.jellyfin.JellyfinResourceIdentity(serverId, accountId, itemId, editionId).key,
-    )
-
   private fun digest(value: String): String {
     val bytes = MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
     return VERSION_PREFIX +
@@ -469,14 +509,15 @@ object PlaybackIdentity {
   }
 
   private fun normalizeNetworkPath(path: String): String {
-    val normalized = path.replace('\\', '/').split('/').fold(mutableListOf<String>()) { parts, part ->
-      when (part) {
-        "", "." -> Unit
-        ".." -> if (parts.isNotEmpty()) parts.removeAt(parts.lastIndex)
-        else -> parts += part
+    val normalized =
+      path.replace('\\', '/').split('/').fold(mutableListOf<String>()) { parts, part ->
+        when (part) {
+          "", "." -> Unit
+          ".." -> if (parts.isNotEmpty()) parts.removeAt(parts.lastIndex)
+          else -> parts += part
+        }
+        parts
       }
-      parts
-    }
     return normalized.joinToString("/")
   }
 
@@ -507,19 +548,4 @@ object PlaybackIdentity {
       ).normalize().toString()
     }.getOrDefault(raw.trim())
   }
-}
-
-/** Reads the trusted Jellyfin identity from an in-process launch; extras on foreign intents are ignored. */
-fun jellyfinIdentityFromLaunch(intent: Intent?): JellyfinResourceIdentity? {
-  if (!InternalPlayerLaunch.isInternal(intent)) return null
-  val serverId = intent?.getLongExtra(PlayerActivity.EXTRA_JELLYFIN_SERVER_ID, -1L) ?: -1L
-  val accountId = intent?.getStringExtra(PlayerActivity.EXTRA_JELLYFIN_ACCOUNT_ID).orEmpty()
-  val itemId = intent?.getStringExtra(PlayerActivity.EXTRA_JELLYFIN_ITEM_ID).orEmpty()
-  if (serverId <= 0L || accountId.isBlank() || itemId.isBlank()) return null
-  return JellyfinResourceIdentity(
-    serverId = serverId,
-    accountId = accountId,
-    itemId = itemId,
-    editionId = intent?.getStringExtra(PlayerActivity.EXTRA_JELLYFIN_EDITION_ID),
-  )
 }

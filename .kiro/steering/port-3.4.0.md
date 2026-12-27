@@ -47,5 +47,12 @@ master or release until the owner has tested the build on a phone.
 - [ ] `tools/test_quantummpv_custom_features.py`, unit tests, lint, ktlint, detekt, CI pass
 - [ ] Animation, transition and smoothness pass
 
-## Decisions
-Pending: see the PR description once opened.
+## Decisions (owner, 2026-12)
+1. Tested device: standard flavor, arm64 phone.
+2. Design improvements: no limit, apply to all screens.
+3. App icon: QuantumMPV's only.
+4. Extra online lyrics sources stay off until the user enables them.
+5. TV phone remote: keep, off by default, after a security review.
+6. Also ship a Google Play flavor and an F-Droid (no Google components) build.
+7. Version name 3.4.0 (releaseVersionCode 20340: the 2.x scheme stays under Android's limit).
+8. Close drafts #267 and #269-#276 after this is merged.

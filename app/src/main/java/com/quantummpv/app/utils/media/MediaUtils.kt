@@ -18,16 +18,22 @@ import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import com.quantummpv.app.domain.media.model.Video
 import com.quantummpv.app.domain.torrent.isTorrentSource
+import com.quantummpv.app.ui.browser.NavigationBarState
+import com.quantummpv.app.ui.player.ContainerGeometryProbe
+import com.quantummpv.app.ui.player.MediaPlaybackService
 import com.quantummpv.app.ui.player.PlaybackIdentity
 import com.quantummpv.app.ui.player.PlaybackItem
 import com.quantummpv.app.ui.player.PlaybackPerformanceTrace
+import com.quantummpv.app.ui.player.PlaybackPhase
+import com.quantummpv.app.ui.player.PlaybackSession
 import com.quantummpv.app.ui.player.PlayerActivity
 import com.quantummpv.app.ui.player.PlayerLookupHints
 import com.quantummpv.app.ui.player.PreparedPlaybackLaunchStore
-import com.quantummpv.app.ui.torrent.TorrentSelectionActivity
+import com.quantummpv.app.ui.torrent.torrentSelectionActivityClass
 import com.quantummpv.app.utils.storage.FileTypeUtils
 import `is`.xyz.mpv.Utils
 import java.io.File
+import kotlin.math.pow
 
 data class PlaybackSubtitleTrack(
   val url: String,
@@ -59,13 +65,74 @@ data class PlaybackSubtitleTrack(
  * bypassing MediaUtils.
  */
 object MediaUtils {
+  fun shouldPlayInMiniPlayerOnly(isAudio: Boolean): Boolean {
+    if (!isAudio || !NavigationBarState.isMiniPlayerVisible) return false
+    if (userScriptRuntimeNeedsReload()) return false
+    val sessionState = PlaybackSession.state.value
+    val isServiceActive = MediaPlaybackService.isForegroundActive()
+    val isSessionActive =
+      sessionState.phase == PlaybackPhase.READY ||
+        sessionState.phase == PlaybackPhase.BACKGROUND
+    return isServiceActive || isSessionActive
+  }
+
+  fun playInMiniPlayer(
+    context: Context,
+    queueItems: List<PlaybackItem>,
+    startIndex: Int = 0,
+  ) {
+    if (queueItems.isEmpty()) return
+    val selectedIndex = startIndex.coerceIn(queueItems.indices)
+    if (userScriptRuntimeNeedsReload()) {
+      val token = PreparedPlaybackLaunchStore.stage(queueItems, selectedIndex, isExplicitQueue = true)
+      startPlayer(
+        context,
+        Intent(context, PlayerActivity::class.java)
+          .setAction(Intent.ACTION_VIEW)
+          .setData(Uri.parse(queueItems[selectedIndex].originalUri))
+          .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+          .putExtra("internal_launch", true)
+          .putExtra("is_audio", true)
+          .putExtra(PlayerActivity.EXTRA_PREPARED_PLAYBACK_QUEUE, true)
+          .putExtra(PlayerActivity.EXTRA_PREPARED_PLAYBACK_TOKEN, token)
+          .putExtra("playlist_index", selectedIndex),
+      )
+      return
+    }
+    PlaybackSession.replaceQueue(queueItems, selectedIndex, isExplicitQueue = true)
+    val item = queueItems[selectedIndex]
+    PlaybackSession.load(item)
+    PlaybackSession.setPropertyBoolean("pause", false)
+    PlaybackSession.markBackground()
+    NavigationBarState.isMiniPlayerVisible = true
+
+    val serviceIntent =
+      Intent(context, MediaPlaybackService::class.java).apply {
+        putExtra("media_title", item.title)
+        putExtra("media_artist", item.artist)
+        putExtra("media_uri", item.originalUri)
+        putExtra("media_identifier", item.stableId)
+        putExtra("audio_background_playback", true)
+        putExtra("is_audio", true)
+      }
+    // Music in the mini player always has its media notification. This runs from visible UI, which
+    // may always start a media foreground service.
+    MediaPlaybackService.startBackground(context, serviceIntent)
+  }
+
+  private fun userScriptRuntimeNeedsReload(): Boolean {
+    val preferences =
+      org.koin.core.context.GlobalContext
+        .get()
+        .get<com.quantummpv.app.preferences.AdvancedPreferences>()
+    return PlaybackSession.userScriptsNeedReload(preferences.userScriptsConfigurationKey())
+  }
+
   fun playFiles(
     videos: List<Video>,
     context: Context,
     startIndex: Int = 0,
     launchSource: String = "playlist",
-    /** False when the queue only serves autoplay (playlist mode off). */
-    isExplicitQueue: Boolean = true,
   ) {
     if (videos.isEmpty()) return
     val selectedIndex = startIndex.coerceIn(videos.indices)
@@ -74,40 +141,113 @@ object MediaUtils {
       return
     }
 
+    val selected = videos[selectedIndex]
+    val isAudioMedia = selected.isAudio || videos.all { it.isAudio }
+
     val queueItems =
       videos.map { video ->
         PlaybackItem.fromUri(
           uri = video.uri.toString(),
-          stableId = video.path.takeIf(String::isNotBlank)?.let(PlaybackIdentity::forLocalPath),
+          stableId = playbackIdentity(video),
           title = video.displayName,
-          mimeType = video.mimeType,
+          mimeType = if (video.isAudio) "audio/*" else video.mimeType,
+          durationSeconds = (video.duration / 1000L).toInt().takeIf { it > 0 },
+          videoWidth = video.width,
+          videoHeight = video.height,
         )
       }
+
+    if (shouldPlayInMiniPlayerOnly(isAudioMedia)) {
+      playInMiniPlayer(context, queueItems, selectedIndex)
+      return
+    }
+
     val launchToken =
       PreparedPlaybackLaunchStore.stage(
         items = queueItems,
         currentIndex = selectedIndex,
-        isExplicitQueue = isExplicitQueue,
+        isExplicitQueue = true,
       )
-    val selected = videos[selectedIndex]
     val intent =
       Intent(Intent.ACTION_VIEW, selected.uri).apply {
         setClass(context, PlayerActivity::class.java)
+        addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        putExtra("internal_launch", true).also { com.quantummpv.app.ui.player.InternalPlayerLaunch.mark(it) }
+        putExtra("internal_launch", true)
         putExtra(PlayerActivity.EXTRA_PREPARED_PLAYBACK_QUEUE, true)
         putExtra(PlayerActivity.EXTRA_PREPARED_PLAYBACK_TOKEN, launchToken)
         putExtra("playlist_index", selectedIndex)
         putExtra("launch_source", launchSource)
         putExtra("is_audio", selected.isAudio)
         putExtra("title", selected.displayName)
-        putExtra("local_media_path", selected.path)
+        localPlaybackPath(selected)?.let { putExtra("local_media_path", it) }
         putExtra(PlayerActivity.EXTRA_VIDEO_WIDTH, selected.width)
         putExtra(PlayerActivity.EXTRA_VIDEO_HEIGHT, selected.height)
+        putExtra(PlayerActivity.EXTRA_VIDEO_ROTATION, selected.rotation)
       }
+    ContainerGeometryProbe.prefetch(
+      localPlaybackPath(selected),
+      selected.width,
+      selected.height,
+      selected.rotation,
+      selected.isAudio,
+    )
     PlaybackPerformanceTrace.mark("OPEN_REQUEST", "source=$launchSource queue=${videos.size}")
     startPlayer(context, intent)
   }
+
+  /**
+   * Opens the player. A list may still show a file deleted by another app until it refreshes;
+   * Android then refuses to grant its MediaStore entry and startActivity throws, which crashed
+   * the browser (#1032). Such a file is reported missing and every list refreshes instead.
+   */
+  internal fun startPlayer(
+    context: Context,
+    intent: Intent,
+  ) {
+    try {
+      context.startActivity(intent)
+      return
+    } catch (error: SecurityException) {
+      val uri = intent.data
+      if (uri == null || !isStillReadable(context, uri)) {
+        com.quantummpv.app.utils.logging.Log
+          .w("MediaUtils", "Not opening $uri: the file no longer exists", error)
+        com.quantummpv.app.ui.components.AppToast
+          .makeText(
+            context,
+            com.quantummpv.app.R.string.toast_media_file_missing,
+            com.quantummpv.app.ui.components.AppToast.LENGTH_LONG,
+          ).show()
+        MediaLibraryEvents.notifyChanged()
+        return
+      }
+      com.quantummpv.app.utils.logging.Log
+        .w("MediaUtils", "Opening $uri without forwarding its read grant", error)
+    }
+    // The player runs as this app, so it reads what the app can read without a grant of its own.
+    intent.removeFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+    runCatching { context.startActivity(intent) }
+      .onFailure { error ->
+        com.quantummpv.app.utils.logging.Log
+          .e("MediaUtils", "Could not open the player", error)
+      }
+  }
+
+  private fun isStillReadable(
+    context: Context,
+    uri: Uri,
+  ): Boolean =
+    when (uri.scheme?.lowercase()) {
+      "file" -> uri.path?.let { File(it).isFile } == true
+      "content" ->
+        runCatching {
+          context.contentResolver
+            .query(uri, arrayOf(android.provider.BaseColumns._ID), null, null, null)
+            ?.use { it.moveToFirst() } == true
+        }.getOrDefault(false)
+      else -> true
+    }
 
   /**
    * Play video content from any source.
@@ -142,157 +282,141 @@ object MediaUtils {
     playlistArtworkUrls: List<String> = emptyList(),
     isAudio: Boolean = false,
     playlistDurationsSeconds: List<Int> = emptyList(),
-    mediaIdentifier: String? = null,
-    jellyfinIdentity: com.quantummpv.app.domain.jellyfin.JellyfinResourceIdentity? = null,
-    playlistJellyfinIdentities: List<com.quantummpv.app.domain.jellyfin.JellyfinResourceIdentity?> = emptyList(),
+    startPositionSeconds: Double? = null,
   ) {
-    val uri =
-      when (source) {
-        is Video -> {
-          // Video.path is already MediaStore/library metadata. Avoid a synchronous filesystem
-          // stat on the UI click path before startActivity(); stale media will fail at the same
-          // playback/open stage where the content URI itself is validated.
-          val localPath = source.path.takeIf(String::isNotBlank)
-          // Recents stores a durable filesystem path, while normal library playback is usually
-          // launched with a MediaStore content:// URI. Playback state is keyed from the launch
-          // URI, so reopening the same file as file:// created a different key and restarted at 0.
-          // Resolve the path back to its MediaStore URI for history/quick-play launches only when
-          // the Video does not already carry a content URI.
-          val playbackUri =
-            if (launchSource.isHistoryResumeLaunch() &&
-              localPath != null &&
-              !source.uri.scheme.equals("content", ignoreCase = true)
-            ) {
-              resolveMediaStoreUri(context, localPath, source.isAudio) ?: source.uri
-            } else {
-              source.uri
-            }
-          val intent = Intent(Intent.ACTION_VIEW, playbackUri)
-          val torrentSource = playbackUri.toString().takeIf { isTorrentSource(it, source.mimeType) }
-          intent.setClass(
-            context,
-            if (torrentSource != null && torrentFileIndex == null && torrentPreparationId == null) {
-              TorrentSelectionActivity::class.java
-            } else {
-              PlayerActivity::class.java
-            },
-          )
-          intent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-          intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-          intent.putExtra("internal_launch", true).also { com.quantummpv.app.ui.player.InternalPlayerLaunch.mark(it) } // Enables subtitle autoload
-          localPath?.let { intent.putExtra("local_media_path", it) }
-          intent.putExtra("is_audio", source.isAudio)
-          intent.putExtra(PlayerActivity.EXTRA_VIDEO_WIDTH, source.width)
-          intent.putExtra(PlayerActivity.EXTRA_VIDEO_HEIGHT, source.height)
-          applyPlaybackExtras(
-            intent = intent,
-            launchSource = launchSource,
-            title =
-              title
-                ?: source.title.takeIf { shouldForwardVideoTitle(source) && it.isNotBlank() }
-                ?: source.displayName.takeIf { shouldForwardVideoTitle(source) && it.isNotBlank() }
-                ?: if (launchSource != null &&
-                  (launchSource.contains("playlist") || launchSource == "m3u_playlist")
-                ) {
-                  source.displayName
-                } else {
-                  null
-                },
-            headers = headers,
-            subtitles = subtitles,
-            enabledSubtitles = enabledSubtitles,
-            subtitleTracks = subtitleTracks,
-            lookupHints = lookupHints,
-            torrentFileIndex = torrentFileIndex,
-            torrentPreparationId = torrentPreparationId,
-            torrentSource = torrentSource,
-            mediaDescription = mediaDescription,
-            posterUrl = posterUrl,
-            backdropUrl = backdropUrl,
-            playlist = playlist,
-            playlistIndex = playlistIndex,
-            playlistTitles = playlistTitles,
-            playlistArtists = playlistArtists,
-            playlistArtworkUrls = playlistArtworkUrls,
-            isAudio = isAudio,
-            playlistDurationsSeconds = playlistDurationsSeconds,
-            mediaIdentifier = mediaIdentifier,
-            jellyfinIdentity = jellyfinIdentity,
-            playlistJellyfinIdentities = playlistJellyfinIdentities,
-          )
-          PlaybackPerformanceTrace.mark("OPEN_REQUEST", "source=${launchSource ?: "library"} kind=video")
-          // Clip-reveals the player from the tapped thumbnail when one was just recorded.
-          startPlayer(context, intent, com.quantummpv.app.ui.utils.PlayerLaunchOrigin.takeOptions(context))
-          return
-        }
+    val videoSource = source as? Video
+    val localPath =
+      when {
+        videoSource != null -> localPlaybackPath(videoSource)
+        source is String && source.startsWith("file://", ignoreCase = true) -> source.removePrefix("file://")
+        source is String && source.startsWith("/") -> source
+        source is Uri && source.scheme.equals("file", ignoreCase = true) -> source.path
+        else -> null
+      }?.takeIf(String::isNotBlank)
 
-        is String -> {
-          if (source.isBlank()) return
-          // Handle file paths with # characters properly
-          if (source.startsWith("/") || source.startsWith("file://")) {
-            // It's a local file path - create URI safely
-            val filePath =
-              if (source.startsWith("file://")) {
-                source.removePrefix("file://")
-              } else {
-                source
-              }
-            Uri.fromFile(java.io.File(filePath))
+    val playbackUri: Uri =
+      when {
+        videoSource != null -> {
+          if (launchSource.isHistoryResumeLaunch() &&
+            localPath != null &&
+            !videoSource.uri.scheme.equals("content", ignoreCase = true)
+          ) {
+            resolveMediaStoreUri(context, localPath, videoSource.isAudio) ?: videoSource.uri
           } else {
-            // It's likely a network URI - parse normally
+            videoSource.uri
+          }
+        }
+        source is String -> {
+          if (source.isBlank()) return
+          if (source.startsWith("/") || source.startsWith("file://")) {
+            val filePath = if (source.startsWith("file://")) source.removePrefix("file://") else source
+            Uri.fromFile(File(filePath))
+          } else {
             val parsedUri = source.toUri()
             parsedUri.scheme?.let { parsedUri } ?: "file://$source".toUri()
           }
         }
-
-        is android.net.Uri -> source
+        source is Uri -> source
         else -> {
-          android.util.Log.e("MediaUtils", "Unsupported source type: ${source::class.java}")
+          com.quantummpv.app.utils.logging.Log
+            .e("MediaUtils", "Unsupported source type: ${source::class.java}")
           return
         }
       }
 
-    // Keep the path handoff syntactic here. File existence is validated by the actual media open;
-    // probing storage before startActivity() adds avoidable main-thread I/O to every local launch.
-    val localPath =
-      when {
-        source is String && source.startsWith("file://", ignoreCase = true) -> source.removePrefix("file://")
-        source is String && source.startsWith("/") -> source
-        uri.scheme.equals("file", ignoreCase = true) -> uri.path
-        else -> null
-      }?.takeIf(String::isNotBlank)
+    val isAudioMedia =
+      isAudio ||
+        videoSource?.isAudio == true ||
+        HttpUtils.isDirectRadioUrl(playbackUri) ||
+        (localPath?.let { File(it).extension.lowercase() in FileTypeUtils.AUDIO_EXTENSIONS } ?: false)
 
-    val playbackUri =
-      if (launchSource.isHistoryResumeLaunch() && localPath != null) {
-        val isAudio = File(localPath).extension.lowercase() in FileTypeUtils.AUDIO_EXTENSIONS
-        resolveMediaStoreUri(context, localPath, isAudio) ?: uri
-      } else {
-        uri
-      }
+    if (shouldPlayInMiniPlayerOnly(isAudioMedia)) {
+      val queueItems =
+        if (playlist.isNotEmpty()) {
+          val selIndex = playlistIndex.coerceIn(playlist.indices)
+          playlist.mapIndexed { idx, pUri ->
+            PlaybackItem.fromUri(
+              uri = pUri.toString(),
+              title = playlistTitles.getOrNull(idx) ?: title,
+              artist = playlistArtists.getOrNull(idx),
+              mimeType = "audio/*",
+              headers = headers.orEmpty(),
+              artworkUri =
+                playlistArtworkUrls.getOrNull(idx)?.takeIf(String::isNotBlank)
+                  ?: posterUrl?.takeIf { idx == selIndex },
+              durationSeconds = playlistDurationsSeconds.getOrNull(idx)?.takeIf { it > 0 },
+            )
+          }
+        } else {
+          val durSec =
+            playlistDurationsSeconds.firstOrNull()?.takeIf { it > 0 }
+              ?: videoSource?.let { (it.duration / 1000L).toInt().takeIf { d -> d > 0 } }
+          listOf(
+            PlaybackItem.fromUri(
+              uri = playbackUri.toString(),
+              stableId = localPath?.let(PlaybackIdentity::forLocalPath),
+              title = title ?: videoSource?.displayName,
+              artist = playlistArtists.firstOrNull(),
+              mimeType = "audio/*",
+              headers = headers.orEmpty(),
+              artworkUri = posterUrl ?: playlistArtworkUrls.firstOrNull(),
+              durationSeconds = durSec,
+            ),
+          )
+        }
+      playInMiniPlayer(context, queueItems, playlistIndex)
+      return
+    }
 
     val intent = Intent(Intent.ACTION_VIEW, playbackUri)
     val torrentSource =
       when (source) {
         is String -> source.trim()
         is Uri -> source.toString()
-        else -> playbackUri.toString()
-      }.takeIf { isTorrentSource(it) }
+        else -> playbackUri.toString().takeIf { videoSource != null && isTorrentSource(it, videoSource.mimeType) }
+      }?.takeIf { isTorrentSource(it) }
     intent.setClass(
       context,
       if (torrentSource != null && torrentFileIndex == null && torrentPreparationId == null) {
-        TorrentSelectionActivity::class.java
+        torrentSelectionActivityClass() ?: return
       } else {
         PlayerActivity::class.java
       },
     )
-    intent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+    intent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
     intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    intent.putExtra("internal_launch", true).also { com.quantummpv.app.ui.player.InternalPlayerLaunch.mark(it) }
+    intent.putExtra("internal_launch", true)
     localPath?.let { intent.putExtra("local_media_path", it) }
+    if (videoSource != null) {
+      intent.putExtra("is_audio", videoSource.isAudio)
+      intent.putExtra(PlayerActivity.EXTRA_VIDEO_WIDTH, videoSource.width)
+      intent.putExtra(PlayerActivity.EXTRA_VIDEO_HEIGHT, videoSource.height)
+      intent.putExtra(PlayerActivity.EXTRA_VIDEO_ROTATION, videoSource.rotation)
+    }
+    ContainerGeometryProbe.prefetch(
+      localPath,
+      videoSource?.width ?: 0,
+      videoSource?.height ?: 0,
+      videoSource?.rotation ?: 0,
+      isAudioMedia,
+    )
+    startPositionSeconds?.takeIf { it.isFinite() && it >= 0 }?.let {
+      intent.putExtra(PlayerActivity.EXTRA_START_POSITION_SECONDS, it)
+    }
     applyPlaybackExtras(
       intent = intent,
       launchSource = launchSource,
-      title = title,
+      title =
+        title
+          ?: videoSource?.title?.takeIf { shouldForwardVideoTitle(videoSource) && it.isNotBlank() }
+          ?: videoSource?.displayName?.takeIf { shouldForwardVideoTitle(videoSource) && it.isNotBlank() }
+          ?: if (launchSource != null &&
+            (launchSource.contains("playlist") || launchSource == "m3u_playlist")
+          ) {
+            videoSource?.displayName
+          } else {
+            null
+          },
       headers = headers,
       subtitles = subtitles,
       enabledSubtitles = enabledSubtitles,
@@ -309,15 +433,35 @@ object MediaUtils {
       playlistTitles = playlistTitles,
       playlistArtists = playlistArtists,
       playlistArtworkUrls = playlistArtworkUrls,
-      isAudio = isAudio,
-      playlistDurationsSeconds = playlistDurationsSeconds,
-      mediaIdentifier = mediaIdentifier,
-      jellyfinIdentity = jellyfinIdentity,
-      playlistJellyfinIdentities = playlistJellyfinIdentities,
+      isAudio = isAudioMedia,
+      playlistDurationsSeconds =
+        playlistDurationsSeconds.ifEmpty {
+          videoSource?.let { listOf((it.duration / 1000L).toInt().takeIf { d -> d > 0 } ?: 0) } ?: emptyList()
+        },
     )
-    PlaybackPerformanceTrace.mark("OPEN_REQUEST", "source=${launchSource ?: "direct"} kind=${uri.scheme ?: "path"}")
+    PlaybackPerformanceTrace.mark(
+      "OPEN_REQUEST",
+      "source=${launchSource ?: (if (videoSource != null) "library" else "direct")} kind=${if (videoSource != null) "video" else (playbackUri.scheme ?: "path")}",
+    )
     startPlayer(context, intent)
   }
+
+  internal fun playbackIdentity(video: Video): String =
+    if (com.quantummpv.app.BuildConfig.SCOPED_STORAGE_ONLY && video.uri.scheme == "content") {
+      com.quantummpv.app.ui.browser.videolist
+        .videoPlaybackIdentifiers(video)
+        .first()
+    } else if (video.uri.scheme.equals("archive", ignoreCase = true)) {
+      PlaybackIdentity.forUri(video.uri.toString())
+    } else {
+      video.path.takeIf(String::isNotBlank)?.let(PlaybackIdentity::forLocalPath)
+        ?: PlaybackIdentity.forUri(video.uri.toString())
+    }
+
+  private fun localPlaybackPath(video: Video): String? =
+    video.path.takeIf { path ->
+      path.isNotBlank() && Uri.parse(path).scheme?.lowercase() in setOf(null, "file")
+    }
 
   private fun String?.isHistoryResumeLaunch(): Boolean =
     this == "recently_played" ||
@@ -355,7 +499,7 @@ object MediaUtils {
     }.getOrNull()
   }
 
-  internal fun applyPlaybackExtras(
+  private fun applyPlaybackExtras(
     intent: Intent,
     launchSource: String?,
     title: String?,
@@ -377,17 +521,7 @@ object MediaUtils {
     playlistArtworkUrls: List<String> = emptyList(),
     isAudio: Boolean = false,
     playlistDurationsSeconds: List<Int> = emptyList(),
-    mediaIdentifier: String? = null,
-    jellyfinIdentity: com.quantummpv.app.domain.jellyfin.JellyfinResourceIdentity? = null,
-    playlistJellyfinIdentities: List<com.quantummpv.app.domain.jellyfin.JellyfinResourceIdentity?> = emptyList(),
   ) {
-    mediaIdentifier?.takeIf { it.isNotBlank() }?.let { intent.putExtra("media_identifier", it) }
-    jellyfinIdentity?.let { identity ->
-      intent.putExtra(PlayerActivity.EXTRA_JELLYFIN_SERVER_ID, identity.serverId)
-      intent.putExtra(PlayerActivity.EXTRA_JELLYFIN_ACCOUNT_ID, identity.accountId)
-      intent.putExtra(PlayerActivity.EXTRA_JELLYFIN_ITEM_ID, identity.itemId)
-      identity.editionId?.let { intent.putExtra(PlayerActivity.EXTRA_JELLYFIN_EDITION_ID, it) }
-    }
     if (isAudio) {
       intent.putExtra("is_audio", true)
       intent.putExtra("media_library_audio", true)
@@ -396,11 +530,8 @@ object MediaUtils {
       val selectedIndex = playlistIndex.coerceIn(playlist.indices)
       val queueItems =
         playlist.mapIndexed { index, uri ->
-          val queueIdentity = playlistJellyfinIdentities.getOrNull(index) ?: jellyfinIdentity.takeIf { index == selectedIndex }
           PlaybackItem.fromUri(
             uri = uri.toString(),
-            // Saved state of a Jellyfin entry is bound to server, account and item, not to its token-free URL.
-            stableId = queueIdentity?.let { PlaybackIdentity.forJellyfin(it.serverId, it.accountId, it.itemId, it.editionId) },
             title = playlistTitles.getOrNull(index),
             artist = playlistArtists.getOrNull(index),
             mimeType = if (isAudio) "audio/*" else "video/*",
@@ -409,8 +540,6 @@ object MediaUtils {
               playlistArtworkUrls.getOrNull(index)?.takeIf(String::isNotBlank)
                 ?: posterUrl?.takeIf { index == selectedIndex },
             durationSeconds = playlistDurationsSeconds.getOrNull(index)?.takeIf { it > 0 },
-            // Each queue item reports under its own identity so auto-advance never reuses the first item's.
-            jellyfinIdentity = queueIdentity,
           )
         }
       val launchToken =
@@ -419,11 +548,19 @@ object MediaUtils {
           currentIndex = selectedIndex,
           isExplicitQueue = true,
         )
-      intent.putExtra("internal_launch", true).also { com.quantummpv.app.ui.player.InternalPlayerLaunch.mark(it) }
+      intent.putExtra("internal_launch", true)
       intent.putExtra(PlayerActivity.EXTRA_PREPARED_PLAYBACK_QUEUE, true)
       intent.putExtra(PlayerActivity.EXTRA_PREPARED_PLAYBACK_TOKEN, launchToken)
       intent.putExtra("playlistIndex", selectedIndex)
       intent.putExtra("playlist_index", selectedIndex)
+    }
+    val selectedDuration =
+      playlistDurationsSeconds.getOrNull(if (playlist.isNotEmpty()) playlistIndex else 0)?.takeIf {
+        it >
+          0
+      }
+    if (selectedDuration != null) {
+      intent.putExtra("duration", selectedDuration)
     }
     launchSource?.let { intent.putExtra("launch_source", it) }
     title?.let {
@@ -528,7 +665,8 @@ object MediaUtils {
     videos: List<Video>,
   ) {
     if (videos.isEmpty()) {
-      android.util.Log.w("MediaUtils", "Cannot share: video list is empty")
+      com.quantummpv.app.utils.logging.Log
+        .w("MediaUtils", "Cannot share: video list is empty")
       return
     }
 
@@ -537,10 +675,12 @@ object MediaUtils {
         try {
           FileProvider.getUriForFile(context, "${context.packageName}.provider", File(v.path))
         } catch (e: IllegalArgumentException) {
-          android.util.Log.e("MediaUtils", "FileProvider failed for ${v.path}: ${e.message}")
+          com.quantummpv.app.utils.logging.Log
+            .e("MediaUtils", "FileProvider failed for ${v.path}: ${e.message}")
           null
         } catch (e: Exception) {
-          android.util.Log.e("MediaUtils", "Failed to generate URI for ${v.path}", e)
+          com.quantummpv.app.utils.logging.Log
+            .e("MediaUtils", "Failed to generate URI for ${v.path}", e)
           null
         }
       }
@@ -548,12 +688,14 @@ object MediaUtils {
     val uris = videos.mapNotNull { toSharableUri(it) }
 
     if (uris.isEmpty()) {
-      android.util.Log.w("MediaUtils", "Cannot share: no valid URIs generated for any videos")
+      com.quantummpv.app.utils.logging.Log
+        .w("MediaUtils", "Cannot share: no valid URIs generated for any videos")
       return
     }
 
     if (uris.size < videos.size) {
-      android.util.Log.w("MediaUtils", "Only ${uris.size}/${videos.size} videos could be shared")
+      com.quantummpv.app.utils.logging.Log
+        .w("MediaUtils", "Only ${uris.size}/${videos.size} videos could be shared")
     }
 
     val intent =
@@ -586,6 +728,13 @@ object MediaUtils {
     )
   }
 
+  fun formatFileSize(bytes: Long): String {
+    if (bytes <= 0) return "0 B"
+    val units = arrayOf("B", "KB", "MB", "GB")
+    val digitGroups = (kotlin.math.ln(bytes.toDouble()) / kotlin.math.ln(1024.0)).toInt().coerceIn(0, units.size - 1)
+    return "${java.text.DecimalFormat("#,##0.#").format(bytes / 1024.0.pow(digitGroups))} ${units[digitGroups]}"
+  }
+
   fun formatRelativeTime(epochMillis: Long): String {
     if (epochMillis <= 0L) return ""
     val now = System.currentTimeMillis()
@@ -607,61 +756,4 @@ object MediaUtils {
       }
     }
   }
-
-  fun formatIsoRelativeTime(isoString: String?): String {
-    if (isoString.isNullOrBlank()) return ""
-    return runCatching {
-      val cleanIso = isoString.trim()
-      val date =
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-          java.time.Instant.parse(cleanIso).toEpochMilli()
-        } else {
-          val sdf = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US)
-          sdf.parse(cleanIso)?.time ?: return ""
-        }
-      formatRelativeTime(date)
-    }.getOrDefault("")
-  }
-
-  /**
-   * Opens the player. A list may still show a file deleted by another app until it refreshes;
-   * Android then refuses to grant its MediaStore entry and startActivity throws. Such a file is
-   * reported missing and the lists refresh instead of crashing (mpvRx 81f2ba6f).
-   */
-  internal fun startPlayer(
-    context: Context,
-    intent: Intent,
-    options: android.os.Bundle? = null,
-  ) {
-    try {
-      context.startActivity(intent, options)
-      return
-    } catch (error: SecurityException) {
-      val uri = intent.data
-      if (uri == null || !isStillReadable(context, uri)) {
-        android.widget.Toast
-          .makeText(context, com.quantummpv.app.R.string.toast_media_file_missing, android.widget.Toast.LENGTH_LONG)
-          .show()
-        MediaLibraryEvents.notifyChanged()
-        return
-      }
-    }
-    // The player runs as this app, so it reads what the app can read without a grant of its own.
-    intent.removeFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-    runCatching { context.startActivity(intent, options) }
-  }
-
-  private fun isStillReadable(
-    context: Context,
-    uri: Uri,
-  ): Boolean =
-    when (uri.scheme?.lowercase()) {
-      "file" -> uri.path?.let { File(it).isFile } == true
-      "content" ->
-        runCatching {
-          context.contentResolver.query(uri, arrayOf(android.provider.BaseColumns._ID), null, null, null)
-            ?.use { it.moveToFirst() } == true
-        }.getOrDefault(false)
-      else -> true
-    }
 }

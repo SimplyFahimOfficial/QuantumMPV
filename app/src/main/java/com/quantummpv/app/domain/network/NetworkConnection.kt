@@ -10,6 +10,7 @@
 package com.quantummpv.app.domain.network
 
 import androidx.compose.runtime.Immutable
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
@@ -31,10 +32,17 @@ data class NetworkConnection(
   val isAnonymous: Boolean = false,
   val lastConnected: Long = 0,
   val autoConnect: Boolean = false,
-  val useHttps: Boolean = false, // For WebDAV: use HTTPS instead of HTTP
+  // For WebDAV: use HTTPS instead of HTTP.
+  val useHttps: Boolean = false,
+  /**
+   * Deleted connections are kept as tombstones rather than removed. Playlist entries reference a
+   * connection by this row's id, so re-creating the same settings can revive the row and keep that
+   * id instead of orphaning every entry that pointed at it.
+   */
+  @ColumnInfo(defaultValue = "0")
+  val isDeleted: Boolean = false,
 ) {
-  override fun toString(): String =
-    "NetworkConnection(id=$id, name=$name, protocol=$protocol, credentials=<redacted>)"
+  override fun toString(): String = "NetworkConnection(id=$id, name=$name, protocol=$protocol, credentials=<redacted>)"
 }
 
 /**
@@ -48,8 +56,6 @@ enum class NetworkProtocol(
   FTP("FTP", 21),
   WEBDAV("WebDAV", 80),
   SFTP("SFTP", 22),
-
-  /** UPnP/DLNA media server; [NetworkConnection.path] is its device description document. */
   DLNA("DLNA", 80),
 }
 
@@ -62,6 +68,4 @@ data class ConnectionStatus(
   val isConnected: Boolean = false,
   val isConnecting: Boolean = false,
   val error: String? = null,
-  /** Set when an SFTP server presented a host key that needs the user's confirmation. */
-  val hostKeyChallenge: SftpHostKeyChallenge? = null,
 )

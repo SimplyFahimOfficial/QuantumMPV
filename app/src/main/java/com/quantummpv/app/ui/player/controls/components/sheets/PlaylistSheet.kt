@@ -10,19 +10,21 @@
 package com.quantummpv.app.ui.player.controls.components.sheets
 
 import android.net.Uri
+import android.view.ViewConfiguration
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -37,14 +39,15 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,16 +56,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.quantummpv.app.R
@@ -70,13 +81,20 @@ import com.quantummpv.app.domain.media.model.Video
 import com.quantummpv.app.domain.thumbnail.ThumbnailRepository
 import com.quantummpv.app.preferences.preference.collectAsState
 import com.quantummpv.app.presentation.components.PlayerSheet
+import com.quantummpv.app.presentation.components.PlayerSheetAction
 import com.quantummpv.app.presentation.components.RemoteImage
 import com.quantummpv.app.ui.browser.dialogs.AddToPlaylistDialog
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
+import com.quantummpv.app.ui.liquidglass.LocalPlayerGlassSurfaceActive
 import com.quantummpv.app.ui.player.PlaybackSession
 import com.quantummpv.app.ui.player.controls.components.MiniAudioVisualizer
+import com.quantummpv.app.ui.theme.AppConnectedShapeTokens
+import com.quantummpv.app.ui.theme.ConnectedLayout
+import com.quantummpv.app.ui.theme.connectedShape
 import com.quantummpv.app.ui.theme.spacing
+import com.quantummpv.app.ui.utils.ReorderFeedback
+import com.quantummpv.app.ui.utils.rememberReorderFeedback
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Dispatchers
@@ -117,8 +135,9 @@ fun PlaylistItem.toVideo(): Video {
   )
 }
 
-// Immutable, so queue rows with unchanged items skip recomposition when the queue is republished.
-@androidx.compose.runtime.Immutable
+// Every field is a read-only value (Uri is immutable), so rows whose item is unchanged skip
+// recomposition when the queue is republished with copied items.
+@Immutable
 data class PlaylistItem(
   val uri: Uri,
   val title: String,
@@ -134,8 +153,8 @@ data class PlaylistItem(
   val tvgLogo: String = "", // M3U channel logo URL for fallback
   val networkConnectionId: Long? = null,
   val networkPath: String = "",
-  /** Row identity that survives reordering; the queue position ([index]) changes on every move. */
   val queueEntryId: Long = index.toLong(),
+  val metadataLoading: Boolean = false,
 )
 
 @Composable
@@ -146,10 +165,22 @@ private fun PlaylistThumbnail(
   modifier: Modifier = Modifier,
   contentScale: ContentScale = ContentScale.Crop,
 ) {
-  val hasArtwork = item.tvgLogo.isNotBlank()
+  val revision by thumbnailRepository.cacheRevision.collectAsState()
+  val generator by koinInject<com.quantummpv.app.preferences.BrowserPreferences>().thumbnailGenerator.collectAsState()
+  val isLocal =
+    com.quantummpv.app.domain.thumbnail
+      .isLocalArtworkSource(item.path.ifBlank { item.uri.toString() })
+  val hasArtwork = !isLocal && item.tvgLogo.isNotBlank()
   val isYouTubeArtwork =
     remember(item.tvgLogo) {
-      val host = runCatching { Uri.parse(item.tvgLogo).host.orEmpty().lowercase() }.getOrDefault("")
+      val host =
+        runCatching {
+          Uri
+            .parse(item.tvgLogo)
+            .host
+            .orEmpty()
+            .lowercase()
+        }.getOrDefault("")
       host == "i.ytimg.com" || host.endsWith(".ytimg.com")
     }
   val cleanPath =
@@ -162,7 +193,7 @@ private fun PlaylistThumbnail(
       }
     }
   val video =
-    remember(item.uri, cleanPath, item.title) {
+    remember(item.uri, cleanPath, item.title, item.isAudio) {
       Video(
         id =
           item.uri
@@ -186,6 +217,7 @@ private fun PlaylistThumbnail(
         height = 0,
         fps = 0f,
         resolution = item.resolution,
+        isAudio = item.isAudio,
       )
     }
   val (thumbWidth, thumbHeight) =
@@ -193,17 +225,17 @@ private fun PlaylistThumbnail(
       if (item.isAudio) 512 to 512 else PLAYLIST_THUMBNAIL_WIDTH to PLAYLIST_THUMBNAIL_HEIGHT
     }
   val thumbnailKey =
-    remember(video, item.networkConnectionId, item.networkPath, thumbWidth, thumbHeight) {
+    remember(video, item.networkConnectionId, item.networkPath, thumbWidth, thumbHeight, generator, revision) {
       if (item.networkConnectionId != null && item.networkPath.isNotBlank()) {
-        "network-playlist|${item.networkConnectionId}|${item.networkPath}|$thumbWidth|$thumbHeight"
+        "network-playlist|${item.networkConnectionId}|${item.networkPath}|$thumbWidth|$thumbHeight|$revision"
       } else {
-        thumbnailRepository.thumbnailKey(video, thumbWidth, thumbHeight)
+        "${item.uri}|$thumbWidth|$thumbHeight|$generator|$revision"
       }
     }
   var bitmap by remember(thumbnailKey) {
     mutableStateOf(
       if (!hasArtwork && (item.networkConnectionId == null || item.networkPath.isBlank())) {
-        thumbnailRepository.getThumbnailFromMemory(video, thumbWidth, thumbHeight)
+        thumbnailRepository.peekThumbnailFromMemory(video, thumbWidth, thumbHeight)
       } else {
         null
       },
@@ -233,6 +265,7 @@ private fun PlaylistThumbnail(
   val isEdgeToEdge = item.isAudio || isYouTubeArtwork
   if (hasArtwork) {
     RemoteImage(
+      maxDimensionPx = maxOf(thumbWidth, thumbHeight),
       url = item.tvgLogo,
       contentDescription = contentDescription,
       contentScale = if (isEdgeToEdge) ContentScale.Crop else contentScale,
@@ -251,32 +284,27 @@ private fun PlaylistThumbnail(
 private const val PLAYLIST_THUMBNAIL_WIDTH = 512
 private const val PLAYLIST_THUMBNAIL_HEIGHT = 288
 
+// Inset plus thumbnail radius equals the connected outer corner, so the end items round concentrically.
+private val PlaylistItemInset = 12.dp
+private val PlaylistThumbnailCorner = AppConnectedShapeTokens.outerCorner - PlaylistItemInset
+
 @Composable
 fun PlaylistSheet(
   playlist: ImmutableList<PlaylistItem>,
   onDismissRequest: () -> Unit,
   onItemClick: (PlaylistItem) -> Unit,
   onReorder: ((Int, Int) -> Unit)? = null,
+  onRemove: ((Int) -> Unit)? = null,
   totalCount: Int = playlist.size,
   isM3UPlaylist: Boolean = false,
   playerPreferences: com.quantummpv.app.preferences.PlayerPreferences,
   isSwipeActive: Boolean = false,
   swipeOffset: Float = 0f,
   isAudioOnly: Boolean = false,
-  sleepTimerRemaining: Int = 0,
-  /** Set for music: the queue is where a listener looks for "stop after a while" (mpvRx 7770c641). */
-  onStartSleepTimer: ((Int) -> Unit)? = null,
   modifier: Modifier = Modifier,
+  onOpenSleepTimer: (() -> Unit)? = null,
 ) {
   val configuration = LocalConfiguration.current
-  var showSleepTimer by remember { mutableStateOf(false) }
-  if (showSleepTimer && onStartSleepTimer != null) {
-    TimePickerDialog(
-      remainingTime = sleepTimerRemaining,
-      onDismissRequest = { showSleepTimer = false },
-      onTimeSelect = onStartSleepTimer,
-    )
-  }
   val thumbnailRepository = koinInject<ThumbnailRepository>()
 
   val accentColor = MaterialTheme.colorScheme.primary
@@ -284,7 +312,8 @@ fun PlaylistSheet(
   // Check portrait mode
   val isPortrait = configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
 
-  // Portrait mode => list mode
+  // Portrait mode => list mode (v2.5.0 behavior: grid toggle is landscape-only,
+  // portrait is always forced to list so phones/tablet portrait stay readable)
   val isListModePreference by playerPreferences.playlistViewMode.collectAsState()
   var isListMode by remember { mutableStateOf(if (isPortrait) true else isListModePreference) }
 
@@ -311,8 +340,7 @@ fun PlaylistSheet(
   var hasPositionedInitialPlayingItem by remember { mutableStateOf(false) }
 
   // Position the initial item without competing with the sheet entrance animation. Animate only
-  // later track changes, when the sheet is already settled and visible.
-  // Keyed on the playing entry, not its position: moving the playing row must not scroll the list to it.
+  // actual track changes: moving the playing row must not scroll it back to the top.
   LaunchedEffect(playingItemKey) {
     if (playingItemIndex >= 0) {
       if (hasPositionedInitialPlayingItem) {
@@ -335,220 +363,197 @@ fun PlaylistSheet(
     }
   }
 
-  val screenWidth = LocalConfiguration.current.screenWidthDp.dp
-  val sheetWidth =
-    if (isListMode) {
-      if (LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) {
-        640.dp
-      } else {
-        420.dp
-      }
-    } else {
-      screenWidth * 0.85f
-    }
-
   var showAddToPlaylistDialog by rememberSaveable { mutableStateOf(false) }
 
   PlayerSheet(
     onDismissRequest = onDismissRequest,
     modifier = Modifier.fillMaxWidth(),
-    customMaxWidth = sheetWidth,
-    customMaxHeight = if (isPortrait) LocalConfiguration.current.screenHeightDp.dp * 0.5f else null,
+    title = stringResource(if (playingItemIndex >= 0) R.string.ui_now_playing else R.string.player_up_next_title),
+    subtitle = pluralStringResource(R.plurals.playlist_item_count_value, totalCount, totalCount),
+    leadingIcon = Icons.RoundedFilled.QueueMusic,
+    actions = {
+      onOpenSleepTimer?.let {
+        PlayerSheetAction(Icons.RoundedFilled.MoonStars, stringResource(R.string.timer_title), it)
+      }
+      PlayerSheetAction(Icons.RoundedFilled.PlaylistAdd, stringResource(R.string.save_queue_as_playlist), {
+        showAddToPlaylistDialog =
+          true
+      })
+      if (!isPortrait) {
+        PlayerSheetAction(
+          if (isListMode) Icons.RoundedFilled.GridView else Icons.RoundedFilled.ViewList,
+          stringResource(if (isListMode) R.string.playlist_view_grid else R.string.playlist_view_list),
+          { isListMode = !isListMode },
+        )
+      }
+    },
+    customMaxWidth =
+      if (!isPortrait && !isListMode && configuration.smallestScreenWidthDp >= 600) {
+        1280.dp
+      } else {
+        null
+      },
     isSwipeActive = isSwipeActive,
     swipeOffset = swipeOffset,
+    useFrostedGlass = true,
   ) {
-    Surface(
-      modifier = Modifier.fillMaxWidth(),
-      color = Color.Transparent,
-      shape =
-        RoundedCornerShape(
-          topStart = 16.dp,
-          topEnd = 16.dp,
-          bottomStart = 0.dp,
-          bottomEnd = 0.dp,
+    val horizontalPadding = if (isListMode) 0.dp else MaterialTheme.spacing.medium
+    Column(
+      modifier =
+        modifier.padding(
+          start = horizontalPadding,
+          top = if (isListMode) 0.dp else MaterialTheme.spacing.smaller,
+          end = horizontalPadding,
+          bottom = MaterialTheme.spacing.smaller,
         ),
-      tonalElevation = 0.dp,
     ) {
-      Column(
-        modifier =
-          modifier.padding(
-            vertical = MaterialTheme.spacing.smaller,
-            horizontal = if (!isListMode) MaterialTheme.spacing.medium else 0.dp,
-          ),
-      ) {
-        // Header showing current playlist info with toggle button
-        val currentItem = playlist.getOrNull(playingItemIndex)
-        Row(
-          modifier =
-            Modifier
-              .fillMaxWidth()
-              .padding(
-                horizontal = if (isListMode) MaterialTheme.spacing.medium else 0.dp,
-                vertical = MaterialTheme.spacing.small,
-              ),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.smaller),
-            modifier = Modifier.weight(1f),
-          ) {
-            if (currentItem != null) {
-              Text(
-                text =
-                  androidx.compose.ui.res
-                    .stringResource(com.quantummpv.app.R.string.ui_now_playing),
-                style =
-                  MaterialTheme.typography.titleSmall.copy(
-                    fontWeight = FontWeight.Bold,
-                    color = accentColor,
-                  ),
-              )
-              Text(
-                text = "•",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-            }
-            Text(
-              text = "$totalCount items",
-              style = MaterialTheme.typography.bodyMedium,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-          }
-
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-          ) {
-            IconButton(
-              onClick = { showAddToPlaylistDialog = true },
-            ) {
-              Icon(
-                imageVector = Icons.RoundedFilled.PlaylistAdd,
-                contentDescription = stringResource(R.string.save_queue_as_playlist),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-            }
-
-            if (onStartSleepTimer != null) {
-              IconButton(onClick = { showSleepTimer = true }) {
-                Icon(
-                  imageVector = Icons.RoundedFilled.Timer,
-                  contentDescription = stringResource(R.string.timer_title),
-                  tint =
-                    if (sleepTimerRemaining > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-              }
-            }
-
-            // Toggle button for list/grid view (only in landscape)
-            if (!isPortrait) {
-              IconButton(
-                onClick = { isListMode = !isListMode },
-              ) {
-                Icon(
-                  imageVector = if (isListMode) Icons.RoundedFilled.GridView else Icons.RoundedFilled.ViewList,
-                  contentDescription = if (isListMode) "Switch to Grid View" else "Switch to List View",
-                  tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-              }
+      // Conditional rendering based on view mode
+      if (isListMode) {
+        // Vertical list mode (original implementation)
+        // Keep a stable drag preview while queue metadata updates in the background.
+        var displayPlaylist by remember { mutableStateOf(playlist) }
+        var dragInProgress by remember { mutableStateOf(false) }
+        var pendingOrder by remember { mutableStateOf<List<Long>?>(null) }
+        LaunchedEffect(playlist, dragInProgress, pendingOrder) {
+          if (!dragInProgress) {
+            val expected = pendingOrder
+            val incomingOrder = playlist.map { it.queueEntryId }
+            if (expected == null || incomingOrder == expected || incomingOrder.toSet() != expected.toSet()) {
+              pendingOrder = null
+              displayPlaylist = playlist
             }
           }
         }
 
-        // Conditional rendering based on view mode
-        if (isListMode) {
-          // Vertical list mode (original implementation)
-          var displayPlaylist by remember(playlist) { mutableStateOf(playlist) }
-          LaunchedEffect(playlist) {
-            displayPlaylist = playlist
-          }
+        val showDragHandle = onReorder != null && !isM3UPlaylist && displayPlaylist.size > 1
+        // Horizontal swipe and the drag handle use different axes, so removal stays available on
+        // playlists that can also be reordered.
+        val swipeRemovalEnabled = onRemove != null && !isM3UPlaylist
 
-          val showDragHandle = onReorder != null && !isM3UPlaylist && displayPlaylist.size > 1
+        var dragStartIndex by remember { mutableIntStateOf(-1) }
+        var dragEndIndex by remember { mutableIntStateOf(-1) }
+        val reorderFeedback = rememberReorderFeedback()
 
-          var dragStartIndex by remember { mutableIntStateOf(-1) }
-          var dragEndIndex by remember { mutableIntStateOf(-1) }
-
-          val reorderableLazyListState =
-            rememberReorderableLazyListState(lazyListState) { from, to ->
-              if (showDragHandle) {
-                if (dragStartIndex == -1) {
-                  dragStartIndex = from.index
-                }
-                dragEndIndex = to.index
-                displayPlaylist = displayPlaylist.toMutableList().apply {
-                  add(to.index, removeAt(from.index))
-                }.toImmutableList()
+        val reorderableLazyListState =
+          rememberReorderableLazyListState(lazyListState) { from, to ->
+            if (showDragHandle) {
+              if (dragStartIndex == -1) {
+                dragStartIndex = from.index
+              }
+              dragEndIndex = to.index
+              if (from.index in displayPlaylist.indices &&
+                to.index in displayPlaylist.indices &&
+                from.index != to.index
+              ) {
+                displayPlaylist =
+                  displayPlaylist
+                    .toMutableList()
+                    .apply {
+                      add(to.index, removeAt(from.index))
+                    }.toImmutableList()
+                reorderFeedback.move(from.index, to.index)
               }
             }
+          }
 
-          LazyColumn(
-            state = lazyListState,
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(bottom = 16.dp),
-          ) {
-            items(displayPlaylist.size, key = { index -> displayPlaylist[index].queueEntryId }) { index ->
-              val item = displayPlaylist[index]
-              if (showDragHandle) {
-                ReorderableItem(reorderableLazyListState, key = item.queueEntryId) { isDragging ->
-                  val isDraggingPrev = remember { mutableStateOf(false) }
-                  LaunchedEffect(isDragging) {
-                    if (isDraggingPrev.value && !isDragging) {
-                      if (dragStartIndex != -1 && dragEndIndex != -1 && dragStartIndex != dragEndIndex) {
-                        onReorder.invoke(dragStartIndex, dragEndIndex)
-                      }
-                      dragStartIndex = -1
-                      dragEndIndex = -1
+        LazyColumn(
+          state = lazyListState,
+          modifier = Modifier.fillMaxWidth(),
+          contentPadding = PaddingValues(top = MaterialTheme.spacing.smaller, bottom = 16.dp),
+          verticalArrangement = Arrangement.spacedBy(AppConnectedShapeTokens.spacing),
+        ) {
+          items(
+            displayPlaylist.size,
+            key = { index -> displayPlaylist[index].queueEntryId },
+            contentType = { "playlist_row" },
+          ) { index ->
+            val item = displayPlaylist[index]
+            val rowShape = connectedShape(index, displayPlaylist.size, ConnectedLayout.Vertical)
+            if (showDragHandle) {
+              ReorderableItem(
+                reorderableLazyListState,
+                key = item.queueEntryId,
+                animateItemModifier = Modifier,
+              ) { isDragging ->
+                val isDraggingPrev = remember { mutableStateOf(false) }
+                LaunchedEffect(isDragging) {
+                  if (isDraggingPrev.value && !isDragging) {
+                    if (dragStartIndex != -1 && dragEndIndex != -1 && dragStartIndex != dragEndIndex) {
+                      pendingOrder = displayPlaylist.map { it.queueEntryId }
+                      onReorder.invoke(dragStartIndex, dragEndIndex)
                     }
-                    isDraggingPrev.value = isDragging
+                    dragInProgress = false
+                    dragStartIndex = -1
+                    dragEndIndex = -1
                   }
-
-                  PlaylistTrackListItem(
-                    item = item,
-                    thumbnailRepository = thumbnailRepository,
-                    onClick = { onItemClick(item) },
-                    skipThumbnail = false,
-                    accentColor = accentColor,
-                    isAudioOnly = isAudioOnly,
-                    dragHandle = {
-                      DragHandle(scope = this, isDragging = isDragging)
-                    },
-                  )
+                  isDraggingPrev.value = isDragging
                 }
-              } else {
+
                 PlaylistTrackListItem(
                   item = item,
                   thumbnailRepository = thumbnailRepository,
-                  onClick = { onItemClick(item) },
+                  onClick = { onItemClick(item.copy(index = index)) },
                   skipThumbnail = false,
                   accentColor = accentColor,
                   isAudioOnly = isAudioOnly,
+                  displayPosition = index,
+                  shape = rowShape,
+                  onRemove = { onRemove?.invoke(index) },
+                  isSwipeRemovalEnabled = swipeRemovalEnabled,
+                  dragHandle = {
+                    DragHandle(
+                      scope = this,
+                      isDragging = isDragging,
+                      feedback = reorderFeedback,
+                      onDragStart = { dragInProgress = true },
+                    )
+                  },
                 )
               }
-            }
-          }
-        } else {
-          // Horizontal grid mode
-          LazyRow(
-            state = lazyListState,
-            contentPadding =
-              PaddingValues(
-                horizontal = if (isListMode) MaterialTheme.spacing.medium else 0.dp,
-                vertical = MaterialTheme.spacing.small,
-              ),
-            horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small),
-          ) {
-              items(playlist, key = { it.queueEntryId }) { item ->
-              PlaylistTrackGridItem(
+            } else {
+              PlaylistTrackListItem(
                 item = item,
                 thumbnailRepository = thumbnailRepository,
-                onClick = {
-                  onItemClick(item)
-                },
+                onClick = { onItemClick(item.copy(index = index)) },
+                skipThumbnail = false,
+                accentColor = accentColor,
+                isAudioOnly = isAudioOnly,
+                displayPosition = index,
+                shape = rowShape,
+                onRemove = { onRemove?.invoke(index) },
+                isSwipeRemovalEnabled = swipeRemovalEnabled,
+              )
+            }
+          }
+        }
+      } else {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+          val cardWidth =
+            if (configuration.smallestScreenWidthDp >= 600) {
+              ((maxWidth - AppConnectedShapeTokens.spacing * 4) / 5 - 1.dp).coerceIn(140.dp, 200.dp)
+            } else {
+              200.dp
+            }
+          LazyRow(
+            state = lazyListState,
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(vertical = MaterialTheme.spacing.small),
+            horizontalArrangement = Arrangement.spacedBy(AppConnectedShapeTokens.spacing),
+          ) {
+            items(
+              playlist.size,
+              key = { playlist[it].queueEntryId },
+              contentType = { "playlist_grid_item" },
+            ) { index ->
+              val item = playlist[index]
+              PlaylistTrackGridItem(
+                item = item,
+                shape = connectedShape(index, playlist.size, ConnectedLayout.Horizontal),
+                thumbnailRepository = thumbnailRepository,
+                onClick = { onItemClick(item) },
                 skipThumbnail = false,
                 isAudioOnly = isAudioOnly,
+                cardWidth = cardWidth,
               )
             }
           }
@@ -572,24 +577,29 @@ fun PlaylistSheet(
 private fun DragHandle(
   scope: ReorderableCollectionItemScope,
   isDragging: Boolean,
+  feedback: ReorderFeedback,
+  onDragStart: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
-  val alpha by animateFloatAsState(
-    targetValue = if (isDragging) 1f else 0.4f,
-    animationSpec =
-      spring(
-        dampingRatio = 0.6f,
-        stiffness = 300f,
-      ),
-    label = "dragHandleAlpha",
-  )
-
   Box(
     modifier =
       with(scope) {
         modifier
           .size(40.dp)
-          .draggableHandle()
+          .clip(RoundedCornerShape(14.dp))
+          .background(
+            if (isDragging) {
+              MaterialTheme.colorScheme.primaryContainer
+            } else {
+              playlistUnselectedRowColor()
+            },
+          ).draggableHandle(
+            interactionSource = feedback.interactions,
+            onDragStarted = {
+              onDragStart()
+              feedback.start()
+            },
+          )
       },
     contentAlignment = Alignment.Center,
   ) {
@@ -602,7 +612,7 @@ private fun DragHandle(
         } else {
           MaterialTheme.colorScheme.onSurfaceVariant
         },
-      modifier = Modifier.size(24.dp).graphicsLayer { this.alpha = alpha },
+      modifier = Modifier.size(24.dp),
     )
   }
 }
@@ -616,6 +626,10 @@ fun PlaylistTrackListItem(
   accentColor: Color,
   isAudioOnly: Boolean = false,
   modifier: Modifier = Modifier,
+  shape: Shape = RoundedCornerShape(12.dp),
+  displayPosition: Int = item.index,
+  onRemove: () -> Unit = {},
+  isSwipeRemovalEnabled: Boolean = false,
   dragHandle: @Composable () -> Unit = {},
 ) {
   val isAudioItem = item.isAudio || isAudioOnly
@@ -624,19 +638,18 @@ fun PlaylistTrackListItem(
       if (item.isAudio != isAudioItem) item.copy(isAudio = isAudioItem) else item
     }
 
-  // Use theme colors dynamically
-  val accentSecondary = MaterialTheme.colorScheme.tertiary
+  val context = LocalContext.current
+  val density = LocalDensity.current
+  val swipeThresholdPx = with(density) { 64.dp.toPx() }
+  val swipeLimitPx = swipeThresholdPx * 1.5f
 
-  val borderModifier =
-    if (effectiveItem.isPlaying) {
-      Modifier.border(
-        width = 2.dp,
-        brush = Brush.linearGradient(listOf(accentColor, accentSecondary)),
-        shape = RoundedCornerShape(12.dp),
-      )
-    } else {
-      Modifier
-    }
+  var dragOffset by remember(item.queueEntryId) { mutableFloatStateOf(0f) }
+  var dragging by remember(item.queueEntryId) { mutableStateOf(false) }
+  val swipeOffset =
+    animateFloatAsState(
+      targetValue = if (dragging) dragOffset else 0f,
+      animationSpec = tween(durationMillis = 120),
+    ).value
 
   Surface(
     modifier =
@@ -644,23 +657,78 @@ fun PlaylistTrackListItem(
         .fillMaxWidth()
         .padding(
           horizontal = MaterialTheme.spacing.medium,
-          vertical = MaterialTheme.spacing.extraSmall,
-        ).clip(RoundedCornerShape(12.dp))
-        .then(borderModifier)
-        .clickable(onClick = onClick),
+          vertical = 0.dp,
+        ).clip(shape)
+        .graphicsLayer { translationX = swipeOffset }
+        .clickable(onClick = onClick)
+        // Re-key on the row position: the gesture invokes the removal callback captured here, so a
+        // stale key would remove the wrong item after rows shift.
+        .pointerInput(item.queueEntryId, displayPosition, isSwipeRemovalEnabled) {
+          if (!isSwipeRemovalEnabled) return@pointerInput
+          val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+          awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            var totalDeltaX = 0f
+            var totalDeltaY = 0f
+            var dragStarted = false
+            try {
+              while (true) {
+                val event = awaitPointerEvent()
+                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                if (!change.pressed) break
+                val currentPos = change.position
+                val prevPos = change.previousPosition
+                totalDeltaX += currentPos.x - prevPos.x
+                totalDeltaY += currentPos.y - prevPos.y
+                if (!dragStarted) {
+                  if (change.isConsumed) break
+                  if (
+                    abs(totalDeltaX) > touchSlop &&
+                    abs(totalDeltaX) > abs(totalDeltaY)
+                  ) {
+                    dragStarted = true
+                    dragging = true
+                    dragOffset = 0f
+                    change.consume()
+                  } else if (abs(totalDeltaY) > touchSlop) {
+                    // Vertical scrolling took precedence; release the gesture so the list scrolls.
+                    break
+                  }
+                } else {
+                  change.consume()
+                  dragOffset =
+                    (dragOffset + (currentPos.x - prevPos.x)).coerceIn(
+                      -swipeLimitPx,
+                      swipeLimitPx,
+                    )
+                }
+              }
+              if (dragStarted) {
+                dragging = false
+                if (abs(dragOffset) >= swipeThresholdPx) {
+                  onRemove()
+                } else {
+                  dragOffset = 0f
+                }
+              }
+            } finally {
+              if (dragStarted) dragging = false
+            }
+          }
+        },
     color =
       if (effectiveItem.isPlaying) {
-        MaterialTheme.colorScheme.tertiary.copy(alpha = 0.15f)
+        animatedPlayerSheetSelectionColor(true, label = "playlistItemSelection")
       } else {
-        Color.Transparent
+        playlistUnselectedRowColor()
       },
-    shape = RoundedCornerShape(12.dp),
+    shape = shape,
   ) {
     Row(
       modifier =
         Modifier
           .fillMaxWidth()
-          .padding(MaterialTheme.spacing.smaller),
+          .padding(PlaylistItemInset),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small),
     ) {
@@ -674,7 +742,7 @@ fun PlaylistTrackListItem(
               } else {
                 Modifier.width(100.dp).height(56.dp)
               },
-            ).clip(RoundedCornerShape(8.dp))
+            ).clip(RoundedCornerShape(PlaylistThumbnailCorner))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh),
         contentAlignment = Alignment.Center,
       ) {
@@ -696,28 +764,25 @@ fun PlaylistTrackListItem(
           )
         }
 
-        // Video number badge in top-left with better visibility
-        Box(
-          modifier =
-            Modifier
-              .align(Alignment.TopStart)
-              .padding(6.dp)
-              .background(
-                color = Color.Black.copy(alpha = 0.7f),
-                shape = RoundedCornerShape(6.dp),
-              ).padding(horizontal = 8.dp, vertical = 4.dp),
-        ) {
-          Text(
-            text = "${item.index + 1}",
-            style =
-              MaterialTheme.typography.labelMedium.copy(
-                fontWeight = FontWeight.Bold,
-                fontSize = 12.sp,
-              ),
-            color = Color.White,
-          )
-        }
       }
+
+      // Track number in its own column between artwork and title (kept off the artwork).
+      Text(
+        text = "${displayPosition + 1}",
+        modifier = Modifier.width(28.dp),
+        textAlign = TextAlign.Center,
+        style =
+          MaterialTheme.typography.labelLarge.copy(
+            fontWeight = if (item.isPlaying) FontWeight.Bold else FontWeight.Medium,
+          ),
+        color =
+          if (item.isPlaying) {
+            accentColor
+          } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+          },
+        maxLines = 1,
+      )
 
       // Title and info
       Column(
@@ -752,21 +817,14 @@ fun PlaylistTrackListItem(
           )
         }
 
-        // Duration and resolution chips - always show with loading state if empty
+        // Missing metadata is not a loading state once probing has finished.
         Row(
           horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
           // Duration chip
           if (item.duration.isNotEmpty()) {
             Surface(
-              color =
-                if (item.isPlaying) {
-                  accentColor.copy(
-                    alpha = 0.15f,
-                  )
-                } else {
-                  MaterialTheme.colorScheme.surfaceContainerHighest
-                },
+              color = playlistChipColor(item.isPlaying),
               shape = RoundedCornerShape(4.dp),
             ) {
               Text(
@@ -779,21 +837,14 @@ fun PlaylistTrackListItem(
                 color = if (item.isPlaying) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
               )
             }
-          } else {
+          } else if (item.metadataLoading) {
             LoadingChip(width = 40.dp)
           }
 
           // Resolution chip
           if (item.resolution.isNotEmpty()) {
             Surface(
-              color =
-                if (item.isPlaying) {
-                  accentColor.copy(
-                    alpha = 0.15f,
-                  )
-                } else {
-                  MaterialTheme.colorScheme.surfaceContainerHighest
-                },
+              color = playlistChipColor(item.isPlaying),
               shape = RoundedCornerShape(4.dp),
             ) {
               Text(
@@ -806,7 +857,7 @@ fun PlaylistTrackListItem(
                 color = if (item.isPlaying) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
               )
             }
-          } else if (!item.isAudio) {
+          } else if (!item.isAudio && item.metadataLoading) {
             LoadingChip(width = 60.dp)
           }
         }
@@ -848,6 +899,8 @@ fun PlaylistTrackGridItem(
   skipThumbnail: Boolean = false,
   isAudioOnly: Boolean = false,
   modifier: Modifier = Modifier,
+  shape: Shape = RoundedCornerShape(12.dp),
+  cardWidth: Dp = 200.dp,
 ) {
   val isAudioItem = item.isAudio || isAudioOnly
   val effectiveItem =
@@ -855,34 +908,25 @@ fun PlaylistTrackGridItem(
       if (item.isAudio != isAudioItem) item.copy(isAudio = isAudioItem) else item
     }
 
-  // Use theme colors dynamically
   val accentColor = MaterialTheme.colorScheme.primary
-  val accentSecondary = MaterialTheme.colorScheme.tertiary
-
-  val borderModifier =
-    if (effectiveItem.isPlaying) {
-      Modifier.border(
-        width = 2.dp,
-        brush = Brush.linearGradient(listOf(accentColor, accentSecondary)),
-        shape = RoundedCornerShape(12.dp),
-      )
-    } else {
-      Modifier
-    }
 
   // YouTube-style vertical card
   Surface(
     modifier =
       modifier
-        .width(200.dp)
-        .clip(RoundedCornerShape(12.dp))
-        .then(borderModifier)
+        .width(cardWidth)
+        .clip(shape)
         .clickable(onClick = onClick),
-    color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.15f),
-    shape = RoundedCornerShape(12.dp),
+    color =
+      if (effectiveItem.isPlaying) {
+        animatedPlayerSheetSelectionColor(true, label = "playlistItemSelection")
+      } else {
+        playlistUnselectedRowColor()
+      },
+    shape = shape,
   ) {
     Column(
-      modifier = Modifier.padding(MaterialTheme.spacing.smaller),
+      modifier = Modifier.padding(PlaylistItemInset),
       verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.smaller),
     ) {
       // Thumbnail with 1:1 aspect ratio for audio, fixed height for video
@@ -893,10 +937,12 @@ fun PlaylistTrackGridItem(
             .then(
               if (isAudioItem) {
                 Modifier.aspectRatio(1f)
+              } else if (cardWidth < 200.dp) {
+                Modifier.aspectRatio(16f / 9f)
               } else {
                 Modifier.height(112.dp)
               },
-            ).clip(RoundedCornerShape(8.dp))
+            ).clip(RoundedCornerShape(PlaylistThumbnailCorner))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh),
         contentAlignment = Alignment.Center,
       ) {
@@ -915,28 +961,6 @@ fun PlaylistTrackGridItem(
                 .stringResource(com.quantummpv.app.R.string.ui_thumbnail),
             modifier = Modifier.matchParentSize(),
             contentScale = ContentScale.Crop,
-          )
-        }
-
-        // Video number badge in top-left
-        Box(
-          modifier =
-            Modifier
-              .align(Alignment.TopStart)
-              .padding(6.dp)
-              .background(
-                color = Color.Black.copy(alpha = 0.7f),
-                shape = RoundedCornerShape(6.dp),
-              ).padding(horizontal = 8.dp, vertical = 4.dp),
-        ) {
-          Text(
-            text = "${item.index + 1}",
-            style =
-              MaterialTheme.typography.labelMedium.copy(
-                fontWeight = FontWeight.Bold,
-                fontSize = 12.sp,
-              ),
-            color = Color.White,
           )
         }
 
@@ -962,7 +986,7 @@ fun PlaylistTrackGridItem(
               color = Color.White,
             )
           }
-        } else {
+        } else if (item.metadataLoading) {
           // Loading duration badge
           Box(
             modifier =
@@ -1033,17 +1057,27 @@ fun PlaylistTrackGridItem(
           horizontalArrangement = Arrangement.spacedBy(6.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
+          // Track number beside the metadata chips (kept off the artwork).
+          Text(
+            text = "${item.index + 1}",
+            style =
+              MaterialTheme.typography.labelSmall.copy(
+                fontWeight = if (item.isPlaying) FontWeight.Bold else FontWeight.Medium,
+                fontSize = 11.sp,
+              ),
+            color =
+              if (item.isPlaying) {
+                accentColor
+              } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+              },
+            maxLines = 1,
+          )
+
           // Resolution chip
           if (item.resolution.isNotEmpty()) {
             Surface(
-              color =
-                if (item.isPlaying) {
-                  accentColor.copy(
-                    alpha = 0.15f,
-                  )
-                } else {
-                  MaterialTheme.colorScheme.surfaceContainerHighest
-                },
+              color = playlistChipColor(item.isPlaying),
               shape = RoundedCornerShape(4.dp),
             ) {
               Text(
@@ -1092,22 +1126,18 @@ fun LoadingChip(
   isDark: Boolean = false,
   modifier: Modifier = Modifier,
 ) {
-  val shimmerTranslate: androidx.compose.runtime.State<Float> =
-    if (com.quantummpv.app.ui.theme.AppMotion.shouldReduceMotion()) {
-      androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-    } else {
-      val infiniteTransition = rememberInfiniteTransition(label = "shimmer")
-      infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1000f,
-        animationSpec =
-          infiniteRepeatable(
-            animation = tween(durationMillis = 1200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-          ),
-        label = "shimmer",
-      )
-    }
+  val infiniteTransition = rememberInfiniteTransition(label = "shimmer")
+  val shimmerTranslate =
+    infiniteTransition.animateFloat(
+      initialValue = 0f,
+      targetValue = 1000f,
+      animationSpec =
+        infiniteRepeatable(
+          animation = tween(durationMillis = 1200, easing = LinearEasing),
+          repeatMode = RepeatMode.Restart,
+        ),
+      label = "shimmer",
+    )
 
   val baseColor =
     if (isDark) {
@@ -1129,8 +1159,9 @@ fun LoadingChip(
         .width(width)
         .height(height)
         .clip(RoundedCornerShape(4.dp))
-        .background(
-          brush =
+        // Read the sweep while drawing so the chip redraws each frame without recomposing.
+        .drawBehind {
+          drawRect(
             Brush.linearGradient(
               colors =
                 listOf(
@@ -1141,7 +1172,8 @@ fun LoadingChip(
               start = Offset(shimmerTranslate.value - 200f, 0f),
               end = Offset(shimmerTranslate.value, 0f),
             ),
-        ),
+          )
+        },
   )
 }
 
@@ -1151,5 +1183,26 @@ private fun String.stripExtension(): String {
   val ext = substring(dotIndex + 1)
   return if (ext.length in 2..5 && ext.none { it.isWhitespace() }) substring(0, dotIndex) else this
 }
+
+/**
+ * Unselected playlist rows read the shared frosted palette on a liquid-glass sheet and
+ * keep their plain, non-glass container when the sheet is solid.
+ */
+@Composable
+private fun playlistUnselectedRowColor(): Color =
+  if (LocalPlayerGlassSurfaceActive.current) {
+    playerSheetSelectionColor(false)
+  } else {
+    MaterialTheme.colorScheme.surfaceContainerLow
+  }
+
+/** Small duration/resolution/status chips, translated the same way as the rows. */
+@Composable
+private fun playlistChipColor(isPlaying: Boolean): Color =
+  when {
+    isPlaying -> MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+    LocalPlayerGlassSurfaceActive.current -> playerSheetSelectionColor(false)
+    else -> MaterialTheme.colorScheme.surfaceContainerHighest
+  }
 
 private const val PLAYLIST_SCROLL_APPROACH_ITEMS = 6

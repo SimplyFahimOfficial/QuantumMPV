@@ -11,6 +11,7 @@ package com.quantummpv.app.utils.media
 
 import android.content.Context
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import com.quantummpv.app.network.awaitResponse
 import com.quantummpv.app.ui.player.resolveLocalPath
@@ -62,9 +63,9 @@ sealed class M3UParseResult {
 
 /** Resource limits shared by every M3U entry point. */
 data class M3ULimits(
-  val maxBytes: Long = 32L * 1024 * 1024,
-  val maxLines: Int = 300_000,
-  val maxEntries: Int = 100_000,
+  val maxBytes: Long = 256L * 1024 * 1024,
+  val maxLines: Int = 2_000_000,
+  val maxEntries: Int = 500_000,
 ) {
   init {
     require(maxBytes > 0) { "maxBytes must be positive" }
@@ -120,7 +121,12 @@ object M3UParser {
     val originalUrl = url.toHttpUrlOrNull() ?: return error("Invalid playlist URL")
     val username = originalUrl.username
     val password = originalUrl.password
-    val safeUrl = originalUrl.newBuilder().username("").password("").build()
+    val safeUrl =
+      originalUrl
+        .newBuilder()
+        .username("")
+        .password("")
+        .build()
     val request =
       runCatching {
         val builder = Request.Builder().url(safeUrl)
@@ -142,7 +148,13 @@ object M3UParser {
         if (response.body.contentLength() > limits.maxBytes) return error(byteLimitMessage(limits))
         parseFromStream(
           inputStream = response.body.byteStream(),
-          sourceUrl = response.request.url.newBuilder().username("").password("").build().toString(),
+          sourceUrl =
+            response.request.url
+              .newBuilder()
+              .username("")
+              .password("")
+              .build()
+              .toString(),
           limits = limits,
         )
       }
@@ -160,17 +172,25 @@ object M3UParser {
   ): M3UParseResult =
     withContext(Dispatchers.IO) {
       try {
-        // Identity-only resolution never detaches an fd, but recovers the parent directory for
-        // relative entries in primary-storage document URIs.
-        val sourceUrl = uri.resolveLocalPath(context) ?: uri.toString()
+        val sourceUrl =
+          if (isPathBasedDocumentAuthority(uri.authority) && DocumentsContract.isTreeUri(uri)) {
+            uri.toString()
+          } else {
+            uri.resolveLocalPath(context) ?: uri.toString()
+          }
+        val localFile = if (uri.scheme == "file") uri.path?.let(::File) else null
         val rawFilename =
-          context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-            val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-            if (nameIndex >= 0 && cursor.moveToFirst()) cursor.getString(nameIndex) else null
-          } ?: uri.lastPathSegment
+          localFile?.name ?: runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+              val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+              if (nameIndex >= 0 && cursor.moveToFirst()) cursor.getString(nameIndex) else null
+            }
+          }.getOrNull() ?: uri.lastPathSegment
             ?: "Local M3U Playlist"
         val playlistName = cleanPlaylistName(decode(rawFilename), "Local M3U Playlist")
-        val stream = context.contentResolver.openInputStream(uri) ?: return@withContext error("Failed to open file")
+        val stream =
+          localFile?.inputStream() ?: context.contentResolver.openInputStream(uri)
+            ?: return@withContext error("Failed to open file")
 
         parseFromStream(stream, sourceUrl, playlistName)
       } catch (error: CancellationException) {
@@ -234,9 +254,6 @@ object M3UParser {
     } catch (_: Exception) {
       error("Failed to parse playlist content")
     }
-
-  fun isLikelyHlsMediaManifest(content: String): Boolean =
-    content.lineSequence().any { rawLine -> normalizeLine(rawLine).startsWith("#EXT-X-", ignoreCase = true) }
 
   fun shouldPlayHlsDirectly(result: M3UParseResult): Boolean =
     result is M3UParseResult.Error && result.message == HLS_ERROR
@@ -310,7 +327,7 @@ object M3UParser {
                 duration = pending.duration,
                 tvgId = pending.tvgId,
                 tvgName = pending.tvgName,
-                tvgLogo = pending.tvgLogo?.let(::stripUriUserInfo),
+                tvgLogo = pending.tvgLogo?.let { resolveMediaUrl(sourceUrl, it) },
                 groupTitle = pending.groupTitle,
                 licenseType = pending.licenseType,
                 licenseKey = pending.licenseKey?.let(::stripUriUserInfo),
@@ -394,8 +411,7 @@ object M3UParser {
     if (parsedEntry?.isAbsolute == true) {
       return normalizeLocalMediaReference(stripUriUserInfo(resource) + optionSuffix)
     }
-    if (File(resource).isAbsolute) return normalizeLocalMediaReference(resource + optionSuffix)
-    val source = sourceUrl ?: return stripUriUserInfo(resource) + optionSuffix
+    val source = sourceUrl ?: return normalizeLocalMediaReference(stripUriUserInfo(resource) + optionSuffix)
     val parsedSource = parseUriLeniently(source)
 
     if (parsedSource?.scheme.equals("http", true) || parsedSource?.scheme.equals("https", true)) {
@@ -405,7 +421,40 @@ object M3UParser {
           .toHttpUrlOrNull()
           ?.resolve(".")
           ?.resolve(resource)
-      if (resolved != null) return resolved.newBuilder().username("").password("").build().toString() + optionSuffix
+      if (resolved != null) {
+        return resolved
+          .newBuilder()
+          .username("")
+          .password("")
+          .build()
+          .toString() + optionSuffix
+      }
+    }
+
+    if (File(resource).isAbsolute) return normalizeLocalMediaReference(resource + optionSuffix)
+    if (parsedSource?.scheme == "content" && isPathBasedDocumentAuthority(parsedSource.authority)) {
+      val sourceUri = Uri.parse(source)
+      if (DocumentsContract.isTreeUri(sourceUri)) {
+        val documentId = DocumentsContract.getDocumentId(sourceUri)
+        val parent = documentId.substringAfter(':').substringBeforeLast('/', "")
+        val child = Uri.decode(resource)
+        val relativePath =
+          (
+            if (parent.isBlank()) {
+              File(
+                child,
+              )
+            } else {
+              File(parent, child)
+            }
+          ).normalize().invariantSeparatorsPath
+        if (relativePath == ".." || relativePath.startsWith("../")) return ""
+        return DocumentsContract
+          .buildDocumentUriUsingTree(
+            sourceUri,
+            "${documentId.substringBefore(':')}:$relativePath",
+          ).toString() + optionSuffix
+      }
     }
 
     if (parsedSource != null && (parsedSource.isAbsolute || parsedSource.rawAuthority != null)) {
@@ -439,13 +488,14 @@ object M3UParser {
     val authority = uri.rawAuthority ?: return uri
     if (uri.rawUserInfo == null) return uri
     val safeAuthority = authority.substringAfterLast('@')
-    val rebuilt = buildString {
-      uri.scheme?.let { append(it).append(':') }
-      append("//").append(safeAuthority)
-      append(uri.rawPath.orEmpty())
-      uri.rawQuery?.let { append('?').append(it) }
-      uri.rawFragment?.let { append('#').append(it) }
-    }
+    val rebuilt =
+      buildString {
+        uri.scheme?.let { append(it).append(':') }
+        append("//").append(safeAuthority)
+        append(uri.rawPath.orEmpty())
+        uri.rawQuery?.let { append('?').append(it) }
+        uri.rawFragment?.let { append('#').append(it) }
+      }
     return URI(rebuilt)
   }
 

@@ -11,28 +11,11 @@ package com.quantummpv.app.preferences
 
 import com.quantummpv.app.preferences.preference.PreferenceStore
 import com.quantummpv.app.preferences.preference.getEnum
-import com.quantummpv.app.ui.player.ytdlp.YtdlAudioPreference
-import com.quantummpv.app.ui.player.ytdlp.YtdlAudioQuality
-import com.quantummpv.app.ui.player.ytdlp.YtdlCodecPreference
-import com.quantummpv.app.ui.player.ytdlp.YtdlContainerPreference
-import com.quantummpv.app.ui.player.ytdlp.YtdlHdrPreference
 import com.quantummpv.app.ui.player.ytdlp.YtdlPlaylistMode
 
 class YtdlPreferences(
   preferenceStore: PreferenceStore,
 ) {
-  val ytdlFormat = preferenceStore.getString("video_ytdl_format", "")
-  val ytdlQuality = preferenceStore.getInt("ytdl_quality", -1) // -1 for any
-  val preferH264 = preferenceStore.getBoolean("ytdl_prefer_h264", false)
-  val codecPreference = preferenceStore.getEnum("ytdl_codec_preference", YtdlCodecPreference.AUTO)
-  val maxFps = preferenceStore.getInt("ytdl_max_fps", 0)
-  val hdrPreference = preferenceStore.getEnum("ytdl_hdr_preference", YtdlHdrPreference.ANY)
-  val containerPreference = preferenceStore.getEnum("ytdl_container_preference", YtdlContainerPreference.ANY)
-  val audioPreference = preferenceStore.getEnum("ytdl_audio_preference", YtdlAudioPreference.AUTO)
-  val audioQuality = preferenceStore.getEnum("ytdl_audio_quality", YtdlAudioQuality.AUTO)
-  val formatSort = preferenceStore.getString("ytdl_format_sort", "")
-  val mergeOutputFormat = preferenceStore.getString("ytdl_merge_output_format", "")
-
   // Subtitles and advanced configurations
   val writeSubs = preferenceStore.getBoolean("ytdl_write_subs", true)
   val writeAutoSubs = preferenceStore.getBoolean("ytdl_write_auto_subs", false)

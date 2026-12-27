@@ -16,7 +16,6 @@ import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -55,7 +54,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
@@ -68,19 +66,15 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -111,9 +105,11 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.quantummpv.app.R
 import com.quantummpv.app.domain.media.model.Video
+import com.quantummpv.app.presentation.components.ResponsiveBottomSheet
 import com.quantummpv.app.ui.components.IconSwitch
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
+import com.quantummpv.app.ui.player.controls.components.tvFocusHighlight
 import com.quantummpv.app.ui.theme.AppShapeScale
 import com.quantummpv.app.utils.clipboard.SafeClipboard
 import kotlinx.coroutines.Dispatchers
@@ -121,6 +117,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
+import com.quantummpv.app.presentation.components.AppAlertDialog as AlertDialog
+import com.quantummpv.app.presentation.components.AppDialogTextButton as TextButton
+import com.quantummpv.app.presentation.components.AppTextField as OutlinedTextField
+import com.quantummpv.app.ui.components.AppSlider as Slider
+import com.quantummpv.app.ui.components.AppToast as Toast
 import com.quantummpv.app.ui.utils.NavigationBackHandler as BackHandler
 
 private enum class CompressorScreenState {
@@ -336,14 +337,15 @@ fun VideoCompressorOverlay(
       },
       onShare = {
         scope.launch {
-          runCatching {
-            val sendIntent =
-              Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_TEXT, infoText)
-              }
-            context.startActivity(Intent.createChooser(sendIntent, "Share device info"))
-          }
+          val _ =
+            runCatching {
+              val sendIntent =
+                Intent(Intent.ACTION_SEND).apply {
+                  type = "text/plain"
+                  putExtra(Intent.EXTRA_TEXT, infoText)
+                }
+              context.startActivity(Intent.createChooser(sendIntent, "Share device info"))
+            }
         }
       },
     )
@@ -994,6 +996,7 @@ private fun CompressorVideoTab(
         onSetTargetSize(it)
       },
       valueRange = 0.1f..maxOf(10f, state.targetSizeMb, (state.originalSize.toFloat() / (1024f * 1024f))),
+      modifier = Modifier.fillMaxWidth().tvFocusHighlight(MaterialTheme.shapes.small, focusedScale = 1.01f),
     )
 
     Text(
@@ -1228,7 +1231,7 @@ private fun CompressorAudioTab(
             onValueChange = onUpdateAudioVolume,
             valueRange = 0f..2f,
             steps = 19,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).tvFocusHighlight(MaterialTheme.shapes.small, focusedScale = 1.01f),
           )
         }
         Text(
@@ -1260,7 +1263,7 @@ private fun CompressorProgressSurface(
             retriever.setDataSource(context, sourceUri)
             retriever.getFrameAtTime(0)?.toSafeImageBitmap()
           } finally {
-            runCatching { retriever.release() }
+            val _ = runCatching { retriever.release() }
           }
         }.getOrNull()
       }
@@ -1344,7 +1347,8 @@ private fun CompressorProgressSurface(
           }
           if (state.progressAvailable) {
             Text(
-              text = "Overall ${(state.progress * 100f).toInt()}% - Current ${(state.currentItemProgress * 100f).toInt()}%",
+              text =
+                "Overall ${(state.progress * 100f).toInt()}% - Current ${(state.currentItemProgress * 100f).toInt()}%",
               style = MaterialTheme.typography.labelMedium,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
               modifier =
@@ -1715,7 +1719,9 @@ private fun CompressorSettingsSheet(
     }
   }
 
-  ModalBottomSheet(
+  ResponsiveBottomSheet(
+    title = stringResource(R.string.compressor_settings),
+    leadingIcon = Icons.RoundedFilled.Settings,
     onDismissRequest = {
       editingPreset = null
       editingTargetPreset = null
@@ -1730,16 +1736,9 @@ private fun CompressorSettingsSheet(
         Modifier
           .fillMaxWidth()
           .verticalScroll(rememberScrollState())
-          .padding(horizontal = 20.dp)
-          .padding(bottom = 32.dp),
+          .padding(horizontal = 16.dp, vertical = 12.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-      Text(
-        stringResource(R.string.compressor_settings),
-        style = MaterialTheme.typography.titleLarge,
-        fontWeight = FontWeight.Bold,
-      )
-
       Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -2272,7 +2271,7 @@ private fun DefaultAudioConfigEditor(
               onValueChange = { volume = it },
               valueRange = 0f..2f,
               steps = 19,
-              modifier = Modifier.weight(1f),
+              modifier = Modifier.weight(1f).tvFocusHighlight(MaterialTheme.shapes.small, focusedScale = 1.01f),
             )
           }
         }

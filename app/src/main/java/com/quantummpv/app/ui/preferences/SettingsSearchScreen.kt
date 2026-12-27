@@ -27,7 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -38,12 +38,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,57 +58,52 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.quantummpv.app.R
+import com.quantummpv.app.preferences.SecureFolderPreferences
 import com.quantummpv.app.preferences.preference.collectAsState
-import com.quantummpv.app.presentation.Screen
 import com.quantummpv.app.ui.components.InlineSearchBar
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
+import com.quantummpv.app.ui.player.controls.components.tvFocusHighlight
 import com.quantummpv.app.ui.theme.LocalEmphasizedTypography
+import com.quantummpv.app.ui.tv.isTelevision
+import com.quantummpv.app.ui.tv.tvContentFocus
+import com.quantummpv.app.ui.tv.tvFocusMemory
 import com.quantummpv.app.ui.utils.LocalBackStack
-import com.quantummpv.app.ui.utils.appItemMotion
 import com.quantummpv.app.ui.utils.navigateTo
 import com.quantummpv.app.ui.utils.popSafely
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 
 @Serializable
-object SettingsSearchScreen : Screen {
+object SettingsSearchScreen : ScrollableSettingsScreen {
   @OptIn(ExperimentalMaterial3Api::class)
   @Composable
   override fun Content() {
     val resources = LocalResources.current
+    val television = isTelevision()
     val backstack = LocalBackStack.current
-    val searchScope = com.quantummpv.app.ui.utils.LocalSettingsSearchScope.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
     val emphasizedTypography = LocalEmphasizedTypography.current
 
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    val secureFolderPreferences = org.koin.compose.koinInject<SecureFolderPreferences>()
+    val secureFolderHidden by secureFolderPreferences.isEntryPointHidden.collectAsState()
 
-    // Debounced and computed on Dispatchers.Default; keys are stable so animateItem can track rows.
-    var searchResults by remember { mutableStateOf<List<Pair<String, SettingsSearchResult>>>(emptyList()) }
-    var resultsQuery by remember { mutableStateOf("") }
-    LaunchedEffect(resources, searchScope) {
-      snapshotFlow { searchQuery }.collectLatest { query ->
-        if (query.isNotBlank()) delay(com.quantummpv.app.ui.theme.AppMotion.Timing.SEARCH_DEBOUNCE)
-        searchResults =
-          withContext(Dispatchers.Default) {
-            keyedSearchResults(
-              SearchablePreferences
-                .search(query) { resId -> resources.getString(resId) }
-                .filter { searchScope == null || it.preference.screen in searchScope },
-            )
-          }
-        resultsQuery = query
+    val searchResults by remember(searchQuery, resources, secureFolderHidden, television) {
+      derivedStateOf {
+        SearchablePreferences.search(
+          searchQuery,
+          includeSecureFolder = !secureFolderHidden,
+          television = television,
+        ) { resId ->
+          resources.getString(resId)
+        }
       }
     }
 
     // Auto-focus the search field
     LaunchedEffect(Unit) {
-      focusRequester.requestFocus()
+      if (!television) focusRequester.requestFocus()
     }
 
     val preferenceStore = org.koin.compose.koinInject<com.quantummpv.app.preferences.preference.PreferenceStore>()
@@ -119,19 +114,9 @@ object SettingsSearchScreen : Screen {
         if (searchHistoryRaw.isEmpty()) emptyList() else searchHistoryRaw.split("|")
       }
 
-    fun removeSearchHistory(query: String) {
-      val current = searchHistory.toMutableList()
-      current.remove(query)
-      searchHistoryPref.set(current.joinToString("|"))
-    }
-
     fun clearSearchHistory() {
       searchHistoryPref.set("")
     }
-
-    // Only the player settings panel scopes search, and only it shows pinned settings.
-    val favoritesPref = org.koin.compose.koinInject<com.quantummpv.app.preferences.PlayerPreferences>().playerSettingsFavorites
-    val favorites by favoritesPref.collectAsState()
 
     Scaffold(
       topBar = {
@@ -147,7 +132,7 @@ object SettingsSearchScreen : Screen {
             IconButton(onClick = { backstack.popSafely() }) {
               Icon(
                 Icons.RoundedFilled.ArrowBack,
-                contentDescription = stringResource(R.string.back),
+                contentDescription = null,
                 tint = MaterialTheme.colorScheme.secondary,
               )
             }
@@ -159,6 +144,7 @@ object SettingsSearchScreen : Screen {
         modifier =
           Modifier
             .fillMaxSize()
+            .tvContentFocus()
             .padding(padding),
       ) {
         InlineSearchBar(
@@ -166,7 +152,7 @@ object SettingsSearchScreen : Screen {
           onQueryChange = { searchQuery = it },
           onSearch = { keyboardController?.hide() },
           modifier = Modifier.padding(horizontal = 16.dp),
-          inputFieldModifier = Modifier.focusRequester(focusRequester),
+          inputFieldModifier = Modifier.tvFocusMemory("settings-query").focusRequester(focusRequester),
           windowInsets = WindowInsets(0.dp),
           placeholder = {
             Text(
@@ -207,7 +193,7 @@ object SettingsSearchScreen : Screen {
         if (searchQuery.isBlank()) {
           LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+            contentPadding = settingsContentPadding(PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)),
           ) {
             if (searchHistory.isNotEmpty()) {
               item {
@@ -305,10 +291,9 @@ object SettingsSearchScreen : Screen {
                   stringResource(R.string.pref_folders_title),
                   stringResource(R.string.pref_audio),
                   stringResource(R.string.pref_video_background_playback_title),
-                  stringResource(R.string.pref_advanced_notification_style),
-                  stringResource(R.string.ui_yt_dlp_streaming),
+                  stringResource(R.string.ui_yt_dlp_streaming).takeIf { com.quantummpv.app.BuildConfig.ENABLE_YTDLP },
                   stringResource(R.string.pref_advanced),
-                )
+                ).filterNotNull()
               @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
               androidx.compose.foundation.layout.FlowRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -332,8 +317,8 @@ object SettingsSearchScreen : Screen {
               }
             }
           }
-        } else if (searchResults.isEmpty() && resultsQuery == searchQuery) {
-          // No results (only once the debounced search for this exact query has finished)
+        } else if (searchResults.isEmpty()) {
+          // No results
           Box(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center,
@@ -358,34 +343,20 @@ object SettingsSearchScreen : Screen {
         } else {
           LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+            contentPadding = settingsContentPadding(PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)),
             verticalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            items(
+            itemsIndexed(
               items = searchResults,
-              key = { (key, _) -> key },
-              contentType = { "settings_result" },
-            ) { (_, result) ->
+              key = {
+                index,
+                result,
+                ->
+                "${result.preference.searchTargetKey}_${result.preference.screen}_$index"
+              },
+            ) { _, result ->
               SearchResultItem(
-                modifier = appItemMotion(),
                 result = result,
-                trailing =
-                  if (searchScope == null) {
-                    null
-                  } else {
-                    {
-                      val key = result.preference.favoriteKey(resources::getResourceEntryName)
-                      val pinned = key in favorites
-                      IconButton(onClick = { favoritesPref.set(if (pinned) favorites - key else favorites + key) }) {
-                        Icon(
-                          if (pinned) Icons.RoundedFilled.Favorite else Icons.RoundedFilled.FavoriteBorder,
-                          contentDescription =
-                            stringResource(if (pinned) R.string.player_settings_unpin else R.string.player_settings_pin),
-                          tint = if (pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                      }
-                    }
-                  },
                 onClick = {
                   keyboardController?.hide()
                   val currentQuery = searchQuery.trim()
@@ -421,7 +392,6 @@ private fun SearchResultItem(
   result: SettingsSearchResult,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
-  trailing: (@Composable () -> Unit)? = null,
 ) {
   val preference = result.preference
   val titleText =
@@ -458,6 +428,8 @@ private fun SearchResultItem(
     modifier =
       modifier
         .fillMaxWidth()
+        .tvFocusMemory(preference.screen to preference.searchTargetKey)
+        .tvFocusHighlight(MaterialTheme.shapes.largeIncreased)
         .clip(MaterialTheme.shapes.largeIncreased)
         .clickable(onClick = onClick),
     shape = MaterialTheme.shapes.largeIncreased,
@@ -524,37 +496,28 @@ private fun SearchResultItem(
           )
         }
       }
-      trailing?.invoke()
     }
   }
 }
 
 @Composable
-private fun localizedSearchCategory(category: String): String =
-  stringResource(
-    when (category) {
-      "About" -> R.string.pref_section_about
-      "Advanced" -> R.string.search_category_advanced
-      "AI" -> R.string.search_category_ai
-      "Appearance" -> R.string.search_category_appearance
-      "Audio" -> R.string.search_category_audio
-      "Decoder" -> R.string.search_category_decoder
-      "Folders" -> R.string.search_category_folders
-      "Gestures" -> R.string.search_category_gestures
-      "Network" -> R.string.ui_network
-      "Player" -> R.string.search_category_player
-      "Subtitles" -> R.string.search_category_subtitles
-      else -> R.string.search_category_advanced
-    },
-  )
+private fun localizedSearchCategory(category: String): String = stringResource(searchCategoryTitleRes(category))
 
-/** Stable per-result keys; repeated target/screen pairs get an occurrence suffix instead of an index. */
-private fun keyedSearchResults(results: List<SettingsSearchResult>): List<Pair<String, SettingsSearchResult>> {
-  val seen = HashMap<String, Int>()
-  return results.map { result ->
-    val base = "${result.preference.searchTargetKey}_${result.preference.screen}"
-    val occurrence = (seen[base] ?: 0) + 1
-    seen[base] = occurrence
-    (if (occurrence == 1) base else "$base#$occurrence") to result
+@androidx.annotation.StringRes
+internal fun searchCategoryTitleRes(category: String): Int =
+  when (category) {
+    "About" -> R.string.pref_section_about
+    "Advanced" -> R.string.search_category_advanced
+    "AI" -> R.string.search_category_ai
+    "Appearance" -> R.string.search_category_appearance
+    "Audio" -> R.string.search_category_audio
+    "Decoder" -> R.string.search_category_decoder
+    "Codecs" -> R.string.pref_codecs_title
+    "Folders" -> R.string.search_category_folders
+    "Media Servers" -> R.string.pref_media_servers_title
+    "Gestures" -> R.string.search_category_gestures
+    "Network" -> R.string.ui_network
+    "Player" -> R.string.search_category_player
+    "Subtitles" -> R.string.search_category_subtitles
+    else -> R.string.search_category_advanced
   }
-}

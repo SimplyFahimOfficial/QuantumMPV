@@ -24,17 +24,20 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -43,17 +46,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -70,6 +72,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -80,14 +83,24 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.findViewTreeViewModelStoreOwner
 import com.quantummpv.app.R
+import com.quantummpv.app.presentation.components.AppComboBox
+import com.quantummpv.app.presentation.components.RepeatingIconButton
+import com.quantummpv.app.ui.components.IconSwitch
 import com.quantummpv.app.ui.icons.Icons
 import com.quantummpv.app.ui.player.Panels
 import com.quantummpv.app.ui.player.PlaybackSession
 import com.quantummpv.app.ui.player.PlayerActivity
 import com.quantummpv.app.ui.player.PlayerViewModel
 import com.quantummpv.app.ui.player.controls.components.panels.DraggablePanel
+import com.quantummpv.app.ui.player.controls.components.panels.DraggablePanelHeader
+import com.quantummpv.app.ui.player.controls.components.panels.PanelConnectedTile
+import com.quantummpv.app.ui.theme.AppConnectedControlShapeTokens
+import com.quantummpv.app.ui.theme.AppConnectedShapeTokens
+import com.quantummpv.app.ui.theme.ConnectedLayout
 import com.quantummpv.app.ui.theme.MpvrxTheme
+import com.quantummpv.app.ui.theme.rememberConnectedShape
 import com.quantummpv.app.ui.theme.spacing
+import com.quantummpv.app.ui.utils.performAppHapticFeedback
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -95,6 +108,9 @@ import kotlin.math.floor
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
+import com.quantummpv.app.presentation.components.AppTextField as OutlinedTextField
+import com.quantummpv.app.ui.components.AppRangeSlider as RangeSlider
+import com.quantummpv.app.ui.components.AppToast as Toast
 import com.quantummpv.app.ui.icons.Icon as AppIcon
 
 private const val MIN_CLIP_SECONDS = 0.05
@@ -110,8 +126,10 @@ private data class ClipPanelState(
   val cancelling: Boolean = false,
   val progress: Int = 0,
   val cropActive: Boolean = false,
-  /** The selected subtitle is an external SRT/WebVTT file, so it can be burnt in. */
-  val subtitlesAvailable: Boolean = false,
+  val audioTracks: List<ClipTrackOption> = emptyList(),
+  val subtitleTracks: List<ClipTrackOption> = emptyList(),
+  val selectedAudioId: Int? = null,
+  val selectedSubtitleId: Int? = null,
   val includeSubtitles: Boolean = false,
 )
 
@@ -124,541 +142,654 @@ private data class ClipPanelState(
 class ClipOverlayView
   @JvmOverloads
   constructor(
-  context: Context,
-  attrs: AttributeSet? = null,
-) : FrameLayout(context, attrs) {
-  private data class ClipDraft(
-    val itemId: String,
-    var startSeconds: Double,
-    var endSeconds: Double? = null,
-    var crop: ClipCrop? = null,
-    var includeSubtitles: Boolean = true,
-  )
+    context: Context,
+    attrs: AttributeSet? = null,
+  ) : FrameLayout(context, attrs) {
+    private data class ClipDraft(
+      val itemId: String,
+      var startSeconds: Double,
+      var endSeconds: Double? = null,
+      var crop: ClipCrop? = null,
+      val audioTracks: List<ClipTrackOption> = emptyList(),
+      val subtitleTracks: List<ClipTrackOption> = emptyList(),
+      var audioId: Int? = null,
+      var subtitleId: Int? = null,
+      var includeSubtitles: Boolean = false,
+    )
 
-  private var panelState by mutableStateOf(ClipPanelState())
+    private var panelState by mutableStateOf(ClipPanelState())
 
-  private var draft: ClipDraft? = null
-  private var cropView: CropSelectionView? = null
-  private var cropControls: ComposeView? = null
-  private var pausedBeforeCrop = true
-  private var lastTerminalState: ClipExportState? = null
-  private var bottomInset = 0
+    private var draft: ClipDraft? = null
+    private var cropView: CropSelectionView? = null
+    private var cropControls: ComposeView? = null
+    private var pausedBeforeCrop = true
+    private var lastTerminalState: ClipExportState? = null
+    private var bottomInset = 0
 
-  private val pollState =
-    object : Runnable {
-      override fun run() {
-        clearDraftIfMediaChanged()
-        updateExportState()
-        postDelayed(this, STATE_POLL_MS)
+    // End of the clip while Preview is playing it; playback pauses there.
+    private var previewEndSeconds: Double? = null
+
+    // Set once playback is seen inside the clip, so the old position before the seek never counts.
+    private var previewReachedClip = false
+
+    private val pollState =
+      object : Runnable {
+        override fun run() {
+          clearDraftIfMediaChanged()
+          updateExportState()
+          stopPreviewAtClipEnd()
+          postDelayed(this, STATE_POLL_MS)
+        }
+      }
+
+    init {
+      isClickable = false
+      isFocusable = false
+      clipChildren = false
+      clipToPadding = false
+
+      ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
+        bottomInset = insets.getInsets(WindowInsetsCompat.Type.systemBars()).bottom
+        updateOverlayMargins()
+        insets
       }
     }
 
-  init {
-    isClickable = false
-    isFocusable = false
-    clipChildren = false
-    clipToPadding = false
+    override fun onAttachedToWindow() {
+      super.onAttachedToWindow()
+      removeCallbacks(pollState)
+      post(pollState)
+    }
 
-    ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
-      bottomInset = insets.getInsets(WindowInsetsCompat.Type.systemBars()).bottom
+    override fun onDetachedFromWindow() {
+      removeCallbacks(pollState)
+      if (cropView != null) exitCropMode(keepSelection = false)
+      dismissClipPanel()
+      draft = null
+      ClipEditorUiState.clear()
+      panelState = ClipPanelState()
+      super.onDetachedFromWindow()
+    }
+
+    override fun onSizeChanged(
+      w: Int,
+      h: Int,
+      oldw: Int,
+      oldh: Int,
+    ) {
+      super.onSizeChanged(w, h, oldw, oldh)
       updateOverlayMargins()
-      insets
-    }
-  }
-
-  override fun onAttachedToWindow() {
-    super.onAttachedToWindow()
-    removeCallbacks(pollState)
-    post(pollState)
-  }
-
-  override fun onDetachedFromWindow() {
-    removeCallbacks(pollState)
-    if (cropView != null) exitCropMode(keepSelection = false)
-    dismissClipPanel()
-    draft = null
-    ClipEditorUiState.clear()
-    panelState = ClipPanelState()
-    super.onDetachedFromWindow()
-  }
-
-  override fun onSizeChanged(
-    w: Int,
-    h: Int,
-    oldw: Int,
-    oldh: Int,
-  ) {
-    super.onSizeChanged(w, h, oldw, oldh)
-    updateOverlayMargins()
-  }
-
-  override fun onTouchEvent(event: MotionEvent): Boolean =
-    if (cropView != null) true else super.onTouchEvent(event)
-
-  fun openClip(): Boolean = beginClip()
-
-  @Composable
-  internal fun EditorPanel(onDismissRequest: () -> Unit) {
-    if (panelState.cropActive) return
-
-    ClipEditorPanel(
-      state = panelState,
-      onRangeChange = ::updateClipRange,
-      onStartTimeChange = ::updateClipStart,
-      onEndTimeChange = ::updateClipEnd,
-      onMarkStart = ::markClipStart,
-      onMarkEnd = ::markClipEnd,
-      onCrop = ::enterCropMode,
-      onToggleSubtitles = { on ->
-        draft?.includeSubtitles = on
-        refreshDraftUi()
-      },
-      onCancel = {
-        if (cancelOrClose()) onDismissRequest()
-      },
-      onSave = ::saveOrCancelExport,
-    )
-  }
-
-  // The last lookup, keyed on the mpv path and the document it maps to: fd:// numbers are reused, and the mapping may
-  // arrive after the first look. A document's display name is then queried once, not on every panel update.
-  private var subtitleLookup: Pair<Pair<String?, String?>, ClipSubtitleSource?> = (null to null) to null
-
-  /** The selected external SRT or WebVTT subtitle, the only kind Clip can burn in, document-backed ones included. */
-  private fun selectedSubtitle(): ClipSubtitleSource? {
-    val path =
-      PlaybackSession.getPropertyString("current-tracks/sub/external-filename")
-        ?.takeIf { PlaybackSession.getPropertyBoolean("current-tracks/sub/external") == true }
-    val document = path?.let { playerViewModel()?.subtitleSourceFor(it) }
-    val key = path to document
-    if (subtitleLookup.first != key) {
-      subtitleLookup =
-        key to
-        clipSubtitleSource(path, { document }) { uri ->
-          runCatching {
-            context.contentResolver
-              .query(android.net.Uri.parse(uri), arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
-              ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
-          }.getOrNull()
-        }
-    }
-    return subtitleLookup.second
-  }
-
-  private fun playerViewModel(): PlayerViewModel? {
-    val owner = findViewTreeViewModelStoreOwner() ?: return null
-    return ViewModelProvider(owner)[PlayerViewModel::class.java]
-  }
-
-  private fun beginClip(): Boolean {
-    if (PlaybackSession.state.value.currentItem == null) {
-      toast(R.string.clip_video_unavailable)
-      return false
     }
 
-    if (ClipExportManager.state.value is ClipExportState.Exporting) {
-      updateExportState()
+    override fun onTouchEvent(event: MotionEvent): Boolean = if (cropView != null) true else super.onTouchEvent(event)
+
+    fun openClip(): Boolean = beginClip()
+
+    @Composable
+    internal fun EditorPanel(onDismissRequest: () -> Unit) {
+      if (panelState.cropActive) return
+
+      ClipEditorPanel(
+        state = panelState,
+        onRangeChange = ::updateClipRange,
+        onStartTimeChange = ::updateClipStart,
+        onEndTimeChange = ::updateClipEnd,
+        onMarkStart = ::markClipStart,
+        onMarkEnd = ::markClipEnd,
+        onPreview = ::previewClip,
+        onCrop = ::enterCropMode,
+        onClearCrop = ::clearClipCrop,
+        onAudioTrackChange = ::selectClipAudio,
+        onSubtitleTrackChange = ::selectClipSubtitle,
+        onIncludeSubtitlesChange = ::setClipIncludeSubtitles,
+        onCancel = {
+          if (cancelOrClose()) onDismissRequest()
+        },
+        onSave = ::saveOrCancelExport,
+      )
+    }
+
+    private fun playerViewModel(): PlayerViewModel? {
+      val owner = findViewTreeViewModelStoreOwner() ?: return null
+      return ViewModelProvider(owner)[PlayerViewModel::class.java]
+    }
+
+    private fun beginClip(): Boolean {
+      if (PlaybackSession.state.value.currentItem == null) {
+        toast(R.string.clip_video_unavailable)
+        return false
+      }
+
+      if (ClipExportManager.state.value is ClipExportState.Exporting) {
+        updateExportState()
+        return true
+      }
+
+      ensureDraft() ?: return false
+      refreshDraftUi()
       return true
     }
 
-    ensureDraft() ?: return false
-    refreshDraftUi()
-    return true
-  }
+    private fun ensureDraft(): ClipDraft? {
+      val itemId =
+        PlaybackSession.state.value.currentItem
+          ?.stableId ?: return null
+      draft?.takeIf { it.itemId == itemId }?.let { return it }
 
-  private fun ensureDraft(): ClipDraft? {
-    val itemId = PlaybackSession.state.value.currentItem?.stableId ?: return null
-    draft?.takeIf { it.itemId == itemId }?.let { return it }
-
-    val duration = mediaDurationSeconds()
-    var start = (currentPosition() ?: 0.0).coerceAtLeast(0.0)
-    val end =
-      if (duration > MIN_CLIP_SECONDS) {
-        if (start >= duration - MIN_CLIP_SECONDS) {
-          start = (duration - DEFAULT_CLIP_SECONDS).coerceAtLeast(0.0)
+      val duration = mediaDurationSeconds()
+      var start = (currentPosition() ?: 0.0).coerceAtLeast(0.0)
+      val end =
+        if (duration > MIN_CLIP_SECONDS) {
+          if (start >= duration - MIN_CLIP_SECONDS) {
+            start = (duration - DEFAULT_CLIP_SECONDS).coerceAtLeast(0.0)
+          }
+          (start + DEFAULT_CLIP_SECONDS).coerceAtMost(duration)
+        } else {
+          start + DEFAULT_CLIP_SECONDS
         }
-        (start + DEFAULT_CLIP_SECONDS).coerceAtMost(duration)
-      } else {
-        start + DEFAULT_CLIP_SECONDS
-      }
 
-    return ClipDraft(
-      itemId = itemId,
-      startSeconds = start,
-      endSeconds = end.coerceAtLeast(start + MIN_CLIP_SECONDS),
-    ).also {
-      draft = it
+      val tracks = readClipTracks()
+      val selectedAudio = PlaybackSession.getPropertyString("aid")?.toIntOrNull()
+      return ClipDraft(
+        itemId = itemId,
+        startSeconds = start,
+        endSeconds = end.coerceAtLeast(start + MIN_CLIP_SECONDS),
+        audioTracks = tracks.filter { it.type == "audio" },
+        subtitleTracks = tracks.filter { it.type == "sub" },
+        audioId = selectedAudio,
+        subtitleId =
+          PlaybackSession
+            .getPropertyString("sid")
+            ?.toIntOrNull()
+            ?.takeIf { id -> tracks.any { it.type == "sub" && it.id == id } },
+      ).also {
+        draft = it
+        refreshDraftUi()
+      }
+    }
+
+    private fun readClipTracks(): List<ClipTrackOption> {
+      val count = (PlaybackSession.getPropertyInt("track-list/count") ?: 0).coerceIn(0, 128)
+      val viewModel = playerViewModel()
+      var audioOrdinal = 0
+      var subtitleOrdinal = 0
+      return (0 until count).mapNotNull { index ->
+        val type = PlaybackSession.getPropertyString("track-list/$index/type") ?: return@mapNotNull null
+        if (type != "audio" && type != "sub") return@mapNotNull null
+        val id = PlaybackSession.getPropertyInt("track-list/$index/id") ?: return@mapNotNull null
+        val title = PlaybackSession.getPropertyString("track-list/$index/title").orEmpty()
+        val language = PlaybackSession.getPropertyString("track-list/$index/lang").orEmpty()
+        val external =
+          PlaybackSession
+            .getPropertyString("track-list/$index/external-filename")
+            ?.takeIf { it.isNotBlank() }
+        val isExternal = external != null || PlaybackSession.getPropertyBoolean("track-list/$index/external") == true
+        // External files are separate inputs; never shift the embedded track's container ordinal.
+        val ordinal =
+          when {
+            isExternal -> -1
+            type == "audio" -> audioOrdinal++
+            else -> subtitleOrdinal++
+          }
+        ClipTrackOption(
+          id = id,
+          type = type,
+          ordinal = ordinal,
+          title = title,
+          language = language,
+          externalFile = external?.let { viewModel?.clipSubtitleSource(it) ?: it },
+          isExternal = isExternal,
+          codec = PlaybackSession.getPropertyString("track-list/$index/codec").orEmpty().lowercase(),
+          demuxId = PlaybackSession.getPropertyInt("track-list/$index/src-id"),
+        )
+      }
+    }
+
+    private fun selectClipAudio(id: Int?) {
+      ensureDraft()?.let {
+        it.audioId = id
+        refreshDraftUi()
+      }
+    }
+
+    private fun selectClipSubtitle(id: Int?) {
+      ensureDraft()?.let {
+        it.subtitleId = id
+        it.includeSubtitles = id != null
+        refreshDraftUi()
+      }
+    }
+
+    private fun setClipIncludeSubtitles(enabled: Boolean) {
+      ensureDraft()?.let {
+        it.includeSubtitles = enabled && it.subtitleId != null
+        refreshDraftUi()
+      }
+    }
+
+    private fun updateClipRange(
+      start: Float,
+      end: Float,
+      preview: Float,
+    ) {
+      val active = ensureDraft() ?: return
+      val duration = mediaDurationSeconds().takeIf { it > MIN_CLIP_SECONDS }
+      val maxEnd = duration?.toFloat() ?: maxOf(end, start + 0.05f)
+      val safeStart = start.coerceIn(0f, (maxEnd - 0.05f).coerceAtLeast(0f))
+      val safeEnd = end.coerceIn(safeStart + 0.05f, maxEnd)
+      active.startSeconds = safeStart.toDouble()
+      active.endSeconds = safeEnd.toDouble()
+      refreshDraftUi()
+      PlaybackSession.setPropertyDouble(
+        "time-pos",
+        preview.coerceIn(safeStart, safeEnd).toDouble(),
+      )
+      playerViewModel()?.autoHideControls()
+    }
+
+    private fun updateClipStart(seconds: Float) {
+      val end = ensureDraft()?.endSeconds?.toFloat() ?: return
+      updateClipRange(seconds, end, seconds)
+    }
+
+    private fun updateClipEnd(seconds: Float) {
+      val start = ensureDraft()?.startSeconds?.toFloat() ?: return
+      updateClipRange(start, seconds, seconds)
+    }
+
+    private fun markClipStart() {
+      val current = currentPosition() ?: return
+      val active = ensureDraft() ?: return
+      active.startSeconds = current
+      if ((active.endSeconds ?: Double.POSITIVE_INFINITY) <= current + MIN_CLIP_SECONDS) {
+        active.endSeconds = null
+      }
+      refreshDraftUi()
+      playerViewModel()?.autoHideControls()
+    }
+
+    private fun markClipEnd() {
+      val active = ensureDraft() ?: return
+      val current = currentPosition() ?: return
+      if (current <= active.startSeconds + MIN_CLIP_SECONDS) {
+        toast(R.string.clip_invalid_range)
+        return
+      }
+      active.endSeconds = current
+      refreshDraftUi()
+      playerViewModel()?.autoHideControls()
+    }
+
+    /** Plays just the selection, from its start; [stopPreviewAtClipEnd] pauses at its end. */
+    private fun previewClip() {
+      val active = ensureDraft() ?: return
+      val end = active.endSeconds ?: return
+      PlaybackSession.setPropertyDouble("time-pos", active.startSeconds)
+      PlaybackSession.setPropertyBoolean("pause", false)
+      previewEndSeconds = end
+      previewReachedClip = false
+      playerViewModel()?.autoHideControls()
+    }
+
+    private fun stopPreviewAtClipEnd() {
+      val end = previewEndSeconds ?: return
+      // Pausing by hand ends the preview, so a later resume never stops on its own.
+      if (PlaybackSession.getPropertyBoolean("pause") == true) {
+        previewEndSeconds = null
+        return
+      }
+      val position = currentPosition() ?: return
+      if (position < end) {
+        previewReachedClip = true
+      } else if (previewReachedClip) {
+        previewEndSeconds = null
+        PlaybackSession.setPropertyBoolean("pause", true)
+      }
+    }
+
+    private fun clearClipCrop() {
+      val active = ensureDraft() ?: return
+      active.crop = null
       refreshDraftUi()
     }
-  }
 
-  private fun updateClipRange(
-    start: Float,
-    end: Float,
-    preview: Float,
-  ) {
-    val active = ensureDraft() ?: return
-    val duration = mediaDurationSeconds().takeIf { it > MIN_CLIP_SECONDS }
-    val maxEnd = duration?.toFloat() ?: maxOf(end, start + 0.05f)
-    val safeStart = start.coerceIn(0f, (maxEnd - 0.05f).coerceAtLeast(0f))
-    val safeEnd = end.coerceIn(safeStart + 0.05f, maxEnd)
-    active.startSeconds = safeStart.toDouble()
-    active.endSeconds = safeEnd.toDouble()
-    refreshDraftUi()
-    PlaybackSession.setPropertyDouble(
-      "time-pos",
-      preview.coerceIn(safeStart, safeEnd).toDouble(),
-    )
-    playerViewModel()?.autoHideControls()
-  }
-
-  private fun updateClipStart(seconds: Float) {
-    val end = ensureDraft()?.endSeconds?.toFloat() ?: return
-    updateClipRange(seconds, end, seconds)
-  }
-
-  private fun updateClipEnd(seconds: Float) {
-    val start = ensureDraft()?.startSeconds?.toFloat() ?: return
-    updateClipRange(start, seconds, seconds)
-  }
-
-  private fun markClipStart() {
-    val current = currentPosition() ?: return
-    val active = ensureDraft() ?: return
-    active.startSeconds = current
-    if ((active.endSeconds ?: Double.POSITIVE_INFINITY) <= current + MIN_CLIP_SECONDS) {
-      active.endSeconds = null
-    }
-    refreshDraftUi()
-    playerViewModel()?.autoHideControls()
-  }
-
-  private fun markClipEnd() {
-    val active = ensureDraft() ?: return
-    val current = currentPosition() ?: return
-    if (current <= active.startSeconds + MIN_CLIP_SECONDS) {
-      toast(R.string.clip_invalid_range)
-      return
-    }
-    active.endSeconds = current
-    refreshDraftUi()
-    playerViewModel()?.autoHideControls()
-  }
-
-  private fun saveOrCancelExport() {
-    val exportState = ClipExportManager.state.value
-    if (exportState is ClipExportState.Exporting) {
-      ClipExportManager.cancel()
-      updateExportState()
-      return
-    }
-
-    val active = draft ?: return
-    val end = active.endSeconds
-    val item = PlaybackSession.state.value.currentItem
-    if (item == null || item.stableId != active.itemId) {
-      closeDraft()
-      toast(R.string.clip_video_unavailable)
-      return
-    }
-    if (end == null || end <= active.startSeconds + MIN_CLIP_SECONDS) {
-      toast(R.string.clip_invalid_range)
-      return
-    }
-
-    val accepted =
-      ClipExportManager.export(
-        context,
-        ClipRequest(
-          item = item,
-          startSeconds = active.startSeconds,
-          endSeconds = end,
-          crop = active.crop,
-          subtitle = selectedSubtitle()?.takeIf { active.includeSubtitles },
-        ),
-      )
-    if (!accepted) toast(R.string.clip_export_busy)
-    updateExportState()
-  }
-
-  private fun cancelOrClose(): Boolean {
-    if (ClipExportManager.state.value is ClipExportState.Exporting) {
-      ClipExportManager.cancel()
-      updateExportState()
-      return false
-    } else {
-      closeDraft()
-      return true
-    }
-  }
-
-  private fun closeDraft() {
-    if (cropView != null) exitCropMode(keepSelection = false)
-    draft = null
-    ClipEditorUiState.clear()
-    panelState = ClipPanelState()
-  }
-
-  private fun enterCropMode() {
-    if (cropView != null) return
-    val active = ensureDraft() ?: return
-    val sourceWidth = PlaybackSession.getPropertyInt("video-params/w") ?: 0
-    val sourceHeight = PlaybackSession.getPropertyInt("video-params/h") ?: 0
-    if (sourceWidth <= 0 || sourceHeight <= 0) {
-      toast(R.string.clip_video_unavailable)
-      return
-    }
-
-    val rotation = ((PlaybackSession.getPropertyInt("video-params/rotate") ?: 0) % 360 + 360) % 360
-    val outputWidth = PlaybackSession.getPropertyInt("video-out-params/dw") ?: 0
-    val outputHeight = PlaybackSession.getPropertyInt("video-out-params/dh") ?: 0
-
-    playerViewModel()?.hideControls()
-    pausedBeforeCrop = PlaybackSession.getPropertyBoolean("pause") ?: true
-    if (!pausedBeforeCrop) PlaybackSession.setPropertyBoolean("pause", true)
-
-    panelState = panelState.copy(cropActive = true)
-    val selector =
-      CropSelectionView(
-        context = context,
-        sourceWidth = sourceWidth,
-        sourceHeight = sourceHeight,
-        displayWidth = outputWidth,
-        displayHeight = outputHeight,
-        rotation = rotation,
-        initialCrop = active.crop,
-        onSelectionChanged = ::positionCropControls,
-      )
-    cropView = selector
-    addView(selector, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-
-    val controls = buildCropControls(selector)
-    cropControls = controls
-    addView(
-      controls,
-      LayoutParams(
-        dp(CROP_PILL_WIDTH_DP),
-        dp(CROP_PILL_HEIGHT_DP),
-        Gravity.START or Gravity.TOP,
-      ),
-    )
-    controls.post { positionCropControls(selector.selectionBounds()) }
-  }
-
-  private fun buildCropControls(selector: CropSelectionView): ComposeView =
-    ComposeView(context).apply {
-      isClickable = true
-      setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
-      setContent {
-        MpvrxTheme {
-          ClipCropControls(
-            onCancel = { exitCropMode(keepSelection = false) },
-            onDone = {
-              draft?.crop = selector.currentCrop()
-              exitCropMode(keepSelection = true)
-            },
-          )
-        }
+    private fun saveOrCancelExport() {
+      val exportState = ClipExportManager.state.value
+      if (exportState is ClipExportState.Exporting) {
+        ClipExportManager.cancel()
+        updateExportState()
+        return
       }
-    }
 
-  private fun exitCropMode(keepSelection: Boolean) {
-    val selector = cropView ?: return
-    if (!keepSelection) {
-      // Cancelling crop intentionally keeps the previous crop selection, if one existed.
-    }
-    removeView(selector)
-    cropView = null
-    cropControls?.let { controls ->
-      controls.disposeComposition()
-      removeView(controls)
-    }
-    cropControls = null
-    if (!pausedBeforeCrop) PlaybackSession.setPropertyBoolean("pause", false)
-    panelState = panelState.copy(cropActive = false)
-    refreshDraftUi()
-  }
-
-  private fun updateExportState() {
-    when (val state = ClipExportManager.state.value) {
-      ClipExportState.Idle -> {
-        panelState =
-          panelState.copy(
-            exporting = false,
-            cancelling = false,
-            progress = 0,
-          )
-        lastTerminalState = null
+      val active = draft ?: return
+      val end = active.endSeconds
+      val item = PlaybackSession.state.value.currentItem
+      if (item == null || item.stableId != active.itemId) {
+        closeDraft()
+        toast(R.string.clip_video_unavailable)
+        return
       }
-      is ClipExportState.Exporting -> {
-        panelState =
-          panelState.copy(
-            exporting = true,
-            cancelling = state.cancelling,
-            progress = (state.progress * 100f).roundToInt().coerceIn(0, 100),
-          )
+      if (end == null || end <= active.startSeconds + MIN_CLIP_SECONDS) {
+        toast(R.string.clip_invalid_range)
+        return
       }
-      is ClipExportState.Success -> {
-        if (lastTerminalState !== state) {
-          toast(context.getString(R.string.clip_saved, state.displayName))
-          lastTerminalState = state
-          draft = null
-          ClipEditorUiState.clear()
-          panelState = ClipPanelState(progress = 100)
-          dismissClipPanel()
-          ClipExportManager.consumeTerminalState()
-        }
-      }
-      is ClipExportState.Error -> {
-        if (lastTerminalState !== state) {
-          toast(context.getString(R.string.clip_export_failed, state.message))
-          lastTerminalState = state
-          ClipExportManager.consumeTerminalState()
-          panelState = panelState.copy(exporting = false, cancelling = false)
-          refreshDraftUi()
-        }
-      }
-    }
-  }
 
-  private fun clearDraftIfMediaChanged() {
-    val active = draft ?: return
-    if (ClipExportManager.state.value is ClipExportState.Exporting) return
-    if (PlaybackSession.state.value.currentItem?.stableId == active.itemId) return
-
-    draft = null
-    if (cropView != null) exitCropMode(keepSelection = false)
-    ClipEditorUiState.clear()
-    panelState = ClipPanelState()
-    dismissClipPanel()
-  }
-
-  private fun dismissClipPanel() {
-    val viewModel = playerViewModel() ?: return
-    if (viewModel.panelShown.value != Panels.Clip) return
-    viewModel.panelShown.value = Panels.None
-    viewModel.showControls()
-  }
-
-  private fun refreshDraftUi() {
-    val active = draft
-    if (active == null) {
-      ClipEditorUiState.clear()
-      panelState =
-        panelState.copy(
-          clipDuration = null,
-          startSeconds = 0f,
-          endSeconds = null,
-          durationSeconds = 0f,
-          crop = null,
-          canSave = false,
-        )
-      return
-    }
-
-    val duration = mediaDurationSeconds().toFloat().coerceAtLeast(0f)
-    ClipEditorUiState.publish(active.startSeconds, active.endSeconds)
-    panelState =
-      panelState.copy(
-        clipDuration = active.endSeconds?.let { formatTime((it - active.startSeconds).coerceAtLeast(0.0)) },
-        startSeconds = active.startSeconds.toFloat(),
-        endSeconds = active.endSeconds?.toFloat(),
-        durationSeconds = duration,
-        crop = active.crop,
-        subtitlesAvailable = selectedSubtitle() != null,
-        includeSubtitles = active.includeSubtitles,
-        canSave =
-          active.endSeconds?.let { it > active.startSeconds + MIN_CLIP_SECONDS } == true &&
-            ClipExportManager.state.value !is ClipExportState.Exporting,
-      )
-  }
-
-  private fun updateOverlayMargins() {
-    cropView?.selectionBounds()?.let(::positionCropControls)
-  }
-
-  private fun positionCropControls(bounds: RectF) {
-    val controls = cropControls ?: return
-    val pillWidth = dp(CROP_PILL_WIDTH_DP)
-    val pillHeight = dp(CROP_PILL_HEIGHT_DP)
-    val inset = dp(10).toFloat()
-    val handleClearance = dp(38).toFloat()
-    val edgeInset = dp(8).toFloat()
-
-    val desiredX =
-      if (bounds.width() >= pillWidth + handleClearance + inset) {
-        bounds.right - pillWidth - handleClearance
-      } else {
-        bounds.centerX() - pillWidth / 2f
-      }
-    val desiredY =
-      if (bounds.height() >= pillHeight + handleClearance + inset) {
-        bounds.bottom - pillHeight - handleClearance
-      } else {
-        bounds.centerY() - pillHeight / 2f
-      }
-    val maxX = (width - pillWidth).toFloat().minus(edgeInset).coerceAtLeast(edgeInset)
-    val maxY =
-      (height - bottomInset - pillHeight).toFloat().minus(edgeInset).coerceAtLeast(edgeInset)
-    controls.x = desiredX.coerceIn(edgeInset, maxX)
-    controls.y = desiredY.coerceIn(edgeInset, maxY)
-  }
-
-  private fun mediaDurationSeconds(): Double =
-    PlaybackSession.getPropertyDouble("duration")
-      ?: 0.0
-
-  private fun currentPosition(): Double? = PlaybackSession.getPropertyDouble("time-pos")
-
-  private fun formatTime(seconds: Double): String {
-    val totalTenths = (seconds.coerceAtLeast(0.0) * 10.0).roundToInt()
-    val hours = totalTenths / 36_000
-    val minutes = (totalTenths / 600) % 60
-    val secs = (totalTenths / 10) % 60
-    val tenths = totalTenths % 10
-    return if (hours > 0) {
-      "%d:%02d:%02d.%d".format(Locale.US, hours, minutes, secs, tenths)
-    } else {
-      "%02d:%02d.%d".format(Locale.US, minutes, secs, tenths)
-    }
-  }
-
-  private fun toast(message: String) {
-    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-  }
-
-  private fun toast(messageRes: Int) {
-    Toast.makeText(context, messageRes, Toast.LENGTH_SHORT).show()
-  }
-
-  private fun dp(value: Int): Int = (value * resources.displayMetrics.density).roundToInt()
-
-  companion object {
-    private const val OVERLAY_TAG = "mpvrx_clip_overlay"
-    private const val STATE_POLL_MS = 250L
-    private const val DEFAULT_CLIP_SECONDS = 10.0
-    private const val CROP_PILL_WIDTH_DP = 97
-    private const val CROP_PILL_HEIGHT_DP = 48
-
-    /** Attaches the Clip editor to the player-owned overlay layer. */
-    internal fun ensureAttached(activity: PlayerActivity): ClipOverlayView {
-      val overlayHost = activity.findViewById<FrameLayout>(R.id.clip_overlay_host)
-      overlayHost.bringToFront()
-      overlayHost.findViewWithTag<ClipOverlayView>(OVERLAY_TAG)?.let { return it }
-
-      return ClipOverlayView(activity).also { overlay ->
-        overlay.tag = OVERLAY_TAG
-        overlayHost.addView(
-          overlay,
-          ViewGroup.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.MATCH_PARENT,
+      val accepted =
+        ClipExportManager.export(
+          context,
+          ClipRequest(
+            item = item,
+            startSeconds = active.startSeconds,
+            endSeconds = end,
+            crop = active.crop,
+            audioTrack = active.audioTracks.firstOrNull { it.id == active.audioId },
+            subtitleTrack =
+              if (active.includeSubtitles) {
+                active.subtitleTracks.firstOrNull {
+                  it.id == active.subtitleId
+                }
+              } else {
+                null
+              },
+            subtitleDelaySeconds = PlaybackSession.getPropertyDouble("sub-delay") ?: 0.0,
           ),
         )
+      if (!accepted) toast(R.string.clip_export_busy)
+      updateExportState()
+    }
+
+    private fun cancelOrClose(): Boolean {
+      if (ClipExportManager.state.value is ClipExportState.Exporting) {
+        ClipExportManager.cancel()
+        updateExportState()
+        return false
+      } else {
+        closeDraft()
+        return true
+      }
+    }
+
+    private fun closeDraft() {
+      if (cropView != null) exitCropMode(keepSelection = false)
+      draft = null
+      ClipEditorUiState.clear()
+      panelState = ClipPanelState()
+    }
+
+    private fun enterCropMode() {
+      if (cropView != null) return
+      val active = ensureDraft() ?: return
+      val sourceWidth = PlaybackSession.getPropertyInt("video-params/w") ?: 0
+      val sourceHeight = PlaybackSession.getPropertyInt("video-params/h") ?: 0
+      if (sourceWidth <= 0 || sourceHeight <= 0) {
+        toast(R.string.clip_video_unavailable)
+        return
+      }
+
+      val rotation = ((PlaybackSession.getPropertyInt("video-params/rotate") ?: 0) % 360 + 360) % 360
+      val outputWidth = PlaybackSession.getPropertyInt("video-out-params/dw") ?: 0
+      val outputHeight = PlaybackSession.getPropertyInt("video-out-params/dh") ?: 0
+
+      playerViewModel()?.hideControls()
+      pausedBeforeCrop = PlaybackSession.getPropertyBoolean("pause") ?: true
+      if (!pausedBeforeCrop) PlaybackSession.setPropertyBoolean("pause", true)
+
+      panelState = panelState.copy(cropActive = true)
+      val selector =
+        CropSelectionView(
+          context = context,
+          sourceWidth = sourceWidth,
+          sourceHeight = sourceHeight,
+          displayWidth = outputWidth,
+          displayHeight = outputHeight,
+          rotation = rotation,
+          initialCrop = active.crop,
+          onSelectionChanged = ::positionCropControls,
+        )
+      cropView = selector
+      addView(selector, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+      val controls = buildCropControls(selector)
+      cropControls = controls
+      addView(
+        controls,
+        LayoutParams(
+          dp(CROP_PILL_WIDTH_DP),
+          dp(CROP_PILL_HEIGHT_DP),
+          Gravity.START or Gravity.TOP,
+        ),
+      )
+      controls.post { positionCropControls(selector.selectionBounds()) }
+    }
+
+    private fun buildCropControls(selector: CropSelectionView): ComposeView =
+      ComposeView(context).apply {
+        isClickable = true
+        setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+        setContent {
+          MpvrxTheme {
+            ClipCropControls(
+              onCancel = { exitCropMode(keepSelection = false) },
+              onDone = {
+                draft?.crop = selector.currentCrop()
+                exitCropMode(keepSelection = true)
+              },
+            )
+          }
+        }
+      }
+
+    private fun exitCropMode(keepSelection: Boolean) {
+      val selector = cropView ?: return
+      if (!keepSelection) {
+        // Cancelling crop intentionally keeps the previous crop selection, if one existed.
+      }
+      removeView(selector)
+      cropView = null
+      cropControls?.let { controls ->
+        controls.disposeComposition()
+        removeView(controls)
+      }
+      cropControls = null
+      if (!pausedBeforeCrop) PlaybackSession.setPropertyBoolean("pause", false)
+      panelState = panelState.copy(cropActive = false)
+      refreshDraftUi()
+    }
+
+    private fun updateExportState() {
+      when (val state = ClipExportManager.state.value) {
+        ClipExportState.Idle -> {
+          panelState =
+            panelState.copy(
+              exporting = false,
+              cancelling = false,
+              progress = 0,
+            )
+          lastTerminalState = null
+        }
+        is ClipExportState.Exporting -> {
+          panelState =
+            panelState.copy(
+              exporting = true,
+              cancelling = state.cancelling,
+              progress = (state.progress * 100f).roundToInt().coerceIn(0, 100),
+            )
+        }
+        is ClipExportState.Success -> {
+          if (lastTerminalState !== state) {
+            toast(context.getString(R.string.clip_saved, state.displayName))
+            lastTerminalState = state
+            draft = null
+            ClipEditorUiState.clear()
+            panelState = ClipPanelState(progress = 100)
+            dismissClipPanel()
+            ClipExportManager.consumeTerminalState()
+          }
+        }
+        is ClipExportState.Error -> {
+          if (lastTerminalState !== state) {
+            toast(context.getString(R.string.clip_export_failed, state.message))
+            lastTerminalState = state
+            ClipExportManager.consumeTerminalState()
+            panelState = panelState.copy(exporting = false, cancelling = false)
+            refreshDraftUi()
+          }
+        }
+      }
+    }
+
+    private fun clearDraftIfMediaChanged() {
+      val active = draft ?: return
+      if (ClipExportManager.state.value is ClipExportState.Exporting) return
+      if (PlaybackSession.state.value.currentItem
+          ?.stableId == active.itemId
+      ) {
+        return
+      }
+
+      draft = null
+      if (cropView != null) exitCropMode(keepSelection = false)
+      ClipEditorUiState.clear()
+      panelState = ClipPanelState()
+      dismissClipPanel()
+    }
+
+    private fun dismissClipPanel() {
+      val viewModel = playerViewModel() ?: return
+      if (viewModel.panelShown.value != Panels.Clip) return
+      viewModel.panelShown.value = Panels.None
+      viewModel.showControls()
+    }
+
+    private fun refreshDraftUi() {
+      // Any edit to the clip ends a running preview instead of pausing at a stale end point.
+      previewEndSeconds = null
+      val active = draft
+      if (active == null) {
+        ClipEditorUiState.clear()
+        panelState =
+          panelState.copy(
+            clipDuration = null,
+            startSeconds = 0f,
+            endSeconds = null,
+            durationSeconds = 0f,
+            crop = null,
+            audioTracks = emptyList(),
+            subtitleTracks = emptyList(),
+            selectedAudioId = null,
+            selectedSubtitleId = null,
+            includeSubtitles = false,
+            canSave = false,
+          )
+        return
+      }
+
+      val duration = mediaDurationSeconds().toFloat().coerceAtLeast(0f)
+      ClipEditorUiState.publish(active.startSeconds, active.endSeconds)
+      panelState =
+        panelState.copy(
+          clipDuration = active.endSeconds?.let { formatTime((it - active.startSeconds).coerceAtLeast(0.0)) },
+          startSeconds = active.startSeconds.toFloat(),
+          endSeconds = active.endSeconds?.toFloat(),
+          durationSeconds = duration,
+          crop = active.crop,
+          audioTracks = active.audioTracks,
+          subtitleTracks = active.subtitleTracks,
+          selectedAudioId = active.audioId,
+          selectedSubtitleId = active.subtitleId,
+          includeSubtitles = active.includeSubtitles,
+          canSave =
+            active.endSeconds?.let { it > active.startSeconds + MIN_CLIP_SECONDS } == true &&
+              ClipExportManager.state.value !is ClipExportState.Exporting,
+        )
+    }
+
+    private fun updateOverlayMargins() {
+      cropView?.selectionBounds()?.let(::positionCropControls)
+    }
+
+    private fun positionCropControls(bounds: RectF) {
+      val controls = cropControls ?: return
+      val pillWidth = dp(CROP_PILL_WIDTH_DP)
+      val pillHeight = dp(CROP_PILL_HEIGHT_DP)
+      val inset = dp(10).toFloat()
+      val handleClearance = dp(38).toFloat()
+      val edgeInset = dp(8).toFloat()
+
+      val desiredX =
+        if (bounds.width() >= pillWidth + handleClearance + inset) {
+          bounds.right - pillWidth - handleClearance
+        } else {
+          bounds.centerX() - pillWidth / 2f
+        }
+      val desiredY =
+        if (bounds.height() >= pillHeight + handleClearance + inset) {
+          bounds.bottom - pillHeight - handleClearance
+        } else {
+          bounds.centerY() - pillHeight / 2f
+        }
+      val maxX = (width - pillWidth).toFloat().minus(edgeInset).coerceAtLeast(edgeInset)
+      val maxY =
+        (height - bottomInset - pillHeight).toFloat().minus(edgeInset).coerceAtLeast(edgeInset)
+      controls.x = desiredX.coerceIn(edgeInset, maxX)
+      controls.y = desiredY.coerceIn(edgeInset, maxY)
+    }
+
+    private fun mediaDurationSeconds(): Double =
+      PlaybackSession.getPropertyDouble("duration")
+        ?: 0.0
+
+    private fun currentPosition(): Double? = PlaybackSession.getPropertyDouble("time-pos")
+
+    private fun formatTime(seconds: Double): String {
+      val totalTenths = (seconds.coerceAtLeast(0.0) * 10.0).roundToInt()
+      val hours = totalTenths / 36_000
+      val minutes = (totalTenths / 600) % 60
+      val secs = (totalTenths / 10) % 60
+      val tenths = totalTenths % 10
+      return if (hours > 0) {
+        "%d:%02d:%02d.%d".format(Locale.US, hours, minutes, secs, tenths)
+      } else {
+        "%02d:%02d.%d".format(Locale.US, minutes, secs, tenths)
+      }
+    }
+
+    private fun toast(message: String) {
+      Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun toast(messageRes: Int) {
+      Toast.makeText(context, messageRes, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).roundToInt()
+
+    companion object {
+      private const val OVERLAY_TAG = "mpvrx_clip_overlay"
+      private const val STATE_POLL_MS = 250L
+      private const val DEFAULT_CLIP_SECONDS = 10.0
+      private const val CROP_PILL_WIDTH_DP = 97
+      private const val CROP_PILL_HEIGHT_DP = 48
+
+      /** Attaches the Clip editor to the player-owned overlay layer. */
+      internal fun ensureAttached(activity: PlayerActivity): ClipOverlayView {
+        val overlayHost = activity.findViewById<FrameLayout>(R.id.clip_overlay_host)
+        overlayHost.bringToFront()
+        overlayHost.findViewWithTag<ClipOverlayView>(OVERLAY_TAG)?.let { return it }
+
+        return ClipOverlayView(activity).also { overlay ->
+          overlay.tag = OVERLAY_TAG
+          overlayHost.addView(
+            overlay,
+            ViewGroup.LayoutParams(
+              ViewGroup.LayoutParams.MATCH_PARENT,
+              ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+          )
+        }
       }
     }
   }
-}
 
 @Composable
 private fun ClipEditorPanel(
@@ -668,8 +799,12 @@ private fun ClipEditorPanel(
   onEndTimeChange: (Float) -> Unit,
   onMarkStart: () -> Unit,
   onMarkEnd: () -> Unit,
+  onPreview: () -> Unit,
   onCrop: () -> Unit,
-  onToggleSubtitles: (Boolean) -> Unit,
+  onClearCrop: () -> Unit,
+  onAudioTrackChange: (Int?) -> Unit,
+  onSubtitleTrackChange: (Int?) -> Unit,
+  onIncludeSubtitlesChange: (Boolean) -> Unit,
   onCancel: () -> Unit,
   onSave: () -> Unit,
 ) {
@@ -679,246 +814,543 @@ private fun ClipEditorPanel(
 
   DraggablePanel(
     header = {
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier =
-          Modifier
-            .fillMaxWidth()
-            .padding(horizontal = MaterialTheme.spacing.medium)
-            .padding(top = MaterialTheme.spacing.small),
-      ) {
-        AppIcon(
-          imageVector = Icons.RoundedFilled.ContentCut,
-          contentDescription = null,
-          tint = MaterialTheme.colorScheme.primary,
-          modifier = Modifier.size(22.dp),
-        )
-        Text(
-          text = stringResource(R.string.clip_action),
-          style = MaterialTheme.typography.titleLarge,
-          modifier = Modifier.padding(start = 10.dp),
-        )
-        Spacer(Modifier.weight(1f))
-        IconButton(onClick = onCancel) {
+      DraggablePanelHeader(
+        title = stringResource(R.string.clip_action),
+        onDismissRequest = onCancel,
+        leadingContent = {
           AppIcon(
-            imageVector = Icons.RoundedFilled.Close,
-            contentDescription = stringResource(R.string.clip_cancel),
+            imageVector = Icons.RoundedFilled.ContentCut,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(24.dp),
           )
-        }
-      }
+        },
+      )
     },
   ) {
-    ClipEditorPanelContent(
-      state = state,
-      startTimeValid = startTimeValid,
-      endTimeValid = endTimeValid,
-      onStartTimeValidityChange = { startTimeValid = it },
-      onEndTimeValidityChange = { endTimeValid = it },
-      onRangeChange = onRangeChange,
-      onStartTimeChange = onStartTimeChange,
-      onEndTimeChange = onEndTimeChange,
-      onMarkStart = onMarkStart,
-      onMarkEnd = onMarkEnd,
-      onCrop = onCrop,
-      onToggleSubtitles = onToggleSubtitles,
-      onCancel = onCancel,
-      onSave = onSave,
-    )
-  }
-}
-
-@Composable
-private fun ClipEditorPanelContent(
-  state: ClipPanelState,
-  startTimeValid: Boolean,
-  endTimeValid: Boolean,
-  onStartTimeValidityChange: (Boolean) -> Unit,
-  onEndTimeValidityChange: (Boolean) -> Unit,
-  onRangeChange: (Float, Float, Float) -> Unit,
-  onStartTimeChange: (Float) -> Unit,
-  onEndTimeChange: (Float) -> Unit,
-  onMarkStart: () -> Unit,
-  onMarkEnd: () -> Unit,
-  onCrop: () -> Unit,
-  onToggleSubtitles: (Boolean) -> Unit,
-  onCancel: () -> Unit,
-  onSave: () -> Unit,
-) {
-  Column(
-    modifier = Modifier.padding(MaterialTheme.spacing.medium),
-    verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.medium),
-  ) {
+    val editable = !state.exporting
     val end = state.endSeconds
     val duration = state.durationSeconds
     val maxTime = duration.takeIf { it > MIN_CLIP_SECONDS.toFloat() } ?: Float.MAX_VALUE
     val maxStart = ((end ?: maxTime) - MIN_CLIP_SECONDS.toFloat()).coerceAtLeast(0f)
     val minEnd = (state.startSeconds + MIN_CLIP_SECONDS.toFloat()).coerceAtMost(maxTime)
+    val showSlider = end != null && duration > MIN_CLIP_SECONDS.toFloat()
+    val startRow = if (showSlider) 1 else 0
+    val rangeRows = startRow + 3
+    val hasAudio = state.audioTracks.isNotEmpty()
+    val hasSubtitles = state.subtitleTracks.isNotEmpty()
+    val subtitleRow = if (hasAudio) 2 else 1
+    val outputRows = 1 + (if (hasAudio) 1 else 0) + (if (hasSubtitles) 2 else 0)
 
+    Column(
+      modifier = Modifier.padding(MaterialTheme.spacing.medium),
+      verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.medium),
+    ) {
+      ClipSummaryCard(
+        length = state.clipDuration,
+        start = state.startSeconds,
+        end = end,
+        canPreview = editable && end != null,
+        onPreview = onPreview,
+      )
+
+      ClipSection(title = stringResource(R.string.clip_section_range)) {
+        if (showSlider) {
+          PanelConnectedTile(index = 0, itemCount = rangeRows) {
+            val start = state.startSeconds.coerceIn(0f, duration)
+            val safeEnd = end.coerceIn(start + MIN_CLIP_SECONDS.toFloat(), duration)
+            val rangeDescription = stringResource(R.string.clip_options)
+            RangeSlider(
+              value = start..safeEnd,
+              onValueChange = { range ->
+                // Preview whichever handle moved, so the frame under the finger is the one shown.
+                val startDelta = abs(range.start - start)
+                val endDelta = abs(range.endInclusive - safeEnd)
+                val preview = if (startDelta >= endDelta) range.start else range.endInclusive
+                onRangeChange(range.start, range.endInclusive, preview)
+              },
+              valueRange = 0f..duration,
+              enabled = editable,
+              modifier =
+                Modifier
+                  .fillMaxWidth()
+                  .padding(horizontal = 12.dp, vertical = 8.dp)
+                  .semantics { contentDescription = rangeDescription },
+            )
+          }
+        }
+        PanelConnectedTile(index = startRow, itemCount = rangeRows) {
+          ClipPointRow(
+            label = stringResource(R.string.clip_start_short),
+            seconds = state.startSeconds,
+            minSeconds = 0f,
+            maxSeconds = maxStart,
+            enabled = editable,
+            onCommit = onStartTimeChange,
+            onValidityChange = { startTimeValid = it },
+            markIcon = Icons.RoundedFilled.SkipPrevious,
+            markDescription = stringResource(R.string.clip_set_start_here),
+            onMark = onMarkStart,
+          )
+        }
+        PanelConnectedTile(index = startRow + 1, itemCount = rangeRows) {
+          ClipPointRow(
+            label = stringResource(R.string.clip_end_short),
+            seconds = end,
+            minSeconds = minEnd,
+            maxSeconds = maxTime,
+            enabled = editable,
+            onCommit = onEndTimeChange,
+            onValidityChange = { endTimeValid = it },
+            markIcon = Icons.RoundedFilled.SkipNext,
+            markDescription = stringResource(R.string.clip_set_end_here),
+            onMark = onMarkEnd,
+          )
+        }
+        PanelConnectedTile(index = startRow + 2, itemCount = rangeRows) {
+          ClipLengthPresets(
+            currentLength = end?.let { it - state.startSeconds },
+            enabled = editable,
+            onSelect = { length ->
+              // Keep the requested length near the end of the video by moving the start back.
+              var newStart = state.startSeconds
+              var newEnd = newStart + length
+              if (newEnd > maxTime) {
+                newEnd = maxTime
+                newStart = (maxTime - length).coerceAtLeast(0f)
+              }
+              onRangeChange(newStart, newEnd, newStart)
+            },
+          )
+        }
+      }
+
+      ClipSection(title = stringResource(R.string.clip_section_output)) {
+        PanelConnectedTile(index = 0, itemCount = outputRows) {
+          ClipCropRow(
+            crop = state.crop,
+            enabled = editable,
+            onCrop = onCrop,
+            onClearCrop = onClearCrop,
+          )
+        }
+        if (hasAudio) {
+          PanelConnectedTile(index = 1, itemCount = outputRows) {
+            ClipTrackPicker(
+              title = stringResource(R.string.clip_audio_track),
+              icon = Icons.RoundedFilled.Audiotrack,
+              tracks = state.audioTracks,
+              selectedId = state.selectedAudioId,
+              onSelect = onAudioTrackChange,
+              enabled = editable,
+            )
+          }
+        }
+        if (hasSubtitles) {
+          PanelConnectedTile(index = subtitleRow, itemCount = outputRows) {
+            ClipTrackPicker(
+              title = stringResource(R.string.clip_subtitle_track),
+              icon = Icons.RoundedFilled.Subtitles,
+              tracks = state.subtitleTracks,
+              selectedId = state.selectedSubtitleId,
+              onSelect = onSubtitleTrackChange,
+              enabled = editable,
+            )
+          }
+          PanelConnectedTile(index = subtitleRow + 1, itemCount = outputRows) {
+            ClipSwitchRow(
+              title = stringResource(R.string.clip_include_subtitles),
+              checked = state.includeSubtitles,
+              enabled = editable && state.selectedSubtitleId != null,
+              onCheckedChange = onIncludeSubtitlesChange,
+            )
+          }
+        }
+      }
+
+      if (state.exporting) {
+        Column(verticalArrangement = Arrangement.spacedBy(AppConnectedShapeTokens.spacing)) {
+          PanelConnectedTile(index = 0, itemCount = 2) {
+            Column(
+              modifier = Modifier.fillMaxWidth().padding(16.dp),
+              verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              LinearProgressIndicator(
+                progress = { state.progress / 100f },
+                modifier = Modifier.fillMaxWidth(),
+              )
+              Text(
+                text =
+                  if (state.cancelling) {
+                    stringResource(R.string.clip_cancelling)
+                  } else {
+                    stringResource(R.string.clip_exporting, state.progress)
+                  },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+          // While exporting, Save is the cancel action of ClipOverlayView.
+          FilledTonalButton(
+            onClick = onSave,
+            enabled = !state.cancelling,
+            shape = rememberConnectedShape(1, 2, ConnectedLayout.Vertical),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+          ) {
+            AppIcon(Icons.RoundedFilled.Close, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.clip_cancel))
+          }
+        }
+      } else {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(AppConnectedControlShapeTokens.spacing),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          FilledTonalButton(
+            onClick = onCancel,
+            modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+            shape = rememberConnectedShape(0, 2, ConnectedLayout.Horizontal, tokens = AppConnectedControlShapeTokens),
+          ) {
+            Text(stringResource(R.string.clip_cancel), maxLines = 1)
+          }
+          Button(
+            onClick = onSave,
+            enabled = state.canSave && startTimeValid && endTimeValid,
+            modifier = Modifier.weight(1.4f).heightIn(min = 52.dp),
+            shape = rememberConnectedShape(1, 2, ConnectedLayout.Horizontal, tokens = AppConnectedControlShapeTokens),
+          ) {
+            AppIcon(Icons.RoundedFilled.ContentCut, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.clip_save), maxLines = 1)
+          }
+        }
+      }
+    }
+  }
+}
+
+/** Clip length at a glance, the selected span, and a button that plays the clip from its start. */
+@Composable
+private fun ClipSummaryCard(
+  length: String?,
+  start: Float,
+  end: Float?,
+  canPreview: Boolean,
+  onPreview: () -> Unit,
+) {
+  Surface(
+    modifier = Modifier.fillMaxWidth(),
+    shape = MaterialTheme.shapes.extraLarge,
+    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f),
+    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+  ) {
     Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.spacedBy(12.dp),
+      modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      ClipTimeField(
-        label = stringResource(R.string.clip_start_short),
-        seconds = state.startSeconds,
-        minSeconds = 0f,
-        maxSeconds = maxStart,
-        enabled = !state.exporting,
-        onCommit = onStartTimeChange,
-        onValidityChange = onStartTimeValidityChange,
-        modifier = Modifier.weight(1f),
-      )
-      ClipTimeField(
-        label = stringResource(R.string.clip_end_short),
-        seconds = state.endSeconds,
-        minSeconds = minEnd,
-        maxSeconds = maxTime,
-        enabled = !state.exporting,
-        onCommit = onEndTimeChange,
-        onValidityChange = onEndTimeValidityChange,
-        modifier = Modifier.weight(1f),
-      )
-    }
-
-    if (end != null && duration > 0.05f) {
-      val start = state.startSeconds.coerceIn(0f, duration)
-      val safeEnd = end.coerceIn(start + 0.05f, duration)
-      val rangeDescription = stringResource(R.string.clip_options)
-      RangeSlider(
-        value = start..safeEnd,
-        onValueChange = { range ->
-          val startDelta = abs(range.start - start)
-          val endDelta = abs(range.endInclusive - safeEnd)
-          val preview = if (startDelta >= endDelta) range.start else range.endInclusive
-          onRangeChange(range.start, range.endInclusive, preview)
-        },
-        valueRange = 0f..duration,
-        enabled = !state.exporting,
-        modifier = Modifier.fillMaxWidth().semantics { contentDescription = rangeDescription },
-      )
-    }
-
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-      ClipMetadata(
-        icon = Icons.RoundedFilled.Timer,
-        text = state.clipDuration ?: "--:--",
-        modifier = Modifier.weight(0.7f),
-      )
-      ClipMetadata(
-        icon = Icons.RoundedFilled.AspectRatio,
-        text =
-          state.crop?.let { stringResource(R.string.clip_crop_size, it.width, it.height) }
-            ?: stringResource(R.string.clip_crop_full_frame),
-        modifier = Modifier.weight(1.3f),
-      )
-    }
-
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-      FilledTonalButton(
-        onClick = onMarkStart,
-        enabled = !state.exporting,
-        modifier = Modifier.weight(1f).height(48.dp),
-      ) {
-        AppIcon(Icons.RoundedFilled.SkipPrevious, contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(stringResource(R.string.clip_start_short), maxLines = 1)
-      }
-      FilledTonalButton(
-        onClick = onMarkEnd,
-        enabled = !state.exporting,
-        modifier = Modifier.weight(1f).height(48.dp),
-      ) {
-        AppIcon(Icons.RoundedFilled.SkipNext, contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(stringResource(R.string.clip_end_short), maxLines = 1)
-      }
-    }
-
-    OutlinedButton(
-      onClick = onCrop,
-      enabled = !state.exporting,
-      modifier = Modifier.fillMaxWidth().height(48.dp),
-    ) {
-      AppIcon(Icons.RoundedFilled.AspectRatio, contentDescription = null, modifier = Modifier.size(19.dp))
-      Spacer(Modifier.width(8.dp))
-      Text(stringResource(R.string.clip_crop))
-    }
-
-    if (state.subtitlesAvailable) {
-      Row(
-        modifier =
-          Modifier
-            .fillMaxWidth()
-            .toggleable(
-              value = state.includeSubtitles,
-              enabled = !state.exporting,
-              role = Role.Switch,
-              onValueChange = onToggleSubtitles,
-            ),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Text(stringResource(R.string.clip_include_subtitles), modifier = Modifier.weight(1f))
-        Switch(checked = state.includeSubtitles, onCheckedChange = null, enabled = !state.exporting)
-      }
-    }
-
-    if (state.exporting) {
-      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        LinearProgressIndicator(
-          progress = { state.progress / 100f },
-          modifier = Modifier.fillMaxWidth(),
+      AppIcon(Icons.RoundedFilled.Timer, contentDescription = null, modifier = Modifier.size(28.dp))
+      Spacer(Modifier.width(14.dp))
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = stringResource(R.string.clip_length),
+          style = MaterialTheme.typography.labelMedium,
+          color = LocalContentColor.current.copy(alpha = 0.8f),
         )
         Text(
-          text =
-            if (state.cancelling) {
-              stringResource(R.string.clip_cancelling)
-            } else {
-              stringResource(R.string.clip_exporting, state.progress)
-            },
+          text = length ?: "--:--",
+          style = MaterialTheme.typography.headlineSmall,
+          fontWeight = FontWeight.SemiBold,
+          maxLines = 1,
+        )
+        Text(
+          text = formatClipPoint(start) + " – " + (end?.let(::formatClipPoint) ?: "--:--"),
           style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          color = LocalContentColor.current.copy(alpha = 0.8f),
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
         )
       }
-      OutlinedButton(
-        onClick = onSave,
-        enabled = !state.cancelling,
-        modifier = Modifier.fillMaxWidth().height(48.dp),
+      FilledIconButton(
+        onClick = onPreview,
+        enabled = canPreview,
+        modifier = Modifier.size(48.dp),
       ) {
-        AppIcon(Icons.RoundedFilled.Close, contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(stringResource(R.string.clip_cancel))
+        AppIcon(
+          Icons.RoundedFilled.PlayArrow,
+          contentDescription = stringResource(R.string.clip_preview),
+          modifier = Modifier.size(24.dp),
+        )
       }
-    } else {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        TextButton(
-          onClick = onCancel,
-          modifier = Modifier.weight(1f).height(48.dp),
-        ) {
-          Text(stringResource(R.string.clip_cancel))
-        }
+    }
+  }
+}
+
+@Composable
+private fun ClipSection(
+  title: String,
+  content: @Composable ColumnScope.() -> Unit,
+) {
+  Column(verticalArrangement = Arrangement.spacedBy(AppConnectedShapeTokens.spacing)) {
+    Text(
+      text = title,
+      style = MaterialTheme.typography.labelLarge,
+      color = MaterialTheme.colorScheme.primary,
+      modifier = Modifier.padding(start = 4.dp, bottom = 4.dp),
+    )
+    content()
+  }
+}
+
+/**
+ * A clip point: its time field, fine steps of [CLIP_NUDGE_SECONDS] that repeat while held, and a
+ * button that moves the point to the current playback position.
+ */
+@Composable
+private fun ClipPointRow(
+  label: String,
+  seconds: Float?,
+  minSeconds: Float,
+  maxSeconds: Float,
+  enabled: Boolean,
+  onCommit: (Float) -> Unit,
+  onValidityChange: (Boolean) -> Unit,
+  markIcon: com.quantummpv.app.ui.icons.AppIcon,
+  markDescription: String,
+  onMark: () -> Unit,
+) {
+  fun nudge(delta: Float) {
+    val current = seconds ?: return
+    onCommit((current + delta).coerceIn(minSeconds, maxSeconds))
+  }
+
+  Row(
+    modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(6.dp),
+  ) {
+    ClipTimeField(
+      label = label,
+      seconds = seconds,
+      minSeconds = minSeconds,
+      maxSeconds = maxSeconds,
+      enabled = enabled,
+      onCommit = onCommit,
+      onValidityChange = onValidityChange,
+      modifier = Modifier.weight(1f),
+    )
+    RepeatingIconButton(
+      onClick = { nudge(-CLIP_NUDGE_SECONDS) },
+      enabled = enabled && seconds != null,
+      modifier = Modifier.size(40.dp),
+    ) {
+      AppIcon(
+        Icons.RoundedFilled.Remove,
+        contentDescription = stringResource(R.string.clip_nudge_back),
+        modifier = Modifier.size(18.dp),
+      )
+    }
+    RepeatingIconButton(
+      onClick = { nudge(CLIP_NUDGE_SECONDS) },
+      enabled = enabled && seconds != null,
+      modifier = Modifier.size(40.dp),
+    ) {
+      AppIcon(
+        Icons.RoundedFilled.Add,
+        contentDescription = stringResource(R.string.clip_nudge_forward),
+        modifier = Modifier.size(18.dp),
+      )
+    }
+    FilledTonalIconButton(
+      onClick = onMark,
+      enabled = enabled,
+      modifier = Modifier.size(40.dp),
+    ) {
+      AppIcon(markIcon, contentDescription = markDescription, modifier = Modifier.size(18.dp))
+    }
+  }
+}
+
+/** One-tap clip lengths from the current start; the active length is highlighted. */
+@Composable
+private fun ClipLengthPresets(
+  currentLength: Float?,
+  enabled: Boolean,
+  onSelect: (Float) -> Unit,
+) {
+  Column(
+    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    Text(
+      text = stringResource(R.string.clip_quick_length),
+      style = MaterialTheme.typography.labelLarge,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(AppConnectedControlShapeTokens.spacing),
+    ) {
+      ClipLengthPresetSeconds.forEachIndexed { index, length ->
+        val selected = currentLength != null && abs(currentLength - length) < 0.05f
         Button(
-          onClick = onSave,
-          enabled = state.canSave && startTimeValid && endTimeValid,
-          modifier = Modifier.weight(1.4f).height(48.dp),
+          onClick = { onSelect(length.toFloat()) },
+          enabled = enabled,
+          colors = if (selected) ButtonDefaults.buttonColors() else ButtonDefaults.filledTonalButtonColors(),
+          shape =
+            rememberConnectedShape(
+              index,
+              ClipLengthPresetSeconds.size,
+              ConnectedLayout.Horizontal,
+              tokens = AppConnectedControlShapeTokens,
+            ),
+          contentPadding = PaddingValues(horizontal = 4.dp),
+          modifier = Modifier.weight(1f).heightIn(min = 40.dp),
         ) {
-          AppIcon(Icons.RoundedFilled.ContentCut, contentDescription = null, modifier = Modifier.size(18.dp))
-          Spacer(Modifier.width(8.dp))
-          Text(stringResource(R.string.clip_save), maxLines = 1)
+          Text(
+            text = stringResource(R.string.clip_length_seconds, length),
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+          )
         }
       }
     }
+  }
+}
+
+/** Crop summary; opens the crop editor, and resets to the full frame when a crop is set. */
+@Composable
+private fun ClipCropRow(
+  crop: ClipCrop?,
+  enabled: Boolean,
+  onCrop: () -> Unit,
+  onClearCrop: () -> Unit,
+) {
+  Row(
+    modifier =
+      Modifier
+        .fillMaxWidth()
+        .clickable(enabled = enabled, role = Role.Button, onClick = onCrop)
+        .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Surface(
+      shape = MaterialTheme.shapes.large,
+      color = MaterialTheme.colorScheme.secondaryContainer,
+      contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+    ) {
+      Box(modifier = Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+        AppIcon(Icons.RoundedFilled.AspectRatio, contentDescription = null, modifier = Modifier.size(22.dp))
+      }
+    }
+    Spacer(Modifier.width(12.dp))
+    Column(
+      modifier = Modifier.weight(1f),
+      verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+      Text(
+        text =
+          crop?.let { stringResource(R.string.clip_crop_size, it.width, it.height) }
+            ?: stringResource(R.string.clip_crop_full_frame),
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+      Text(
+        text = stringResource(R.string.clip_select_crop),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+    }
+    if (crop != null) {
+      IconButton(onClick = onClearCrop, enabled = enabled) {
+        AppIcon(
+          Icons.RoundedFilled.Close,
+          contentDescription = stringResource(R.string.clip_crop_reset),
+          modifier = Modifier.size(20.dp),
+        )
+      }
+    }
+    AppIcon(
+      Icons.RoundedFilled.ChevronRight,
+      contentDescription = null,
+      tint = MaterialTheme.colorScheme.onSurfaceVariant,
+      modifier = Modifier.padding(end = 8.dp).size(24.dp),
+    )
+  }
+}
+
+/** Track choice as the shared combobox; the first option keeps mpv's automatic choice. */
+@Composable
+private fun ClipTrackPicker(
+  title: String,
+  icon: com.quantummpv.app.ui.icons.AppIcon,
+  tracks: List<ClipTrackOption>,
+  selectedId: Int?,
+  onSelect: (Int?) -> Unit,
+  enabled: Boolean,
+) {
+  val automatic = stringResource(R.string.clip_track_auto_off)
+  val options = remember(tracks) { listOf<ClipTrackOption?>(null) + tracks }
+  val selected = tracks.firstOrNull { it.id == selectedId }
+  AppComboBox(
+    options = options,
+    selected = selected,
+    onSelect = { onSelect(it?.id) },
+    optionLabel = { it?.displayLabel ?: automatic },
+    label = title,
+    valueText = selected?.displayLabel ?: automatic,
+    enabled = enabled,
+    leadingIcon = { AppIcon(icon, contentDescription = null, modifier = Modifier.size(20.dp)) },
+    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+  )
+}
+
+@Composable
+private fun ClipSwitchRow(
+  title: String,
+  checked: Boolean,
+  enabled: Boolean,
+  onCheckedChange: (Boolean) -> Unit,
+) {
+  Row(
+    modifier =
+      Modifier
+        .fillMaxWidth()
+        .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
+        .heightIn(min = 56.dp)
+        .padding(start = 16.dp, end = 12.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Text(
+      text = title,
+      style = MaterialTheme.typography.bodyLarge,
+      color =
+        if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+      modifier = Modifier.weight(1f),
+    )
+    IconSwitch(checked = checked, onCheckedChange = null, enabled = enabled)
+  }
+}
+
+private const val CLIP_NUDGE_SECONDS = 0.1f
+private val ClipLengthPresetSeconds = listOf(5, 10, 15, 30, 60)
+
+private fun formatClipPoint(seconds: Float): String {
+  val totalTenths = (seconds.coerceAtLeast(0f) * 10f).roundToInt()
+  val hours = totalTenths / 36_000
+  val minutes = (totalTenths / 600) % 60
+  val secs = (totalTenths / 10) % 60
+  val tenths = totalTenths % 10
+  return if (hours > 0) {
+    "%d:%02d:%02d.%d".format(Locale.US, hours, minutes, secs, tenths)
+  } else {
+    "%02d:%02d.%d".format(Locale.US, minutes, secs, tenths)
   }
 }
 
@@ -1026,33 +1458,6 @@ private fun formatEditableTime(seconds: Float): String {
 }
 
 @Composable
-private fun ClipMetadata(
-  icon: com.quantummpv.app.ui.icons.AppIcon,
-  text: String,
-  modifier: Modifier = Modifier,
-) {
-  Row(
-    modifier = modifier,
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    AppIcon(
-      imageVector = icon,
-      contentDescription = null,
-      tint = MaterialTheme.colorScheme.onSurfaceVariant,
-      modifier = Modifier.size(17.dp),
-    )
-    Text(
-      text = text,
-      style = MaterialTheme.typography.bodySmall,
-      color = MaterialTheme.colorScheme.onSurfaceVariant,
-      maxLines = 1,
-      overflow = TextOverflow.Ellipsis,
-      modifier = Modifier.padding(start = 6.dp),
-    )
-  }
-}
-
-@Composable
 private fun ClipCropControls(
   onCancel: () -> Unit,
   onDone: () -> Unit,
@@ -1061,7 +1466,7 @@ private fun ClipCropControls(
 
   Surface(
     shape = CircleShape,
-    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
+    color = MaterialTheme.colorScheme.surfaceContainerHigh,
     contentColor = MaterialTheme.colorScheme.onSurface,
     tonalElevation = 6.dp,
     shadowElevation = 8.dp,
@@ -1307,7 +1712,7 @@ private class CropSelectionView(
         dragMode = hitTest(event.x, event.y)
         if (dragMode == DragMode.NONE) return false
         activePointerId = event.getPointerId(0)
-        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        performAppHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         lastX = event.x
         lastY = event.y
         parent?.requestDisallowInterceptTouchEvent(true)

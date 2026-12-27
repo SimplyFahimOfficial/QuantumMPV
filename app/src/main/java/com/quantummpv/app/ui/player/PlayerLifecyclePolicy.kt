@@ -9,6 +9,8 @@
 
 package com.quantummpv.app.ui.player
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.locks.ReentrantReadWriteLock
 import kotlin.concurrent.read
@@ -17,14 +19,29 @@ import kotlin.concurrent.write
 internal object PlaybackActivityOwner {
   private val sequence = AtomicLong()
   private val ownershipLock = ReentrantReadWriteLock(true)
-  private var activeToken = 0L
+
+  @Volatile private var activeToken = 0L
+  private val _hasOwner = MutableStateFlow(false)
+  val hasOwner = _hasOwner.asStateFlow()
 
   fun claim(): Long =
     ownershipLock.write {
-      sequence.incrementAndGet().also { token -> activeToken = token }
+      sequence.incrementAndGet().also { token ->
+        activeToken = token
+        _hasOwner.value = true
+      }
     }
 
-  fun owns(token: Long): Boolean = ownershipLock.read { token > 0L && activeToken == token }
+  fun release(token: Long) {
+    ownershipLock.write {
+      if (token > 0L && activeToken == token) {
+        activeToken = 0L
+        _hasOwner.value = false
+      }
+    }
+  }
+
+  fun owns(token: Long): Boolean = token > 0L && activeToken == token
 
   fun beginRequest(
     token: Long,
@@ -55,6 +72,12 @@ internal enum class PlaybackLaunchPreparation {
 }
 
 internal object PlayerLifecyclePolicy {
+  fun isShutdownInProgress(message: String?): Boolean =
+    message?.contains("shutdown", ignoreCase = true) == true && message.contains("progress", ignoreCase = true)
+
+  fun shutdownInProgressMessage(error: Throwable?): String? =
+    generateSequence(error) { it.cause }.take(8).mapNotNull { it.message }.firstOrNull(::isShutdownInProgress)
+
   fun launchPreparation(
     coreInitialized: Boolean,
     phase: PlaybackPhase,
@@ -94,28 +117,11 @@ internal object PlayerLifecyclePolicy {
       !isActivityUnavailable &&
       !isAlreadyInPip
 
-  fun shouldPauseOnPause(
-    backgroundPlaybackEnabled: Boolean,
-    backgroundPlaybackSessionActive: Boolean,
-    isUserFinishing: Boolean,
-    isInPictureInPictureMode: Boolean,
-    isScreenOffOrLocked: Boolean,
-  ): Boolean {
-    if (isUserFinishing && !backgroundPlaybackSessionActive) return true
-    if (isInPictureInPictureMode && !isScreenOffOrLocked) return false
-
-    return !backgroundPlaybackEnabled
-  }
-
-  fun shouldStartBackgroundPlaybackOnBack(
-    backgroundPlaybackEnabled: Boolean,
-    mediaReady: Boolean,
-  ): Boolean = backgroundPlaybackEnabled && mediaReady
-
   fun shouldKeepBackgroundPlaybackAliveOnDestroy(
     backgroundPlaybackEnabled: Boolean,
     backgroundPlaybackSessionActive: Boolean,
-  ): Boolean = backgroundPlaybackEnabled && backgroundPlaybackSessionActive
+    isChangingConfigurations: Boolean = false,
+  ): Boolean = isChangingConfigurations || (backgroundPlaybackEnabled && backgroundPlaybackSessionActive)
 
   fun shouldTreatStopAsPipDismissal(
     wasInPictureInPictureMode: Boolean,
@@ -126,22 +132,8 @@ internal object PlayerLifecyclePolicy {
     alreadyHandled: Boolean,
   ): Boolean =
     wasInPictureInPictureMode &&
-      (!isInPictureInPictureMode || isActivityFinishing) &&
+      (isInPictureInPictureMode || isActivityFinishing) &&
       !isChangingConfigurations &&
       !isScreenOffOrLocked &&
       !alreadyHandled
-
-  fun shouldStartBackgroundPlaybackOnStop(
-    backgroundPlaybackEnabled: Boolean,
-    backgroundPlaybackSessionActive: Boolean,
-    isUserFinishing: Boolean,
-    isFinishing: Boolean,
-    isInPictureInPictureMode: Boolean,
-    isScreenOffOrLocked: Boolean,
-  ): Boolean =
-    backgroundPlaybackEnabled &&
-      !backgroundPlaybackSessionActive &&
-      !isUserFinishing &&
-      !isFinishing &&
-      (!isInPictureInPictureMode || isScreenOffOrLocked)
 }

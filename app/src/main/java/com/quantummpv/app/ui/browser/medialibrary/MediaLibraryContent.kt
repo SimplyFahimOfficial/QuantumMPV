@@ -7,17 +7,14 @@
  * (at your option) any later version.
  */
 
-@file:Suppress("LocalContextGetResourceValueCall")
-
 package com.quantummpv.app.ui.browser.medialibrary
 
 import android.content.Intent
 import android.os.Environment
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
@@ -44,7 +41,6 @@ import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.animateFloatingActionButton
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -63,8 +59,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.quantummpv.app.R
 import com.quantummpv.app.database.repository.SecureFolderRepository
@@ -74,18 +69,24 @@ import com.quantummpv.app.preferences.MediaLibraryType
 import com.quantummpv.app.preferences.PlayerPreferences
 import com.quantummpv.app.preferences.SecureFolderPreferences
 import com.quantummpv.app.preferences.preference.collectAsState
+import com.quantummpv.app.presentation.components.captureLiquidGlassBackdrop
 import com.quantummpv.app.ui.browser.LocalNavigationBarHeight
 import com.quantummpv.app.ui.browser.MainScreen
-import com.quantummpv.app.ui.browser.NavigationBarState
 import com.quantummpv.app.ui.browser.components.BrowserBottomBar
 import com.quantummpv.app.ui.browser.components.BrowserTopBar
+import com.quantummpv.app.ui.browser.components.rememberBrowserBottomBarBackdrop
 import com.quantummpv.app.ui.browser.dialogs.AddToPlaylistDialog
 import com.quantummpv.app.ui.browser.dialogs.DeleteConfirmationDialog
 import com.quantummpv.app.ui.browser.dialogs.FileOperationProgressDialog
 import com.quantummpv.app.ui.browser.dialogs.FolderPickerDialog
+import com.quantummpv.app.ui.browser.dialogs.FolderTransfer
 import com.quantummpv.app.ui.browser.dialogs.RenameDialog
 import com.quantummpv.app.ui.browser.dialogs.VideoCompressorOverlay
 import com.quantummpv.app.ui.browser.dialogs.VideoSortDialog
+import com.quantummpv.app.ui.browser.dialogs.rememberBrowserSortDialogOpen
+import com.quantummpv.app.ui.browser.dialogs.rememberSelectionInfoAction
+import com.quantummpv.app.ui.browser.dialogs.toPlaylistCandidates
+import com.quantummpv.app.ui.browser.fab.FabPlacement
 import com.quantummpv.app.ui.browser.fab.FabScrollHelper
 import com.quantummpv.app.ui.browser.playlist.ALL_VIDEOS_PLAYLIST_ID
 import com.quantummpv.app.ui.browser.selection.rememberSelectionManager
@@ -96,11 +97,14 @@ import com.quantummpv.app.ui.components.InlineSearchBar
 import com.quantummpv.app.ui.components.themedSegmentedButtonColors
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
+import com.quantummpv.app.ui.player.ContainerGeometryProbe
 import com.quantummpv.app.ui.player.PlaybackIdentity
 import com.quantummpv.app.ui.player.PlaybackItem
 import com.quantummpv.app.ui.player.PlayerActivity
 import com.quantummpv.app.ui.player.PreparedPlaybackLaunchStore
 import com.quantummpv.app.ui.securefolder.SecureFolderGateScreen
+import com.quantummpv.app.ui.theme.AppMotion
+import com.quantummpv.app.ui.tv.focusableWhen
 import com.quantummpv.app.ui.utils.LocalBackStack
 import com.quantummpv.app.ui.utils.navigateTo
 import com.quantummpv.app.utils.history.RecentlyPlayedOps
@@ -108,9 +112,12 @@ import com.quantummpv.app.utils.media.CopyPasteOps
 import com.quantummpv.app.utils.media.MediaUtils
 import com.quantummpv.app.utils.media.OpenDocumentTreeContract
 import com.quantummpv.app.utils.sort.SortUtils
+import com.quantummpv.app.utils.storage.FileTypeUtils
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 import java.io.File
+import com.quantummpv.app.ui.components.AppToast as Toast
 import com.quantummpv.app.ui.utils.NavigationBackHandler as BackHandler
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -123,7 +130,6 @@ fun MediaLibraryContent(forceAudio: Boolean = false) {
   val appearancePreferences = koinInject<com.quantummpv.app.preferences.AppearancePreferences>()
   val showQuickPlayFab by appearancePreferences.showQuickPlayFab.collectAsState()
   val playerPreferences = koinInject<PlayerPreferences>()
-  val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
   val navigationBarHeight = LocalNavigationBarHeight.current
 
   val viewModel: MediaLibraryViewModel =
@@ -133,15 +139,21 @@ fun MediaLibraryContent(forceAudio: Boolean = false) {
   val videos by viewModel.videos.collectAsState()
   val videosWithPlaybackInfo by viewModel.videosWithPlaybackInfo.collectAsState()
   val isLoading by viewModel.isLoading.collectAsState()
-  val recentlyPlayedFilePath by viewModel.recentlyPlayedFilePath.collectAsState()
 
   val videoSortType by browserPreferences.videoSortType.collectAsState()
   val videoSortOrder by browserPreferences.videoSortOrder.collectAsState()
   val mediaLayoutMode by browserPreferences.mediaLayoutMode.collectAsState()
   val includeAudioBrowser by browserPreferences.includeAudioBrowser.collectAsState()
   val savedMediaType by browserPreferences.mediaLibraryType.collectAsState()
-  val playlistMode by playerPreferences.playlistMode.collectAsState()
-  val mediaType = if (forceAudio) MediaLibraryType.Audio else if (includeAudioBrowser) savedMediaType else MediaLibraryType.Video
+  val mediaType =
+    if (forceAudio) {
+      MediaLibraryType.Audio
+    } else if (includeAudioBrowser) {
+      savedMediaType
+    } else {
+      MediaLibraryType.Video
+    }
+  val musicCoverArtSize by browserPreferences.musicCoverArtSize.collectAsState()
   val sortedVideos =
     remember(videos, videoSortType, videoSortOrder) {
       SortUtils.sortVideos(videos, videoSortType, videoSortOrder)
@@ -162,10 +174,6 @@ fun MediaLibraryContent(forceAudio: Boolean = false) {
 
   var searchQuery by rememberSaveable { mutableStateOf("") }
   var isSearching by rememberSaveable { mutableStateOf(false) }
-  val topBarSearchAction =
-    com.quantummpv.app.ui.browser.mainTabSearchAction(isSearching) {
-      isSearching = true
-    }
   val keyboardController = LocalSoftwareKeyboardController.current
   val focusRequester = remember { FocusRequester() }
   val filteredVideosWithInfo =
@@ -180,27 +188,36 @@ fun MediaLibraryContent(forceAudio: Boolean = false) {
       }
     }
 
+  val listedVideos = remember(filteredVideosWithInfo) { filteredVideosWithInfo.map { it.video } }
+  val lastPlayedPath = remember(listedVideos) { RecentlyPlayedOps.observeLastPlayedVideoPath(flowOf(listedVideos)) }
+  val recentlyPlayedFilePath by lastPlayedPath.collectAsStateWithLifecycle(initialValue = null)
+
   val selectionManager =
     rememberSelectionManager(
       items = filteredVideosWithInfo.map { it.video },
       getId = { it.path.hashCode().toLong() },
-      onDeleteItems = { items, _ ->
-        coroutineScope.launch { viewModel.deleteVideos(items) }
-        Pair(items.size, 0)
-      },
+      onDeleteItems = { items, _ -> viewModel.deleteVideos(items) },
       onRenameItem = { video, newName ->
         coroutineScope.launch { viewModel.renameVideo(video, newName) }
         Result.success(Unit)
       },
       onOperationComplete = { viewModel.refresh() },
     )
+  val selectedVideos = selectionManager.getSelectedItems()
+  val showSelectionInfo =
+    rememberSelectionInfoAction(
+      videos = { selectionManager.getSelectedItems() },
+      onSingleOpened = { selectionManager.clear() },
+    )
+  val watchedVideoIds =
+    remember(filteredVideosWithInfo) {
+      filteredVideosWithInfo.filter(VideoWithPlaybackInfo::isWatched).mapTo(hashSetOf()) { it.video.id }
+    }
 
   val isRefreshing = remember { mutableStateOf(false) }
-  val sortDialogOpen = rememberSaveable { mutableStateOf(false) }
+  val sortDialogOpen = rememberBrowserSortDialogOpen(useHomeState = !forceAudio)
   val deleteDialogOpen = rememberSaveable { mutableStateOf(false) }
   val renameDialogOpen = rememberSaveable { mutableStateOf(false) }
-  var swipeRenameVideo by remember { mutableStateOf<Video?>(null) }
-  var swipeDeleteVideo by remember { mutableStateOf<Video?>(null) }
   val addToPlaylistDialogOpen = rememberSaveable { mutableStateOf(false) }
   val isFabVisible = remember { mutableStateOf(true) }
   val isFabExpanded = remember { mutableStateOf(false) }
@@ -214,12 +231,13 @@ fun MediaLibraryContent(forceAudio: Boolean = false) {
       contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
       uri?.let {
-        runCatching {
-          context.contentResolver.takePersistableUriPermission(
-            it,
-            Intent.FLAG_GRANT_READ_URI_PERMISSION,
-          )
-        }
+        val _ =
+          runCatching {
+            context.contentResolver.takePersistableUriPermission(
+              it,
+              Intent.FLAG_GRANT_READ_URI_PERMISSION,
+            )
+          }
         MediaUtils.playFile(it.toString(), context, "open_file")
       }
     }
@@ -244,7 +262,7 @@ fun MediaLibraryContent(forceAudio: Boolean = false) {
     coroutineScope.launch {
       val result = secureFolderRepository.moveIn(context, selectedVideos)
       moveToSecureProgressOpen.value = false
-      selectionManager.clear()
+      if (result.isSuccess) selectionManager.clear()
       viewModel.refresh()
       result
         .onSuccess { batch ->
@@ -255,8 +273,14 @@ fun MediaLibraryContent(forceAudio: Boolean = false) {
               context.getString(R.string.secure_folder_moved_partial, batch.succeededIds.size, batch.failedIds.size)
             }
           Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-        }.onFailure {
-          Toast.makeText(context, context.getString(R.string.secure_folder_move_failed), Toast.LENGTH_SHORT).show()
+        }.onFailure { error ->
+          Toast.error(
+            context,
+            context.getString(
+              R.string.secure_folder_move_failed_details,
+              error.localizedMessage ?: context.getString(R.string.generic_unknown_error),
+            ),
+          )
         }
     }
   }
@@ -270,12 +294,13 @@ fun MediaLibraryContent(forceAudio: Boolean = false) {
         return@rememberLauncherForActivityResult
       }
 
-      runCatching {
-        context.contentResolver.takePersistableUriPermission(
-          uri,
-          Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-        )
-      }
+      val _ =
+        runCatching {
+          context.contentResolver.takePersistableUriPermission(
+            uri,
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+          )
+        }
 
       when {
         operationType.value != null -> {
@@ -319,54 +344,74 @@ fun MediaLibraryContent(forceAudio: Boolean = false) {
   )
 
   fun playFromMediaLibrary(video: Video) {
-    // Without playlist mode the queue only serves autoplay: same order as shown, but only this folder and kind.
-    val folder = java.io.File(video.path).parent
-    val playlistVideos =
-      mediaTypeVideosWithInfo
-        .map { it.video }
-        .filter { playlistMode || (it.isAudio == video.isAudio && java.io.File(it.path).parent == folder) }
-    if (!playerPreferences.shouldBuildAutomaticQueue(video.isAudio) || playlistVideos.size <= 1) {
+    if (!playerPreferences.shouldBuildAutomaticQueue(video.isAudio) || mediaTypeVideosWithInfo.size <= 1) {
       MediaUtils.playFile(video, context, "media_library")
       return
     }
 
+    val playlistVideos = mediaTypeVideosWithInfo.map { it.video }
     val index = playlistVideos.indexOfFirst { it.path == video.path }.coerceAtLeast(0)
     lastPlayRequestIndex.intValue = index
 
-    val queueItems = playlistVideos.map { item ->
-      PlaybackItem.fromUri(
-        uri = item.uri.toString(),
-        stableId = PlaybackIdentity.forLocalPath(item.path),
-        title = item.displayName,
-        mimeType = item.mimeType,
-      )
+    val queueItems =
+      playlistVideos.map { item ->
+        PlaybackItem.fromUri(
+          uri = item.uri.toString(),
+          stableId =
+            if (com.quantummpv.app.BuildConfig.SCOPED_STORAGE_ONLY && item.uri.scheme == "content") {
+              com.quantummpv.app.ui.browser.videolist
+                .videoPlaybackIdentifiers(item)
+                .first()
+            } else {
+              PlaybackIdentity.forLocalPath(item.path)
+            },
+          title = item.displayName,
+          mimeType = item.mimeType,
+          durationSeconds = (item.duration / 1000L).toInt().takeIf { it > 0 },
+          videoWidth = item.width,
+          videoHeight = item.height,
+        )
+      }
+    val isAudio = mediaType == MediaLibraryType.Audio || video.isAudio
+    if (MediaUtils.shouldPlayInMiniPlayerOnly(isAudio)) {
+      MediaUtils.playInMiniPlayer(context, queueItems, index)
+      return
     }
-    val launchToken = PreparedPlaybackLaunchStore.stage(
-      items = queueItems,
-      currentIndex = index,
-      isExplicitQueue = playlistMode,
-    )
+
+    val launchToken =
+      PreparedPlaybackLaunchStore.stage(
+        items = queueItems,
+        currentIndex = index,
+        isExplicitQueue = true,
+      )
 
     val intent =
       android.content.Intent(android.content.Intent.ACTION_VIEW, video.uri).apply {
         setClass(context, PlayerActivity::class.java)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        putExtra("internal_launch", true).also { com.quantummpv.app.ui.player.InternalPlayerLaunch.mark(it) }
+        putExtra("internal_launch", true)
         putExtra(PlayerActivity.EXTRA_PREPARED_PLAYBACK_QUEUE, true)
         putExtra(PlayerActivity.EXTRA_PREPARED_PLAYBACK_TOKEN, launchToken)
-        // The id reloads the whole library if the prepared queue is lost, which only playlist mode wants.
-        if (playlistMode) putExtra("playlist_id", ALL_VIDEOS_PLAYLIST_ID)
+        putExtra("playlist_id", ALL_VIDEOS_PLAYLIST_ID)
         putExtra("playlist_index", index)
         putExtra("launch_source", "media_library")
         putExtra("media_library_audio", mediaType == MediaLibraryType.Audio)
         putExtra("is_audio", video.isAudio)
         putExtra("title", video.displayName)
         putExtra("local_media_path", video.path)
+        putExtra(PlayerActivity.EXTRA_VIDEO_WIDTH, video.width)
+        putExtra(PlayerActivity.EXTRA_VIDEO_HEIGHT, video.height)
+        putExtra(PlayerActivity.EXTRA_VIDEO_ROTATION, video.rotation)
       }
-    MediaUtils.startPlayer(context, intent)
+    ContainerGeometryProbe.prefetch(video.path, video.width, video.height, video.rotation, isAudio)
+    com.quantummpv.app.utils.media.MediaUtils
+      .startPlayer(context, intent)
   }
 
-  BackHandler(enabled = selectionManager.isInSelectionMode || isSearching || (isFabExpanded.value && !quickPlayFabDirect)) {
+  BackHandler(
+    enabled =
+      selectionManager.isInSelectionMode || isSearching || (isFabExpanded.value && !quickPlayFabDirect),
+  ) {
     when {
       isFabExpanded.value && !quickPlayFabDirect -> isFabExpanded.value = false
       selectionManager.isInSelectionMode -> selectionManager.clear()
@@ -377,24 +422,17 @@ fun MediaLibraryContent(forceAudio: Boolean = false) {
     }
   }
 
-  DisposableEffect(lifecycleOwner) {
-    val observer =
-      LifecycleEventObserver { _, event ->
-        if (event == Lifecycle.Event.ON_RESUME) {
-          viewModel.refresh()
-        }
-      }
-    lifecycleOwner.lifecycle.addObserver(observer)
-    onDispose {
-      lifecycleOwner.lifecycle.removeObserver(observer)
-    }
-  }
+  val bottomBarBackdrop = rememberBrowserBottomBarBackdrop()
 
-  Scaffold(
-    topBar = {
-      com.quantummpv.app.ui.browser.DockSearchTopBarSwitcher(
-        searchActive = isSearching,
-        searchBar = {
+  Box(modifier = Modifier.fillMaxSize()) {
+    Scaffold(
+      contentWindowInsets = FabPlacement.scaffoldInsets(),
+      modifier = Modifier.captureLiquidGlassBackdrop(bottomBarBackdrop),
+      containerColor =
+        com.quantummpv.app.ui.theme
+          .wallpaperAwareBackgroundColor(),
+      topBar = {
+        if (isSearching) {
           InlineSearchBar(
             query = searchQuery,
             onQueryChange = { searchQuery = it },
@@ -443,12 +481,12 @@ fun MediaLibraryContent(forceAudio: Boolean = false) {
               }
             },
           )
-        },
-        topBar = {
+        } else {
           BrowserTopBar(
             title =
               if (forceAudio) {
-                androidx.compose.ui.res.stringResource(com.quantummpv.app.R.string.ui_music)
+                androidx.compose.ui.res
+                  .stringResource(com.quantummpv.app.R.string.ui_music)
               } else {
                 androidx.compose.ui.res
                   .stringResource(com.quantummpv.app.R.string.pref_media_library_section)
@@ -459,25 +497,14 @@ fun MediaLibraryContent(forceAudio: Boolean = false) {
             onBackClick = null,
             onCancelSelection = { selectionManager.clear() },
             onSortClick = { sortDialogOpen.value = true },
-            onSearchClick = topBarSearchAction,
+            onSearchClick = { isSearching = true },
             onSettingsClick = {
               backstack.navigateTo(com.quantummpv.app.ui.preferences.PreferencesScreen)
             },
             onTitleDoubleTap = { backstack.navigateTo(SecureFolderGateScreen) },
             onTitleLongPress = { backstack.navigateTo(SecureFolderGateScreen) },
             isSingleSelection = selectionManager.isSingleSelection,
-            onInfoClick = {
-              if (selectionManager.isSingleSelection) {
-                val video = selectionManager.getSelectedItems().firstOrNull()
-                if (video != null) {
-                  val intent = Intent(context, com.quantummpv.app.ui.mediainfo.MediaInfoActivity::class.java)
-                  intent.action = Intent.ACTION_VIEW
-                  intent.data = video.uri
-                  context.startActivity(intent)
-                  selectionManager.clear()
-                }
-              }
-            },
+            onInfoClick = showSelectionInfo,
             onShareClick = { selectionManager.shareSelected() },
             onPlayClick = { selectionManager.playSelected() },
             onSelectAll = { selectionManager.selectAll() },
@@ -492,61 +519,53 @@ fun MediaLibraryContent(forceAudio: Boolean = false) {
                 moveToSecureConfirmOpen.value = true
               }
             },
-            onAddToPlaylistClick = { addToPlaylistDialogOpen.value = true },
           )
-        },
-      )
-    },
-    floatingActionButton = {
-      val isFabShouldBeVisible =
-        filteredVideosWithInfo.isNotEmpty() &&
-          showQuickPlayFab &&
-          !selectionManager.isInSelectionMode &&
-          isFabVisible.value &&
-          !MainScreen.getPermissionDeniedState()
+        }
+      },
+      floatingActionButton = {
+        val isFabShouldBeVisible =
+          filteredVideosWithInfo.isNotEmpty() &&
+            showQuickPlayFab &&
+            !selectionManager.isInSelectionMode &&
+            isFabVisible.value &&
+            !MainScreen.getPermissionDeniedState()
 
-      FloatingActionButtonMenu(
-        modifier = Modifier.padding(bottom = (navigationBarHeight - 16.dp).coerceAtLeast(0.dp)),
-        expanded = isFabExpanded.value && !quickPlayFabDirect,
-        button = {
-          TooltipBox(
-            positionProvider =
-              TooltipDefaults.rememberTooltipPositionProvider(
-                if (isFabExpanded.value && !quickPlayFabDirect) {
-                  TooltipAnchorPosition.Start
-                } else {
-                  TooltipAnchorPosition.Above
-                },
-              ),
-            tooltip = {
-              PlainTooltip {
-                Text(
-                  androidx.compose.ui.res.stringResource(com.quantummpv.app.R.string.ui_toggle_menu),
-                )
-              }
-            },
-            state = rememberTooltipState(),
-          ) {
-            ToggleFloatingActionButton(
-              modifier =
-                Modifier.animateFloatingActionButton(
-                  visible = isFabShouldBeVisible,
-                  alignment = Alignment.BottomEnd,
+        FloatingActionButtonMenu(
+          modifier = FabPlacement.scaffoldMenu(),
+          expanded = isFabExpanded.value && !quickPlayFabDirect,
+          button = {
+            TooltipBox(
+              positionProvider =
+                TooltipDefaults.rememberTooltipPositionProvider(
+                  if (isFabExpanded.value && !quickPlayFabDirect) {
+                    TooltipAnchorPosition.Start
+                  } else {
+                    TooltipAnchorPosition.Above
+                  },
                 ),
-              checked = isFabExpanded.value && !quickPlayFabDirect,
+              tooltip = {
+                PlainTooltip {
+                  Text(
+                    androidx.compose.ui.res
+                      .stringResource(com.quantummpv.app.R.string.ui_toggle_menu),
+                  )
+                }
+              },
+              state = rememberTooltipState(),
+            ) {
+              ToggleFloatingActionButton(
+                modifier =
+                  Modifier
+                    .animateFloatingActionButton(
+                      visible = isFabShouldBeVisible,
+                      alignment = Alignment.BottomEnd,
+                    ).focusableWhen(isFabShouldBeVisible),
+                checked = isFabExpanded.value && !quickPlayFabDirect,
                 onCheckedChange = {
                   if (quickPlayFabDirect) {
                     coroutineScope.launch {
-                      val recentlyPlayedVideos = RecentlyPlayedOps.getRecentlyPlayed(limit = 1)
-                      val lastPlayed = recentlyPlayedVideos.firstOrNull()
-                      val targetVideo =
-                        if (lastPlayed != null) {
-                          filteredVideosWithInfo.firstOrNull { it.video.path == lastPlayed.filePath }?.video
-                        } else {
-                          null
-                        }
-
-                      playFromMediaLibrary(targetVideo ?: filteredVideosWithInfo.first().video)
+                      val videos = filteredVideosWithInfo.map { it.video }
+                      playFromMediaLibrary(RecentlyPlayedOps.lastPlayedOf(videos) ?: videos.first())
                     }
                   } else {
                     isFabExpanded.value = !isFabExpanded.value
@@ -555,7 +574,13 @@ fun MediaLibraryContent(forceAudio: Boolean = false) {
               ) {
                 val imageVector by remember {
                   derivedStateOf {
-                    if (checkedProgress > 0.5f && !quickPlayFabDirect) Icons.RoundedFilled.Close else Icons.RoundedFilled.PlayArrow
+                    if (checkedProgress > 0.5f &&
+                      !quickPlayFabDirect
+                    ) {
+                      Icons.RoundedFilled.Close
+                    } else {
+                      Icons.RoundedFilled.PlayArrow
+                    }
                   }
                 }
                 Icon(
@@ -571,13 +596,16 @@ fun MediaLibraryContent(forceAudio: Boolean = false) {
             FloatingActionButtonMenuItem(
               onClick = {
                 isFabExpanded.value = false
-                filePicker.launch(arrayOf(if (mediaType == MediaLibraryType.Audio) "audio/*" else "video/*"))
+                filePicker.launch(
+                  if (mediaType == MediaLibraryType.Audio) arrayOf("audio/*") else FileTypeUtils.videoPickerMimeTypes(),
+                )
               },
               icon = { Icon(Icons.RoundedFilled.FileOpen, contentDescription = null) },
               text = {
                 Text(
                   text =
-                    androidx.compose.ui.res.stringResource(com.quantummpv.app.R.string.ui_open_file),
+                    androidx.compose.ui.res
+                      .stringResource(com.quantummpv.app.R.string.ui_open_file),
                 )
               },
             )
@@ -586,16 +614,8 @@ fun MediaLibraryContent(forceAudio: Boolean = false) {
               onClick = {
                 isFabExpanded.value = false
                 coroutineScope.launch {
-                  val recentlyPlayedVideos = RecentlyPlayedOps.getRecentlyPlayed(limit = 1)
-                  val lastPlayed = recentlyPlayedVideos.firstOrNull()
-                  val targetVideo =
-                    if (lastPlayed != null) {
-                      filteredVideosWithInfo.firstOrNull { it.video.path == lastPlayed.filePath }?.video
-                    } else {
-                      null
-                    }
-
-                  playFromMediaLibrary(targetVideo ?: filteredVideosWithInfo.first().video)
+                  val videos = filteredVideosWithInfo.map { it.video }
+                  playFromMediaLibrary(RecentlyPlayedOps.lastPlayedOf(videos) ?: videos.first())
                 }
               },
               icon = { Icon(Icons.RoundedFilled.PlayArrow, contentDescription = null) },
@@ -603,9 +623,11 @@ fun MediaLibraryContent(forceAudio: Boolean = false) {
                 Text(
                   text =
                     if (mediaType == MediaLibraryType.Audio) {
-                      androidx.compose.ui.res.stringResource(com.quantummpv.app.R.string.ui_play_recent_or_first_audio)
+                      androidx.compose.ui.res
+                        .stringResource(com.quantummpv.app.R.string.ui_play_recent_or_first_audio)
                     } else {
-                      androidx.compose.ui.res.stringResource(com.quantummpv.app.R.string.ui_play_recent_or_first_video)
+                      androidx.compose.ui.res
+                        .stringResource(com.quantummpv.app.R.string.ui_play_recent_or_first_video)
                     },
                 )
               },
@@ -614,320 +636,297 @@ fun MediaLibraryContent(forceAudio: Boolean = false) {
         }
       },
     ) { padding ->
-    val autoScrollToLastPlayed by browserPreferences.autoScrollToLastPlayed.collectAsState()
-    val videosWereDeletedOrMoved = false
+      val autoScrollToLastPlayed by browserPreferences.autoScrollToLastPlayed.collectAsState()
+      val videosWereDeletedOrMoved = false
 
-    Box(modifier = Modifier.fillMaxSize()) {
-      Column(
-        modifier =
-          Modifier
-            .fillMaxSize()
-            .padding(padding),
-      ) {
-        if (includeAudioBrowser && !forceAudio) {
-          SingleChoiceSegmentedButtonRow(
-            modifier =
-              Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-          ) {
-            MediaLibraryType.entries.forEachIndexed { index, type ->
-              SegmentedButton(
-                selected = mediaType == type,
-                onClick = {
-                  if (mediaType != type) {
-                    selectionManager.clear()
-                    browserPreferences.mediaLibraryType.set(type)
-                  }
-                },
-                shape = SegmentedButtonDefaults.itemShape(index, MediaLibraryType.entries.size),
-                colors = themedSegmentedButtonColors(),
-              ) {
-                Text(type.name)
+      Box(modifier = Modifier.fillMaxSize()) {
+        Column(
+          modifier =
+            Modifier
+              .fillMaxSize()
+              .padding(padding),
+        ) {
+          if (includeAudioBrowser && !forceAudio) {
+            SingleChoiceSegmentedButtonRow(
+              modifier =
+                Modifier
+                  .fillMaxWidth()
+                  .padding(horizontal = 16.dp, vertical = 8.dp),
+            ) {
+              MediaLibraryType.entries.forEachIndexed { index, type ->
+                SegmentedButton(
+                  selected = mediaType == type,
+                  onClick = {
+                    if (mediaType != type) {
+                      selectionManager.clear()
+                      browserPreferences.mediaLibraryType.set(type)
+                    }
+                  },
+                  shape = SegmentedButtonDefaults.itemShape(index, MediaLibraryType.entries.size),
+                  colors = themedSegmentedButtonColors(),
+                ) {
+                  Text(type.name)
+                }
               }
             }
           }
-        }
 
-        Box(modifier = Modifier.weight(1f)) {
-          if (isSearching && filteredVideosWithInfo.isEmpty() && searchQuery.isNotBlank()) {
-            Box(
-              modifier = Modifier.fillMaxSize(),
-              contentAlignment = Alignment.Center,
-            ) {
-              EmptyState(
-                icon = Icons.RoundedFilled.Search,
-                title =
-                  if (mediaType ==
-                    MediaLibraryType.Audio
-                  ) {
-                    androidx.compose.ui.res
-                      .stringResource(com.quantummpv.app.R.string.ui_no_audio_found)
+          Box(modifier = Modifier.weight(1f)) {
+            if (isSearching && filteredVideosWithInfo.isEmpty() && searchQuery.isNotBlank()) {
+              Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+              ) {
+                EmptyState(
+                  icon = Icons.RoundedFilled.Search,
+                  title =
+                    if (mediaType ==
+                      MediaLibraryType.Audio
+                    ) {
+                      androidx.compose.ui.res
+                        .stringResource(com.quantummpv.app.R.string.ui_no_audio_found)
+                    } else {
+                      androidx.compose.ui.res
+                        .stringResource(com.quantummpv.app.R.string.ui_no_videos_found)
+                    },
+                  message = "Try a different search term",
+                )
+              }
+            } else {
+              VideoListContent(
+                folderId = "media_library_${mediaType.name.lowercase()}",
+                videosWithInfo = filteredVideosWithInfo,
+                isLoading = isLoading && videos.isEmpty(),
+                isRefreshing = isRefreshing,
+                recentlyPlayedFilePath = recentlyPlayedFilePath,
+                videosWereDeletedOrMoved = videosWereDeletedOrMoved,
+                autoScrollToLastPlayed = autoScrollToLastPlayed,
+                onRefresh = { viewModel.refresh() },
+                selectionManager = selectionManager,
+                onVideoClick = { video ->
+                  if (selectionManager.isInSelectionMode) {
+                    selectionManager.toggleFromUser(video)
                   } else {
-                    androidx.compose.ui.res
-                      .stringResource(com.quantummpv.app.R.string.ui_no_videos_found)
-                  },
-                message = "Try a different search term",
+                    playFromMediaLibrary(video)
+                  }
+                },
+                onVideoLongClick = { video -> selectionManager.handleLongClick(video) },
+                isFabVisible = isFabVisible,
+                modifier = Modifier.fillMaxSize(),
+                showFloatingBottomBar = showFloatingBottomBar,
+                mediaLayoutMode = mediaLayoutMode,
+                musicCoverArtSize = musicCoverArtSize,
+                isFabExpanded = isFabExpanded.value,
+                onFabExpandedChange = { isFabExpanded.value = it },
               )
             }
-          } else {
-            VideoListContent(
-              folderId = "media_library_${mediaType.name.lowercase()}",
-              videosWithInfo = filteredVideosWithInfo,
-              isLoading = isLoading && videos.isEmpty(),
-              isRefreshing = isRefreshing,
-              recentlyPlayedFilePath = recentlyPlayedFilePath,
-              videosWereDeletedOrMoved = videosWereDeletedOrMoved,
-              autoScrollToLastPlayed = autoScrollToLastPlayed,
-              onRefresh = { viewModel.refresh() },
-              selectionManager = selectionManager,
-              onVideoClick = { video ->
-                if (selectionManager.isInSelectionMode) {
-                  selectionManager.toggle(video)
-                } else {
-                  playFromMediaLibrary(video)
-                }
-              },
-              onVideoLongClick = { video -> selectionManager.handleLongClick(video) },
-              onWatchedChange = viewModel::setWatched,
-              onRename = { video -> swipeRenameVideo = video },
-              onDelete = { video -> swipeDeleteVideo = video },
-              isFabVisible = isFabVisible,
-              modifier = Modifier.fillMaxSize(),
-              showFloatingBottomBar = showFloatingBottomBar,
-              mediaLayoutMode = mediaLayoutMode,
-              isFabExpanded = isFabExpanded.value,
-              onFabExpandedChange = { isFabExpanded.value = it },
-            )
           }
         }
+
+        FabScrollHelper.FabScrim(
+          visible = isFabExpanded.value && !quickPlayFabDirect,
+          onDismiss = { isFabExpanded.value = false },
+        )
       }
+    }
 
-      FabScrollHelper.FabScrim(
-        visible = isFabExpanded.value && !quickPlayFabDirect,
-        onDismiss = { isFabExpanded.value = false },
-      )
-
-      AnimatedVisibility(
-        visible = showFloatingBottomBar,
-        enter =
-          slideInVertically(
-            animationSpec = tween(durationMillis = animationDuration),
-            initialOffsetY = { fullHeight -> fullHeight },
-          ),
-        exit =
-          slideOutVertically(
-            animationSpec = tween(durationMillis = animationDuration),
-            targetOffsetY = { fullHeight -> fullHeight },
-          ),
-        modifier = Modifier.align(Alignment.BottomCenter),
-      ) {
-        BrowserBottomBar(
-          isSelectionMode = selectionManager.isInSelectionMode,
-          onCopyClick = {
-            operationType.value = CopyPasteOps.OperationType.Copy
-            if (CopyPasteOps.canUseDirectFileOperations()) {
-              folderPickerOpen.value = true
-            } else {
-              treePickerLauncher.launch(null)
-            }
-          },
-          onMoveClick = {
-            operationType.value = CopyPasteOps.OperationType.Move
-            if (CopyPasteOps.canUseDirectFileOperations()) {
-              folderPickerOpen.value = true
-            } else {
-              treePickerLauncher.launch(null)
-            }
-          },
-          onDownscaleClick = { compressorDialogOpen.value = true },
-          onRenameClick = { renameDialogOpen.value = true },
-          onDeleteClick = { deleteDialogOpen.value = true },
-          onAddToPlaylistClick = { addToPlaylistDialogOpen.value = true },
-          showCopy = true,
-          showMove = true,
-          showDownscale = selectionManager.getSelectedItems().let { items -> items.isNotEmpty() && items.none { it.isAudio } },
-          showRename = selectionManager.selectedCount > 0,
-          modifier =
-            Modifier.padding(
-              bottom = if (NavigationBarState.shouldHideNavigationBar) 0.dp else navigationBarHeight,
+    AnimatedVisibility(
+      visible = showFloatingBottomBar,
+      enter =
+        slideInVertically(
+          animationSpec =
+            spring(
+              dampingRatio = AppMotion.Spatial.Expressive.dampingRatio,
+              stiffness = AppMotion.Spatial.Expressive.stiffness,
             ),
-        )
-      }
-    }
-
-    if (sortDialogOpen.value) {
-      VideoSortDialog(
-        isOpen = sortDialogOpen.value,
-        onDismiss = { sortDialogOpen.value = false },
-        sortType = videoSortType,
-        sortOrder = videoSortOrder,
-        onSortTypeChange = { browserPreferences.videoSortType.set(it) },
-        onSortOrderChange = { browserPreferences.videoSortOrder.set(it) },
-        isFolderView = false,
-        enableViewModeOptions = !forceAudio,
-      )
-    }
-
-    if (deleteDialogOpen.value) {
-      DeleteConfirmationDialog(
-        onDismiss = { deleteDialogOpen.value = false },
-        onConfirm = {
-          selectionManager.deleteSelected()
-          deleteDialogOpen.value = false
-        },
-        itemCount = selectionManager.selectedCount,
-        isOpen = deleteDialogOpen.value,
-        itemType = if (mediaType == MediaLibraryType.Audio) "audio file" else "video",
-      )
-    }
-
-    swipeDeleteVideo?.let { video ->
-      DeleteConfirmationDialog(
-        isOpen = true,
-        onDismiss = { swipeDeleteVideo = null },
-        onConfirm = {
-          swipeDeleteVideo = null
-          coroutineScope.launch {
-            viewModel.deleteVideos(listOf(video))
-            viewModel.refresh()
+          initialOffsetY = { fullHeight -> fullHeight },
+        ),
+      exit =
+        slideOutVertically(
+          animationSpec =
+            spring(
+              dampingRatio = AppMotion.Spatial.Standard.dampingRatio,
+              stiffness = AppMotion.Spatial.Standard.stiffness,
+            ),
+          targetOffsetY = { fullHeight -> fullHeight },
+        ),
+      modifier = Modifier.align(Alignment.BottomCenter),
+    ) {
+      BrowserBottomBar(
+        backdrop = bottomBarBackdrop,
+        isSelectionMode = selectionManager.isInSelectionMode,
+        onCopyClick = {
+          operationType.value = CopyPasteOps.OperationType.Copy
+          if (CopyPasteOps.canUseDirectFileOperations()) {
+            folderPickerOpen.value = true
+          } else {
+            treePickerLauncher.launch(null)
           }
         },
-        itemType = if (mediaType == MediaLibraryType.Audio) "audio file" else "video",
-        itemCount = 1,
-        itemNames = listOf(video.displayName),
-      )
-    }
-
-    if (renameDialogOpen.value) {
-      val video = selectionManager.getSelectedItems().firstOrNull()
-      if (video != null) {
-        RenameDialog(
-          onDismiss = { renameDialogOpen.value = false },
-          onConfirm = { newName ->
-            selectionManager.renameSelected(newName)
-            renameDialogOpen.value = false
+        onMoveClick = {
+          operationType.value = CopyPasteOps.OperationType.Move
+          if (CopyPasteOps.canUseDirectFileOperations()) {
+            folderPickerOpen.value = true
+          } else {
+            treePickerLauncher.launch(null)
+          }
+        },
+        onDownscaleClick = { compressorDialogOpen.value = true },
+        onRenameClick = { renameDialogOpen.value = true },
+        onDeleteClick = { deleteDialogOpen.value = true },
+        onAddToPlaylistClick = { addToPlaylistDialogOpen.value = true },
+        showCopy = true,
+        showMove = true,
+        showDownscale =
+          selectionManager.getSelectedItems().let { items ->
+            items.isNotEmpty() &&
+              items.none { it.isAudio }
           },
-          currentName = video.displayName,
-          isOpen = renameDialogOpen.value,
-          itemType = if (mediaType == MediaLibraryType.Audio) "audio file" else "video",
-        )
-      }
-    }
-
-    swipeRenameVideo?.let { video ->
-      val extension =
-        video.displayName.substringAfterLast('.', "")
-          .takeIf { it.isNotBlank() }
-          ?.let { ".$it" }
-      RenameDialog(
-        isOpen = true,
-        onDismiss = { swipeRenameVideo = null },
-        onConfirm = { newName ->
-          swipeRenameVideo = null
-          coroutineScope.launch {
-            viewModel.renameVideo(video, newName)
-            viewModel.refresh()
-          }
-        },
-        currentName = video.displayName.substringBeforeLast('.'),
-        itemType = if (mediaType == MediaLibraryType.Audio) "audio file" else "video",
-        extension = extension,
+        showRename = selectionManager.selectedCount > 0,
+        modifier = Modifier.padding(bottom = 0.dp),
       )
     }
+  }
 
-    AddToPlaylistDialog(
-      isOpen = addToPlaylistDialogOpen.value,
-      videos = selectionManager.getSelectedItems(),
-      onDismiss = { addToPlaylistDialogOpen.value = false },
-      onSuccess = {
+  if (sortDialogOpen.value) {
+    VideoSortDialog(
+      isOpen = sortDialogOpen.value,
+      onDismiss = { sortDialogOpen.value = false },
+      sortType = videoSortType,
+      sortOrder = videoSortOrder,
+      onSortTypeChange = { browserPreferences.videoSortType.set(it) },
+      onSortOrderChange = { browserPreferences.videoSortOrder.set(it) },
+      isFolderView = false,
+      enableViewModeOptions = !forceAudio,
+      isAudio = mediaType == MediaLibraryType.Audio,
+      onMetadataFieldEnabled = viewModel::refresh,
+    )
+  }
+
+  if (deleteDialogOpen.value) {
+    DeleteConfirmationDialog(
+      onDismiss = { deleteDialogOpen.value = false },
+      onConfirm = {
+        selectionManager.deleteSelected()
+        deleteDialogOpen.value = false
+      },
+      itemCount = selectionManager.selectedCount,
+      isOpen = deleteDialogOpen.value,
+      itemType = if (mediaType == MediaLibraryType.Audio) "audio file" else "video",
+      itemNames = selectionManager.getSelectedItems().map { it.displayName },
+      itemPaths = selectionManager.getSelectedItems().map { it.uri.toString() },
+      totalSizeBytes = selectionManager.getSelectedItems().sumOf { it.size.coerceAtLeast(0L) }.takeIf { it > 0L },
+    )
+  }
+
+  if (renameDialogOpen.value) {
+    val video = selectionManager.getSelectedItems().firstOrNull()
+    if (video != null) {
+      RenameDialog(
+        onDismiss = { renameDialogOpen.value = false },
+        onConfirm = { newName ->
+          selectionManager.renameSelected(newName)
+          renameDialogOpen.value = false
+        },
+        currentName = video.displayName,
+        isOpen = renameDialogOpen.value,
+        itemType = if (mediaType == MediaLibraryType.Audio) "audio file" else "video",
+      )
+    }
+  }
+
+  AddToPlaylistDialog(
+    isOpen = addToPlaylistDialogOpen.value,
+    candidates = selectionManager.getSelectedItems().toPlaylistCandidates(),
+    onDismiss = { addToPlaylistDialogOpen.value = false },
+    onSuccess = {
+      selectionManager.clear()
+      viewModel.refresh()
+    },
+  )
+
+  if (folderPickerOpen.value) {
+    FolderPickerDialog(
+      isOpen = folderPickerOpen.value,
+      currentPath =
+        videos.firstOrNull()?.let { File(it.path).parent }
+          ?: Environment.getExternalStorageDirectory().absolutePath,
+      onDismiss = {
+        folderPickerOpen.value = false
+      },
+      transfer = operationType.value?.let { type -> FolderTransfer(type) { selectionManager.getSelectedItems() } },
+      onFolderSelected = { destinationPath ->
+        folderPickerOpen.value = false
+        val selectedVideos = selectionManager.getSelectedItems()
+        if (selectedVideos.isNotEmpty() && operationType.value != null) {
+          progressDialogOpen.value = true
+          coroutineScope.launch {
+            when (operationType.value) {
+              is CopyPasteOps.OperationType.Copy -> {
+                CopyPasteOps.copyFiles(context, selectedVideos, destinationPath)
+              }
+
+              is CopyPasteOps.OperationType.Move -> {
+                CopyPasteOps.moveFiles(context, selectedVideos, destinationPath)
+              }
+
+              else -> {}
+            }
+          }
+        }
+      },
+    )
+  }
+
+  if (operationType.value != null) {
+    FileOperationProgressDialog(
+      isOpen = progressDialogOpen.value,
+      operationType = operationType.value!!,
+      progress = operationProgress,
+      onCancel = {
+        CopyPasteOps.cancelOperation()
+      },
+      onDismiss = {
+        progressDialogOpen.value = false
+        operationType.value = null
         selectionManager.clear()
         viewModel.refresh()
       },
     )
+  }
 
-    if (folderPickerOpen.value) {
-      FolderPickerDialog(
-        isOpen = folderPickerOpen.value,
-        currentPath =
-          videos.firstOrNull()?.let { File(it.path).parent }
-            ?: Environment.getExternalStorageDirectory().absolutePath,
+  if (compressorDialogOpen.value) {
+    val selectedVideos = selectionManager.getSelectedItems()
+    if (selectedVideos.isNotEmpty() && selectedVideos.none { it.isAudio }) {
+      VideoCompressorOverlay(
+        isOpen = true,
+        videos = selectedVideos,
         onDismiss = {
-          folderPickerOpen.value = false
-        },
-        onFolderSelected = { destinationPath ->
-          folderPickerOpen.value = false
-          val selectedVideos = selectionManager.getSelectedItems()
-          if (selectedVideos.isNotEmpty() && operationType.value != null) {
-            progressDialogOpen.value = true
-            coroutineScope.launch {
-              when (operationType.value) {
-                is CopyPasteOps.OperationType.Copy -> {
-                  CopyPasteOps.copyFiles(context, selectedVideos, destinationPath)
-                }
-
-                is CopyPasteOps.OperationType.Move -> {
-                  CopyPasteOps.moveFiles(context, selectedVideos, destinationPath)
-                }
-
-                else -> {}
-              }
-            }
-          }
-        },
-      )
-    }
-
-    if (operationType.value != null) {
-      FileOperationProgressDialog(
-        isOpen = progressDialogOpen.value,
-        operationType = operationType.value!!,
-        progress = operationProgress,
-        onCancel = {
-          CopyPasteOps.cancelOperation()
-        },
-        onDismiss = {
-          progressDialogOpen.value = false
-          operationType.value = null
+          compressorDialogOpen.value = false
           selectionManager.clear()
           viewModel.refresh()
         },
       )
     }
-
-    if (compressorDialogOpen.value) {
-      val selectedVideos = selectionManager.getSelectedItems()
-      if (selectedVideos.isNotEmpty() && selectedVideos.none { it.isAudio }) {
-        VideoCompressorOverlay(
-          isOpen = true,
-          videos = selectedVideos,
-          onDismiss = {
-            compressorDialogOpen.value = false
-            selectionManager.clear()
-            viewModel.refresh()
-          },
-        )
-      }
-    }
-
-    // Move to Secure Folder — confirm (skippable via "don't ask again"), then progress
-    com.quantummpv.app.ui.securefolder.SecureConfirmDialog(
-      isOpen = moveToSecureConfirmOpen.value,
-      title = stringResource(R.string.secure_folder_move_items_title, selectionManager.selectedCount),
-      subtitle = stringResource(R.string.secure_folder_move_items_subtitle),
-      dontAskAgain = secureFolderPreferences.dontAskBeforeMove,
-      onConfirm = {
-        moveToSecureConfirmOpen.value = false
-        moveSelectedToSecureFolder()
-      },
-      onDismiss = { moveToSecureConfirmOpen.value = false },
-    )
-
-    com.quantummpv.app.ui.securefolder.SecureFolderProgressDialog(
-      isOpen = moveToSecureProgressOpen.value,
-      progress = secureFolderProgress,
-      label = stringResource(R.string.secure_folder_moving_progress),
-      onCancel = { secureFolderRepository.cancelOperation() },
-    )
   }
+
+  // Move to Secure Folder — confirm (skippable via "don't ask again"), then progress
+  com.quantummpv.app.ui.securefolder.SecureConfirmDialog(
+    isOpen = moveToSecureConfirmOpen.value,
+    title = stringResource(R.string.secure_folder_move_items_title, selectionManager.selectedCount),
+    subtitle = stringResource(R.string.secure_folder_move_items_subtitle),
+    dontAskAgain = secureFolderPreferences.dontAskBeforeMove,
+    onConfirm = {
+      moveToSecureConfirmOpen.value = false
+      moveSelectedToSecureFolder()
+    },
+    onDismiss = { moveToSecureConfirmOpen.value = false },
+  )
+
+  com.quantummpv.app.ui.securefolder.SecureFolderProgressDialog(
+    isOpen = moveToSecureProgressOpen.value,
+    progress = secureFolderProgress,
+    label = stringResource(R.string.secure_folder_moving_progress),
+    onCancel = { secureFolderRepository.cancelOperation() },
+  )
 }

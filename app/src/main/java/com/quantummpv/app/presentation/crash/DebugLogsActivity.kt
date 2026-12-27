@@ -1,15 +1,18 @@
 package com.quantummpv.app.presentation.crash
 
+import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import com.quantummpv.app.ui.theme.MpvrxTheme
+import com.quantummpv.app.utils.enableEdgeToEdgeCompat
 
 class DebugLogsActivity : AppCompatActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
-    enableEdgeToEdge()
+    val darkBars =
+      (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+    enableEdgeToEdgeCompat(darkBars)
     setContent {
       MpvrxTheme {
         DebugLogsScreen(onNavigateBack = ::finish)

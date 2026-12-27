@@ -12,11 +12,13 @@ package com.quantummpv.app.ui.browser.dialogs
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.quantummpv.app.database.entities.PlaylistEntity
+import com.quantummpv.app.database.repository.PlaylistItemInput
 import com.quantummpv.app.database.repository.PlaylistRepository
 import com.quantummpv.app.domain.jellyfin.JellyfinItem
 import com.quantummpv.app.domain.jellyfin.JellyfinServer
 import com.quantummpv.app.domain.media.model.Video
 import com.quantummpv.app.repository.JellyfinRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -32,10 +34,35 @@ data class PlaylistOption(
   val id: String,
   val name: String,
   val itemCount: Int,
-  val subtitle: String? = null,
   val localPlaylist: PlaylistEntity? = null,
   val jellyfinItem: JellyfinItem? = null,
 )
+
+/**
+ * One entry the add-to-playlist dialog can write.
+ *
+ * Deliberately not a [Video]: network files carry only a path, a name and an audio flag, so
+ * fabricating the other twenty Video fields would push placeholder durations and bucket ids into
+ * the playlist UI. Playlist rows only ever need [path] and [name], which is exactly what the
+ * network picker already builds by hand.
+ */
+data class PlaylistAddCandidate(
+  val path: String,
+  val name: String,
+  val isAudio: Boolean,
+  /** Only read in Jellyfin mode; [toPlaylistCandidate] derives it from the stream path. */
+  val jellyfinItemId: String? = null,
+)
+
+fun List<Video>.toPlaylistCandidates(): List<PlaylistAddCandidate> = map { it.toPlaylistCandidate() }
+
+private fun Video.toPlaylistCandidate(): PlaylistAddCandidate =
+  PlaylistAddCandidate(
+    path = path,
+    name = displayName,
+    isAudio = isAudio,
+    jellyfinItemId = jellyfinItemIdFromPath(path, id),
+  )
 
 class AddToPlaylistViewModel :
   ViewModel(),
@@ -45,109 +72,144 @@ class AddToPlaylistViewModel :
 
   private val _playlistOptions = MutableStateFlow<List<PlaylistOption>>(emptyList())
   val playlistOptions: StateFlow<List<PlaylistOption>> = _playlistOptions.asStateFlow()
+  private val _isLoading = MutableStateFlow(false)
+  val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
   private var observeJob: kotlinx.coroutines.Job? = null
   private var activeJellyfinServer: JellyfinServer? = null
+  private var loadGeneration = 0L
 
-  fun loadPlaylists(isAudio: Boolean?, isJellyfin: Boolean = false) {
+  fun loadPlaylists(
+    isAudio: Boolean?,
+    isJellyfin: Boolean = false,
+  ) {
     observeJob?.cancel()
-    observeJob = viewModelScope.launch(Dispatchers.IO) {
-      if (isJellyfin) {
-        val servers = jellyfinRepository.allServers.firstOrNull().orEmpty()
-        val active = servers.firstOrNull()
-        activeJellyfinServer = active
-        if (active != null) {
-          val playlists = jellyfinRepository.getItems(
-            server = active,
-            parentId = null,
-            includeItemTypes = "Playlist",
-            limit = 100,
-          ).getOrNull()?.items.orEmpty()
+    val generation = ++loadGeneration
+    _isLoading.value = true
+    _playlistOptions.value = emptyList()
+    observeJob =
+      viewModelScope.launch(Dispatchers.IO) {
+        try {
+          if (isJellyfin) {
+            val servers = jellyfinRepository.allServers.firstOrNull().orEmpty()
+            val active = servers.firstOrNull()
+            activeJellyfinServer = active
+            if (active != null) {
+              val playlists =
+                jellyfinRepository
+                  .getItems(
+                    server = active,
+                    parentId = null,
+                    includeItemTypes = "Playlist",
+                    limit = 100,
+                  ).getOrNull()
+                  ?.items
+                  .orEmpty()
 
-          _playlistOptions.value = playlists
-            .sortedBy { it.name.lowercase() }
-            .map { item ->
-              PlaylistOption(
-                id = item.id,
-                name = item.name,
-                itemCount = item.childCount ?: 0,
-                subtitle = "${item.childCount ?: 0} items",
-                jellyfinItem = item,
-              )
+              _playlistOptions.value =
+                playlists
+                  .sortedBy { it.name.lowercase() }
+                  .map { item ->
+                    PlaylistOption(
+                      id = item.id,
+                      name = item.name,
+                      itemCount = item.childCount ?: 0,
+                      jellyfinItem = item,
+                    )
+                  }
+            } else {
+              _playlistOptions.value = emptyList()
             }
-        } else {
-          _playlistOptions.value = emptyList()
-        }
-      } else {
-        repository.observeAllPlaylists(isAudio).collectLatest { playlists ->
-          _playlistOptions.value =
-            playlists
-              .sortedWith(
-                compareByDescending<PlaylistEntity> { repository.isProtectedPlaylist(it) }
-                  .thenBy { it.name.lowercase() }
-              )
-              .map { playlist ->
-                PlaylistOption(
-                  id = playlist.id.toString(),
-                  name = playlist.name,
-                  itemCount = repository.getPlaylistItems(playlist.id).size,
-                  subtitle = "${repository.getPlaylistItems(playlist.id).size} items",
-                  localPlaylist = playlist,
-                )
-              }
+          } else {
+            repository.observeAllPlaylists(isAudio).collectLatest { playlists ->
+              _playlistOptions.value =
+                playlists
+                  .sortedWith(
+                    compareByDescending<PlaylistEntity> { repository.isProtectedPlaylist(it) }
+                      .thenBy { it.name.lowercase() },
+                  ).map { playlist ->
+                    val itemCount = repository.getPlaylistItems(playlist.id).size
+                    PlaylistOption(
+                      id = playlist.id.toString(),
+                      name = playlist.name,
+                      itemCount = itemCount,
+                      localPlaylist = playlist,
+                    )
+                  }
+              if (loadGeneration == generation) _isLoading.value = false
+            }
+          }
+        } finally {
+          if (loadGeneration == generation) _isLoading.value = false
         }
       }
-    }
   }
 
   suspend fun createAndAdd(
     name: String,
-    videos: List<Video>,
+    candidates: List<PlaylistAddCandidate>,
     isJellyfin: Boolean = false,
-  ) = withContext(Dispatchers.IO) {
-    if (isJellyfin) {
-      val server = activeJellyfinServer ?: jellyfinRepository.allServers.firstOrNull()?.firstOrNull() ?: return@withContext
-      val itemIds = videos.map { extractJellyfinItemId(it) }
-      jellyfinRepository.createPlaylist(server, name, itemIds)
-    } else {
-      val isAudio = videos.any { it.isAudio }
-      val playlistId = repository.createPlaylist(name, isAudio = isAudio).toInt()
-      repository.addItemsToPlaylist(playlistId, videos.asPlaylistItems())
+  ): Result<Unit> =
+    withContext(Dispatchers.IO) {
+      if (isJellyfin) {
+        val server =
+          activeJellyfinServer ?: jellyfinRepository.allServers.firstOrNull()?.firstOrNull()
+            ?: return@withContext Result.failure(IllegalStateException("No Jellyfin server is available"))
+        jellyfinRepository.createPlaylist(server, name, candidates.mapNotNull { it.jellyfinItemId }).map { Unit }
+      } else {
+        try {
+          val isAudio =
+            candidates.firstOrNull()?.isAudio
+              ?: throw IllegalArgumentException("No compatible items were selected")
+          val playlistId = repository.createPlaylist(name, isAudio = isAudio).toInt()
+          repository.addItemsToPlaylist(playlistId, candidates.filter { it.isAudio == isAudio }.asPlaylistItems())
+          Result.success(Unit)
+        } catch (cancelled: CancellationException) {
+          throw cancelled
+        } catch (error: Exception) {
+          Result.failure(error)
+        }
+      }
     }
-  }
 
   suspend fun addToPlaylist(
     option: PlaylistOption,
-    videos: List<Video>,
+    candidates: List<PlaylistAddCandidate>,
     isJellyfin: Boolean = false,
-  ) = withContext(Dispatchers.IO) {
-    if (isJellyfin) {
-      val server = activeJellyfinServer ?: jellyfinRepository.allServers.firstOrNull()?.firstOrNull() ?: return@withContext
-      val itemIds = videos.map { extractJellyfinItemId(it) }
-      jellyfinRepository.addToPlaylist(server, option.id, itemIds)
-    } else {
-      val playlistId = option.id.toIntOrNull() ?: return@withContext
-      repository.addItemsToPlaylist(playlistId, videos.asPlaylistItems())
+  ): Result<Unit> =
+    withContext(Dispatchers.IO) {
+      if (isJellyfin) {
+        val server =
+          activeJellyfinServer ?: jellyfinRepository.allServers.firstOrNull()?.firstOrNull()
+            ?: return@withContext Result.failure(IllegalStateException("No Jellyfin server is available"))
+        jellyfinRepository.addToPlaylist(server, option.id, candidates.mapNotNull { it.jellyfinItemId })
+      } else {
+        try {
+          val playlistId = option.id.toIntOrNull() ?: throw IllegalArgumentException("Invalid playlist")
+          val isAudio = option.localPlaylist?.isAudio ?: throw IllegalArgumentException("Unknown playlist media type")
+          repository.addItemsToPlaylist(playlistId, candidates.filter { it.isAudio == isAudio }.asPlaylistItems())
+          Result.success(Unit)
+        } catch (cancelled: CancellationException) {
+          throw cancelled
+        } catch (error: Exception) {
+          Result.failure(error)
+        }
+      }
+    }
+
+  private fun List<PlaylistAddCandidate>.asPlaylistItems(): List<PlaylistItemInput> =
+    map { candidate -> PlaylistItemInput(candidate.path, candidate.name) }
+}
+
+/** Jellyfin stream URLs carry the item id as their first path segment; other sources use the media id. */
+private fun jellyfinItemIdFromPath(
+  path: String,
+  fallbackId: Long,
+): String {
+  for (marker in listOf("/Audio/", "/Videos/", "/Items/")) {
+    if (path.contains(marker)) {
+      return path.substringAfter(marker).substringBefore("/").substringBefore("?")
     }
   }
-
-  private fun extractJellyfinItemId(video: Video): String {
-    val path = video.path
-    if (path.contains("/Audio/")) {
-      val sub = path.substringAfter("/Audio/")
-      return sub.substringBefore("/").substringBefore("?")
-    }
-    if (path.contains("/Videos/")) {
-      val sub = path.substringAfter("/Videos/")
-      return sub.substringBefore("/").substringBefore("?")
-    }
-    if (path.contains("/Items/")) {
-      val sub = path.substringAfter("/Items/")
-      return sub.substringBefore("/").substringBefore("?")
-    }
-    return video.id.toString()
-  }
-
-  private fun List<Video>.asPlaylistItems(): List<Pair<String, String>> =
-    map { video -> video.path to video.displayName }
+  return fallbackId.toString()
 }

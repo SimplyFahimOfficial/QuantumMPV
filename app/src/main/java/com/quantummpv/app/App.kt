@@ -12,33 +12,45 @@ package com.quantummpv.app
 import android.app.Activity
 import android.app.ActivityManager
 import android.app.Application
+import android.content.ComponentCallbacks2
 import android.content.ComponentName
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
+import android.os.Process
 import android.os.StrictMode
 import android.os.SystemClock
-import android.util.Log
-import android.view.View
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
-import com.developer.crashx.config.CrashConfig
+import androidx.compose.ui.AndroidComposeUiFlags
+import androidx.compose.ui.ExperimentalComposeUiApi
 import com.quantummpv.app.database.repository.VideoMetadataCacheRepository
 import com.quantummpv.app.di.DatabaseModule
 import com.quantummpv.app.di.FileManagerModule
 import com.quantummpv.app.di.PreferencesModule
-import com.quantummpv.app.preferences.AudioPreferences
+import com.quantummpv.app.domain.network.NetworkImageRepository
+import com.quantummpv.app.preferences.AdvancedPreferences
+import com.quantummpv.app.preferences.AppearancePreferences
 import com.quantummpv.app.preferences.DecoderPreferences
 import com.quantummpv.app.preferences.PlayerPreferences
-import com.quantummpv.app.preferences.SettingsPromoPreferences
-import com.quantummpv.app.preferences.resolve
-import com.quantummpv.app.presentation.crash.CrashActivity
-import com.quantummpv.app.presentation.crash.CrashReportStore
+import com.quantummpv.app.preferences.SettingsRestoreGuard
+import com.quantummpv.app.presentation.crash.AppLogBuffer
+import com.quantummpv.app.presentation.crash.AppLogFile
+import com.quantummpv.app.presentation.crash.AppLogging
+import com.quantummpv.app.presentation.crash.CrashMonitor
+import com.quantummpv.app.presentation.crash.LogcatTap
+import com.quantummpv.app.remote.TvInputDispatcher
+import com.quantummpv.app.remote.TvRemoteServer
 import com.quantummpv.app.repository.NetworkRepository
+import com.quantummpv.app.ui.player.MediaPlayerWidget
+import com.quantummpv.app.ui.player.PlaybackActivityOwner
 import com.quantummpv.app.ui.player.PlaybackPerformanceTrace
 import com.quantummpv.app.ui.player.PlaybackPhase
 import com.quantummpv.app.ui.player.PlaybackSession
 import com.quantummpv.app.ui.player.PlayerActivity
+import com.quantummpv.app.ui.theme.AppTheme
+import com.quantummpv.app.ui.theme.DarkMode
+import com.quantummpv.app.utils.logging.Log
+import com.quantummpv.app.utils.memory.BitmapMemoryCaches
 import `is`.xyz.mpv.FastThumbnails
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -46,6 +58,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -61,13 +75,33 @@ import java.util.concurrent.atomic.AtomicBoolean
 @OptIn(KoinExperimentalAPI::class)
 class App :
   Application(),
+  androidx.work.Configuration.Provider,
   Application.ActivityLifecycleCallbacks {
-  /** Owns application-level work that must survive navigation away from an individual screen. */
-  internal val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+  override val workManagerConfiguration: androidx.work.Configuration
+    get() =
+      androidx.work.Configuration
+        .Builder()
+        .setMinimumLoggingLevel(Log.WARN)
+        .build()
+  private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
   private val networkAutoConnectStarted = AtomicBoolean(false)
   private val metadataMaintenanceStarted = AtomicBoolean(false)
   private val fastThumbnailsStarted = AtomicBoolean(false)
-  private val secureFolderReconciliationStarted = AtomicBoolean(false)
+  private val imageCacheCleanupStarted = AtomicBoolean(false)
+  private val settingsAutoBackupRunning = AtomicBoolean(false)
+  private var startedActivityCount = 0
+  private val mediaStoreLiveMonitor by lazy {
+    com.quantummpv.app.utils.media
+      .MediaStoreLiveMonitor(this, applicationScope)
+  }
+
+  private data class WidgetAppearanceState(
+    val darkMode: DarkMode,
+    val appTheme: AppTheme,
+    val customTheme: String,
+    val selectedCustomThemeName: String,
+    val amoledMode: Boolean,
+  )
 
   private data class WatchTrackingState(
     val item: com.quantummpv.app.ui.player.PlaybackItem?,
@@ -79,67 +113,69 @@ class App :
   )
 
   companion object {
-    /**
-     * Started (visible) activities of this process: split screen, freeform and PiP included, unlike the process
-     * importance, which a foreground service lifts as high as a paused visible activity.
-     */
-    @Volatile
-    @JvmStatic
-    var startedActivityCount = 0
-      private set
+    private val _foregroundState = MutableStateFlow(false)
+    val foregroundState = _foregroundState.asStateFlow()
 
+    @Volatile var isInForeground: Boolean = false
+      private set(value) {
+        field = value
+        _foregroundState.value = value
+      }
     private const val TAG = "App"
-    private const val WATCH_STATS_INTERVAL_MS = 15_000L
     private const val POST_START_MAINTENANCE_DELAY_MS = 10_000L
     private const val THUMBNAIL_WARMUP_DELAY_MS = 1_500L
-    private const val IDLE_MPV_CORE_GRACE_MS = 3L * 60L * 1000L
+
+    // Was 3 minutes, shorter than a normal folder browse-through. Every open inside that window
+    // paid a full core rebuild: initOptions() plus MPVLib.init() (mpv.conf + Lua scripts).
+    private const val IDLE_MPV_CORE_GRACE_MS = 20L * 60L * 1000L
+    private const val WATCH_STATS_INTERVAL_MS = 15_000L
   }
 
+  override fun attachBaseContext(base: android.content.Context) {
+    super.attachBaseContext(base)
+    AppLogging.ensureInstalled()
+    // Before content providers and onCreate run, so no startup crash escapes the handler. The
+    // crash screen's own process keeps the platform handler, so a failing recovery cannot loop.
+    if (CrashMonitor.currentProcessName() != "$packageName:crash") CrashMonitor.install(this)
+  }
+
+  @OptIn(ExperimentalComposeUiApi::class)
   override fun onCreate() {
     super.onCreate()
+    com.quantummpv.app.utils.device.DevicePerformance
+      .init(this)
 
-        val processName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-      Application.getProcessName()
-    } else {
-      getSystemService(ActivityManager::class.java).runningAppProcesses?.firstOrNull { it.pid == android.os.Process.myPid() }?.processName
-    }
-    if (processName == "$packageName:crash" || processName == "$packageName:crashx_error") {
-      org.koin.core.context.startKoin {
+    // Material3 alpha29 brings Compose UI 1.13.0-alpha01, which re-enables out-of-frame
+    // IME dispatch. Batch StopInput/StartInput on the next frame so focus transfers don't
+    // briefly hide/reopen the keyboard (AndroidX b/530704636). Applies to every form/sheet.
+    AndroidComposeUiFlags.isOutOfFrameSchedulerForTextInputEventsEnabled = false
+
+    val processName =
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        Application.getProcessName()
+      } else {
+        getSystemService(ActivityManager::class.java)
+          .runningAppProcesses
+          ?.firstOrNull { it.pid == Process.myPid() }
+          ?.processName
+      }
+    if (processName == "$packageName:crash") {
+      AppLogFile.disable()
+      startKoin {
         androidContext(this@App)
         modules(PreferencesModule)
       }
       return
     }
 
-    // Only keeps the context; the low-end check itself runs on first use.
-    com.quantummpv.app.utils.device.DevicePerformance.init(this)
-
-    CrashConfig.Builder.create()
-      .enabled(true)
-      .errorActivity(CrashActivity::class.java)
-      .restartActivity(MainActivity::class.java)
-      .backgroundMode(CrashConfig.BACKGROUND_MODE_SHOW_CUSTOM)
-      .minTimeBetweenCrashesMs(5_000)
-      .maxStackTraceSize(96 * 1024)
-      .trackActivities(true)
-      .maxActivityLogEntries(32)
-      .showErrorDetails(true)
-      .showReportButton(true)
-      .showCloseButton(true)
-      .logErrorOnRestart(false)
-      .includeStackTrace(true)
-      .includeBuildDate(false)
-      .crashIdPrefix("MPVRX")
-      .apply()
-    CrashReportStore.install(this)
-
+    // Before anything reads the previous session's log (CrashMonitor.recordPreviousExits).
+    AppLogFile.start(this)
     configureDebugStrictMode()
 
-    // Before anything reads a preference: existing installs keep the defaults they started with.
-    com.quantummpv.app.preferences.PreferenceDefaultsGeneration.apply(
-      androidx.preference.PreferenceManager.getDefaultSharedPreferences(this),
-      hasOtherAppData = getDatabasePath("mpvrx.db").exists(),
-    )
+    // Imports no longer revert later; drop any rollback an older version left behind.
+    applicationScope.launch(Dispatchers.IO) {
+      val _ = runCatching { SettingsRestoreGuard.discardLegacyRollback(this@App) }
+    }
 
     // Initialize Koin
     startKoin {
@@ -152,30 +188,46 @@ class App :
         com.quantummpv.app.di.DownloadModule,
       )
     }
-    // Settings opens with its cards already resolved, so they never flash in or out.
-    applicationScope.launch(Dispatchers.IO) {
-      runCatching { getKoin().get<SettingsPromoPreferences>().resolve(this@App) }
-        .onFailure { Log.e(TAG, "Failed to resolve Settings promo state", it) }
-    }
     if (!BuildConfig.MPV_SUPPORTS_VULKAN) {
       getKoin().get<DecoderPreferences>().useVulkan.set(false)
     }
+    val advancedPreferences = getKoin().get<AdvancedPreferences>()
+    applicationScope.launch {
+      advancedPreferences.debugLogSizeMb
+        .changes()
+        .distinctUntilChanged()
+        .collect { AppLogBuffer.setCapacityMb(it) }
+    }
+    // Verbose logging is for debugging, where decoder, GPU driver and library lines matter too.
+    applicationScope.launch {
+      advancedPreferences.verboseLogging
+        .changes()
+        .distinctUntilChanged()
+        .collect { LogcatTap.setEnabled(it) }
+    }
     registerActivityLifecycleCallbacks(this)
+    if (BuildConfig.ENABLE_UPDATE_FEATURE) {
+      applicationScope.launch(Dispatchers.IO) {
+        delay(1_500L)
+        runCatching {
+          com.quantummpv.app.domain.update.UpdateWork
+            .monitor(this@App)
+        }.onFailure { Log.w(TAG, "Update work monitoring stopped", it) }
+      }
+    }
     PlaybackSession.addObserver(PlaybackPerformanceTrace)
     startPlaybackPerformanceTracing()
-
+    // A library initialized during startup may have replaced the handler; keep ours on top.
+    CrashMonitor.ensureInstalled(this)
+    CrashMonitor.recordPreviousExits(this)
     startIdleMpvCoreReaper()
+    startWidgetUpdates()
     startWatchStatsTracking()
-
-    // Encrypted settings refuse to fall back to plaintext; tell the user their key was not saved.
-    applicationScope.launch {
-      com.quantummpv.app.preferences.preference.SecretStorageFailures.failures.collect {
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-          android.widget.Toast
-            .makeText(this@App, R.string.secret_storage_save_failed, android.widget.Toast.LENGTH_LONG)
-            .show()
-        }
-      }
+    applicationScope.launch(Dispatchers.IO) {
+      delay(2_000L)
+      runCatching {
+        getKoin().get<com.quantummpv.app.domain.jellyfin.JellyfinOfflineSyncManager>().ensureStarted()
+      }.onFailure { Log.w(TAG, "Failed to start Jellyfin offline sync manager", it) }
     }
 
     applicationScope.launch {
@@ -189,17 +241,20 @@ class App :
           } else {
             PackageManager.COMPONENT_ENABLED_STATE_DISABLED
           }
-        packageManager.setComponentEnabledSetting(
-          componentName,
-          newState,
-          PackageManager.DONT_KILL_APP,
-        )
+        if (packageManager.getComponentEnabledSetting(componentName) != newState) {
+          packageManager.setComponentEnabledSetting(
+            componentName,
+            newState,
+            PackageManager.DONT_KILL_APP,
+          )
+        }
       }.onFailure { error ->
         Log.e(TAG, "Failed to initialize MediaInfoActivityAlias setting on launch", error)
       }
       runCatching {
         val preferences: PlayerPreferences = getKoin().get()
         val enableWebLinks = preferences.enableWebStreamLinkIntents.get()
+        if (!BuildConfig.ENABLE_YTDLP) return@runCatching
         val componentName = ComponentName(this@App, "com.quantummpv.app.ui.player.WebStreamLinksActivityAlias")
         val newState =
           if (enableWebLinks) {
@@ -207,11 +262,13 @@ class App :
           } else {
             PackageManager.COMPONENT_ENABLED_STATE_DISABLED
           }
-        packageManager.setComponentEnabledSetting(
-          componentName,
-          newState,
-          PackageManager.DONT_KILL_APP,
-        )
+        if (packageManager.getComponentEnabledSetting(componentName) != newState) {
+          packageManager.setComponentEnabledSetting(
+            componentName,
+            newState,
+            PackageManager.DONT_KILL_APP,
+          )
+        }
       }.onFailure { error ->
         Log.e(TAG, "Failed to initialize WebStreamLinksActivityAlias setting on launch", error)
       }
@@ -225,6 +282,45 @@ class App :
     // scan of the entire external-storage root from process startup: on large libraries that can
     // wake storage for minutes and duplicate work the platform already performs when media changes.
     // Explicit library refreshes and normal MediaStore notifications still invalidate app caches.
+  }
+
+  override fun onTrimMemory(level: Int) {
+    super.onTrimMemory(level)
+    BitmapMemoryCaches.trimMemory(level)
+  }
+
+  @Suppress("DEPRECATION")
+  override fun onLowMemory() {
+    super.onLowMemory()
+    BitmapMemoryCaches.trimMemory(ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
+  }
+
+  override fun onConfigurationChanged(newConfig: Configuration) {
+    super.onConfigurationChanged(newConfig)
+    PlaybackSession.updateStatisticsLanguage(this)
+    MediaPlayerWidget.requestUpdate(this)
+  }
+
+  private fun startWidgetUpdates() {
+    val appearancePreferences: AppearancePreferences = getKoin().get()
+    applicationScope.launch {
+      combine(
+        appearancePreferences.darkMode.changes(),
+        appearancePreferences.appTheme.changes(),
+        appearancePreferences.customTheme.changes(),
+        appearancePreferences.selectedCustomThemeName.changes(),
+        appearancePreferences.amoledMode.changes(),
+      ) { darkMode, appTheme, customTheme, selectedCustomThemeName, amoledMode ->
+        WidgetAppearanceState(darkMode, appTheme, customTheme, selectedCustomThemeName, amoledMode)
+      }.distinctUntilChanged().collect {
+        MediaPlayerWidget.requestUpdate(this@App)
+      }
+    }
+    applicationScope.launch {
+      combine(PlaybackSession.state, PlaybackSession.queue) { state, queue -> state to queue }
+        .distinctUntilChanged()
+        .collect { MediaPlayerWidget.requestUpdate(this@App) }
+    }
   }
 
   private fun startWatchStatsTracking() {
@@ -245,8 +341,7 @@ class App :
           stalled = coreIdle == true || pausedForCache == true,
           resetVersion = resetVersion,
         )
-      }
-        .distinctUntilChanged()
+      }.distinctUntilChanged()
         .collectLatest { (item, generation, phase, paused, stalled, resetVersion) ->
           if (item == null || paused || stalled || phase !in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND)) {
             return@collectLatest
@@ -263,13 +358,12 @@ class App :
               val now = SystemClock.elapsedRealtime()
               val elapsedSeconds = (now - recordedAt) / 1_000L
               recordedAt = now
-              // NonCancellable: the timestamp has advanced, so the matching write must not be skipped.
-              withContext(NonCancellable) { repository.recordPlayback(item, elapsedSeconds, resetVersion) }
+              repository.recordPlayback(item, elapsedSeconds)
             }
           } finally {
             val remainder = (SystemClock.elapsedRealtime() - recordedAt) / 1_000L
             if (remainder > 0) {
-              withContext(NonCancellable) { repository.recordPlayback(item, remainder, resetVersion) }
+              withContext(NonCancellable) { repository.recordPlayback(item, remainder) }
             }
           }
         }
@@ -277,12 +371,15 @@ class App :
   }
 
   override fun onActivityStarted(activity: Activity) {
+    isInForeground = true
     if (activity is PlayerActivity) PlaybackPerformanceTrace.mark("PLAYER_ACTIVITY_STARTED")
     if (startedActivityCount++ == 0) {
+      mediaStoreLiveMonitor.start()
       getKoin().get<com.quantummpv.app.domain.syncplay.SyncplayManager>().onAppForegrounded()
+      TvRemoteServer.onAppForeground(this)
       scheduleFastThumbnailWarmupOnce()
       scheduleMetadataMaintenanceOnce()
-      scheduleSecureFolderReconciliationOnce()
+      scheduleImageCacheCleanupOnce()
     }
   }
 
@@ -290,8 +387,28 @@ class App :
     if (activity is PlayerActivity) PlaybackPerformanceTrace.mark("PLAYER_ACTIVITY_STOPPED")
     startedActivityCount = (startedActivityCount - 1).coerceAtLeast(0)
     if (startedActivityCount == 0 && !activity.isChangingConfigurations) {
+      isInForeground = false
+      mediaStoreLiveMonitor.stop()
+      TvRemoteServer.onAppBackground(this)
       pauseVideoWhenBackgroundPlaybackDisabled(activity)
       getKoin().get<com.quantummpv.app.domain.syncplay.SyncplayManager>().onAppBackgrounded()
+      scheduleSettingsAutoBackup()
+    }
+  }
+
+  private fun scheduleSettingsAutoBackup() {
+    val preferences = getKoin().get<AdvancedPreferences>()
+    val folderUri = preferences.mpvConfStorageUri.get().takeIf(String::isNotBlank) ?: return
+    if (!preferences.autoBackupEnabled.get() || !settingsAutoBackupRunning.compareAndSet(false, true)) return
+    applicationScope.launch(Dispatchers.IO) {
+      try {
+        getKoin()
+          .get<com.quantummpv.app.preferences.SettingsManager>()
+          .autoBackupIfChanged(folderUri)
+          .onFailure { error -> Log.e(TAG, "Automatic settings backup failed", error) }
+      } finally {
+        settingsAutoBackupRunning.set(false)
+      }
     }
   }
 
@@ -303,8 +420,8 @@ class App :
       Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && playerActivity.isInPictureInPictureMode
     if (isInPictureInPicture) return
 
-    val videoBackgroundPlaybackEnabled = getKoin().get<AudioPreferences>().backgroundPlayback.get()
-    if (videoBackgroundPlaybackEnabled) return
+    // The service already took the video over: the background switch is on, or a one-time request.
+    if (playerActivity.continuesPlaybackInBackground()) return
 
     val state = PlaybackSession.state.value
     if (state.currentItem == null ||
@@ -331,42 +448,18 @@ class App :
     savedInstanceState: Bundle?,
   ) {
     if (activity is PlayerActivity) PlaybackPerformanceTrace.mark("PLAYER_ACTIVITY_CREATE_END")
-    if (activity.javaClass.name.contains("leakcanary", ignoreCase = true)) {
-      val rootView = activity.findViewById<View>(android.R.id.content)
-      rootView?.let { view ->
-        ViewCompat.setOnApplyWindowInsetsListener(view) { v, insets ->
-          val statusBarInsets = insets.getInsets(WindowInsetsCompat.Type.statusBars())
-          val navBarInsets = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
-          v.setPadding(
-            v.paddingLeft,
-            statusBarInsets.top,
-            v.paddingRight,
-            navBarInsets.bottom,
-          )
-          insets
-        }
-      }
-    }
-  }
-
-  private fun scheduleSecureFolderReconciliationOnce() {
-    if (!secureFolderReconciliationStarted.compareAndSet(false, true)) return
-    applicationScope.launch(Dispatchers.IO) {
-      try {
-        delay(POST_START_MAINTENANCE_DELAY_MS)
-        val secureFolderRepository: com.quantummpv.app.database.repository.SecureFolderRepository = getKoin().get()
-        secureFolderRepository.reconcile()
-      } catch (cancellation: CancellationException) {
-        secureFolderReconciliationStarted.set(false)
-        throw cancellation
-      } catch (error: Exception) {
-        secureFolderReconciliationStarted.set(false)
-        Log.w(TAG, "Deferred secure folder reconciliation failed", error)
-      }
-    }
   }
 
   override fun onActivityResumed(activity: Activity) {
+    TvInputDispatcher.onActivityResumed(activity)
+    if (BuildConfig.ENABLE_UPDATE_FEATURE) {
+      applicationScope.launch(Dispatchers.IO) {
+        runCatching {
+          com.quantummpv.app.domain.update.UpdateInstaller
+            .onForeground(this@App)
+        }.onFailure { Log.w(TAG, "Could not resume update installation", it) }
+      }
+    }
     when (activity) {
       is PlayerActivity -> {
         PlaybackPerformanceTrace.mark("PLAYER_ACTIVITY_RESUMED")
@@ -379,6 +472,8 @@ class App :
         activity.window.decorView.postOnAnimation {
           PlaybackPerformanceTrace.mark("BROWSER_FIRST_FRAME")
         }
+        // A crash the user never saw (background crash, native crash, ANR) is shown here once.
+        CrashMonitor.presentPendingReport(activity)
       }
     }
   }
@@ -387,7 +482,9 @@ class App :
     if (activity is PlayerActivity) PlaybackPerformanceTrace.begin("ON_PAUSE")
   }
 
-  override fun onActivityPaused(activity: Activity) = Unit
+  override fun onActivityPaused(activity: Activity) {
+    TvInputDispatcher.onActivityPaused(activity)
+  }
 
   override fun onActivityPostPaused(activity: Activity) {
     if (activity is PlayerActivity) PlaybackPerformanceTrace.end("ON_PAUSE")
@@ -406,14 +503,6 @@ class App :
     outState: Bundle,
   ) = Unit
 
-  override fun onTrimMemory(level: Int) {
-    super.onTrimMemory(level)
-    // Bitmap caches owned by objects; ThumbnailRepository registers its own callback.
-    com.quantummpv.app.presentation.components.RemoteImageLoader.trimMemory(level)
-    com.quantummpv.app.ui.browser.music.trimAlbumArtCache(level)
-    com.quantummpv.app.utils.memory.BitmapMemoryCaches.trimMemory(level)
-  }
-
   override fun onActivityPreDestroyed(activity: Activity) {
     if (activity is PlayerActivity) PlaybackPerformanceTrace.begin("ON_DESTROY")
   }
@@ -424,32 +513,21 @@ class App :
     if (activity is PlayerActivity) PlaybackPerformanceTrace.end("ON_DESTROY")
   }
 
-  /**
-   * Keep libmpv warm for quick navigation/re-entry, but do not pin its native decoder/renderer
-   * allocation forever after playback has genuinely ended. collectLatest makes this self-cancelling:
-   * any new load, surface attachment, background session, or other state change aborts the grace
-   * timer before destruction can run.
-   */
   private fun startIdleMpvCoreReaper() {
     applicationScope.launch {
-      PlaybackSession.state.collectLatest { state ->
-        val isFullyIdle =
+      combine(PlaybackSession.state, PlaybackActivityOwner.hasOwner) { state, hasOwner ->
+        !hasOwner &&
           state.phase == PlaybackPhase.IDLE &&
-            state.currentItem == null &&
-            !state.surfaceAttached &&
-            PlaybackSession.isInitialized
+          state.currentItem == null &&
+          !state.surfaceAttached &&
+          PlaybackSession.isInitialized
+      }.distinctUntilChanged().collectLatest { isFullyIdle ->
         if (!isFullyIdle) return@collectLatest
 
         delay(IDLE_MPV_CORE_GRACE_MS)
 
-        val latest = PlaybackSession.state.value
-        val stillFullyIdle =
-          latest.phase == PlaybackPhase.IDLE &&
-            latest.currentItem == null &&
-            !latest.surfaceAttached &&
-            PlaybackSession.isInitialized
-        if (stillFullyIdle && PlaybackSession.destroyIfIdle()) {
-          Log.d(TAG, "Destroyed libmpv after idle grace period")
+        if (PlaybackSession.destroyIfIdle()) {
+          Log.d(TAG, "Destroying libmpv after idle grace period")
         }
       }
     }
@@ -528,6 +606,31 @@ class App :
       } catch (error: Exception) {
         metadataMaintenanceStarted.set(false)
         Log.w(TAG, "Deferred metadata maintenance failed", error)
+      }
+    }
+  }
+
+  private fun scheduleImageCacheCleanupOnce() {
+    if (!imageCacheCleanupStarted.compareAndSet(false, true)) return
+    applicationScope.launch(Dispatchers.IO) {
+      try {
+        delay(POST_START_MAINTENANCE_DELAY_MS)
+        com.quantummpv.app.domain.archive.ZipArchiveMedia.clearLegacyCache(
+          this@App,
+          PlaybackSession.state.value.currentItem
+            ?.originalUri,
+        )
+        val imageRepository: NetworkImageRepository = getKoin().get()
+        imageRepository.evictStaleImageCaches()
+        com.quantummpv.app.presentation.components.RemoteImageLoader
+          .trimDiskCache(this@App)
+        Log.d(TAG, "Network image cache cleanup completed")
+      } catch (cancellation: CancellationException) {
+        imageCacheCleanupStarted.set(false)
+        throw cancellation
+      } catch (error: Exception) {
+        imageCacheCleanupStarted.set(false)
+        Log.w(TAG, "Network image cache cleanup failed", error)
       }
     }
   }

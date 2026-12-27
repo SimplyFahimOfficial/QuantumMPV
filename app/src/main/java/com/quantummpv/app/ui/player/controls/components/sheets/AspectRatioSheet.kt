@@ -22,10 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.InputChip
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,15 +32,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.quantummpv.app.R
 import com.quantummpv.app.presentation.components.PlayerSheet
+import com.quantummpv.app.presentation.components.PlayerSheetSectionHeader
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
-import com.quantummpv.app.ui.player.AutoCropState
+import com.quantummpv.app.ui.player.VideoAspect
+import com.quantummpv.app.ui.player.controls.icon
 import com.quantummpv.app.ui.theme.spacing
+import com.quantummpv.app.presentation.components.AppTextField as OutlinedTextField
 
 data class AspectRatio(
   val label: String,
@@ -54,12 +56,10 @@ data class AspectRatio(
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun AspectRatioSheet(
+  currentMode: VideoAspect,
   currentRatio: Double?,
   customRatios: List<AspectRatio>,
-  autoCropEnabled: Boolean,
-  autoCropState: AutoCropState,
-  autoCropControlEnabled: Boolean,
-  onAutoCropChanged: (Boolean) -> Unit,
+  onSelectMode: (VideoAspect) -> Unit,
   onSelectRatio: (Double) -> Unit,
   onAddCustomRatio: (String, Double) -> Unit,
   onDeleteCustomRatio: (AspectRatio) -> Unit,
@@ -68,7 +68,6 @@ fun AspectRatioSheet(
 ) {
   val presetRatios =
     listOf(
-      AspectRatio("Default", -1.0),
       AspectRatio("4:3", 4.0 / 3.0),
       AspectRatio("16:9", 16.0 / 9.0),
       AspectRatio("16:10", 16.0 / 10.0),
@@ -79,7 +78,12 @@ fun AspectRatioSheet(
       AspectRatio("2.39:1", 2.39),
     )
 
-  PlayerSheet(onDismissRequest, title = androidx.compose.ui.res.stringResource(com.quantummpv.app.R.string.ui_aspect_ratio)) {
+  PlayerSheet(
+    onDismissRequest,
+    title =
+      androidx.compose.ui.res
+        .stringResource(com.quantummpv.app.R.string.ui_aspect_ratio),
+  ) {
     Column(
       modifier =
         modifier
@@ -87,56 +91,31 @@ fun AspectRatioSheet(
           .verticalScroll(rememberScrollState())
           .padding(bottom = 8.dp),
     ) {
-      Text(
-        text =
-          androidx.compose.ui.res
-            .stringResource(com.quantummpv.app.R.string.ui_aspect_ratio),
-        style = MaterialTheme.typography.headlineSmall,
-        modifier =
-          Modifier.clickable(enabled = autoCropControlEnabled) {
-            onAutoCropChanged(!autoCropEnabled)
-          },
-      )
-
-      val autoCropSummary =
-        when {
-          !autoCropControlEnabled -> com.quantummpv.app.R.string.ui_auto_crop_black_bars_managed
-          !autoCropEnabled -> com.quantummpv.app.R.string.ui_auto_crop_black_bars_summary
-          autoCropState == AutoCropState.ANALYZING -> com.quantummpv.app.R.string.ui_auto_crop_black_bars_analyzing
-          autoCropState == AutoCropState.APPLIED -> com.quantummpv.app.R.string.ui_auto_crop_black_bars_applied
-          autoCropState == AutoCropState.NO_BARS -> com.quantummpv.app.R.string.ui_auto_crop_black_bars_none
-          autoCropState == AutoCropState.UNSUPPORTED -> com.quantummpv.app.R.string.ui_auto_crop_black_bars_unsupported
-          autoCropState == AutoCropState.ERROR -> com.quantummpv.app.R.string.ui_auto_crop_black_bars_failed
-          else -> com.quantummpv.app.R.string.ui_auto_crop_black_bars_summary
-        }
-      ListItem(
-        content = {
-          Text(androidx.compose.ui.res.stringResource(com.quantummpv.app.R.string.ui_auto_crop_black_bars))
-        },
-        supportingContent = { Text(androidx.compose.ui.res.stringResource(autoCropSummary)) },
-        trailingContent = {
-          Switch(
-            checked = autoCropEnabled,
-            onCheckedChange = onAutoCropChanged,
-            enabled = autoCropControlEnabled,
+      PlayerSheetSectionHeader(stringResource(R.string.player_aspect_display_mode))
+      androidx.compose.foundation.layout.FlowRow(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        VideoAspect.entries.forEach { mode ->
+          InputChip(
+            selected = (currentRatio ?: -1.0) <= 0 && currentMode == mode,
+            onClick = { onSelectMode(mode) },
+            label = { Text(stringResource(mode.titleRes)) },
+            leadingIcon = { Icon(mode.icon(), contentDescription = null) },
+            colors =
+              androidx.compose.material3.InputChipDefaults.inputChipColors(
+                containerColor = playerSheetSelectionColor(false),
+                selectedContainerColor = playerSheetSelectionColor(true),
+                selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+              ),
           )
-        },
-        modifier =
-          Modifier.clickable(enabled = autoCropControlEnabled) {
-            onAutoCropChanged(!autoCropEnabled)
-          },
-      )
+        }
+      }
 
       // Preset ratios
-      Text(
-        text =
-          androidx.compose.ui.res
-            .stringResource(com.quantummpv.app.R.string.ui_presets),
-        style = MaterialTheme.typography.titleSmall,
-        modifier =
-          Modifier
-            .padding(horizontal = MaterialTheme.spacing.medium)
-            .padding(top = MaterialTheme.spacing.small),
+      PlayerSheetSectionHeader(
+        androidx.compose.ui.res
+          .stringResource(com.quantummpv.app.R.string.ui_presets),
       )
 
       androidx.compose.foundation.layout.FlowRow(
@@ -145,25 +124,25 @@ fun AspectRatioSheet(
       ) {
         presetRatios.forEach { ratio ->
           InputChip(
-            selected = currentRatio?.let { abs(it - ratio.ratio) < 0.01 } ?: (ratio.ratio == -1.0),
+            selected = currentRatio?.let { abs(it - ratio.ratio) < 0.01 } ?: false,
             onClick = { onSelectRatio(ratio.ratio) },
             label = { Text(ratio.label) },
             leadingIcon = null,
+            colors =
+              androidx.compose.material3.InputChipDefaults.inputChipColors(
+                containerColor = playerSheetSelectionColor(false),
+                selectedContainerColor = playerSheetSelectionColor(true),
+                selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+              ),
           )
         }
       }
 
       // Custom ratios
       if (customRatios.isNotEmpty()) {
-        Text(
-          text =
-            androidx.compose.ui.res
-              .stringResource(com.quantummpv.app.R.string.pref_gesture_double_tap_custom),
-          style = MaterialTheme.typography.titleSmall,
-          modifier =
-            Modifier
-              .padding(horizontal = MaterialTheme.spacing.medium)
-              .padding(top = MaterialTheme.spacing.medium),
+        PlayerSheetSectionHeader(
+          androidx.compose.ui.res
+            .stringResource(com.quantummpv.app.R.string.pref_gesture_double_tap_custom),
         )
 
         androidx.compose.foundation.layout.FlowRow(
@@ -176,6 +155,12 @@ fun AspectRatioSheet(
               onClick = { onSelectRatio(ratio.ratio) },
               label = { Text(ratio.label) },
               leadingIcon = null,
+              colors =
+                androidx.compose.material3.InputChipDefaults.inputChipColors(
+                  containerColor = playerSheetSelectionColor(false),
+                  selectedContainerColor = playerSheetSelectionColor(true),
+                  selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                ),
               trailingIcon = {
                 Icon(
                   Icons.RoundedFilled.Close,

@@ -14,11 +14,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.quantummpv.app.database.repository.VideoMetadataCacheRepository
 import com.quantummpv.app.domain.media.model.Video
-import com.quantummpv.app.utils.history.RecentlyPlayedOps
 import com.quantummpv.app.utils.permission.PermissionUtils.StorageOps
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.stateIn
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 
@@ -32,15 +28,6 @@ abstract class BaseBrowserViewModel(
   protected val metadataCache: VideoMetadataCacheRepository by inject()
 
   /**
-   * Observable recently played file path for highlighting
-   * Automatically filters out non-existent files
-   */
-  val recentlyPlayedFilePath: StateFlow<String?> =
-    RecentlyPlayedOps
-      .observeLastPlayedPath()
-      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
-
-  /**
    * Refresh the data (to be implemented by subclasses)
    */
   abstract fun refresh()
@@ -51,8 +38,13 @@ abstract class BaseBrowserViewModel(
    *
    * @return Pair of (deletedCount, failedCount)
    */
-  open suspend fun deleteVideos(videos: List<Video>): Pair<Int, Int> {
-    val result = StorageOps.deleteVideos(getApplication(), videos)
+  open suspend fun deleteVideos(videos: List<Video>): Pair<Int, Int> = deleteVideos(videos) {}
+
+  protected suspend fun deleteVideos(
+    videos: List<Video>,
+    onDeleted: (Video) -> Unit,
+  ): Pair<Int, Int> {
+    val result = StorageOps.deleteVideos(getApplication(), videos, onDeleted)
 
     // Invalidate cache for deleted videos
     val paths = videos.map { it.path }

@@ -12,6 +12,10 @@ package com.quantummpv.app.utils.media
 import android.content.Context
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
+import com.quantummpv.app.BuildConfig
+
+internal fun isPathBasedDocumentAuthority(authority: String?): Boolean =
+  authority == "com.android.externalstorage.documents" || authority == "${BuildConfig.APPLICATION_ID}.tvdocuments"
 
 fun openPersistedTreeDocument(
   context: Context,
@@ -49,3 +53,14 @@ fun openPersistedTreeDocument(
 fun listTreeFilesSafely(document: DocumentFile): Array<DocumentFile> =
   runCatching { document.listFiles() }
     .getOrDefault(emptyArray())
+
+/**
+ * Case-insensitive replacement for [DocumentFile.findFile]. Shared storage is case-insensitive, so a
+ * case-sensitive miss followed by createDirectory() makes the provider add a "name (1)" duplicate
+ * next to an existing "Name" folder. An exact-case match is preferred when both exist.
+ */
+fun DocumentFile.findChildIgnoreCase(name: String): DocumentFile? {
+  val children = listTreeFilesSafely(this).map { child -> child to child.name }
+  return children.firstOrNull { (_, childName) -> childName == name }?.first
+    ?: children.firstOrNull { (_, childName) -> childName.equals(name, ignoreCase = true) }?.first
+}

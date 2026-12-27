@@ -4,6 +4,7 @@
 
 package com.quantummpv.app.ui.player
 
+import android.content.Context
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.cos
@@ -29,47 +30,58 @@ data class FxAmbientShaderSpec(
   val centerY: Double = 0.5,
 )
 
+data class FxAmbientPreset(
+  val blurSamples: Int,
+  val spread: Float,
+  val intensity: Float,
+  val satBoost: Float,
+  val vignetteStrength: Float,
+  val warmth: Float,
+  val fadeCurve: Float,
+  val opacity: Float,
+)
+
 object FxAmbientPresets {
   // Ambilight (authentic fx_ambient Glow)
-  val ambilightFast = AmbientGlowPreset(8, 0.10f, 1.0f, 1.0f, 0.0f, 0.0f, 2.4f, 1.0f)
-  val ambilightBalanced = AmbientGlowPreset(14, 0.12f, 1.0f, 1.0f, 0.0f, 0.0f, 2.4f, 1.0f)
-  val ambilightHighQuality = AmbientGlowPreset(20, 0.15f, 1.1f, 1.05f, 0.0f, 0.0f, 2.4f, 1.0f)
+  val ambilightFast = FxAmbientPreset(8, 0.10f, 1.0f, 1.0f, 0.0f, 0.0f, 2.4f, 1.0f)
+  val ambilightBalanced = FxAmbientPreset(14, 0.12f, 1.0f, 1.0f, 0.0f, 0.0f, 2.4f, 1.0f)
+  val ambilightHighQuality = FxAmbientPreset(20, 0.15f, 1.1f, 1.05f, 0.0f, 0.0f, 2.4f, 1.0f)
 
   // Cinema (wide-radius diffuse backdrop)
-  val cinemaFast = AmbientGlowPreset(8, 0.14f, 0.9f, 1.0f, 0.0f, 0.0f, 1.15f, 1.0f)
-  val cinemaBalanced = AmbientGlowPreset(14, 0.18f, 1.0f, 1.0f, 0.0f, 0.0f, 1.15f, 1.0f)
-  val cinemaHighQuality = AmbientGlowPreset(22, 0.22f, 1.1f, 1.05f, 0.0f, 0.0f, 1.15f, 1.0f)
+  val cinemaFast = FxAmbientPreset(8, 0.14f, 0.9f, 1.0f, 0.0f, 0.0f, 1.15f, 1.0f)
+  val cinemaBalanced = FxAmbientPreset(14, 0.18f, 1.0f, 1.0f, 0.0f, 0.0f, 1.15f, 1.0f)
+  val cinemaHighQuality = FxAmbientPreset(22, 0.22f, 1.1f, 1.05f, 0.0f, 0.0f, 1.15f, 1.0f)
 
   // Echo (2D anisotropic wave smear)
-  val echoFast = AmbientGlowPreset(5, 0.10f, 0.9f, 1.0f, 0.0f, 0.0f, 1.8f, 1.0f)
-  val echoBalanced = AmbientGlowPreset(9, 0.14f, 1.0f, 1.0f, 0.0f, 0.0f, 1.8f, 1.0f)
-  val echoHighQuality = AmbientGlowPreset(15, 0.18f, 1.1f, 1.05f, 0.0f, 0.0f, 1.8f, 1.0f)
+  val echoFast = FxAmbientPreset(5, 0.10f, 0.9f, 1.0f, 0.0f, 0.0f, 1.8f, 1.0f)
+  val echoBalanced = FxAmbientPreset(9, 0.14f, 1.0f, 1.0f, 0.0f, 0.0f, 1.8f, 1.0f)
+  val echoHighQuality = FxAmbientPreset(15, 0.18f, 1.1f, 1.05f, 0.0f, 0.0f, 1.8f, 1.0f)
 
   // Mirror
-  val mirrorFast = AmbientGlowPreset(3, 0.05f, 0.9f, 1.0f, 0.0f, 0.0f, 2.0f, 1.0f)
-  val mirrorBalanced = AmbientGlowPreset(3, 0.06f, 1.0f, 1.0f, 0.0f, 0.0f, 2.0f, 1.0f)
-  val mirrorHighQuality = AmbientGlowPreset(5, 0.08f, 1.1f, 1.05f, 0.0f, 0.0f, 2.0f, 1.0f)
+  val mirrorFast = FxAmbientPreset(3, 0.05f, 0.9f, 1.0f, 0.0f, 0.0f, 2.0f, 1.0f)
+  val mirrorBalanced = FxAmbientPreset(3, 0.06f, 1.0f, 1.0f, 0.0f, 0.0f, 2.0f, 1.0f)
+  val mirrorHighQuality = FxAmbientPreset(5, 0.08f, 1.1f, 1.05f, 0.0f, 0.0f, 2.0f, 1.0f)
 }
 
-/** Fast, Balanced and High-quality presets for [style]; Glow and YouTube use the Glow set. */
-fun ambientPresetsFor(style: AmbientStyle): Triple<AmbientGlowPreset, AmbientGlowPreset, AmbientGlowPreset> =
-  when (style) {
-    AmbientStyle.Ambilight -> Triple(FxAmbientPresets.ambilightFast, FxAmbientPresets.ambilightBalanced, FxAmbientPresets.ambilightHighQuality)
-    AmbientStyle.Cinema -> Triple(FxAmbientPresets.cinemaFast, FxAmbientPresets.cinemaBalanced, FxAmbientPresets.cinemaHighQuality)
-    AmbientStyle.Echo -> Triple(FxAmbientPresets.echoFast, FxAmbientPresets.echoBalanced, FxAmbientPresets.echoHighQuality)
-    AmbientStyle.Mirror -> Triple(FxAmbientPresets.mirrorFast, FxAmbientPresets.mirrorBalanced, FxAmbientPresets.mirrorHighQuality)
-    AmbientStyle.Glow, AmbientStyle.YouTube ->
-      Triple(AmbientShaderPresets.glowFast, AmbientShaderPresets.glowBalanced, AmbientShaderPresets.glowHighQuality)
-  }
-
-/** Tap counts each style can generate; the sheet slider uses the same bounds. */
-fun ambientSampleRange(style: AmbientStyle): ClosedRange<Int> =
-  when (style) {
-    AmbientStyle.Mirror -> 3..9
-    AmbientStyle.Echo -> 3..15
-    AmbientStyle.Cinema, AmbientStyle.Ambilight -> 4..32
-    AmbientStyle.Glow, AmbientStyle.YouTube -> 5..64
-  }
+fun matchesFxPreset(
+  preset: FxAmbientPreset,
+  blurSamples: Int,
+  spread: Float,
+  intensity: Float,
+  satBoost: Float,
+  vignetteStrength: Float,
+  warmth: Float,
+  fadeCurve: Float,
+  opacity: Float,
+): Boolean =
+  blurSamples == preset.blurSamples &&
+    abs(spread - preset.spread) <= 0.01f &&
+    abs(intensity - preset.intensity) <= 0.01f &&
+    abs(satBoost - preset.satBoost) <= 0.01f &&
+    abs(vignetteStrength - preset.vignetteStrength) <= 0.01f &&
+    abs(warmth - preset.warmth) <= 0.01f &&
+    abs(fadeCurve - preset.fadeCurve) <= 0.01f &&
+    abs(opacity - preset.opacity) <= 0.01f
 
 /**
  * Builds mpv OUTPUT hook GLSL shaders for fx-ambient modes:
@@ -87,7 +99,14 @@ object FxAmbientShaderBuilder {
   /**
    * Builds the standard mpv hook header, GLSL helpers, and the bicubic B-spline sampler.
    */
-  private fun buildHeader(desc: String, scaleX: Double, scaleY: Double, centerX: Double, centerY: Double): String = """
+  private fun buildHeader(
+    desc: String,
+    scaleX: Double,
+    scaleY: Double,
+    centerX: Double,
+    centerY: Double,
+  ): String =
+    """
 //!HOOK OUTPUT
 //!BIND HOOKED
 //!DESC $desc
@@ -168,7 +187,7 @@ mediump vec3 bspline_tex(highp vec2 sample_uv, highp vec2 size, highp vec2 inv_s
     return (c00 * g0_m.x + c10 * g1_m.x) * g0_m.y + (c01 * g0_m.x + c11 * g1_m.x) * g1_m.y;
 }
 
-  """.trimIndent()
+    """.trimIndent()
 
   // -- Shared video prologue ---------------------------------------------------
 
@@ -179,7 +198,8 @@ mediump vec3 bspline_tex(highp vec2 sample_uv, highp vec2 size, highp vec2 inv_s
    *   - Early-returns the original pixel when inside the video.
    *   - Computes per-bar geometry: bx, by, dx, dy, d, thick, dn, in_side_bar.
    */
-  private fun videoPrologue(reachScale: Double): String = """
+  private fun videoPrologue(reachScale: Double): String =
+    """
     highp vec2 uv       = HOOKED_pos;
     highp vec2 video_uv = (uv - vec2(CENTER_X, CENTER_Y)) * vec2(SCALE_X, SCALE_Y) + 0.5;
 
@@ -219,29 +239,25 @@ mediump vec3 bspline_tex(highp vec2 sample_uv, highp vec2 size, highp vec2 inv_s
     if (dn >= 1.0) { return vec4(0.0, 0.0, 0.0, 1.0); }
 
     bool in_side_bar = dx >= dy;
-  """.trimIndent().prependIndent("    ")
+    """.trimIndent().prependIndent("    ")
 
   /**
    * Spiral tap offsets for Poisson disk sampling.
    */
-  private fun tapTable(name: String, count: Int, maxR: Double): String {
+  private fun tapTable(
+    name: String,
+    count: Int,
+    maxR: Double,
+  ): String {
     val goldenAngle = 2.399963229728653
-    val taps = (0 until count).joinToString(",\n") { i ->
-      val r = sqrt((i.toDouble() + 0.5) / count) * maxR
-      val theta = (i.toDouble() + 0.5) * goldenAngle
-      "    vec2(${f(cos(theta) * r)}, ${f(sin(theta) * r)})"
-    }
+    val taps =
+      (0 until count).joinToString(",\n") { i ->
+        val r = sqrt((i.toDouble() + 0.5) / count) * maxR
+        val theta = (i.toDouble() + 0.5) * goldenAngle
+        "    vec2(${f(cos(theta) * r)}, ${f(sin(theta) * r)})"
+      }
     return "const vec2 $name[$count] = vec2[$count](\n$taps\n);"
   }
-
-  fun build(spec: FxAmbientShaderSpec): String =
-    when (spec.style) {
-      AmbientStyle.Ambilight -> buildAmbilight(spec)
-      AmbientStyle.Cinema -> buildCinema(spec)
-      AmbientStyle.Echo -> buildEcho(spec)
-      AmbientStyle.Mirror -> buildMirror(spec)
-      AmbientStyle.Glow, AmbientStyle.YouTube -> error("${spec.style} is not an Fx ambient style")
-    }
 
   // -- Ambilight (fx_ambient Glow) --------------------------------------------
 
@@ -250,11 +266,12 @@ mediump vec3 bspline_tex(highp vec2 sample_uv, highp vec2 size, highp vec2 inv_s
    * with physical dual-phase emitter curve, B-spline diffusion, vibrance, and highlight roll-off.
    */
   fun buildAmbilight(
+    @Suppress("UNUSED_PARAMETER") context: Context,
     spec: FxAmbientShaderSpec,
   ): String {
     val spreadScale = (spec.spread.toDouble() / 0.12).coerceIn(0.2, 4.0)
     val reachScale = 1.25 * spreadScale
-    val tapCount = spec.blurSamples.coerceIn(ambientSampleRange(AmbientStyle.Ambilight))
+    val tapCount = spec.blurSamples.coerceIn(4, 32)
     val maxRadius = (0.12 * spreadScale).coerceIn(0.02, 0.50)
     val tapsDecl = tapTable("AMBILIGHT_TAPS", tapCount, maxRadius)
 
@@ -266,10 +283,15 @@ mediump vec3 bspline_tex(highp vec2 sample_uv, highp vec2 size, highp vec2 inv_s
     val opacityVal = spec.opacity.toDouble().coerceIn(0.0, 1.0)
 
     val warmthLine = if (abs(warmthVal) > 0.0001) "    col = apply_warmth(col, ${f(warmthVal)});\n" else ""
-    val vignetteLine = if (vignetteVal > 0.0001) """
+    val vignetteLine =
+      if (vignetteVal > 0.0001) {
+        """
     highp float vig_r = length(uv - 0.5) * 2.0;
     ambient_rgb *= mix(1.0, 1.0 - smoothstep(0.1, 1.3, vig_r), ${f(vignetteVal)});
-""" else ""
+"""
+      } else {
+        ""
+      }
     val opacityLine = if (abs(opacityVal - 1.0) > 0.0001) "    ambient_rgb *= ${f(opacityVal)};\n" else ""
 
     return """
@@ -318,8 +340,30 @@ $vignetteLine$opacityLine
     ambient_rgb = dither_out(ambient_rgb, uv * HOOKED_size);
     return vec4(ambient_rgb, 1.0);
 }
-    """.trimIndent()
+      """.trimIndent()
   }
+
+  fun buildAmbilight(
+    context: Context,
+    scaleX: Double,
+    scaleY: Double,
+  ): String =
+    buildAmbilight(
+      context,
+      FxAmbientShaderSpec(
+        style = AmbientStyle.Ambilight,
+        scaleX = scaleX,
+        scaleY = scaleY,
+        blurSamples = 14,
+        spread = 0.12f,
+        intensity = 1.0f,
+        satBoost = 1.0f,
+        vignetteStrength = 0.0f,
+        warmth = 0.0f,
+        fadeCurve = 2.4f,
+        opacity = 1.0f,
+      ),
+    )
 
   // -- Cinema -----------------------------------------------------------------
 
@@ -328,13 +372,14 @@ $vignetteLine$opacityLine
    * and dissolved into a wide-radius soft wash behind the frame with B-spline diffusion.
    */
   fun buildCinema(
+    @Suppress("UNUSED_PARAMETER") context: Context,
     spec: FxAmbientShaderSpec,
   ): String {
     val spreadScale = (spec.spread.toDouble() / 0.18).coerceIn(0.2, 4.0)
     val reachScale = 1.45 * spreadScale
     val farRadius = (0.36 * spreadScale).coerceIn(0.12, 0.65)
     val baseRadius = (0.16 * spreadScale).coerceIn(0.06, 0.40)
-    val tapCount = spec.blurSamples.coerceIn(ambientSampleRange(AmbientStyle.Cinema))
+    val tapCount = spec.blurSamples.coerceIn(4, 32)
     val tapTable = tapTable("CINEMA_TAPS", tapCount, farRadius)
 
     val vibranceVal = 1.08 * spec.satBoost.toDouble().coerceIn(0.0, 3.0)
@@ -345,10 +390,15 @@ $vignetteLine$opacityLine
     val opacityVal = spec.opacity.toDouble().coerceIn(0.0, 1.0)
 
     val warmthLine = if (abs(warmthVal) > 0.0001) "    col = apply_warmth(col, ${f(warmthVal)});\n" else ""
-    val vignetteLine = if (vignetteVal > 0.0001) """
+    val vignetteLine =
+      if (vignetteVal > 0.0001) {
+        """
     highp float vig_r = length(uv - 0.5) * 2.0;
     ambient_rgb *= mix(1.0, 1.0 - smoothstep(0.1, 1.3, vig_r), ${f(vignetteVal)});
-""" else ""
+"""
+      } else {
+        ""
+      }
     val opacityLine = if (abs(opacityVal - 1.0) > 0.0001) "    ambient_rgb *= ${f(opacityVal)};\n" else ""
 
     return """
@@ -400,8 +450,30 @@ $vignetteLine$opacityLine
     ambient_rgb = dither_out(ambient_rgb, uv * HOOKED_size);
     return vec4(ambient_rgb, 1.0);
 }
-    """.trimIndent()
+      """.trimIndent()
   }
+
+  fun buildCinema(
+    context: Context,
+    scaleX: Double,
+    scaleY: Double,
+  ): String =
+    buildCinema(
+      context,
+      FxAmbientShaderSpec(
+        style = AmbientStyle.Cinema,
+        scaleX = scaleX,
+        scaleY = scaleY,
+        blurSamples = 14,
+        spread = 0.18f,
+        intensity = 1.0f,
+        satBoost = 1.0f,
+        vignetteStrength = 0.0f,
+        warmth = 0.0f,
+        fadeCurve = 1.15f,
+        opacity = 1.0f,
+      ),
+    )
 
   // -- Echo -------------------------------------------------------------------
 
@@ -409,6 +481,7 @@ $vignetteLine$opacityLine
    * Builds the Echo ambient shader: 2D anisotropic wave with tangential smear and transverse diffusion.
    */
   fun buildEcho(
+    @Suppress("UNUSED_PARAMETER") context: Context,
     spec: FxAmbientShaderSpec,
   ): String {
     val spreadScale = (spec.spread.toDouble() / 0.14).coerceIn(0.2, 4.0)
@@ -418,13 +491,13 @@ $vignetteLine$opacityLine
     val cwBase = 0.02 * spreadScale
     val cwFar = 0.09 * spreadScale
 
-    // Odd counts keep a centre tap; rounding down never exceeds the requested budget.
-    val tapCount = spec.blurSamples.coerceIn(ambientSampleRange(AmbientStyle.Echo)).let { if (it % 2 == 0) it - 1 else it }
+    val tapCount = spec.blurSamples.coerceIn(3, 15).let { if (it % 2 == 0) it + 1 else it }
     val halfCount = tapCount / 2
     val sigma = (halfCount * 0.75).coerceAtLeast(0.5)
-    val rawWeights = (-halfCount..halfCount).map { i ->
-      kotlin.math.exp(-0.5 * (i.toDouble() / sigma).let { it * it })
-    }
+    val rawWeights =
+      (-halfCount..halfCount).map { i ->
+        kotlin.math.exp(-0.5 * (i.toDouble() / sigma).let { it * it })
+      }
     val sumWeights = rawWeights.sum()
     val weights = rawWeights.map { it / sumWeights }
 
@@ -436,22 +509,36 @@ $vignetteLine$opacityLine
     val opacityVal = spec.opacity.toDouble().coerceIn(0.0, 1.0)
 
     val warmthLine = if (abs(warmthVal) > 0.0001) "    col = apply_warmth(col, ${f(warmthVal)});\n" else ""
-    val vignetteLine = if (vignetteVal > 0.0001) """
+    val vignetteLine =
+      if (vignetteVal > 0.0001) {
+        """
     highp float vig_r = length(uv - 0.5) * 2.0;
     ambient_rgb *= mix(1.0, 1.0 - smoothstep(0.1, 1.3, vig_r), ${f(vignetteVal)});
-""" else ""
+"""
+      } else {
+        ""
+      }
     val opacityLine = if (abs(opacityVal - 1.0) > 0.0001) "    ambient_rgb *= ${f(opacityVal)};\n" else ""
 
     val weightsDecl = "const float ECHO_WEIGHTS[$tapCount] = float[$tapCount](${weights.joinToString(", ") { f(it) }});"
-    val offsetsDecl = "const float ECHO_OFFSETS[$tapCount] = float[$tapCount](${(-halfCount..halfCount).joinToString(", ") { f(it.toDouble() / halfCount) }});"
-    val crossFactors = (0 until tapCount).map { i ->
-      when (i % 4) {
-        1 -> 1.0
-        3 -> -1.0
-        else -> 0.0
+    val offsetsDecl = "const float ECHO_OFFSETS[$tapCount] = float[$tapCount](${(-halfCount..halfCount).joinToString(
+      ", ",
+    ) {
+      f(
+        it.toDouble() / halfCount,
+      )
+    }});"
+    val crossFactors =
+      (0 until tapCount).map { i ->
+        when (i % 4) {
+          1 -> 1.0
+          3 -> -1.0
+          else -> 0.0
+        }
       }
-    }
-    val crossDecl = "const float ECHO_CROSS[$tapCount] = float[$tapCount](${crossFactors.joinToString(", ") { f(it) }});"
+    val crossDecl = "const float ECHO_CROSS[$tapCount] = float[$tapCount](${crossFactors.joinToString(
+      ", ",
+    ) { f(it) }});"
 
     return """
 ${buildHeader("Fx Ambient -- Echo", spec.scaleX, spec.scaleY, spec.centerX, spec.centerY)}
@@ -500,8 +587,30 @@ $vignetteLine$opacityLine
     ambient_rgb = dither_out(ambient_rgb, uv * HOOKED_size);
     return vec4(ambient_rgb, 1.0);
 }
-    """.trimIndent()
+      """.trimIndent()
   }
+
+  fun buildEcho(
+    context: Context,
+    scaleX: Double,
+    scaleY: Double,
+  ): String =
+    buildEcho(
+      context,
+      FxAmbientShaderSpec(
+        style = AmbientStyle.Echo,
+        scaleX = scaleX,
+        scaleY = scaleY,
+        blurSamples = 9,
+        spread = 0.14f,
+        intensity = 1.0f,
+        satBoost = 1.0f,
+        vignetteStrength = 0.0f,
+        warmth = 0.0f,
+        fadeCurve = 1.8f,
+        opacity = 1.0f,
+      ),
+    )
 
   // -- Mirror -----------------------------------------------------------------
 
@@ -509,18 +618,20 @@ $vignetteLine$opacityLine
    * Builds the Mirror ambient shader: folded UV reflection with B-spline blur.
    */
   fun buildMirror(
+    @Suppress("UNUSED_PARAMETER") context: Context,
     spec: FxAmbientShaderSpec,
   ): String {
     val spreadScale = (spec.spread.toDouble() / 0.06).coerceIn(0.2, 4.0)
     val reachScale = 1.15 * spreadScale
     val bwFar = (0.06 * spreadScale).coerceIn(0.01, 0.30)
 
-    val tapCount = spec.blurSamples.coerceIn(ambientSampleRange(AmbientStyle.Mirror)).let { if (it % 2 == 0) it - 1 else it }
+    val tapCount = spec.blurSamples.coerceIn(3, 9).let { if (it % 2 == 0) it + 1 else it }
     val halfCount = tapCount / 2
     val sigma = (halfCount * 0.75).coerceAtLeast(0.5)
-    val rawWeights = (-halfCount..halfCount).map { i ->
-      kotlin.math.exp(-0.5 * (i.toDouble() / sigma).let { it * it })
-    }
+    val rawWeights =
+      (-halfCount..halfCount).map { i ->
+        kotlin.math.exp(-0.5 * (i.toDouble() / sigma).let { it * it })
+      }
     val sumWeights = rawWeights.sum()
     val weights = rawWeights.map { it / sumWeights }
 
@@ -532,14 +643,27 @@ $vignetteLine$opacityLine
     val opacityVal = spec.opacity.toDouble().coerceIn(0.0, 1.0)
 
     val warmthLine = if (abs(warmthVal) > 0.0001) "    col = apply_warmth(col, ${f(warmthVal)});\n" else ""
-    val vignetteLine = if (vignetteVal > 0.0001) """
+    val vignetteLine =
+      if (vignetteVal > 0.0001) {
+        """
     highp float vig_r = length(uv - 0.5) * 2.0;
     ambient_rgb *= mix(1.0, 1.0 - smoothstep(0.1, 1.3, vig_r), ${f(vignetteVal)});
-""" else ""
+"""
+      } else {
+        ""
+      }
     val opacityLine = if (abs(opacityVal - 1.0) > 0.0001) "    ambient_rgb *= ${f(opacityVal)};\n" else ""
 
-    val weightsDecl = "const float MIRROR_WEIGHTS[$tapCount] = float[$tapCount](${weights.joinToString(", ") { f(it) }});"
-    val offsetsDecl = "const float MIRROR_OFFSETS[$tapCount] = float[$tapCount](${(-halfCount..halfCount).joinToString(", ") { f(it.toDouble() / halfCount) }});"
+    val weightsDecl = "const float MIRROR_WEIGHTS[$tapCount] = float[$tapCount](${weights.joinToString(
+      ", ",
+    ) { f(it) }});"
+    val offsetsDecl = "const float MIRROR_OFFSETS[$tapCount] = float[$tapCount](${(-halfCount..halfCount).joinToString(
+      ", ",
+    ) {
+      f(
+        it.toDouble() / halfCount,
+      )
+    }});"
 
     return """
 ${buildHeader("Fx Ambient -- Mirror", spec.scaleX, spec.scaleY, spec.centerX, spec.centerY)}
@@ -579,6 +703,28 @@ $vignetteLine$opacityLine
     ambient_rgb = dither_out(ambient_rgb, uv * HOOKED_size);
     return vec4(ambient_rgb, 1.0);
 }
-    """.trimIndent()
+      """.trimIndent()
   }
+
+  fun buildMirror(
+    context: Context,
+    scaleX: Double,
+    scaleY: Double,
+  ): String =
+    buildMirror(
+      context,
+      FxAmbientShaderSpec(
+        style = AmbientStyle.Mirror,
+        scaleX = scaleX,
+        scaleY = scaleY,
+        blurSamples = 3,
+        spread = 0.06f,
+        intensity = 1.0f,
+        satBoost = 1.0f,
+        vignetteStrength = 0.0f,
+        warmth = 0.0f,
+        fadeCurve = 2.0f,
+        opacity = 1.0f,
+      ),
+    )
 }

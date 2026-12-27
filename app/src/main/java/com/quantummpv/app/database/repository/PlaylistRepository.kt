@@ -17,6 +17,7 @@ import com.quantummpv.app.data.network.credentials.NetworkCredentialStorageExcep
 import com.quantummpv.app.database.dao.PlaylistDao
 import com.quantummpv.app.database.entities.PlaylistEntity
 import com.quantummpv.app.database.entities.PlaylistItemEntity
+import com.quantummpv.app.domain.archive.ZipArchiveMedia
 import com.quantummpv.app.domain.network.XtreamPlaybackUri
 import com.quantummpv.app.preferences.YtdlPreferences
 import com.quantummpv.app.ui.player.ytdlp.YtdlpManager
@@ -25,16 +26,36 @@ import com.quantummpv.app.utils.media.HttpUtils
 import com.quantummpv.app.utils.media.M3UParseResult
 import com.quantummpv.app.utils.media.M3UParser
 import com.quantummpv.app.utils.media.M3UPlaylistItem
+import com.quantummpv.app.utils.sort.SortUtils
+import com.quantummpv.app.utils.storage.LocalPlaylistScanner
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.util.UUID
+
+/**
+ * One entry to append to a playlist.
+ *
+ * [fileSize] only applies to network entries — local entries resolve their size from the file, and
+ * leaving it null keeps them doing exactly that.
+ */
+data class PlaylistItemInput(
+  val filePath: String,
+  val fileName: String,
+  val fileSize: Long? = null,
+)
 
 class PlaylistRepository(
   private val playlistDao: PlaylistDao,
@@ -48,7 +69,16 @@ class PlaylistRepository(
     const val FAVORITES_PLAYLIST_NAME = "Favorites"
   }
 
+  private val playlistWriteMutex = Mutex()
+  private val zipPlaylistMutex = Mutex()
   private val remotePlaylistWriteMutex = Mutex()
+  private val localPlaylistScanMutex = Mutex()
+  private val localPlaylistRevisions = mutableMapOf<String, Triple<String, Long, Long>>()
+  private val localPlaylistPreferences =
+    applicationContext.getSharedPreferences(
+      "local_playlist_discovery",
+      Context.MODE_PRIVATE,
+    )
 
   // Playlist operations
   suspend fun createPlaylist(
@@ -66,10 +96,89 @@ class PlaylistRepository(
     )
   }
 
-  suspend fun getOrCreateFavoritesPlaylist(isAudio: Boolean = true): PlaylistEntity {
-    val existing = playlistDao.getAllPlaylists().find {
-      it.name.equals(FAVORITES_PLAYLIST_NAME, ignoreCase = true) && it.isAudio == isAudio
+  suspend fun getOrCreateFavoritesPlaylist(isAudio: Boolean = true): PlaylistEntity =
+    playlistWriteMutex.withLock { getOrCreateFavoritesPlaylistLocked(isAudio) }
+
+  suspend fun createZipPlaylist(uri: Uri): Result<Long> = zipPlaylistMutex.withLock { createZipPlaylistLocked(uri) }
+
+  private suspend fun createZipPlaylistLocked(uri: Uri): Result<Long> =
+    withContext(Dispatchers.IO) {
+      val resolver = applicationContext.contentResolver
+      val hadPermission = resolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission }
+      var saved = false
+      try {
+        if (uri.scheme == "content" && !hadPermission) {
+          resolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val archive = ZipArchiveMedia.playlistContent(applicationContext, uri)
+        val sourceKey = ZipArchiveMedia.browserPath(archive.source)
+        val videos = archive.videos.sortedWith(compareBy(SortUtils.NaturalOrderComparator.DEFAULT) { it.path })
+        currentCoroutineContext().ensureActive()
+        val playlistId =
+          playlistWriteMutex.withLock {
+            val previous =
+              playlistDao.getAllPlaylists().firstOrNull {
+                it.isZipPlaylist && it.m3uSourceUrl == sourceKey
+              }
+            val previousItems =
+              previous
+                ?.let {
+                  playlistDao.getPlaylistItems(
+                    it.id,
+                  )
+                }.orEmpty()
+                .associateBy { it.filePath }
+            val now = System.currentTimeMillis()
+            val playlist =
+              previous?.copy(updatedAt = now) ?: PlaylistEntity(
+                name = archive.name,
+                createdAt = now,
+                updatedAt = now,
+                m3uSourceUrl = sourceKey,
+              )
+            val items =
+              videos.mapIndexed { index, video ->
+                val entryName = ZipArchiveMedia.entryPathOf(video.path) ?: video.displayName
+                previousItems[video.path]?.copy(position = index, fileName = entryName, fileSize = video.size)
+                  ?: PlaylistItemEntity(
+                    playlistId = playlist.id,
+                    filePath = video.path,
+                    fileName = entryName,
+                    position = index,
+                    addedAt = now,
+                    fileSize = video.size,
+                  )
+              }
+            if (previous == null) {
+              playlistDao.insertPlaylistWithItems(playlist, items)
+            } else {
+              playlistDao.replacePlaylistItems(playlist, items)
+              playlist.id.toLong()
+            }.also { saved = true }
+          }
+        Result.success(playlistId)
+      } catch (cancelled: CancellationException) {
+        throw cancelled
+      } catch (error: Exception) {
+        Result.failure(error)
+      } finally {
+        if (!saved && !hadPermission && uri.scheme == "content") {
+          val _ =
+            runCatching {
+              resolver.releasePersistableUriPermission(
+                uri,
+                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
+              )
+            }
+        }
+      }
     }
+
+  private suspend fun getOrCreateFavoritesPlaylistLocked(isAudio: Boolean): PlaylistEntity {
+    val existing =
+      playlistDao.getAllPlaylists().find {
+        it.name.equals(FAVORITES_PLAYLIST_NAME, ignoreCase = true) && it.isAudio == isAudio
+      }
     if (existing != null) return existing
 
     val id = createPlaylist(name = FAVORITES_PLAYLIST_NAME, isAudio = isAudio)
@@ -82,74 +191,81 @@ class PlaylistRepository(
     )
   }
 
-  fun isProtectedPlaylist(playlist: PlaylistEntity): Boolean {
-    return playlist.name.equals(FAVORITES_PLAYLIST_NAME, ignoreCase = true)
+  fun isProtectedPlaylist(playlist: PlaylistEntity): Boolean =
+    playlist.name.equals(FAVORITES_PLAYLIST_NAME, ignoreCase = true)
+
+  /** Whether the item saved under any of [filePaths] is a favorite. Edits made anywhere show here. */
+  fun observeIsFavorite(
+    filePaths: List<String>,
+    isAudio: Boolean,
+  ): Flow<Boolean> {
+    val keys = favoriteKeys(filePaths)
+    if (keys.isEmpty()) return flowOf(false)
+    return playlistDao
+      .observePlaylistItemPaths(FAVORITES_PLAYLIST_NAME, isAudio)
+      .map { saved -> saved.any { playlistPathKey(it) in keys } }
+      .distinctUntilChanged()
   }
 
-  fun observeIsFavorite(filePath: String, isAudio: Boolean = true): Flow<Boolean> =
-    playlistDao.observeAllPlaylists().map { playlists ->
-      if (filePath.isBlank()) return@map false
-      val favPlaylist = playlists.find { it.name.equals(FAVORITES_PLAYLIST_NAME, ignoreCase = true) && it.isAudio == isAudio }
-        ?: return@map false
-      val items = playlistDao.getPlaylistItems(favPlaylist.id)
-      items.any { isPathMatching(it.filePath, filePath) }
-    }
-
-  suspend fun isFavorite(filePath: String, isAudio: Boolean = true): Boolean {
-    if (filePath.isBlank()) return false
-    val favPlaylist = playlistDao.getAllPlaylists().find {
-      it.name.equals(FAVORITES_PLAYLIST_NAME, ignoreCase = true) && it.isAudio == isAudio
-    } ?: return false
-    val items = playlistDao.getPlaylistItems(favPlaylist.id)
-    return items.any { isPathMatching(it.filePath, filePath) }
-  }
-
-  suspend fun addToFavorites(
-    filePath: String,
-    fileName: String,
-    isAudio: Boolean = true,
+  suspend fun isFavorite(
+    filePaths: List<String>,
+    isAudio: Boolean,
   ): Boolean {
-    if (filePath.isBlank()) return false
-    val cleanPath = normalizeFavoritePath(filePath)
-    val favorites = getOrCreateFavoritesPlaylist(isAudio)
-    val exists = playlistDao.getPlaylistItems(favorites.id).any { isPathMatching(it.filePath, cleanPath) }
-    if (exists) return false
-    addItemToPlaylist(favorites.id, cleanPath, fileName)
-    return true
+    val keys = favoriteKeys(filePaths)
+    return keys.isNotEmpty() &&
+      playlistDao.getPlaylistItemPaths(FAVORITES_PLAYLIST_NAME, isAudio).any { playlistPathKey(it) in keys }
   }
 
-  suspend fun toggleFavorite(filePath: String, fileName: String, isAudio: Boolean = true): Boolean {
-    if (filePath.isBlank()) return false
-    val cleanPath = normalizeFavoritePath(filePath)
-    val favPlaylist = getOrCreateFavoritesPlaylist(isAudio)
-    val items = playlistDao.getPlaylistItems(favPlaylist.id)
-    val existing = items.find { isPathMatching(it.filePath, cleanPath) }
-    return if (existing != null) {
-      removeItemFromPlaylist(existing)
-      false
-    } else {
-      addItemToPlaylist(favPlaylist.id, cleanPath, fileName)
-      true
+  /**
+   * Saves the item as a favorite under the first of [filePaths], or removes it under every one of
+   * them, so an item saved under an older path is not left behind.
+   */
+  suspend fun markFavorite(
+    filePaths: List<String>,
+    fileName: String,
+    isAudio: Boolean,
+    favorite: Boolean,
+  ) {
+    val paths = filePaths.filter(String::isNotBlank)
+    val keys = favoriteKeys(paths)
+    if (keys.isEmpty()) return
+    playlistWriteMutex.withLock {
+      val saved =
+        playlistDao
+          .getAllPlaylists()
+          .filter { it.name.equals(FAVORITES_PLAYLIST_NAME, ignoreCase = true) && it.isAudio == isAudio }
+          .associateWith { playlist ->
+            playlistDao.getPlaylistItems(playlist.id).filter { playlistPathKey(it.filePath) in keys }
+          }
+      if (favorite && saved.values.all(List<PlaylistItemEntity>::isEmpty)) {
+        val _ = addItemToPlaylistLocked(getOrCreateFavoritesPlaylistLocked(isAudio).id, paths.first(), fileName)
+      } else if (!favorite) {
+        saved.forEach { (playlist, items) ->
+          if (items.isNotEmpty()) {
+            playlistDao.deletePlaylistItems(items)
+            updatePlaylist(playlist)
+          }
+        }
+      }
     }
   }
 
-  private fun normalizeFavoritePath(filePath: String): String =
-    if (filePath.startsWith("file://")) Uri.parse(filePath).path ?: filePath else filePath
+  private fun favoriteKeys(filePaths: List<String>): Set<String> =
+    filePaths.filter(String::isNotBlank).mapTo(HashSet(), ::playlistPathKey)
 
-  private fun isPathMatching(pathA: String, pathB: String): Boolean {
-    if (pathA == pathB) return true
-    if (pathA.isBlank() || pathB.isBlank()) return false
-    val cleanA = if (pathA.startsWith("file://")) Uri.parse(pathA).path ?: pathA else pathA
-    val cleanB = if (pathB.startsWith("file://")) Uri.parse(pathB).path ?: pathB else pathB
-    if (cleanA == cleanB) return true
-    val uriA = runCatching { Uri.parse(pathA) }.getOrNull()
-    val uriB = runCatching { Uri.parse(pathB) }.getOrNull()
-    if (uriA != null && uriB != null && uriA == uriB) return true
-    if (uriA?.path != null && uriB?.path != null && uriA.path == uriB.path) return true
-    if (uriA?.path != null && uriA.path == cleanB) return true
-    if (uriB?.path != null && uriB.path == cleanA) return true
-    return false
+  private fun normalizePlaylistPath(filePath: String): String =
+    if (filePath.startsWith("file://", ignoreCase = true)) Uri.parse(filePath).path ?: filePath else filePath
+
+  private fun playlistPathKey(filePath: String): String {
+    val cleanPath = normalizePlaylistPath(filePath)
+    val uri = runCatching { Uri.parse(cleanPath) }.getOrNull() ?: return cleanPath
+    return if (uri.scheme.isNullOrBlank()) cleanPath else uri.normalizeScheme().toString()
   }
+
+  private fun isPathMatching(
+    pathA: String,
+    pathB: String,
+  ): Boolean = pathA.isNotBlank() && pathB.isNotBlank() && playlistPathKey(pathA) == playlistPathKey(pathB)
 
   suspend fun updatePlaylist(playlist: PlaylistEntity) {
     playlistDao.updatePlaylist(playlist.copy(updatedAt = System.currentTimeMillis()))
@@ -157,34 +273,42 @@ class PlaylistRepository(
 
   suspend fun deletePlaylist(playlist: PlaylistEntity) {
     if (isProtectedPlaylist(playlist)) return
-    playlistDao.deletePlaylist(playlist)
+    withContext(Dispatchers.IO) {
+      remotePlaylistWriteMutex.withLock {
+        playlistDao.deletePlaylist(playlist)
+        localPlaylistSourceKey(playlist.m3uSourceUrl)?.let { key ->
+          localPlaylistPreferences.edit().putStringSet("ignored_sources", ignoredLocalPlaylistSources() + key).apply()
+        }
+      }
+    }
   }
 
-  fun prioritizeFavorites(playlists: List<PlaylistEntity>): List<PlaylistEntity> {
-    return playlists.sortedWith(
-      compareByDescending<PlaylistEntity> { isProtectedPlaylist(it) }
-        .thenBy { it.name.lowercase() }
+  fun prioritizeUserPlaylists(playlists: List<PlaylistEntity>): List<PlaylistEntity> =
+    playlists.sortedWith(
+      compareBy<PlaylistEntity> { isProtectedPlaylist(it) }
+        .thenBy { it.name.lowercase() },
     )
-  }
 
   fun observeAllPlaylists(isAudio: Boolean? = null): Flow<List<PlaylistEntity>> =
     playlistDao.observeAllPlaylists().map { playlists ->
-      val filtered = if (isAudio == null) {
-        playlists
-      } else {
-        classifyAndFilterPlaylists(playlists, isAudio)
-      }
-      prioritizeFavorites(filtered)
+      val filtered =
+        if (isAudio == null) {
+          playlists
+        } else {
+          classifyAndFilterPlaylists(playlists, isAudio)
+        }
+      prioritizeUserPlaylists(filtered)
     }
 
   suspend fun getAllPlaylists(isAudio: Boolean? = null): List<PlaylistEntity> {
     val playlists = playlistDao.getAllPlaylists()
-    val filtered = if (isAudio == null) {
-      playlists
-    } else {
-      classifyAndFilterPlaylists(playlists, isAudio)
-    }
-    return prioritizeFavorites(filtered)
+    val filtered =
+      if (isAudio == null) {
+        playlists
+      } else {
+        classifyAndFilterPlaylists(playlists, isAudio)
+      }
+    return prioritizeUserPlaylists(filtered)
   }
 
   private suspend fun classifyAndFilterPlaylists(
@@ -195,15 +319,21 @@ class PlaylistRepository(
     for (playlist in playlists) {
       // M3U/IPTV lists can mix radio and video entries. Keep them in the playlist section
       // where they were imported instead of moving the whole list after spotting one audio URL.
-      if (playlist.isM3uPlaylist) {
+      if (playlist.isM3uPlaylist || playlist.isZipPlaylist) {
         if (!targetIsAudio) result.add(playlist)
         continue
       }
       var effectiveIsAudio = playlist.isAudio
-      if (!effectiveIsAudio) {
+      // Favorites lists are per media type; reclassifying one would leave its type without one.
+      if (!effectiveIsAudio && !isProtectedPlaylist(playlist)) {
         val items = playlistDao.getPlaylistItems(playlist.id)
         if (items.isNotEmpty()) {
-          val hasAudioItems = items.any { com.quantummpv.app.utils.storage.FileTypeUtils.isAudioFile(java.io.File(it.filePath)) }
+          val hasAudioItems =
+            items.any {
+              com.quantummpv.app.utils.storage.FileTypeUtils.isAudioFile(
+                java.io.File(it.filePath),
+              )
+            }
           if (hasAudioItems) {
             effectiveIsAudio = true
             playlistDao.updatePlaylist(playlist.copy(isAudio = true))
@@ -214,24 +344,43 @@ class PlaylistRepository(
         result.add(playlist)
       }
     }
-    return prioritizeFavorites(result)
+    return prioritizeUserPlaylists(result)
   }
 
   suspend fun getPlaylistById(playlistId: Int): PlaylistEntity? = playlistDao.getPlaylistById(playlistId)
 
+  /** Persists the audio flag for playlists whose entries turned out to be audio. */
+  suspend fun reclassifyAudioPlaylists() {
+    classifyAndFilterPlaylists(playlistDao.getAllPlaylists(), targetIsAudio = true)
+  }
+
+  suspend fun removeDeletedZipPlaylists() =
+    withContext(Dispatchers.IO) {
+      playlistWriteMutex.withLock {
+        for (playlist in playlistDao.getAllPlaylists()) {
+          if (!playlist.isZipPlaylist) continue
+          val source = ZipArchiveMedia.parseBrowserPath(playlist.m3uSourceUrl.orEmpty())?.archivePath ?: continue
+          if (ZipArchiveMedia.sourceDeleted(applicationContext, source)) playlistDao.deletePlaylist(playlist)
+        }
+      }
+    }
+
   fun observePlaylistById(playlistId: Int): Flow<PlaylistEntity?> = playlistDao.observePlaylistById(playlistId)
 
-  // Playlist item operations
-  suspend fun addItemToPlaylist(
+  private suspend fun addItemToPlaylistLocked(
     playlistId: Int,
     filePath: String,
     fileName: String,
-  ) {
+  ): Boolean {
+    if (filePath.isBlank()) return false
+    val cleanPath = normalizePlaylistPath(filePath)
+    val exists = playlistDao.getPlaylistItems(playlistId).any { isPathMatching(it.filePath, cleanPath) }
+    if (exists) return false
     val maxPosition = playlistDao.getMaxPosition(playlistId) ?: -1
     playlistDao.insertPlaylistItem(
       PlaylistItemEntity(
         playlistId = playlistId,
-        filePath = filePath,
+        filePath = cleanPath,
         fileName = fileName,
         position = maxPosition + 1,
         addedAt = System.currentTimeMillis(),
@@ -240,34 +389,40 @@ class PlaylistRepository(
     getPlaylistById(playlistId)?.let { playlist ->
       updatePlaylist(playlist)
     }
+    return true
   }
 
   suspend fun addItemsToPlaylist(
     playlistId: Int,
-    items: List<Pair<String, String>>,
+    items: List<PlaylistItemInput>,
   ) {
-    val maxPosition = playlistDao.getMaxPosition(playlistId) ?: -1
-    val now = System.currentTimeMillis()
-    val playlistItems =
-      items.mapIndexed { index, (filePath, fileName) ->
-        PlaylistItemEntity(
-          playlistId = playlistId,
-          filePath = filePath,
-          fileName = fileName,
-          position = maxPosition + 1 + index,
-          addedAt = now,
-        )
+    playlistWriteMutex.withLock {
+      if (items.isEmpty()) return@withLock
+      val seenPaths = playlistDao.getPlaylistItems(playlistId).mapTo(mutableSetOf()) { playlistPathKey(it.filePath) }
+      val uniqueItems =
+        items.mapNotNull { input ->
+          if (input.filePath.isBlank()) return@mapNotNull null
+          val cleanPath = normalizePlaylistPath(input.filePath)
+          if (seenPaths.add(playlistPathKey(cleanPath))) input.copy(filePath = cleanPath) else null
+        }
+      if (uniqueItems.isEmpty()) return@withLock
+      val maxPosition = playlistDao.getMaxPosition(playlistId) ?: -1
+      val now = System.currentTimeMillis()
+      val playlistItems =
+        uniqueItems.mapIndexed { index, input ->
+          PlaylistItemEntity(
+            playlistId = playlistId,
+            filePath = input.filePath,
+            fileName = input.fileName,
+            position = maxPosition + 1 + index,
+            addedAt = now,
+            fileSize = input.fileSize,
+          )
+        }
+      playlistDao.insertPlaylistItemsAtomically(playlistItems)
+      getPlaylistById(playlistId)?.let { playlist ->
+        updatePlaylist(playlist)
       }
-    playlistDao.insertPlaylistItemsAtomically(playlistItems)
-    getPlaylistById(playlistId)?.let { playlist ->
-      updatePlaylist(playlist)
-    }
-  }
-
-  suspend fun removeItemFromPlaylist(item: PlaylistItemEntity) {
-    playlistDao.deletePlaylistItem(item)
-    getPlaylistById(item.playlistId)?.let { playlist ->
-      updatePlaylist(playlist)
     }
   }
 
@@ -280,35 +435,32 @@ class PlaylistRepository(
   }
 
   /**
-   * Re-inserts previously removed items for Undo; see [PlaylistDao.restorePlaylistItems]. Holds the
-   * remote-playlist write lock so an M3U/Xtream replacement can't read, then overwrite, the restore.
+   * Deletes one saved row by id for a queue removal that happens outside the player screen, then
+   * compacts the remaining positions. Returns false when the row is no longer in the database.
    */
-  suspend fun restoreItemsToPlaylist(
-    items: List<PlaylistItemEntity>,
-    createdAfterId: Int,
-  ) {
-    if (items.isEmpty()) return
-    remotePlaylistWriteMutex.withLock {
-      playlistDao.restorePlaylistItems(items.first().playlistId, items, createdAfterId)
-    }
-    getPlaylistById(items.first().playlistId)?.let { playlist ->
-      updatePlaylist(playlist)
-    }
-  }
-
-  suspend fun removeItemById(itemId: Int) {
-    playlistDao.deletePlaylistItemById(itemId)
-  }
-
-  suspend fun clearPlaylist(playlistId: Int) {
-    playlistDao.deleteAllItemsFromPlaylist(playlistId)
-    getPlaylistById(playlistId)?.let { playlist ->
-      updatePlaylist(playlist)
-    }
+  suspend fun removeItemFromPlaylistById(itemId: Int): Boolean {
+    val item = playlistDao.getPlaylistItemById(itemId) ?: return false
+    removeItemsFromPlaylist(listOf(item))
+    val remainingOrder = playlistDao.getPlaylistItems(item.playlistId).map { it.id }
+    playlistDao.reorderPlaylistItems(item.playlistId, remainingOrder)
+    return true
   }
 
   fun observePlaylistItems(playlistId: Int): Flow<List<PlaylistItemEntity>> =
     playlistDao.observePlaylistItems(playlistId)
+
+  fun observeFirstPlaylistItem(playlistId: Int): Flow<PlaylistItemEntity?> =
+    playlistDao.observeFirstPlaylistItem(playlistId)
+
+  fun observePlaylistPreviewItems(
+    playlistId: Int,
+    limit: Int = 2,
+  ): Flow<List<PlaylistItemEntity>> = playlistDao.observePlaylistPreviewItems(playlistId, limit)
+
+  suspend fun getPlaylistPreviewItems(
+    playlistId: Int,
+    limit: Int,
+  ): List<PlaylistItemEntity> = playlistDao.getPlaylistPreviewItems(playlistId, limit)
 
   suspend fun getPlaylistItems(playlistId: Int): List<PlaylistItemEntity> = playlistDao.getPlaylistItems(playlistId)
 
@@ -324,35 +476,6 @@ class PlaylistRepository(
     getPlaylistById(playlistId)?.let { playlist ->
       updatePlaylist(playlist)
     }
-  }
-
-  suspend fun getPlaylistItemsAsUris(playlistId: Int): List<Uri> =
-    getPlaylistItems(playlistId).map {
-      Uri.parse(it.filePath)
-    }
-
-  /**
-   * Get a windowed subset of playlist items as URIs to avoid loading huge playlists at once.
-   */
-  suspend fun getPlaylistItemsWindowAsUris(
-    playlistId: Int,
-    centerIndex: Int = 0,
-    windowSize: Int = 100,
-  ): List<Uri> {
-    val totalCount = getPlaylistItemCount(playlistId)
-    if (totalCount == 0) return emptyList()
-
-    if (totalCount <= windowSize) {
-      return getPlaylistItemsAsUris(playlistId)
-    }
-
-    val halfWindow = windowSize / 2
-    val startPosition = (centerIndex - halfWindow).coerceAtLeast(0)
-    val endPosition = (startPosition + windowSize).coerceAtMost(totalCount)
-
-    return playlistDao
-      .getPlaylistItemsInRange(playlistId, startPosition, endPosition)
-      .map { Uri.parse(it.filePath) }
   }
 
   // Play history operations
@@ -484,6 +607,51 @@ class PlaylistRepository(
       Result.failure(error)
     }
 
+  suspend fun discoverLocalPlaylists(force: Boolean = false): Unit =
+    withContext(Dispatchers.IO) {
+      localPlaylistScanMutex.withLock {
+        val seenSources = mutableSetOf<String>()
+        val storedSources = playlistDao.getAllPlaylists().mapNotNull { localPlaylistSourceKey(it.m3uSourceUrl) }.toSet()
+        LocalPlaylistScanner.scan(applicationContext) { file ->
+          val key = LocalPlaylistScanner.sourceKey(applicationContext, file.uri)
+          seenSources.add(key)
+          if (key in ignoredLocalPlaylistSources()) return@scan true
+          val revision = Triple(file.uri.toString(), file.modifiedAt, file.size)
+          if (!force &&
+            file.modifiedAt > 0L &&
+            file.size > 0L &&
+            key in storedSources &&
+            localPlaylistRevisions[key] == revision
+          ) {
+            return@scan true
+          }
+          when (val parsed = M3UParser.parseFromUri(applicationContext, file.uri)) {
+            is M3UParseResult.Success -> {
+              currentCoroutineContext().ensureActive()
+              remotePlaylistWriteMutex.withLock {
+                if (key !in ignoredLocalPlaylistSources()) {
+                  persistM3UPlaylistLocked(parsed, parsed.playlistName, file.uri.toString(), null)
+                  localPlaylistRevisions[key] = revision
+                }
+              }
+              true
+            }
+            is M3UParseResult.Error -> M3UParser.shouldPlayHlsDirectly(parsed)
+          }
+        }
+        localPlaylistRevisions.keys.retainAll(seenSources)
+      }
+    }
+
+  private fun localPlaylistSourceKey(source: String?): String? {
+    val uri = source?.let(Uri::parse) ?: return null
+    if (uri.scheme != "file" && uri.scheme != "content") return null
+    return LocalPlaylistScanner.sourceKey(applicationContext, uri)
+  }
+
+  private fun ignoredLocalPlaylistSources(): Set<String> =
+    localPlaylistPreferences.getStringSet("ignored_sources", emptySet()).orEmpty().toSet()
+
   suspend fun createM3UPlaylistFromFile(
     context: Context,
     uri: Uri,
@@ -497,37 +665,7 @@ class PlaylistRepository(
             persistM3UPlaylist(
               parseResult = parseResult,
               name = parseResult.playlistName,
-              sourceUrl = null,
-            )
-          Result.success(playlistId)
-        }
-        is M3UParseResult.Error -> {
-          Result.failure(Exception(parseResult.message, parseResult.exception))
-        }
-      }
-    } catch (e: CancellationException) {
-      throw e
-    } catch (e: Exception) {
-      Result.failure(e)
-    }
-
-  suspend fun createM3UPlaylistFromContent(
-    content: String,
-    sourceName: String,
-    sourceUrl: String? = null,
-    userAgent: String? = null,
-  ): Result<Long> =
-    try {
-      val parseResult = M3UParser.parseContent(content, sourceUrl ?: sourceName)
-
-      when (parseResult) {
-        is M3UParseResult.Success -> {
-          val playlistId =
-            persistM3UPlaylist(
-              parseResult = parseResult,
-              name = parseResult.playlistName.ifBlank { sourceName.substringBeforeLast('.') },
-              sourceUrl = sourceUrl?.let(M3UParser::sanitizeSourceUrl),
-              userAgent = userAgent,
+              sourceUrl = uri.toString(),
             )
           Result.success(playlistId)
         }
@@ -577,16 +715,25 @@ class PlaylistRepository(
         return Result.failure(Exception("Not an M3U playlist or no source URL available"))
       }
 
-      val remotePlaylist =
-        loadRemotePlaylist(playlist.m3uSourceUrl, playlist.userAgent)
-          .getOrElse { error -> return Result.failure(error) }
+      val sourceUri = Uri.parse(playlist.m3uSourceUrl)
+      val parseResult =
+        if (sourceUri.scheme == "content" || sourceUri.scheme == "file") {
+          when (val result = M3UParser.parseFromUri(applicationContext, sourceUri)) {
+            is M3UParseResult.Success -> result
+            is M3UParseResult.Error -> return Result.failure(Exception(result.message, result.exception))
+          }
+        } else {
+          loadRemotePlaylist(playlist.m3uSourceUrl, playlist.userAgent)
+            .getOrElse { error -> return Result.failure(error) }
+            .parseResult
+        }
       remotePlaylistWriteMutex.withLock {
         val currentPlaylist =
           getPlaylistById(playlistId)
             ?: return Result.failure(Exception("Playlist not found"))
         replaceRemotePlaylist(
           playlist = currentPlaylist,
-          parseResult = remotePlaylist.parseResult,
+          parseResult = parseResult,
           name = currentPlaylist.name,
           userAgent = playlist.userAgent,
         )
@@ -604,10 +751,12 @@ class PlaylistRepository(
       val playlist =
         playlistDao.getXtreamPlaylistByAccountKey(reference.accountKey)
           ?: return Result.failure(IllegalStateException("Xtream account is unavailable"))
-      val serverUrl = playlist.xtreamServerUrl
-        ?: return Result.failure(IllegalStateException("Xtream server is unavailable"))
-      val username = playlist.xtreamUsername
-        ?: return Result.failure(IllegalStateException("Xtream username is unavailable"))
+      val serverUrl =
+        playlist.xtreamServerUrl
+          ?: return Result.failure(IllegalStateException("Xtream server is unavailable"))
+      val username =
+        playlist.xtreamUsername
+          ?: return Result.failure(IllegalStateException("Xtream username is unavailable"))
       val password = decryptXtreamPassword(playlist)
       Result.success(XtreamPlaybackUri.resolve(reference, serverUrl, username, password))
     } catch (error: CancellationException) {
@@ -617,12 +766,15 @@ class PlaylistRepository(
     }
 
   private suspend fun refreshXtreamPlaylist(playlist: PlaylistEntity): Result<Unit> {
-    val serverUrl = playlist.xtreamServerUrl
-      ?: return Result.failure(IllegalStateException("Xtream server is unavailable"))
-    val username = playlist.xtreamUsername
-      ?: return Result.failure(IllegalStateException("Xtream username is unavailable"))
-    val accountKey = playlist.xtreamAccountKey
-      ?: return Result.failure(IllegalStateException("Xtream account is unavailable"))
+    val serverUrl =
+      playlist.xtreamServerUrl
+        ?: return Result.failure(IllegalStateException("Xtream server is unavailable"))
+    val username =
+      playlist.xtreamUsername
+        ?: return Result.failure(IllegalStateException("Xtream username is unavailable"))
+    val accountKey =
+      playlist.xtreamAccountKey
+        ?: return Result.failure(IllegalStateException("Xtream account is unavailable"))
     val password =
       runCatching { decryptXtreamPassword(playlist) }
         .getOrElse { error -> return Result.failure(error) }
@@ -636,8 +788,9 @@ class PlaylistRepository(
       }.getOrElse { error -> return Result.failure(error) }
 
     return remotePlaylistWriteMutex.withLock {
-      val current = getPlaylistById(playlist.id)
-        ?: return@withLock Result.failure(IllegalStateException("Playlist not found"))
+      val current =
+        getPlaylistById(playlist.id)
+          ?: return@withLock Result.failure(IllegalStateException("Playlist not found"))
       if (!current.isXtreamPlaylist || current.xtreamAccountKey != accountKey) {
         return@withLock Result.failure(IllegalStateException("Xtream account changed; refresh again"))
       }
@@ -685,8 +838,9 @@ class PlaylistRepository(
     }
 
   private fun decryptXtreamPassword(playlist: PlaylistEntity): String {
-    val encrypted = playlist.xtreamEncryptedPassword
-      ?: throw IllegalStateException("Saved Xtream password is unavailable. Add the account again.")
+    val encrypted =
+      playlist.xtreamEncryptedPassword
+        ?: throw IllegalStateException("Saved Xtream password is unavailable. Add the account again.")
     return try {
       credentialCipher.decrypt(encrypted)
     } catch (_: Exception) {
@@ -722,33 +876,76 @@ class PlaylistRepository(
     name: String,
     sourceUrl: String?,
     userAgent: String? = null,
-  ): Long = remotePlaylistWriteMutex.withLock {
-    val now = System.currentTimeMillis()
-    val existingPlaylist = sourceUrl?.let { playlistDao.getRemotePlaylistBySourceUrl(it) }
-    if (existingPlaylist != null) {
-      replaceRemotePlaylist(
-        playlist = existingPlaylist,
-        parseResult = parseResult,
-        name = existingPlaylist.name,
-        userAgent = userAgent ?: existingPlaylist.userAgent,
-      )
-      return@withLock existingPlaylist.id.toLong()
+  ): Long =
+    withContext(Dispatchers.IO) {
+      remotePlaylistWriteMutex.withLock {
+        persistM3UPlaylistLocked(parseResult, name, sourceUrl, userAgent)
+      }
     }
 
-    val playlist =
-      PlaylistEntity(
-        name = name,
-        createdAt = now,
-        updatedAt = now,
-        m3uSourceUrl = sourceUrl,
-        isM3uPlaylist = true,
-        userAgent = userAgent,
-      )
-    val items =
-      parseResult.items.mapIndexed { index, item ->
-        item.toEntity(playlistId = 0, position = index, now = now)
+  private suspend fun persistM3UPlaylistLocked(
+    parseResult: M3UParseResult.Success,
+    name: String,
+    sourceUrl: String?,
+    userAgent: String?,
+  ): Long {
+    val now = System.currentTimeMillis()
+    val localSourceKey = localPlaylistSourceKey(sourceUrl)
+    val localCandidates =
+      if (localSourceKey != null) {
+        playlistDao.getAllPlaylists().filter { it.isM3uPlaylist && !it.isXtreamPlaylist }
+      } else {
+        emptyList()
       }
-    playlistDao.insertPlaylistWithItems(playlist, items)
+    val existingPlaylist =
+      sourceUrl?.let { playlistDao.getRemotePlaylistBySourceUrl(it) }
+        ?: localSourceKey?.let { key ->
+          localCandidates.firstOrNull { localPlaylistSourceKey(it.m3uSourceUrl) == key }
+        }
+        ?: localCandidates.firstOrNull { candidate ->
+          if (candidate.m3uSourceUrl != null || candidate.name != name) {
+            false
+          } else {
+            val items = playlistDao.getPlaylistItems(candidate.id)
+            items.size == parseResult.items.size &&
+              items.withIndex().all { (index, item) ->
+                M3UParser.normalizeLocalMediaReference(item.filePath) ==
+                  M3UParser.normalizeLocalMediaReference(parseResult.items[index].url)
+              }
+          }
+        }
+    val playlistId =
+      if (existingPlaylist != null) {
+        replaceRemotePlaylist(
+          playlist = existingPlaylist.copy(m3uSourceUrl = sourceUrl),
+          parseResult = parseResult,
+          name = existingPlaylist.name,
+          userAgent = userAgent ?: existingPlaylist.userAgent,
+        )
+        existingPlaylist.id.toLong()
+      } else {
+        val playlist =
+          PlaylistEntity(
+            name = name,
+            createdAt = now,
+            updatedAt = now,
+            m3uSourceUrl = sourceUrl,
+            isM3uPlaylist = true,
+            userAgent = userAgent,
+          )
+        val items =
+          parseResult.items.mapIndexed { index, item ->
+            item.toEntity(playlistId = 0, position = index, now = now)
+          }
+        playlistDao.insertPlaylistWithItems(playlist, items)
+      }
+    if (localSourceKey != null) {
+      val ignored = ignoredLocalPlaylistSources()
+      if (localSourceKey in ignored) {
+        localPlaylistPreferences.edit().putStringSet("ignored_sources", ignored - localSourceKey).apply()
+      }
+    }
+    return playlistId
   }
 
   private suspend fun replaceRemotePlaylist(
@@ -766,9 +963,10 @@ class PlaylistRepository(
         .filter { item -> !item.tvgId.isNullOrBlank() }
         .associateBy { item -> item.tvgId }
     val previousXtreamItems =
-      previousItems.values.mapNotNull { item ->
-        xtreamItemIdentity(item.filePath)?.let { identity -> identity to item }
-      }.toMap()
+      previousItems.values
+        .mapNotNull { item ->
+          xtreamItemIdentity(item.filePath)?.let { identity -> identity to item }
+        }.toMap()
     val now = System.currentTimeMillis()
     val items =
       parseResult.items.mapIndexed { index, item ->
@@ -797,13 +995,13 @@ class PlaylistRepository(
     if (YtdlpManager.isPotentialPlaylistUrl(sourceUrl) && YtdlpManager.requiresYtdlp(sourceUrl)) {
       val webPlaylistResult =
         YtdlpManager
-        .extractPlaylist(applicationContext, sourceUrl, ytdlPreferences, userAgentOverride = userAgent)
-        .map { playlist ->
-          RemotePlaylist(
-            parseResult = playlist.toM3UParseResult(),
-            sourceUrl = playlist.sourceUrl,
-          )
-        }
+          .extractPlaylist(applicationContext, sourceUrl, ytdlPreferences, userAgentOverride = userAgent)
+          .map { playlist ->
+            RemotePlaylist(
+              parseResult = playlist.toM3UParseResult(),
+              sourceUrl = playlist.sourceUrl,
+            )
+          }
       webPlaylistResult.getOrNull()?.let { playlist -> return Result.success(playlist) }
       webPlaylistError = webPlaylistResult.exceptionOrNull()
       if (HttpUtils.isYouTubeUrl(Uri.parse(sourceUrl))) {

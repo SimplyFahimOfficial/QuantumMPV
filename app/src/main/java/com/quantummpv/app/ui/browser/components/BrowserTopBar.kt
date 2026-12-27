@@ -9,15 +9,29 @@
 
 package com.quantummpv.app.ui.browser.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -26,37 +40,133 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarColors
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.quantummpv.app.R
 import com.quantummpv.app.preferences.AppearancePreferences
 import com.quantummpv.app.preferences.preference.collectAsState
+import com.quantummpv.app.ui.background.SeasonalEvent
+import com.quantummpv.app.ui.background.rememberSeasonalEvent
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
+import com.quantummpv.app.ui.player.controls.components.tvFocusHighlight
+import com.quantummpv.app.ui.theme.AppMotion
 import com.quantummpv.app.ui.theme.DarkMode
-import com.quantummpv.app.ui.theme.LocalThemeReveal
+import com.quantummpv.app.ui.theme.LocalAppWallpaperActive
+import com.quantummpv.app.ui.theme.LocalThemeTransitionState
+import com.quantummpv.app.ui.theme.onWallpaper
+import com.quantummpv.app.ui.utils.rememberAppHaptics
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 import com.quantummpv.app.presentation.components.AppDropdownMenu as DropdownMenu
 import com.quantummpv.app.presentation.components.AppDropdownMenuItem as DropdownMenuItem
+import com.quantummpv.app.ui.components.AppToast as Toast
+
+internal val BrowserHeaderCornerRadius = 20.dp
+internal val BrowserHeaderShape =
+  RoundedCornerShape(bottomStart = BrowserHeaderCornerRadius, bottomEnd = BrowserHeaderCornerRadius)
+
+@Composable
+internal fun browserHeaderColor(): Color =
+  when {
+    LocalAppWallpaperActive.current -> Color.Transparent
+    MaterialTheme.colorScheme.background == Color.Black -> Color.Black
+    else -> MaterialTheme.colorScheme.surfaceContainer
+  }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun browserTopBarColors(containerColor: Color = browserHeaderColor()): TopAppBarColors =
+  TopAppBarDefaults.topAppBarColors(
+    containerColor = containerColor,
+    titleContentColor = MaterialTheme.colorScheme.onSurface.onWallpaper(),
+    navigationIconContentColor = MaterialTheme.colorScheme.onSurface.onWallpaper(),
+    actionIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant.onWallpaper(),
+  )
+
+private fun Modifier.browserTopBarFocus(enabled: Boolean = true): Modifier =
+  tvFocusHighlight(CircleShape, enabled = enabled, focusedScale = 1.06f)
+
+@Composable
+private fun SeasonalTitleIcon(
+  event: SeasonalEvent,
+  modifier: Modifier = Modifier,
+) {
+  val context = LocalContext.current
+  val greeting = stringResource(event.greetingRes)
+  val toast = remember(context) { Toast.makeText(context.applicationContext, "", Toast.LENGTH_SHORT) }
+  DisposableEffect(toast) {
+    onDispose { toast.cancel() }
+  }
+  IconButton(
+    onClick = {
+      toast.setText(greeting)
+      toast.withIcon(event.icon)
+      toast.show()
+    },
+    modifier = modifier.size(32.dp).browserTopBarFocus().semantics { contentDescription = greeting },
+  ) {
+    Text(
+      text = event.icon,
+      fontSize = 24.sp,
+      lineHeight = 28.sp,
+      modifier = Modifier.clearAndSetSemantics { },
+    )
+  }
+}
+
+/**
+ * Top-bar action matching the built-in [BrowserTopBar] actions (touch target, spacing, 24dp icon,
+ * TV focus), for screens that add their own actions via `additionalActions`.
+ */
+@Composable
+fun BrowserTopBarActionButton(
+  icon: com.quantummpv.app.ui.icons.AppIcon,
+  contentDescription: String?,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+  tint: Color = MaterialTheme.colorScheme.secondary.onWallpaper(),
+) {
+  IconButton(
+    onClick = onClick,
+    modifier = modifier.padding(horizontal = 2.dp).browserTopBarFocus(),
+  ) {
+    Icon(
+      icon,
+      contentDescription = contentDescription,
+      modifier = Modifier.size(24.dp),
+      tint = tint,
+    )
+  }
+}
 
 /**
  * Unified top bar for browser screens that switches between normal and selection modes
@@ -70,7 +180,6 @@ fun BrowserTopBar(
   totalCount: Int,
   onCancelSelection: () -> Unit,
   modifier: Modifier = Modifier,
-  titleModifier: Modifier = Modifier,
   onBackClick: (() -> Unit)? = null,
   onSortClick: (() -> Unit)? = null,
   onSearchClick: (() -> Unit)? = null,
@@ -82,7 +191,6 @@ fun BrowserTopBar(
   onInfoClick: (() -> Unit)? = null,
   onShareClick: (() -> Unit)? = null,
   onPlayClick: (() -> Unit)? = null,
-  onPinClick: (() -> Unit)? = null,
   onBlacklistClick: (() -> Unit)? = null,
   onSelectAll: (() -> Unit)? = null,
   onInvertSelection: (() -> Unit)? = null,
@@ -90,66 +198,100 @@ fun BrowserTopBar(
   preSearchActions: @Composable RowScope.() -> Unit = { },
   postSearchActions: @Composable RowScope.() -> Unit = { },
   additionalActions: @Composable RowScope.() -> Unit = { },
+  titleTrailing: (@Composable RowScope.() -> Unit)? = null,
   onTitleLongPress: (() -> Unit)? = null,
   onTitleDoubleTap: (() -> Unit)? = null,
   onMoveToSecureClick: (() -> Unit)? = null,
   useRemoveIcon: Boolean = false,
-  onAddToPlaylistClick: (() -> Unit)? = null,
   onRestoreClick: (() -> Unit)? = null,
   colors: TopAppBarColors? = null,
   forceHeadlineSmall: Boolean = false,
-  showBetaBadge: Boolean = false,
+  customTitle: (@Composable () -> Unit)? = null,
 ) {
-  if (isInSelectionMode) {
-    SelectionTopBar(
-      selectedCount = selectedCount,
-      totalCount = totalCount,
-      onCancel = onCancelSelection,
-      onDelete = onDeleteClick,
-      onRename = onRenameClick,
-      isSingleSelection = isSingleSelection,
-      onInfo = onInfoClick,
-      onShare = onShareClick,
-      onPlay = onPlayClick,
-      onPin = onPinClick,
-      onBlacklist = onBlacklistClick,
-      onSelectAll = onSelectAll,
-      onInvertSelection = onInvertSelection,
-      onDeselectAll = onDeselectAll,
-      onMoveToSecure = onMoveToSecureClick,
-      onRestore = onRestoreClick,
-      modifier = modifier,
-      useRemoveIcon = useRemoveIcon,
-      onAddToPlaylist = onAddToPlaylistClick,
-      colors = colors,
-      additionalActions = additionalActions,
-    )
-  } else {
-    NormalTopBar(
-      title = title,
-      titleModifier = titleModifier,
-      onBackClick = onBackClick,
-      onSortClick = onSortClick,
-      onSearchClick = onSearchClick,
-      onRequestClick = onRequestClick,
-      onSettingsClick = onSettingsClick,
-      preSearchActions = preSearchActions,
-      postSearchActions = postSearchActions,
-      additionalActions = additionalActions,
-      modifier = modifier,
-      onTitleLongPress = onTitleLongPress,
-      onTitleDoubleTap = onTitleDoubleTap,
-      colors = colors,
-      forceHeadlineSmall = forceHeadlineSmall,
-      showBetaBadge = showBetaBadge,
-    )
+  val reducedMotion = AppMotion.shouldReduceMotion()
+  val haptics = rememberAppHaptics()
+  val toolbarColors = colors ?: browserTopBarColors()
+  val contentColors = toolbarColors.copy(containerColor = Color.Transparent, scrolledContainerColor = Color.Transparent)
+  AnimatedContent(
+    targetState = isInSelectionMode,
+    modifier = modifier.background(toolbarColors.containerColor, BrowserHeaderShape),
+    transitionSpec = {
+      val enter = fadeIn(tween(if (reducedMotion) 0 else 180))
+      val exit = fadeOut(tween(if (reducedMotion) 0 else 100))
+      if (reducedMotion) {
+        (enter togetherWith exit).using(null)
+      } else {
+        ((enter + slideInVertically(tween(180)) { it / 10 }) togetherWith exit).using(null)
+      }
+    },
+    label = "browserToolbarMode",
+  ) { selectionMode ->
+    val outgoing = selectionMode != isInSelectionMode
+    val toolbarModifier =
+      if (outgoing) {
+        Modifier
+          .clearAndSetSemantics { }
+          .onPreviewKeyEvent { true }
+          .pointerInput(Unit) {
+            awaitPointerEventScope {
+              while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+            }
+          }
+      } else {
+        Modifier
+      }
+    if (selectionMode) {
+      SelectionTopBar(
+        selectedCount = selectedCount,
+        totalCount = totalCount,
+        onCancel = {
+          onCancelSelection()
+          if (selectedCount > 0) haptics.selection(false)
+        },
+        onDelete = onDeleteClick,
+        onRename = onRenameClick,
+        isSingleSelection = isSingleSelection,
+        onInfo = onInfoClick,
+        onShare = onShareClick,
+        onPlay = onPlayClick,
+        onBlacklist = onBlacklistClick,
+        onSelectAll = onSelectAll,
+        onInvertSelection = onInvertSelection,
+        onDeselectAll = onDeselectAll,
+        onMoveToSecure = onMoveToSecureClick,
+        onRestore = onRestoreClick,
+        modifier = toolbarModifier,
+        useRemoveIcon = useRemoveIcon,
+        colors = contentColors,
+        additionalActions = additionalActions,
+      )
+    } else {
+      NormalTopBar(
+        title = title,
+        onBackClick = onBackClick,
+        onSortClick = onSortClick,
+        onSearchClick = onSearchClick,
+        onRequestClick = onRequestClick,
+        onSettingsClick = onSettingsClick,
+        preSearchActions = preSearchActions,
+        postSearchActions = postSearchActions,
+        additionalActions = additionalActions,
+        titleTrailing = titleTrailing,
+        modifier = toolbarModifier,
+        onTitleLongPress = onTitleLongPress,
+        onTitleDoubleTap = onTitleDoubleTap,
+        colors = contentColors,
+        forceHeadlineSmall = forceHeadlineSmall,
+        customTitle = customTitle,
+      )
+    }
   }
 }
 
 /**
  * Normal mode top bar
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun NormalTopBar(
   title: String,
@@ -161,18 +303,20 @@ private fun NormalTopBar(
   preSearchActions: @Composable RowScope.() -> Unit = { },
   postSearchActions: @Composable RowScope.() -> Unit = { },
   additionalActions: @Composable RowScope.() -> Unit,
+  titleTrailing: (@Composable RowScope.() -> Unit)? = null,
   modifier: Modifier = Modifier,
-  titleModifier: Modifier = Modifier,
   onTitleLongPress: (() -> Unit)?,
   onTitleDoubleTap: (() -> Unit)? = null,
-  colors: TopAppBarColors? = null,
+  colors: TopAppBarColors,
   forceHeadlineSmall: Boolean = false,
-  showBetaBadge: Boolean = false,
+  customTitle: (@Composable () -> Unit)? = null,
 ) {
   val preferences = koinInject<AppearancePreferences>()
   val darkMode by preferences.darkMode.collectAsState()
   val darkTheme = isSystemInDarkTheme()
-  val themeReveal = LocalThemeReveal.current
+  val themeTransition = LocalThemeTransitionState.current
+  val coroutineScope = rememberCoroutineScope()
+  val seasonalEvent = rememberSeasonalEvent()
 
   // Track title bounds for animation position
   val titleBounds = remember { mutableStateOf(Rect.Zero) }
@@ -201,109 +345,138 @@ private fun NormalTopBar(
     }
   }
 
-  TopAppBar(
-    colors =
-      colors ?: TopAppBarDefaults.topAppBarColors(
-        containerColor =
-          if (MaterialTheme.colorScheme.background == Color.Black) {
-            Color.Black
-          } else {
-            MaterialTheme.colorScheme.surfaceContainer
-          },
-      ),
-    title = {
-      val betaBadgeSuffix =
-        if (showBetaBadge) {
-          stringResource(R.string.ui_beta_badge_suffix)
-        } else {
-          ""
+  val currentOnTitleLongPress by rememberUpdatedState(onTitleLongPress)
+  val currentOnTitleDoubleTap by rememberUpdatedState(onTitleDoubleTap)
+  val currentOnTitleTap by rememberUpdatedState(
+    newValue = { localOffset: Offset ->
+      if (themeTransition?.isAnimating != true) {
+        val windowOffset =
+          Offset(
+            titleBounds.value.left + localOffset.x,
+            titleBounds.value.top + localOffset.y,
+          )
+        themeTransition?.startTransition(windowOffset)
+        coroutineScope.launch {
+          delay(50)
+          toggleDarkMode()
         }
-      val tapModifier =
-        titleModifier
-          .onGloballyPositioned { coordinates ->
-            titleBounds.value = coordinates.boundsInWindow()
-          }.pointerInput(onTitleLongPress, onTitleDoubleTap) {
-            detectTapGestures(
-              onTap = { localOffset ->
-                // The circle grows from the tap, in window coordinates.
-                val windowOffset =
-                  Offset(
-                    titleBounds.value.left + localOffset.x,
-                    titleBounds.value.top + localOffset.y,
-                  )
-                themeReveal.start(windowOffset) { toggleDarkMode() }
-              },
-              onDoubleTap =
-                if (onTitleDoubleTap != null) {
-                  { onTitleDoubleTap() }
-                } else {
-                  null
-                },
-              onLongPress =
-                if (onTitleLongPress != null) {
-                  { onTitleLongPress() }
-                } else {
-                  null
-                },
-            )
-          }
+      }
+    },
+  )
 
-      Text(
-        buildAnnotatedString {
-          append(title)
-          if (showBetaBadge) {
-            withStyle(
-              SpanStyle(
-                fontSize = MaterialTheme.typography.labelSmall.fontSize,
-                fontWeight = FontWeight.SemiBold,
-                baselineShift = BaselineShift.Superscript,
-              ),
-            ) {
-              append(betaBadgeSuffix)
+  TopAppBar(
+    colors = colors,
+    title = {
+      if (customTitle != null) {
+        customTitle()
+      } else {
+        val titleModifier =
+          Modifier
+            .onGloballyPositioned { coordinates ->
+              titleBounds.value = coordinates.boundsInWindow()
+            }.pointerInput(onTitleLongPress != null, onTitleDoubleTap != null) {
+              // Keep an in-progress hold or double tap alive across callback/state updates.
+              detectTapGestures(
+                onTap = { currentOnTitleTap(it) },
+                onDoubleTap =
+                  if (onTitleDoubleTap != null) {
+                    { currentOnTitleDoubleTap?.invoke() }
+                  } else {
+                    null
+                  },
+                onLongPress =
+                  if (onTitleLongPress != null) {
+                    { currentOnTitleLongPress?.invoke() }
+                  } else {
+                    null
+                  },
+              )
             }
-          }
-        },
-        style =
-          if (forceHeadlineSmall || onBackClick != null) {
-            MaterialTheme.typography.headlineSmall
-          } else {
-            MaterialTheme.typography.headlineMedium
-          },
-        fontWeight = FontWeight.ExtraBold,
-        color = MaterialTheme.colorScheme.primary,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier =
-          tapModifier.then(
+
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          modifier =
             if (onBackClick == null) {
               Modifier.padding(start = 8.dp)
             } else {
               Modifier
             },
-          ),
-      )
+        ) {
+          Box(
+            modifier =
+              Modifier
+                .weight(1f, fill = false)
+                .heightIn(min = 48.dp)
+                .then(titleModifier),
+            contentAlignment = Alignment.CenterStart,
+          ) {
+            Text(
+              title,
+              // Match the Profile hero title: headline styles use the app's bundled
+              // expressive Google Sans Flex variable-display cut (or the user's chosen
+              // display font), without overriding accessibility or language fallbacks.
+              style =
+                if (forceHeadlineSmall) {
+                  MaterialTheme.typography.headlineSmallEmphasized.copy(fontWeight = FontWeight.ExtraBold)
+                } else {
+                  MaterialTheme.typography.headlineMediumEmphasized.copy(fontWeight = FontWeight.ExtraBold)
+                },
+              color = MaterialTheme.colorScheme.primary.onWallpaper(),
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+          if (seasonalEvent != null && onBackClick == null) {
+            SeasonalTitleIcon(event = seasonalEvent, modifier = Modifier.padding(start = 4.dp))
+          }
+          if (titleTrailing != null) {
+            Row(
+              modifier = Modifier.padding(start = 12.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              titleTrailing()
+            }
+          }
+        }
+      }
     },
     navigationIcon = {
       if (onBackClick != null) {
         IconButton(
           onClick = onBackClick,
-          modifier = Modifier.padding(horizontal = 2.dp),
+          modifier = Modifier.padding(horizontal = 2.dp).browserTopBarFocus(),
         ) {
           Icon(
             Icons.RoundedFilled.ArrowBack,
             contentDescription = stringResource(R.string.back),
             modifier = Modifier.size(24.dp),
-            tint = MaterialTheme.colorScheme.secondary,
+            tint = MaterialTheme.colorScheme.secondary.onWallpaper(),
           )
         }
       }
     },
     actions = {
       preSearchActions()
+      if (onRequestClick != null) {
+        IconButton(
+          onClick = onRequestClick,
+          modifier = Modifier.padding(horizontal = 2.dp).browserTopBarFocus(),
+        ) {
+          Icon(
+            Icons.RoundedFilled.Seerr,
+            contentDescription =
+              androidx.compose.ui.res.stringResource(
+                com.quantummpv.app.R.string.seerr_discover,
+              ),
+            modifier = Modifier.size(24.dp),
+            tint = MaterialTheme.colorScheme.secondary.onWallpaper(),
+          )
+        }
+      }
       if (onSearchClick != null) {
         IconButton(
           onClick = onSearchClick,
-          modifier = Modifier.padding(horizontal = 2.dp),
+          modifier = Modifier.padding(horizontal = 2.dp).browserTopBarFocus(),
         ) {
           Icon(
             Icons.RoundedFilled.Search,
@@ -312,37 +485,21 @@ private fun NormalTopBar(
                 com.quantummpv.app.R.string.settings_search_title,
               ),
             modifier = Modifier.size(24.dp),
-            tint = MaterialTheme.colorScheme.secondary,
+            tint = MaterialTheme.colorScheme.secondary.onWallpaper(),
           )
         }
       }
       postSearchActions()
-      if (onRequestClick != null) {
-        IconButton(
-          onClick = onRequestClick,
-          modifier = Modifier.padding(horizontal = 2.dp),
-        ) {
-          Icon(
-            Icons.RoundedFilled.Explore,
-            contentDescription =
-              androidx.compose.ui.res.stringResource(
-                com.quantummpv.app.R.string.seerr_discover,
-              ),
-            modifier = Modifier.size(24.dp),
-            tint = MaterialTheme.colorScheme.secondary,
-          )
-        }
-      }
       if (onSortClick != null) {
         IconButton(
           onClick = onSortClick,
-          modifier = Modifier.padding(horizontal = 2.dp),
+          modifier = Modifier.padding(horizontal = 2.dp).browserTopBarFocus(),
         ) {
           Icon(
             Icons.RoundedFilled.SortByAlpha,
             contentDescription = stringResource(R.string.sort),
             modifier = Modifier.size(24.dp),
-            tint = MaterialTheme.colorScheme.secondary,
+            tint = MaterialTheme.colorScheme.secondary.onWallpaper(),
           )
         }
       }
@@ -350,7 +507,7 @@ private fun NormalTopBar(
       if (onSettingsClick != null) {
         IconButton(
           onClick = onSettingsClick,
-          modifier = Modifier.padding(horizontal = 2.dp),
+          modifier = Modifier.padding(horizontal = 2.dp).browserTopBarFocus(),
         ) {
           Icon(
             Icons.RoundedFilled.Settings,
@@ -358,7 +515,7 @@ private fun NormalTopBar(
               androidx.compose.ui.res
                 .stringResource(com.quantummpv.app.R.string.ui_settings),
             modifier = Modifier.size(24.dp),
-            tint = MaterialTheme.colorScheme.secondary,
+            tint = MaterialTheme.colorScheme.secondary.onWallpaper(),
           )
         }
       }
@@ -382,96 +539,128 @@ private fun SelectionTopBar(
   onInfo: (() -> Unit)?,
   onShare: (() -> Unit)?,
   onPlay: (() -> Unit)?,
-  onPin: (() -> Unit)?,
   onBlacklist: (() -> Unit)?,
   onSelectAll: (() -> Unit)?,
   onInvertSelection: (() -> Unit)?,
   onDeselectAll: (() -> Unit)?,
   modifier: Modifier = Modifier,
   useRemoveIcon: Boolean = false,
-  onAddToPlaylist: (() -> Unit)? = null,
   onMoveToSecure: (() -> Unit)? = null,
   onRestore: (() -> Unit)? = null,
-  colors: TopAppBarColors? = null,
+  colors: TopAppBarColors,
   additionalActions: @Composable RowScope.() -> Unit = { },
 ) {
   var showDropdown by remember { mutableStateOf(false) }
+  val wallpaperActive = LocalAppWallpaperActive.current
+  val haptics = rememberAppHaptics()
+  val reducedMotion = AppMotion.shouldReduceMotion()
+  val selectionDropdownShape = RoundedCornerShape(16.dp)
+  val selectionActionCount = listOfNotNull(onSelectAll, onInvertSelection).size + 1
 
   TopAppBar(
-    colors =
-      colors ?: TopAppBarDefaults.topAppBarColors(
-        containerColor =
-          if (MaterialTheme.colorScheme.background == Color.Black) {
-            Color.Black
-          } else {
-            MaterialTheme.colorScheme.surfaceContainer
-          },
-      ),
+    colors = colors,
     title = {
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { showDropdown = true },
-      ) {
-        Text(
-          stringResource(R.string.selected_items, selectedCount, totalCount),
-          style = MaterialTheme.typography.titleMedium,
-          color = MaterialTheme.colorScheme.primary,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
-        Icon(
-          Icons.RoundedFilled.ArrowDropDown,
-          contentDescription = stringResource(R.string.selection_options),
-          modifier = Modifier.size(24.dp),
-          tint = MaterialTheme.colorScheme.primary,
-        )
-
+      Box {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          modifier =
+            Modifier
+              .clip(selectionDropdownShape)
+              .background(
+                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (wallpaperActive) 0.78f else 1f),
+              ).border(
+                1.dp,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (wallpaperActive) 0.5f else 0.35f),
+                selectionDropdownShape,
+              ).tvFocusHighlight(selectionDropdownShape, focusedScale = 1.02f)
+              .clickable { showDropdown = true }
+              .padding(horizontal = 10.dp, vertical = 8.dp),
+        ) {
+          Box(Modifier.weight(1f, fill = false)) {
+            Text(
+              stringResource(R.string.selected_items, totalCount, totalCount),
+              style = MaterialTheme.typography.titleMedium,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.alpha(0f).clearAndSetSemantics { },
+            )
+            AnimatedContent(
+              targetState = selectedCount,
+              transitionSpec = {
+                if (reducedMotion) {
+                  (fadeIn(tween(0)) togetherWith fadeOut(tween(0))).using(null)
+                } else {
+                  val direction = if (targetState > initialState) 1 else -1
+                  (
+                    (fadeIn(tween(160)) + slideInVertically(tween(160)) { it * direction / 3 }) togetherWith
+                      (fadeOut(tween(100)) + slideOutVertically(tween(100)) { -it * direction / 3 })
+                  ).using(null)
+                }
+              },
+              label = "selectionCount",
+            ) { count ->
+              Text(
+                stringResource(R.string.selected_items, count, totalCount),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary.onWallpaper(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+          }
+          Icon(
+            Icons.RoundedFilled.ArrowDropDown,
+            contentDescription = stringResource(R.string.selection_options),
+            modifier = Modifier.size(24.dp),
+            tint = MaterialTheme.colorScheme.primary.onWallpaper(),
+          )
+        }
         DropdownMenu(
           expanded = showDropdown,
           onDismissRequest = { showDropdown = false },
+          offset = DpOffset(0.dp, 8.dp),
+          modifier = Modifier.widthIn(min = 208.dp, max = 300.dp),
         ) {
-            val actionCount = listOfNotNull(onSelectAll, onInvertSelection, onDeselectAll).size
           if (onSelectAll != null) {
-            DropdownMenuItem(index = 0, itemCount = actionCount,
+            DropdownMenuItem(
               text = { Text(stringResource(R.string.select_all)) },
+              index = 0,
+              itemCount = selectionActionCount,
               onClick = {
                 onSelectAll()
+                if (selectedCount != totalCount) haptics.selection(true)
                 showDropdown = false
               },
             )
           }
           if (onInvertSelection != null) {
-            DropdownMenuItem(index = if (onSelectAll != null) 1 else 0, itemCount = actionCount,
+            DropdownMenuItem(
               text = { Text(stringResource(R.string.invert_selection)) },
+              index = if (onSelectAll != null) 1 else 0,
+              itemCount = selectionActionCount,
               onClick = {
                 onInvertSelection()
+                if (totalCount > 0) haptics.confirm()
                 showDropdown = false
               },
             )
           }
-          if (onDeselectAll != null) {
-            DropdownMenuItem(index = actionCount - 1, itemCount = actionCount,
-              text = { Text(stringResource(R.string.deselect_all)) },
-              onClick = {
+          DropdownMenuItem(
+            text = { Text(stringResource(R.string.deselect_all)) },
+            index = (if (onSelectAll != null) 1 else 0) + (if (onInvertSelection != null) 1 else 0),
+            itemCount = selectionActionCount,
+            onClick = {
+              if (onDeselectAll != null) {
                 onDeselectAll()
-                showDropdown = false
-              },
-            )
-          }
+                if (selectedCount > 0) haptics.selection(false)
+              } else {
+                // onCancel already plays the deselect haptic.
+                onCancel()
+              }
+              showDropdown = false
+            },
+          )
         }
-      }
-    },
-    navigationIcon = {
-      IconButton(
-        onClick = onCancel,
-        modifier = Modifier.padding(horizontal = 2.dp),
-      ) {
-        Icon(
-          Icons.RoundedFilled.Close,
-          contentDescription = stringResource(R.string.generic_cancel),
-          modifier = Modifier.size(28.dp),
-          tint = MaterialTheme.colorScheme.secondary,
-        )
       }
     },
     actions = {
@@ -479,13 +668,13 @@ private fun SelectionTopBar(
       if (onRestore != null) {
         IconButton(
           onClick = onRestore,
-          modifier = Modifier.padding(horizontal = 1.dp),
+          modifier = Modifier.padding(horizontal = 1.dp).browserTopBarFocus(),
         ) {
           Icon(
             Icons.RoundedFilled.Restore,
             contentDescription = stringResource(R.string.secure_folder_restore),
             modifier = Modifier.size(24.dp),
-            tint = MaterialTheme.colorScheme.secondary,
+            tint = MaterialTheme.colorScheme.secondary.onWallpaper(),
           )
         }
       }
@@ -493,7 +682,7 @@ private fun SelectionTopBar(
       if (onPlay != null) {
         IconButton(
           onClick = onPlay,
-          modifier = Modifier.padding(horizontal = 1.dp),
+          modifier = Modifier.padding(horizontal = 1.dp).browserTopBarFocus(),
         ) {
           Icon(
             Icons.RoundedFilled.PlayArrow,
@@ -501,40 +690,7 @@ private fun SelectionTopBar(
               androidx.compose.ui.res
                 .stringResource(com.quantummpv.app.R.string.ui_play),
             modifier = Modifier.size(28.dp),
-            tint = MaterialTheme.colorScheme.primary,
-          )
-        }
-      }
-
-      if (onPin != null) {
-        IconButton(
-          onClick = onPin,
-          modifier = Modifier.padding(horizontal = 1.dp),
-        ) {
-          Icon(
-            Icons.RoundedFilled.PushPin,
-            contentDescription =
-              androidx.compose.ui.res
-                .stringResource(com.quantummpv.app.R.string.ui_pin_folders),
-            modifier = Modifier.size(24.dp),
-            tint = MaterialTheme.colorScheme.secondary,
-          )
-        }
-      }
-
-      // Add to Playlist icon (for Play Store builds)
-      if (onAddToPlaylist != null) {
-        IconButton(
-          onClick = onAddToPlaylist,
-          modifier = Modifier.padding(horizontal = 1.dp),
-        ) {
-          Icon(
-            Icons.RoundedFilled.PlaylistAdd,
-            contentDescription =
-              androidx.compose.ui.res
-                .stringResource(com.quantummpv.app.R.string.ui_add_to_playlist),
-            modifier = Modifier.size(28.dp),
-            tint = MaterialTheme.colorScheme.secondary,
+            tint = MaterialTheme.colorScheme.primary.onWallpaper(),
           )
         }
       }
@@ -544,7 +700,7 @@ private fun SelectionTopBar(
         IconButton(
           onClick = onRename,
           enabled = isSingleSelection,
-          modifier = Modifier.padding(horizontal = 1.dp),
+          modifier = Modifier.padding(horizontal = 1.dp).browserTopBarFocus(enabled = isSingleSelection),
         ) {
           Icon(
             Icons.RoundedFilled.DriveFileRenameOutline,
@@ -560,20 +716,20 @@ private fun SelectionTopBar(
         }
       }
 
-      // Info icon
       if (onInfo != null) {
+        val infoEnabled = selectedCount > 0
         IconButton(
           onClick = onInfo,
-          enabled = isSingleSelection,
-          modifier = Modifier.padding(horizontal = 1.dp),
+          enabled = infoEnabled,
+          modifier = Modifier.padding(horizontal = 1.dp).browserTopBarFocus(enabled = infoEnabled),
         ) {
           Icon(
             Icons.RoundedFilled.Info,
             contentDescription = stringResource(R.string.info),
             modifier = Modifier.size(24.dp),
             tint =
-              if (isSingleSelection) {
-                MaterialTheme.colorScheme.secondary
+              if (infoEnabled) {
+                MaterialTheme.colorScheme.secondary.onWallpaper()
               } else {
                 MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
               },
@@ -585,13 +741,13 @@ private fun SelectionTopBar(
       if (onShare != null) {
         IconButton(
           onClick = onShare,
-          modifier = Modifier.padding(horizontal = 1.dp),
+          modifier = Modifier.padding(horizontal = 1.dp).browserTopBarFocus(),
         ) {
           Icon(
             Icons.RoundedFilled.Share,
             contentDescription = stringResource(R.string.generic_share),
             modifier = Modifier.size(24.dp),
-            tint = MaterialTheme.colorScheme.secondary,
+            tint = MaterialTheme.colorScheme.secondary.onWallpaper(),
           )
         }
       }
@@ -600,13 +756,13 @@ private fun SelectionTopBar(
       if (onMoveToSecure != null) {
         IconButton(
           onClick = onMoveToSecure,
-          modifier = Modifier.padding(horizontal = 1.dp),
+          modifier = Modifier.padding(horizontal = 1.dp).browserTopBarFocus(),
         ) {
           Icon(
             Icons.RoundedFilled.Lock,
             contentDescription = stringResource(R.string.secure_folder_move_to),
             modifier = Modifier.size(24.dp),
-            tint = MaterialTheme.colorScheme.secondary,
+            tint = MaterialTheme.colorScheme.secondary.onWallpaper(),
           )
         }
       }
@@ -615,13 +771,13 @@ private fun SelectionTopBar(
       if (onBlacklist != null) {
         IconButton(
           onClick = onBlacklist,
-          modifier = Modifier.padding(horizontal = 1.dp),
+          modifier = Modifier.padding(horizontal = 1.dp).browserTopBarFocus(),
         ) {
           Icon(
             Icons.RoundedFilled.Block,
             contentDescription = stringResource(R.string.pref_folders_blacklist),
             modifier = Modifier.size(24.dp),
-            tint = MaterialTheme.colorScheme.secondary,
+            tint = MaterialTheme.colorScheme.secondary.onWallpaper(),
           )
         }
       }
@@ -630,7 +786,7 @@ private fun SelectionTopBar(
       if (onDelete != null) {
         IconButton(
           onClick = onDelete,
-          modifier = Modifier.padding(horizontal = 2.dp),
+          modifier = Modifier.padding(horizontal = 2.dp).browserTopBarFocus(),
         ) {
           Icon(
             imageVector = if (useRemoveIcon) Icons.RoundedFilled.RemoveCircle else Icons.RoundedFilled.Delete,
@@ -641,9 +797,6 @@ private fun SelectionTopBar(
         }
       }
     },
-    modifier =
-      modifier.clip(
-        RoundedCornerShape(topStart = 0.dp, topEnd = 0.dp, bottomStart = 28.dp, bottomEnd = 28.dp),
-      ),
+    modifier = modifier,
   )
 }
