@@ -171,14 +171,6 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.Shadow
-import dev.chrisbanes.haze.HazeInput
-import dev.chrisbanes.haze.HazeProgressive
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.blur.HazeBlurStyle
-import dev.chrisbanes.haze.blur.HazeColorEffect
-import dev.chrisbanes.haze.blur.hazeBlur
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
@@ -259,7 +251,6 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
     val showJellyfinTab by appearancePreferences.showJellyfinTab.collectAsState()
     val liquidGlassEnabled by appearancePreferences.liquidGlassEnabled.collectAsState()
     val legacyNavigationBar by appearancePreferences.legacyNavigationBar.collectAsState()
-    val progressiveNavigationBlur by appearancePreferences.progressiveNavigationBlur.collectAsState()
     val appBackgroundBackdrop = LocalAppBackgroundBackdrop.current
     val backdropBackgroundColor = MaterialTheme.colorScheme.background
     val liquidLayerBackdrop =
@@ -605,9 +596,6 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
         }
     }
 
-    // Progressive blur still needs its Haze source when Liquid Glass captures a Kyant backdrop.
-    val navigationBackdrop = rememberHazeState()
-
     val mainNavBar = @Composable { modifier: Modifier ->
       if (legacyNavigationBar) {
         LegacyMaterialNavigationBar(
@@ -622,7 +610,6 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
           selectedTab = navigationSelectedTab,
           onTabSelected = onTabSelected,
           pagerState = pagerState,
-          hazeBackdrop = navigationBackdrop,
           kyantBackdrop = liquidNavigationBackdrop,
           liquidGlassEnabled = liquidGlassEnabled,
           modifier = modifier,
@@ -692,14 +679,7 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
               Modifier
                 .fillMaxSize()
                 .padding(tvContentPadding)
-                .then(if (liquidGlassEnabled) Modifier.layerBackdrop(liquidLayerBackdrop) else Modifier)
-                .then(
-                  if (!legacyNavigationBar && (!liquidGlassEnabled || progressiveNavigationBlur)) {
-                    Modifier.hazeSource(navigationBackdrop)
-                  } else {
-                    Modifier
-                  },
-                ),
+                .then(if (liquidGlassEnabled) Modifier.layerBackdrop(liquidLayerBackdrop) else Modifier),
           ) {
             CompositionLocalProvider(
               LocalNavigationBarHeight provides contentBottomPadding,
@@ -746,14 +726,7 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
                       }
                     }
                   }.nestedScroll(NavigationBarState.navScrollConnection)
-                  .then(if (liquidGlassEnabled) Modifier.layerBackdrop(liquidLayerBackdrop) else Modifier)
-                  .then(
-                    if (!legacyNavigationBar && (!liquidGlassEnabled || progressiveNavigationBlur)) {
-                      Modifier.hazeSource(navigationBackdrop)
-                    } else {
-                      Modifier
-                    },
-                  ),
+                  .then(if (liquidGlassEnabled) Modifier.layerBackdrop(liquidLayerBackdrop) else Modifier),
               key = { page -> visibleTabs.getOrNull(page)?.name ?: "removed-tab-$page" },
               beyondViewportPageCount = if (composeNeighbourTabs) 1 else 0,
               userScrollEnabled = !isTelevision && !isPermissionDenied && !isDirectTabJumpInProgress,
@@ -999,19 +972,6 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
                 .align(Alignment.BottomStart),
           ) {
             Box(Modifier.fillMaxWidth()) {
-              Box(Modifier.matchParentSize()) {
-                // Haze only runs while its navigation surface is visible.
-                if (progressiveNavigationBlur && !legacyNavigationBar) {
-                  ProgressiveNavigationBackdrop(
-                    state = navigationBackdrop,
-                    modifier =
-                      Modifier
-                        .fillMaxHeight()
-                        .fillMaxWidth(if (isDualPaneFolderSelected && selectedTab == MainTab.HOME) 0.4f else 1f)
-                        .align(Alignment.BottomStart),
-                  )
-                }
-              }
               BoxWithConstraints(
                 modifier =
                   Modifier
@@ -1100,7 +1060,6 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
                     selectedTab = navigationSelectedTab,
                     onTabSelected = onTabSelected,
                     pagerState = pagerState,
-                    hazeBackdrop = navigationBackdrop,
                     kyantBackdrop = liquidNavigationBackdrop,
                     liquidGlassEnabled = liquidGlassEnabled,
                     modifier = navModifier,
@@ -1115,36 +1074,6 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
   }
 }
 
-@Composable
-private fun ProgressiveNavigationBackdrop(
-  state: HazeState,
-  modifier: Modifier = Modifier,
-) {
-  val surfaceColor = MaterialTheme.colorScheme.surface
-  BoxWithConstraints(modifier = modifier) {
-    val heightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
-    val blurStyle =
-      remember(surfaceColor, heightPx) {
-        HazeBlurStyle {
-          blurRadius(28.dp)
-          noiseFactor(0f)
-          backgroundColor(surfaceColor)
-          colorEffects(listOf(HazeColorEffect.tint(surfaceColor.copy(alpha = 0.16f))))
-          fallbackColorEffect(HazeColorEffect.tint(surfaceColor.copy(alpha = 0.85f)))
-          progressive(HazeProgressive.verticalGradient(endY = heightPx * 0.75f))
-          mask(
-            Brush.verticalGradient(
-              0f to Color.Transparent,
-              0.5f to Color.Black,
-              1f to Color.Black,
-            ),
-          )
-        }
-      }
-    Box(Modifier.fillMaxSize().hazeBlur(input = HazeInput.Sources(state), style = blurStyle))
-  }
-}
-
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun ExpressivePillNavigationBar(
@@ -1153,7 +1082,6 @@ internal fun ExpressivePillNavigationBar(
   onTabSelected: (MainScreen.MainTab) -> Unit,
   modifier: Modifier = Modifier,
   pagerState: PagerState? = null,
-  hazeBackdrop: HazeState? = null,
   kyantBackdrop: Backdrop? = null,
   liquidGlassEnabled: Boolean = false,
 ) {
@@ -1426,7 +1354,6 @@ internal fun ExpressivePillNavigationBar(
               },
         ) {
           NavigationGlassSurface(
-            hazeBackdrop,
             surfaceColor,
             glowStrength,
             Modifier.matchParentSize(),

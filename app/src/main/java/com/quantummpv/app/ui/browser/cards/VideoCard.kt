@@ -63,6 +63,7 @@ import com.quantummpv.app.preferences.BrowserPreferences
 import com.quantummpv.app.preferences.ThumbnailGenerator
 import com.quantummpv.app.preferences.VideoSwipeAction
 import com.quantummpv.app.preferences.preference.collectAsState
+import com.quantummpv.app.ui.theme.AppTheme
 import com.quantummpv.app.presentation.components.RemoteImage
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
@@ -74,6 +75,7 @@ import com.quantummpv.app.utils.storage.VideoScanUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
+import androidx.compose.ui.graphics.Brush
 import kotlin.math.roundToInt
 
 @Immutable
@@ -243,6 +245,7 @@ fun VideoCard(
   // preference observers for every visible item in a grid.
   val thumbnailCacheRevision by koinInject<ThumbnailRepository>().cacheRevision.collectAsState()
   val resolvedUiConfig = uiConfig ?: rememberVideoCardUiConfig()
+  val appTheme by koinInject<AppearancePreferences>().appTheme.collectAsState()
   val maxLines = if (resolvedUiConfig.unlimitedNameLines) Int.MAX_VALUE else 2
 
   val showThumbnails = resolvedUiConfig.showThumbnails
@@ -387,6 +390,9 @@ fun VideoCard(
   ) {
     // Measure visible content so short titles and fewer chips leave no reserved footer.
     Box(modifier = Modifier.fillMaxWidth()) {
+      if (appTheme == AppTheme.Aurora && !isSelected) {
+        Box(Modifier.matchParentSize().clip(cardShape).background(auroraCardBrush()))
+      }
       Box(
         modifier =
           Modifier
@@ -1137,3 +1143,13 @@ private val CARD_DATE_FORMATTER: java.time.format.DateTimeFormatter =
 
 internal fun formatVideoCardDate(timestampSeconds: Long): String =
   CARD_DATE_FORMATTER.format(java.time.Instant.ofEpochSecond(timestampSeconds))
+
+@Composable
+private fun auroraCardBrush(): Brush =
+  Brush.linearGradient(
+    listOf(
+      MaterialTheme.colorScheme.surfaceContainerLow,
+      MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
+      MaterialTheme.colorScheme.tertiary.copy(alpha = 0.06f),
+    ),
+  )

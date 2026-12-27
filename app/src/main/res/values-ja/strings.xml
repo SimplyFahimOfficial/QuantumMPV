@@ -2422,7 +2422,6 @@
     <string name="playlist_zip_import_success">ZIP プレイリストを保存しました</string>
     <string name="playlist_zip_import_failed">ZIP アーカイブを追加できませんでした。読み取り可能でシークに対応し、音声または動画を含む ZIP を選択してください。</string>
     <string name="playlist_zip_read_only">ZIP（読み取り専用）</string>
-    <string name="oss_haze_description">半透明ナビゲーション面のプログレッシブぼかし。</string>
     <string name="oss_backdrop_description">Liquid Glass 面向けの Compose ぼかしと屈折。</string>
     <string name="oss_telephoto_description">画像ビューアーのズームとパン操作。</string>
     <string name="oss_androidx_lifecycle_description">Compose 画面向けのライフサイクル対応状態と ViewModel。</string>
@@ -2463,8 +2462,6 @@
     <string name="navbar_glow_summary">ナビゲーションバーの縁の光とタッチ時の輝きを表示</string>
     <string name="legacy_navigation_bar_title">従来のナビゲーションバー</string>
     <string name="legacy_navigation_bar_summary">フローティングピルの代わりに、画面幅いっぱいの従来型ナビゲーションバーを使用します。</string>
-    <string name="progressive_navigation_blur_title">ナビゲーションの段階的なぼかし</string>
-    <string name="progressive_navigation_blur_summary">フローティングバーの背後をぼかします。従来のナビゲーションでは利用不可。</string>
     <string name="pref_seekbar_preview_skip_markers">スキップマーカー</string>
     <string name="pref_liquid_glass_optics">光学</string>
   <string name="pref_liquid_glass_opacity">背景の不透明度</string>

@@ -2953,7 +2953,6 @@
     <string name="playlist_zip_import_success">ZIP playlist saved</string>
     <string name="playlist_zip_import_failed">Could not add ZIP archive. Select a readable, seekable ZIP containing audio or video files.</string>
     <string name="playlist_zip_read_only">ZIP (read-only)</string>
-    <string name="oss_haze_description">Progressive blur for translucent navigation surfaces.</string>
     <string name="oss_backdrop_description">Compose blur and refraction for Liquid Glass surfaces.</string>
     <string name="oss_telephoto_description">Zoom and pan gestures for the image viewer.</string>
     <string name="oss_androidx_lifecycle_description">Lifecycle-aware state and ViewModel support for Compose screens.</string>
@@ -3000,8 +2999,6 @@
     <string name="navbar_glow_summary">Show navbar rim lighting and touch glow</string>
     <string name="legacy_navigation_bar_title">Legacy navigation bar</string>
     <string name="legacy_navigation_bar_summary">Use a classic full-width navigation bar instead of the floating pill.</string>
-    <string name="progressive_navigation_blur_title">Progressive navigation blur</string>
-    <string name="progressive_navigation_blur_summary">Blur behind the floating navigation bar. Unavailable with legacy navigation.</string>
     <string name="pref_seekbar_preview_skip_markers">Skip markers</string>
     <string name="debug_logs_save_to_config">Save logs to config folder</string>
     <string name="debug_logs_config_required">Select a configuration folder in Advanced Settings first.</string>

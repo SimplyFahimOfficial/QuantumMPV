@@ -2432,7 +2432,6 @@
     <string name="playlist_zip_import_success">ZIP 播放列表已保存</string>
     <string name="playlist_zip_import_failed">无法添加 ZIP 压缩包。请选择可读取、支持随机访问且包含音频或视频文件的 ZIP。</string>
     <string name="playlist_zip_read_only">ZIP（只读）</string>
-    <string name="oss_haze_description">用于半透明导航表面的渐进式模糊。</string>
     <string name="oss_backdrop_description">用于 Liquid Glass 表面的 Compose 模糊和折射。</string>
     <string name="oss_telephoto_description">图像查看器的缩放和平移手势。</string>
     <string name="oss_androidx_lifecycle_description">为 Compose 界面提供生命周期感知状态和 ViewModel 支持。</string>
@@ -2473,8 +2472,6 @@
     <string name="navbar_glow_summary">显示导航栏边缘光照和触摸辉光</string>
     <string name="legacy_navigation_bar_title">经典导航栏</string>
     <string name="legacy_navigation_bar_summary">使用全宽经典导航栏，而不是悬浮胶囊导航栏。</string>
-    <string name="progressive_navigation_blur_title">渐进式导航模糊</string>
-    <string name="progressive_navigation_blur_summary">模糊悬浮导航栏后方内容。经典导航栏不支持。</string>
     <string name="pref_seekbar_preview_skip_markers">跳过标记</string>
     <string name="pref_liquid_glass_optics">光学效果</string>
   <string name="pref_liquid_glass_opacity">背景不透明度</string>

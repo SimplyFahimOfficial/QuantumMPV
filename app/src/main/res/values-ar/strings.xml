@@ -2494,7 +2494,6 @@
     <string name="playlist_zip_import_success">تم حفظ قائمة تشغيل ZIP</string>
     <string name="playlist_zip_import_failed">تعذرت إضافة أرشيف ZIP. اختر ملف ZIP قابلًا للقراءة ويدعم الوصول العشوائي ويحتوي على ملفات صوت أو فيديو.</string>
     <string name="playlist_zip_read_only">ZIP (للقراءة فقط)</string>
-    <string name="oss_haze_description">تمويه تدريجي لأسطح التنقل الشفافة.</string>
     <string name="oss_backdrop_description">تمويه وانكسار في Compose لأسطح Liquid Glass.</string>
     <string name="oss_telephoto_description">إيماءات التكبير والتحريك لعارض الصور.</string>
     <string name="oss_androidx_lifecycle_description">حالة واعية بدورة الحياة ودعم ViewModel لشاشات Compose.</string>
@@ -2545,8 +2544,6 @@
     <string name="navbar_glow_summary">إظهار إضاءة حافة شريط التنقل وتوهج اللمس</string>
     <string name="legacy_navigation_bar_title">شريط التنقل الكلاسيكي</string>
     <string name="legacy_navigation_bar_summary">استخدم شريط تنقل كلاسيكيًا بعرض الشاشة بدلًا من الشريط العائم.</string>
-    <string name="progressive_navigation_blur_title">تمويه التنقل التدريجي</string>
-    <string name="progressive_navigation_blur_summary">تمويه خلف شريط التنقل العائم. غير متاح مع التنقل التقليدي.</string>
     <string name="pref_seekbar_preview_skip_markers">علامات التخطي</string>
     <string name="pref_liquid_glass_optics">البصريات</string>
   <string name="pref_liquid_glass_opacity">عتامة الخلفية</string>

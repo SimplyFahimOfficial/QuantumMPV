@@ -50,6 +50,7 @@ import com.quantummpv.app.preferences.PlayerClockFormat
 import com.quantummpv.app.preferences.PlayerPreferences
 import com.quantummpv.app.preferences.SeekbarStyle
 import com.quantummpv.app.preferences.preference.collectAsState
+import com.quantummpv.app.presentation.components.ConfirmDialog
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
 import com.quantummpv.app.ui.player.controls.components.SeekbarStyleLivePreview
@@ -211,6 +212,7 @@ object PlayerControlsPreferencesScreen : ScrollableSettingsScreen {
                   }
                 }
               }
+              LayoutResetCard(appearancePrefs, playerPrefs)
             }
           }
 
@@ -568,6 +570,57 @@ object PlayerControlsPreferencesScreen : ScrollableSettingsScreen {
           )
         }
       }
+    }
+  }
+}
+
+@Composable
+private fun LayoutResetCard(
+  appearancePrefs: AppearancePreferences,
+  playerPrefs: PlayerPreferences,
+) {
+  var showRecommendedDialog by remember { mutableStateOf(false) }
+  var showClassicDialog by remember { mutableStateOf(false) }
+  if (showClassicDialog) {
+    ConfirmDialog(
+      title = stringResource(R.string.pref_layout_restore_classic_title),
+      subtitle = stringResource(R.string.pref_layout_restore_classic_summary),
+      onConfirm = {
+        appearancePrefs.resetPlayerLayoutToDefault()
+        // The full layout also has the controls drawer; its buttons would otherwise have no home.
+        playerPrefs.showControlsDrawer.set(true)
+        showClassicDialog = false
+      },
+      onCancel = { showClassicDialog = false },
+    )
+  }
+  if (showRecommendedDialog) {
+    ConfirmDialog(
+      title = stringResource(R.string.pref_layout_reset_recommended_title),
+      subtitle = stringResource(R.string.pref_layout_reset_recommended_summary),
+      onConfirm = {
+        appearancePrefs.resetPlayerLayoutToRecommended()
+        showRecommendedDialog = false
+      },
+      onCancel = { showRecommendedDialog = false },
+    )
+  }
+  PreferenceCard {
+    ExpressivePreferenceItem {
+      com.quantummpv.app.ui.preferences.components.AppPreference(
+        modifier = Modifier.settingsSearchTarget(R.string.pref_layout_reset_recommended),
+        title = { Text(stringResource(R.string.pref_layout_reset_recommended)) },
+        summary = { Text(stringResource(R.string.pref_layout_reset_recommended_hint)) },
+        onClick = { showRecommendedDialog = true },
+      )
+    }
+    ExpressivePreferenceItem {
+      com.quantummpv.app.ui.preferences.components.AppPreference(
+        modifier = Modifier.settingsSearchTarget(R.string.pref_layout_restore_classic),
+        title = { Text(stringResource(R.string.pref_layout_restore_classic)) },
+        summary = { Text(stringResource(R.string.pref_layout_restore_classic_hint)) },
+        onClick = { showClassicDialog = true },
+      )
     }
   }
 }

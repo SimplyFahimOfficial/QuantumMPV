@@ -305,6 +305,24 @@ object SearchablePreferences {
       )
       add(
         SearchablePreference(
+          titleRes = R.string.pref_layout_reset_recommended,
+          summaryRes = R.string.pref_layout_reset_recommended_hint,
+          keywords = listOf("controls", "layout", "reset", "buttons", "recommended"),
+          category = "Appearance",
+          screen = PlayerControlsPreferencesScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
+          titleRes = R.string.pref_layout_restore_classic,
+          summaryRes = R.string.pref_layout_restore_classic_hint,
+          keywords = listOf("controls", "layout", "reset", "buttons", "classic"),
+          category = "Appearance",
+          screen = PlayerControlsPreferencesScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
           titleRes = R.string.pref_appearance_force_dark_player_buttons_background_title,
           summaryRes = R.string.pref_appearance_force_dark_player_buttons_background_summary,
           keywords = listOf("dark", "black", "background", "buttons", "player", "light theme"),
@@ -1831,10 +1849,6 @@ object SearchablePreferences {
         SearchEntrySpec(
           R.string.legacy_navigation_bar_title,
           listOf("legacy", "classic", "bottom", "navigation", "mpvex"),
-        ),
-        SearchEntrySpec(
-          R.string.progressive_navigation_blur_title,
-          listOf("haze", "blur", "progressive", "navigation", "navbar"),
         ),
         SearchEntrySpec(R.string.pref_nav_network_title, listOf("network", "stream", "tab", "navigation")),
         SearchEntrySpec(R.string.pref_nav_jellyfin_title, listOf("jellyfin", "server", "tab", "navigation")),

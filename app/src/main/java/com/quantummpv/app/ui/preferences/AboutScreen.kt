@@ -1139,13 +1139,6 @@ internal val OPEN_SOURCE_LIBRARIES =
       url = "https://github.com/quickjs-ng/quickjs",
     ),
     OpenSourceLibrary(
-      name = "Haze",
-      artifact = "dev.chrisbanes.haze:haze-blur",
-      descriptionRes = R.string.oss_haze_description,
-      license = "Apache-2.0",
-      url = "https://github.com/chrisbanes/haze",
-    ),
-    OpenSourceLibrary(
       name = "Backdrop",
       artifact = "io.github.kyant0:backdrop",
       descriptionRes = R.string.oss_backdrop_description,

@@ -109,14 +109,6 @@ import com.quantummpv.app.ui.theme.animatedConnectedContainerColor
 import com.quantummpv.app.ui.theme.appPressFeedback
 import com.quantummpv.app.ui.theme.fontFamilyForText
 import com.quantummpv.app.ui.theme.rememberConnectedShape
-import dev.chrisbanes.haze.HazeInput
-import dev.chrisbanes.haze.HazeProgressive
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.blur.HazeBlurStyle
-import dev.chrisbanes.haze.blur.HazeColorEffect
-import dev.chrisbanes.haze.blur.hazeBlur
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.isActive
 import org.koin.compose.koinInject
@@ -257,7 +249,6 @@ fun LyricsView(
 
   val hasEmbedded = state.embeddedLyrics != null && state.embeddedLyrics?.isValid() == true
   val hasLyrics = state.lyrics?.let { !it.synced.isNullOrEmpty() || !it.plain.isNullOrEmpty() } == true
-  val lyricsBackdrop = rememberHazeState()
 
   Surface(
     modifier =
@@ -277,7 +268,7 @@ fun LyricsView(
           Modifier
             .fillMaxSize()
             .onSizeChanged { lyricsViewportPx = it.height }
-            .then(if (hasLyrics) Modifier.hazeSource(lyricsBackdrop).lyricsEdgeFade() else Modifier),
+            .then(if (hasLyrics) Modifier.lyricsEdgeFade() else Modifier),
         contentAlignment = Alignment.Center,
       ) {
         val activeLyrics = state.lyrics
@@ -661,22 +652,6 @@ fun LyricsView(
             }
           }
         }
-      }
-
-      if (hasLyrics && lyricsViewportPx > 0) {
-        val edgeHeight = with(density) { (lyricsViewportPx * 0.22f).toDp().coerceAtMost(96.dp) }
-        LyricsEdgeVignette(
-          backdrop = lyricsBackdrop,
-          height = edgeHeight,
-          atTop = true,
-          modifier = Modifier.align(Alignment.TopCenter),
-        )
-        LyricsEdgeVignette(
-          backdrop = lyricsBackdrop,
-          height = edgeHeight,
-          atTop = false,
-          modifier = Modifier.align(Alignment.BottomCenter),
-        )
       }
 
       // Optional title and source chips sit on top of the lyrics.
@@ -1141,47 +1116,6 @@ fun LyricsView(
       onDismiss = { showTranslateDialogLocal = false },
     )
   }
-}
-
-@Composable
-private fun LyricsEdgeVignette(
-  backdrop: HazeState,
-  height: Dp,
-  atTop: Boolean,
-  modifier: Modifier = Modifier,
-) {
-  val surface = MaterialTheme.colorScheme.surface
-  val style =
-    remember(surface, atTop) {
-      HazeBlurStyle {
-        blurRadius(8.dp)
-        noiseFactor(0f)
-        backgroundColor(surface)
-        colorEffects(listOf(HazeColorEffect.tint(surface.copy(alpha = 0.08f))))
-        fallbackColorEffect(HazeColorEffect.tint(surface.copy(alpha = 0.5f)))
-        alpha(0.24f)
-        progressive(
-          HazeProgressive.verticalGradient(
-            startIntensity = if (atTop) 1f else 0f,
-            endIntensity = if (atTop) 0f else 1f,
-          ),
-        )
-        mask(
-          Brush.verticalGradient(
-            0f to Color.Transparent,
-            (if (atTop) 0.18f else 0.5f) to Color.White.copy(alpha = if (atTop) 0.55f else 0.35f),
-            (if (atTop) 0.5f else 0.82f) to Color.White.copy(alpha = if (atTop) 0.35f else 0.55f),
-            1f to Color.Transparent,
-          ),
-        )
-      }
-    }
-  Box(
-    modifier
-      .fillMaxWidth()
-      .height(height)
-      .hazeBlur(input = HazeInput.Sources(backdrop), style = style),
-  )
 }
 
 private fun Modifier.lyricsEdgeFade(): Modifier =

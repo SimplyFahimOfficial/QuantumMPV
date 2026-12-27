@@ -242,6 +242,23 @@ object AppearancePreferencesScreen : ScrollableSettingsScreen {
             // Leave previews off a painted panel; only the actual preference controls
             // belong to the per-item connected background group.
             Column(modifier = Modifier.fillMaxWidth()) {
+              // Above the collapsible theme controls so it stays visible when they are folded away.
+              PreferenceCard {
+                ExpressivePreferenceItem {
+                  Preference(
+                    modifier = Modifier.settingsSearchTarget(R.string.pref_liquid_glass_title),
+                    title = { Text(stringResource(R.string.pref_liquid_glass_title)) },
+                    summary = {
+                      Text(
+                        stringResource(R.string.pref_liquid_glass_entry_summary),
+                        color = MaterialTheme.colorScheme.outline,
+                      )
+                    },
+                    onClick = { backstack.navigateTo(LiquidGlassPreferencesScreen) },
+                  )
+                }
+              }
+              PreferenceDivider()
               Row(
                 modifier =
                   Modifier
@@ -618,7 +635,7 @@ object AppearancePreferencesScreen : ScrollableSettingsScreen {
                       color = MaterialTheme.colorScheme.outline,
                     )
                   },
-                  groupIndex = 5,
+                  groupIndex = 4,
                   groupSize = itemCount,
                 )
               }
@@ -948,7 +965,7 @@ object AppearancePreferencesScreen : ScrollableSettingsScreen {
                     )
                   },
                   groupIndex = 0,
-                  groupSize = 6,
+                  groupSize = 5,
                 )
                 val quickPlayFabDirect by preferences.quickPlayFabDirect.collectAsState()
                 SwitchPreference(
@@ -964,7 +981,7 @@ object AppearancePreferencesScreen : ScrollableSettingsScreen {
                     )
                   },
                   groupIndex = 1,
-                  groupSize = 6,
+                  groupSize = 5,
                 )
                 val navigationBarGlow by preferences.navigationBarGlow.collectAsState()
                 SwitchPreference(
@@ -979,22 +996,13 @@ object AppearancePreferencesScreen : ScrollableSettingsScreen {
                     )
                   },
                   groupIndex = 2,
-                  groupSize = 6,
+                  groupSize = 5,
                 )
                 val legacyNavigationBar by preferences.legacyNavigationBar.collectAsState()
-                val progressiveNavigationBlur by preferences.progressiveNavigationBlur.collectAsState()
-                LaunchedEffect(legacyNavigationBar, progressiveNavigationBlur) {
-                  if (legacyNavigationBar && progressiveNavigationBlur) {
-                    preferences.progressiveNavigationBlur.set(false)
-                  }
-                }
                 SwitchPreference(
                   modifier = Modifier.settingsSearchTarget(R.string.legacy_navigation_bar_title),
                   value = legacyNavigationBar,
-                  onValueChange = { enabled ->
-                    preferences.legacyNavigationBar.set(enabled)
-                    if (enabled) preferences.progressiveNavigationBlur.set(false)
-                  },
+                  onValueChange = preferences.legacyNavigationBar::set,
                   title = { Text(stringResource(R.string.legacy_navigation_bar_title)) },
                   summary = {
                     Text(
@@ -1003,22 +1011,7 @@ object AppearancePreferencesScreen : ScrollableSettingsScreen {
                     )
                   },
                   groupIndex = 3,
-                  groupSize = 6,
-                )
-                SwitchPreference(
-                  modifier = Modifier.settingsSearchTarget(R.string.progressive_navigation_blur_title),
-                  value = progressiveNavigationBlur && !legacyNavigationBar,
-                  onValueChange = preferences.progressiveNavigationBlur::set,
-                  enabled = !legacyNavigationBar,
-                  title = { Text(stringResource(R.string.progressive_navigation_blur_title)) },
-                  summary = {
-                    Text(
-                      stringResource(R.string.progressive_navigation_blur_summary),
-                      color = MaterialTheme.colorScheme.outline,
-                    )
-                  },
-                  groupIndex = 4,
-                  groupSize = 6,
+                  groupSize = 5,
                 )
                 val connectedMiniPlayerNavigation by preferences.connectedMiniPlayerNavigation.collectAsState()
                 SwitchPreference(
@@ -1033,8 +1026,8 @@ object AppearancePreferencesScreen : ScrollableSettingsScreen {
                       color = MaterialTheme.colorScheme.outline,
                     )
                   },
-                  groupIndex = 5,
-                  groupSize = 6,
+                  groupIndex = 4,
+                  groupSize = 5,
                 )
               }
             }

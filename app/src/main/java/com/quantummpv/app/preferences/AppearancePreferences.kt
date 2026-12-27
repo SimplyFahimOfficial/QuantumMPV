@@ -50,7 +50,6 @@ import com.quantummpv.app.ui.theme.DarkMode
 import com.quantummpv.app.ui.theme.WallpaperScaleMode
 import com.quantummpv.app.ui.theme.spacing
 import com.quantummpv.app.utils.device.DeviceFormFactor
-import com.quantummpv.app.utils.device.DevicePerformance
 import kotlinx.collections.immutable.ImmutableList
 
 enum class LiquidGlassHighlightStyle { Component, Default, Ambient, Plain }
@@ -106,7 +105,6 @@ class AppearancePreferences(
   // Android 11 and older have no RenderEffect blur for the floating bar.
   val legacyNavigationBar =
     preferenceStore.getBoolean("legacy_navigation_bar", Build.VERSION.SDK_INT < Build.VERSION_CODES.S)
-  val progressiveNavigationBlur = preferenceStore.getBoolean("progressive_navigation_blur", !DevicePerformance.isLowEnd)
   val useSystemFont = preferenceStore.getBoolean("use_system_font", false)
 
   /** mpv's on-screen text uses the Android system font instead of the bundled Google Sans Flex. */
@@ -204,6 +202,19 @@ class AppearancePreferences(
       liquidGlassHighlightWidth,
       liquidGlassHighlightBlur,
     ).forEach { it.delete() }
+  }
+
+  private fun playerLayout() =
+    listOf(topLeftControls, topRightControls, bottomRightControls, bottomLeftControls, portraitBottomControls)
+
+  /** QuantumMPV's full button set in all five regions; the caller also turns the controls drawer on. */
+  fun resetPlayerLayoutToDefault() {
+    playerLayout().forEach { it.set(PreferenceDefaultsGeneration.legacyDefault(it.key()) as String) }
+  }
+
+  /** The shorter layout new installs start with. */
+  fun resetPlayerLayoutToRecommended() {
+    playerLayout().forEach { it.delete() }
   }
 
   val topLeftControls =

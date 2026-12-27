@@ -2436,7 +2436,6 @@ Reinicia la aplicación para que se apliquen todos los cambios.</string>
     <string name="playlist_zip_import_success">Lista ZIP guardada</string>
     <string name="playlist_zip_import_failed">No se pudo añadir el archivo ZIP. Selecciona un ZIP legible, con acceso aleatorio y que contenga archivos de audio o vídeo.</string>
     <string name="playlist_zip_read_only">ZIP (solo lectura)</string>
-    <string name="oss_haze_description">Desenfoque progresivo para superficies de navegación translúcidas.</string>
     <string name="oss_backdrop_description">Desenfoque y refracción en Compose para superficies Liquid Glass.</string>
     <string name="oss_telephoto_description">Gestos de zoom y desplazamiento para el visor de imágenes.</string>
     <string name="oss_androidx_lifecycle_description">Estado y ViewModel conscientes del ciclo de vida para pantallas Compose.</string>
@@ -2479,8 +2478,6 @@ Reinicia la aplicación para que se apliquen todos los cambios.</string>
     <string name="navbar_glow_summary">Mostrar luz del borde y brillo al tocar la barra de navegación</string>
     <string name="legacy_navigation_bar_title">Barra de navegación clásica</string>
     <string name="legacy_navigation_bar_summary">Usar una barra de navegación clásica a todo lo ancho en lugar de la barra flotante.</string>
-    <string name="progressive_navigation_blur_title">Desenfoque progresivo de navegación</string>
-    <string name="progressive_navigation_blur_summary">Desenfoque detrás de la barra flotante. No disponible con navegación clásica.</string>
     <string name="pref_seekbar_preview_skip_markers">Marcadores de omisión</string>
     <string name="pref_liquid_glass_optics">Óptica</string>
   <string name="pref_liquid_glass_opacity">Opacidad del fondo</string>

@@ -73,13 +73,6 @@ import com.quantummpv.app.ui.browser.NavigationBarState
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
 import com.quantummpv.app.ui.theme.AppMotion
-import dev.chrisbanes.haze.HazeInput
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.blur.HazeBlurStyle
-import dev.chrisbanes.haze.blur.HazeColorEffect
-import dev.chrisbanes.haze.blur.hazeBlur
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -152,7 +145,6 @@ internal fun AppToastHost(content: @Composable () -> Unit) {
     label = "toastBottomPadding",
   )
   var frontToastSize by remember { mutableStateOf(IntSize.Zero) }
-  val toastBackdrop = rememberHazeState()
   val stackPeek = with(density) { 8.dp.toPx() }
   val enterDistance = with(density) { 16.dp.toPx() }
   val sink =
@@ -284,14 +276,7 @@ internal fun AppToastHost(content: @Composable () -> Unit) {
   }
   CompositionLocalProvider(LocalAppToastHost provides true) {
     Box(Modifier.fillMaxSize()) {
-      // Capture the app only while needed; toast surfaces must never sample their own stack.
-      Box(
-        Modifier
-          .fillMaxSize()
-          .then(if (messages.isNotEmpty()) Modifier.hazeSource(toastBackdrop) else Modifier),
-      ) {
-        content()
-      }
+      content()
       Box(
         modifier =
           Modifier
@@ -374,7 +359,6 @@ internal fun AppToastHost(content: @Composable () -> Unit) {
                       reducedMotion,
                       onDismiss = { sink.dismiss(presentation.toast.id) },
                       modifier = Modifier.onSizeChanged { if (it != IntSize.Zero) frontToastSize = it },
-                      backdrop = toastBackdrop,
                     )
                   }
                 } else {
@@ -401,7 +385,6 @@ internal fun AppToastHost(content: @Composable () -> Unit) {
 private fun ToastCardSurface(
   message: AppToastMessage,
   modifier: Modifier = Modifier,
-  backdrop: HazeState? = null,
   content: @Composable () -> Unit,
 ) {
   val colors = MaterialTheme.colorScheme
@@ -415,26 +398,11 @@ private fun ToastCardSurface(
     }
   val shape = RoundedCornerShape(18.dp)
   val tint = lerp(colors.surfaceContainerHigh, tone, 0.06f)
-  val blurStyle =
-    remember(tint, colors.surface) {
-      HazeBlurStyle {
-        blurRadius(12.dp)
-        noiseFactor(0f)
-        backgroundColor(colors.surface)
-        colorEffects(listOf(HazeColorEffect.tint(tint.copy(alpha = 0.72f))))
-        fallbackColorEffect(HazeColorEffect.tint(tint.copy(alpha = 0.92f)))
-      }
-    }
   Box(
     modifier
       .clip(shape)
-      .then(
-        if (backdrop != null) {
-          Modifier.hazeBlur(input = HazeInput.Sources(backdrop), style = blurStyle)
-        } else {
-          Modifier.background(tint.copy(alpha = 0.86f))
-        },
-      ).border(1.dp, colors.outlineVariant.copy(alpha = 0.38f), shape),
+      .background(tint)
+      .border(1.dp, colors.outlineVariant.copy(alpha = 0.38f), shape),
   ) { content() }
 }
 
@@ -444,7 +412,6 @@ private fun AppToastContent(
   reducedMotion: Boolean,
   onDismiss: () -> Unit,
   modifier: Modifier = Modifier,
-  backdrop: HazeState,
 ) {
   val colors = MaterialTheme.colorScheme
   val tone =
@@ -462,7 +429,7 @@ private fun AppToastContent(
       AppToastType.Error -> Icons.RoundedFilled.Warning
       AppToastType.Normal, AppToastType.Info, AppToastType.Loading -> Icons.RoundedFilled.Info
     }
-  ToastCardSurface(message, modifier, backdrop) {
+  ToastCardSurface(message, modifier) {
     Row(
       modifier =
         Modifier
