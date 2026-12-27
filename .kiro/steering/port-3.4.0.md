@@ -1,0 +1,51 @@
+# Port to mpvRx v3.4.0 (branch `port/mpvrx-3.4.0`)
+
+Owner choice (2026-12): start from mpvRx v3.4.0 and add every QuantumMPV change back.
+Improve animation, transitions, UI/UX and smoothness after the import. Do not merge to
+master or release until the owner has tested the build on a phone.
+
+## Method (verified)
+- Upstream `refs/upstream-tags/v3.4.0` with `app/gyrolet/mpvrx` -> `com/quantummpv/app` and
+  `app.gyrolet.mpvrx` -> `com.quantummpv.app`, using `app/libs/mpvlib*.aar` (1.1.11.1) as file
+  dependencies, compiles and packages `assembleStandardDebug` with no source errors.
+- Merging the two trees does not work (700+ errors, ~90 fork files orphaned). Do not retry it.
+- The current `master` is the source of truth for every item below.
+
+## Checklist
+### Base
+- [ ] Renamed upstream tree with QuantumMPV native libraries, verification and CI workflows
+- [ ] Identity: name, icon, application id, version line, signing, `QuantumMPV-` APK names, flavors
+- [ ] Updates come only from this repository (upstream points at Riteshp2001/mpvRx)
+- [ ] Database upgrade from schema 28 keeps history, playlists, settings, downloads, connections
+- [ ] Preference keys master uses keep their meaning and defaults
+
+### Security
+- [ ] Update verification and install preflight (`domain/update/`)
+- [ ] Secure Folder reset proof; encrypted credentials; log/credential redaction
+- [ ] SFTP host keys, DLNA redirect checks, local network route, QuickJS fixes
+- [ ] Settings backup policy; network security config; `tools/check_android_security.py`
+
+### Player
+- [ ] Subtitle fallback font, OSD font, right-to-left compatibility switch
+- [ ] Remembered audio/subtitle tracks, resume and progress-save policy, start gate
+- [ ] Audio focus, spatial audio, AutoEq switch, `audio_eq5_*` equalizer persistence (D014)
+- [ ] Media3 session, glass player controls, playback error card, statistics pages
+- [ ] Visualizer trackball; decoded-audio capture on FongMi
+
+### App
+- [ ] A yt-dlp download queue (persisted jobs, service, settings)
+- [ ] B Simple appearance: Liquid Glass switch only; no surface styles, glass sliders, Cinema mode
+- [ ] C Search screen and media index
+- [ ] D Library insights
+- [ ] E Profile sections and More-menu settings
+- [ ] F Support and donation screen (UPI)
+- [ ] G Jellyfin offline sync
+- [ ] Floating buttons, resume card, quick download, media widget, FTP listing, folder deletion
+
+### Finish
+- [ ] Every `master`-only file under `app/src` is ported, replaced or listed as dropped with a reason
+- [ ] `tools/test_quantummpv_custom_features.py`, unit tests, lint, ktlint, detekt, CI pass
+- [ ] Animation, transition and smoothness pass
+
+## Decisions
+Pending: see the PR description once opened.
