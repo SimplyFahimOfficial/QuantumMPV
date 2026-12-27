@@ -9,6 +9,7 @@ import com.quantummpv.app.preferences.preference.PreferenceStore
 internal enum class ProfileSection(
   @StringRes val titleRes: Int,
 ) {
+  CONTINUE_WATCHING(R.string.library_insights_continue_watching),
   RECENTS(R.string.pref_advanced_enable_recently_played_title),
   RECENTLY_ADDED(R.string.profile_recently_added),
   PLAYLISTS(R.string.ui_playlists),

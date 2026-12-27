@@ -60,6 +60,7 @@ import androidx.compose.material3.animateFloatingActionButton
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -132,6 +133,9 @@ import com.quantummpv.app.ui.browser.filesystem.FileSystemBrowserRootScreen
 import com.quantummpv.app.ui.browser.medialibrary.MediaLibraryContent
 import com.quantummpv.app.ui.browser.selection.rememberSelectionManager
 import com.quantummpv.app.ui.browser.sheets.PlayLinkSheet
+import com.quantummpv.app.ui.browser.search.RecentSearchList
+import com.quantummpv.app.ui.browser.search.SEARCH_HISTORY_KEY
+import com.quantummpv.app.ui.browser.search.rememberSearch
 import com.quantummpv.app.ui.browser.states.EmptyState
 import com.quantummpv.app.ui.browser.states.LoadingState
 import com.quantummpv.app.ui.browser.states.PermissionDeniedState
@@ -302,6 +306,18 @@ object FolderListScreen : Screen {
 
     LaunchedEffect(internalIsSearching) {
       if (internalIsSearching) focusRequester.requestFocus()
+    }
+
+    // A search is remembered when it is submitted, closed, or left behind by opening a result.
+    val preferenceStore = koinInject<com.quantummpv.app.preferences.preference.PreferenceStore>()
+    val searchHistory = remember { preferenceStore.getString(SEARCH_HISTORY_KEY, "") }
+    var lastSearch by remember { mutableStateOf("") }
+    if (internalSearchQuery.isNotBlank()) lastSearch = internalSearchQuery
+    DisposableEffect(internalIsSearching) {
+      onDispose {
+        searchHistory.rememberSearch(lastSearch)
+        lastSearch = ""
+      }
     }
 
     // Rebuilds when folders change so incrementally discovered hidden folders become searchable;
@@ -772,7 +788,7 @@ object FolderListScreen : Screen {
               InlineSearchBar(
                 query = internalSearchQuery,
                 onQueryChange = { internalSearchQuery = it },
-                onSearch = { },
+                onSearch = { searchHistory.rememberSearch(it) },
                 modifier =
                   Modifier
                     .fillMaxWidth()
@@ -833,7 +849,8 @@ object FolderListScreen : Screen {
                     )
                   }
                 },
-                onSearchClick = {
+                onSearchClick =
+                  com.quantummpv.app.ui.browser.mainTabSearchAction(internalIsSearching) {
                   internalIsSearching = !internalIsSearching
                   if (!internalIsSearching) internalSearchQuery = ""
                 },
@@ -1057,7 +1074,9 @@ object FolderListScreen : Screen {
               if (effectiveIsSearching) {
                 // Show search results
                 Box(modifier = Modifier.fillMaxSize()) {
-                  if (isSearchLoading) {
+                  if (!embedded && effectiveSearchQuery.isBlank()) {
+                    RecentSearchList(history = searchHistory, onSelect = { internalSearchQuery = it })
+                  } else if (isSearchLoading) {
                     // Loading state
                     Box(
                       modifier = Modifier.fillMaxSize(),

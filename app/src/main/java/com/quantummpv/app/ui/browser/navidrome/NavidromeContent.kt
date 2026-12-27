@@ -228,7 +228,8 @@ fun NavidromeContent(
             } else {
               null
             },
-          onSearchClick = { isSearching = true },
+          onSearchClick =
+            com.quantummpv.app.ui.browser.mainTabSearchAction(isSearching) { isSearching = true },
           onSettingsClick = {
             backstack.navigateTo(com.quantummpv.app.ui.preferences.PreferencesScreen)
           },

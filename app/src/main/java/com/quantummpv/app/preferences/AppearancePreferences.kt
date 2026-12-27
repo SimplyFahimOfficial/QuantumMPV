@@ -146,7 +146,33 @@ class AppearancePreferences(
         it.name
       },
     )
-  val profileHiddenSections = preferenceStore.getStringSet("profile_hidden_sections")
+  val profileHiddenSections =
+    preferenceStore.getStringSet("profile_hidden_sections", setOf(ProfileSection.CONTINUE_WATCHING.name))
+  /** Optional dock overflow shortcuts. Settings and Help & Support have their own switches below. */
+  val moreMenuShortcuts =
+    preferenceStore.getStringSet("more_menu_shortcuts", MoreMenuShortcut.DEFAULT.mapTo(HashSet()) { it.name })
+  val showMoreMenuSettings = preferenceStore.getBoolean("show_more_menu_settings", true)
+  val showMoreMenuSupport = preferenceStore.getBoolean("show_more_menu_support", true)
+
+  /** The three-dot button in the navigation bar. Hidden by the user, or when the menu has no rows left. */
+  val showMoreMenuButton = preferenceStore.getBoolean("show_more_menu_button", true)
+
+  /** True when the menu would show at least one row. */
+  fun moreMenuHasItems(): Boolean =
+    MoreMenuShortcut.hasItems(showMoreMenuSettings.get(), showMoreMenuSupport.get(), moreMenuShortcuts.get())
+
+  /** Back to the default rows: Settings, Help & Support and the default shortcuts. */
+  fun resetMoreMenu() {
+    showMoreMenuSettings.delete()
+    showMoreMenuSupport.delete()
+    moreMenuShortcuts.delete()
+  }
+
+  /** Turning the button on with an empty menu would show nothing, so the default rows come back with it. */
+  fun setMoreMenuButtonVisible(visible: Boolean) {
+    if (visible && !moreMenuHasItems()) resetMoreMenu()
+    showMoreMenuButton.set(visible)
+  }
   val showNetworkTab = preferenceStore.getBoolean("show_network_tab", false)
   val showJellyfinTab = preferenceStore.getBoolean("show_jellyfin_tab", false)
 
@@ -348,6 +374,33 @@ class AppearancePreferences(
       .filter { it in allPlayerButtons || it == PlayerButton.BACK_ARROW || it == PlayerButton.VIDEO_TITLE }
       .filter { usedButtons.add(it) }
       .toList()
+}
+
+/** Optional rows of the dock's More menu, shown below the Settings and Help & Support rows in this order. */
+enum class MoreMenuShortcut {
+  APPEARANCE,
+  PLAYER,
+  DECODER,
+  AUDIO,
+  SUBTITLES,
+  GESTURES,
+  LIBRARY_INSIGHTS,
+  RECENTS,
+  PLAYLISTS,
+  ;
+
+  companion object {
+    val DEFAULT = setOf(APPEARANCE)
+
+    /** Stored names to rows in a stable order; names from older or newer builds are ignored. */
+    fun resolve(stored: Set<String>): List<MoreMenuShortcut> = entries.filter { it.name in stored }
+
+    fun hasItems(
+      settings: Boolean,
+      support: Boolean,
+      stored: Set<String>,
+    ): Boolean = settings || support || resolve(stored).isNotEmpty()
+  }
 }
 
 enum class SeekbarPlacement {

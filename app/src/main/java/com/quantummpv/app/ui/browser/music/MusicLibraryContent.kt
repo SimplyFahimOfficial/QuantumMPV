@@ -571,7 +571,8 @@ fun MusicLibraryContent(
                 onBackClick = null,
                 onCancelSelection = { activeSelectionManager.clear() },
                 onSortClick = { isSortMenuExpanded = true },
-                onSearchClick = { isSearchActive = true },
+                onSearchClick =
+                  com.quantummpv.app.ui.browser.mainTabSearchAction(isSearchActive) { isSearchActive = true },
                 onSettingsClick = {
                   backStack.navigateTo(PreferencesScreen)
                 },

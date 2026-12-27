@@ -1029,6 +1029,32 @@ object AppearancePreferencesScreen : ScrollableSettingsScreen {
                   groupIndex = 4,
                   groupSize = 5,
                 )
+                val showMoreMenuButton by preferences.showMoreMenuButton.collectAsState()
+                SwitchPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_more_menu_button_title),
+                  value = showMoreMenuButton,
+                  onValueChange = preferences::setMoreMenuButtonVisible,
+                  title = { Text(stringResource(R.string.pref_more_menu_button_title)) },
+                  summary = {
+                    Text(
+                      stringResource(R.string.pref_more_menu_button_summary),
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                )
+                ExpressivePreferenceItem {
+                  Preference(
+                    modifier = Modifier.settingsSearchTarget(R.string.pref_more_menu_title),
+                    title = { Text(stringResource(R.string.pref_more_menu_title)) },
+                    summary = {
+                      Text(
+                        stringResource(R.string.pref_more_menu_summary),
+                        color = MaterialTheme.colorScheme.outline,
+                      )
+                    },
+                    onClick = { backstack.navigateTo(MoreMenuPreferencesScreen) },
+                  )
+                }
               }
             }
           } else {

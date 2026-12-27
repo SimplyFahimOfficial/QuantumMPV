@@ -672,7 +672,8 @@ fun FileSystemBrowserScreen(path: String? = null) {
                 )
               }
             },
-            onSearchClick = {
+            onSearchClick =
+              com.quantummpv.app.ui.browser.mainTabSearchAction(isSearching) {
               isSearching = !isSearching
             },
             onSettingsClick = {

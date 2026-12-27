@@ -3567,4 +3567,6 @@
   <string name="pref_seerr_disconnect">قطع الاتصال</string>
   <string name="pref_seerr_connected_as">متصل كـ %1$s</string>
   <string name="pref_seerr_not_connected">غير متصل</string>
+  <string name="app_name">QuantumMPV</string>
+  <string name="github_repo_url">https://github.com/SimplyFahimOfficial/QuantumMPV</string>
 </resources>

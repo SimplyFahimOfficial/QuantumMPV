@@ -3377,4 +3377,6 @@
   <string name="pref_seerr_disconnect">डिस्कनेक्ट करें</string>
   <string name="pref_seerr_connected_as">%1$s के रूप में कनेक्टेड</string>
   <string name="pref_seerr_not_connected">कनेक्ट नहीं है</string>
+  <string name="app_name">QuantumMPV</string>
+  <string name="github_repo_url">https://github.com/SimplyFahimOfficial/QuantumMPV</string>
 </resources>

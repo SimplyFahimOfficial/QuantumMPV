@@ -180,6 +180,7 @@ import com.quantummpv.app.presentation.components.AppTextField as OutlinedTextFi
 import com.quantummpv.app.ui.components.AppToast as Toast
 
 private const val SHELF_LIMIT = 15
+private const val CONTINUE_LOOKBACK = 100
 private const val AVATAR_FILE_PREFIX = "profile_avatar_"
 private const val AVATAR_SIZE_PX = 512
 private val SHELF_VIDEO_CARD_WIDTH = 214.dp
@@ -292,11 +293,21 @@ object ProfileScreen : Screen {
     val recentShelf = remember(recentItems) { recentItems.take(SHELF_LIMIT) }
     val recentVideos =
       remember(recentShelf) { recentShelf.filterIsInstance<RecentlyPlayedItem.VideoItem>().map { it.video } }
+    // Continue watching looks further back than the Recents shelf, but only while it is shown.
+    val historyVideos =
+      if (ProfileSection.CONTINUE_WATCHING in visibleSections) {
+        remember(recentItems) {
+          recentItems.filterIsInstance<RecentlyPlayedItem.VideoItem>().map { it.video }.take(CONTINUE_LOOKBACK)
+        }
+      } else {
+        emptyList()
+      }
     val shelfVideos =
-      remember(recentVideos, recentlyAdded) {
-        (recentVideos + recentlyAdded).distinctBy { it.path }
+      remember(recentVideos, recentlyAdded, historyVideos) {
+        (recentVideos + recentlyAdded + historyVideos).distinctBy { it.path }
       }
     val playbackInfo = rememberSwipePlaybackInfo(shelfVideos)
+    val continueShelf = remember(historyVideos, playbackInfo) { continueWatching(historyVideos, playbackInfo, SHELF_LIMIT) }
     val snapshots =
       remember(snapshotLibrary.allCaptures) { snapshotLibrary.allCaptures.sortedByDescending { it.capturedAt } }
 
@@ -445,6 +456,38 @@ object ProfileScreen : Screen {
 
           visibleSections.forEach { section ->
             when (section) {
+              ProfileSection.CONTINUE_WATCHING -> {
+                item(key = "continue_watching_header", contentType = "section_header") {
+                  SectionHeader(
+                    title = stringResource(R.string.library_insights_continue_watching),
+                    count = continueShelf.size,
+                  )
+                }
+                item(key = "continue_watching_shelf") {
+                  if (continueShelf.isEmpty()) {
+                    ShelfEmptyCard(
+                      icon = Icons.RoundedFilled.History,
+                      title = stringResource(R.string.library_insights_continue_watching),
+                      message = stringResource(R.string.profile_continue_watching_empty),
+                    )
+                  } else {
+                    LazyRow(
+                      contentPadding = PaddingValues(horizontal = horizontalShelfPadding),
+                      horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                      items(continueShelf, key = { "continue_${it.path}" }, contentType = { "video" }) { video ->
+                        RecentVideoCard(
+                          video = video,
+                          progress = playbackInfo[video.path]?.progressPercentage,
+                          showThumbnail = showRecentThumbnails,
+                          onClick = { playRecent(video) },
+                        )
+                      }
+                    }
+                  }
+                }
+              }
+
               ProfileSection.RECENTS -> {
                 item(key = "recents_header", contentType = "section_header") {
                   SectionHeader(
@@ -659,6 +702,12 @@ object ProfileScreen : Screen {
               ProfileSection.STATISTICS -> {
                 item(key = "watch_statistics") {
                   ProfileWatchStatistics()
+                }
+                item(key = "library_insights_header", contentType = "section_header") {
+                  SectionHeader(
+                    title = stringResource(R.string.library_insights_title),
+                    onViewAll = { backStack.navigateTo(com.quantummpv.app.ui.browser.insights.LibraryInsightsScreen) },
+                  )
                 }
               }
             }

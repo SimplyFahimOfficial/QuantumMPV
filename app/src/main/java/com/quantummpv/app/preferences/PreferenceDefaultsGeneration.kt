@@ -48,6 +48,7 @@ internal object PreferenceDefaultsGeneration {
       4 to
         mapOf(
           "app_theme" to "Dynamic",
+          "profile_hidden_sections" to setOf("CONTINUE_WATCHING", "RECENTLY_ADDED"),
           "top_left_controls" to "BACK_ARROW,VIDEO_TITLE",
           "top_right_controls" to "CAST,CURRENT_CHAPTER,DECODER,AUDIO_TRACK,SUBTITLES,MORE_OPTIONS",
           "bottom_right_controls" to "FRAME_NAVIGATION,CLIP,SCOPES,VIDEO_ZOOM,PICTURE_IN_PICTURE,ASPECT_RATIO",
@@ -141,6 +142,8 @@ internal object PreferenceDefaultsGeneration {
         7 -> editor.putInt("enabled_stats_page", 0)
       }
     }
+    // After the defaults, so a saved QuantumMPV profile layout wins over them.
+    convertProfileLayout(stored, editor)
     if (from < CURRENT || KEY !in stored) editor.putInt(KEY, CURRENT)
     editor.apply()
     return from
@@ -174,6 +177,32 @@ internal object PreferenceDefaultsGeneration {
       "portrait_playback_controls_position",
       "landscape_playback_controls_position",
     ).filter(stored::containsKey).forEach(editor::remove)
+  }
+
+  /**
+   * QuantumMPV kept the profile shelves in one `RECENTS,-PLAYLISTS,...` value (`-` hides) plus a separate
+   * Recently added switch; mpvRx keeps an order and a hidden set.
+   */
+  private fun convertProfileLayout(
+    stored: Map<String, *>,
+    editor: SharedPreferences.Editor,
+  ) {
+    val layout = stored["profile_layout"] as? String
+    val recentlyAdded = stored["show_recently_added_shelf"] as? Boolean
+    if (layout == null && recentlyAdded == null) return
+    val saved = layout.orEmpty().split(',').map(String::trim).filter(String::isNotEmpty)
+    if (saved.isNotEmpty()) {
+      editor.putString("profile_section_order", saved.joinToString(",") { it.removePrefix("-") })
+    }
+    if ("profile_hidden_sections" !in stored) {
+      val hidden = saved.filter { it.startsWith("-") }.map { it.removePrefix("-") }.toMutableSet()
+      // Continue watching was off unless the layout showed it; Recently added follows its own switch.
+      if ("CONTINUE_WATCHING" !in saved) hidden += "CONTINUE_WATCHING"
+      if (recentlyAdded == true) hidden -= "RECENTLY_ADDED" else hidden += "RECENTLY_ADDED"
+      editor.putStringSet("profile_hidden_sections", hidden)
+    }
+    editor.remove("profile_layout")
+    editor.remove("show_recently_added_shelf")
   }
 
   /** D014: QuantumMPV's 5-band equalizer (`audio_eq5_*`) becomes mpvRx's 7-band one in manual mode. */

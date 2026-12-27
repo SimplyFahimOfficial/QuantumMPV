@@ -3443,4 +3443,6 @@
   <string name="pref_seerr_disconnect">切断</string>
   <string name="pref_seerr_connected_as">%1$s として接続中</string>
   <string name="pref_seerr_not_connected">未接続</string>
+  <string name="app_name">QuantumMPV</string>
+  <string name="github_repo_url">https://github.com/SimplyFahimOfficial/QuantumMPV</string>
 </resources>

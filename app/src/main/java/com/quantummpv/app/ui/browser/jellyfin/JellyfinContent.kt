@@ -1278,7 +1278,8 @@ fun JellyfinContent(
             } else {
               null
             },
-          onSearchClick = { isSearching = true },
+          onSearchClick =
+            com.quantummpv.app.ui.browser.mainTabSearchAction(isSearching) { isSearching = true },
           // Seerr requests only surface on the untouched Jellyfin home page.
           onRequestClick =
             if (!isMusicOnlyMode && uiState.openLibrary == null && uiState.selectedLibraryId == null) {

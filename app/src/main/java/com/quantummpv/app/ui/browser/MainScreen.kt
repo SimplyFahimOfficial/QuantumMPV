@@ -304,6 +304,18 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
         !isPermissionDenied &&
         !(legacyNavigationBar && isImeOpen)
     val showTvRail = isTelevision && visibleTabs.isNotEmpty() && !isPermissionDenied
+    // Search and More sit beside the floating pill; the legacy bar and TV rail keep the top-bar actions.
+    val showDockActions = showBottomNavigation && !legacyNavigationBar
+    val mainSearchController = remember { MainSearchActionController() }
+    val showMoreMenuButton by appearancePreferences.showMoreMenuButton.collectAsState()
+    val showMoreMenuSettings by appearancePreferences.showMoreMenuSettings.collectAsState()
+    val showMoreMenuSupport by appearancePreferences.showMoreMenuSupport.collectAsState()
+    val moreMenuShortcuts by appearancePreferences.moreMenuShortcuts.collectAsState()
+    // A button that opens an empty menu is useless, so it also hides when every row has been removed.
+    val showMenuButton =
+      showMoreMenuButton &&
+        com.quantummpv.app.preferences.MoreMenuShortcut
+          .hasItems(showMoreMenuSettings, showMoreMenuSupport, moreMenuShortcuts)
     val tvRailFocusRequester =
       remember {
         androidx.compose.ui.focus
@@ -696,6 +708,8 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
             LocalFabTrailingInset provides fabTrailingInset,
             LocalMainNavigationBar provides mainNavBar,
             LocalIsMainTabPage provides true,
+            LocalMainSearchActionController provides mainSearchController,
+            LocalMainSearchDockVisible provides showDockActions,
           ) {
             NavigationPager(
               state = pagerState,
@@ -735,6 +749,7 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
               retention = pageRetention,
             ) { page ->
               val tab = visibleTabs.getOrNull(page) ?: return@NavigationPager
+              CompositionLocalProvider(LocalMainSearchTab provides tab) {
               when (tab) {
                 MainTab.HOME -> FolderListScreen.Content()
                 MainTab.MUSIC -> {
@@ -932,6 +947,7 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
                   com.quantummpv.app.ui.browser.profile.ProfileScreen
                     .Content()
               }
+              }
             }
           }
         }
@@ -1001,9 +1017,21 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
                     isMiniPlayerVisible &&
                       !(isDualPaneFolderSelected && selectedTab == MainTab.HOME) &&
                       NavigationBarState.canPlaceMiniPlayerBesideNavigation(maxWidth)
+                  val dockSearch: (() -> Unit)? =
+                    if (mainSearchController.isAvailable(selectedTab) &&
+                      !mainSearchController.isSearchActive(selectedTab)
+                    ) {
+                      { val _ = mainSearchController.request(selectedTab) }
+                    } else {
+                      null
+                    }
+                  val actionsWidth = dockActionsWidth(showMenuButton, dockSearch != null)
+                  SideEffect { NavigationBarState.dockActionsWidth = actionsWidth }
                   val horizontalMargin by animateDpAsState(
                     targetValue =
-                      if (NavigationBarState.isMiniPlayerDocked || canPlaceMiniPlayerBeside) {
+                      if (NavigationBarState.isMiniPlayerDocked || canPlaceMiniPlayerBeside ||
+                        actionsWidth > 0.dp
+                      ) {
                         NavigationBarState.floatingBarSpacing
                       } else {
                         NavigationBarState.navigationPillMaxMargin - 30.dp * NavigationBarState.navLabelVisibility
@@ -1040,7 +1068,8 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
                             constraints.maxWidth
                           }
                         val availableWidth = (paneWidth - margin * 2).coerceAtLeast(0)
-                        val maxNuvioWidth = minOf(NavigationBarState.navigationPillMaxWidth.roundToPx(), availableWidth)
+                        val maxNuvioWidth =
+                          minOf((NavigationBarState.navigationPillMaxWidth + actionsWidth).roundToPx(), availableWidth)
                         val placeable =
                           measurable.measure(
                             constraints.copy(minWidth = 0, maxWidth = maxNuvioWidth),
@@ -1055,15 +1084,29 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
                         }
                       }
 
-                  ExpressivePillNavigationBar(
-                    visibleTabs = navigationTabs,
-                    selectedTab = navigationSelectedTab,
-                    onTabSelected = onTabSelected,
-                    pagerState = pagerState,
-                    kyantBackdrop = liquidNavigationBackdrop,
-                    liquidGlassEnabled = liquidGlassEnabled,
-                    modifier = navModifier,
-                  )
+                  Row(
+                    modifier =
+                      navModifier.onGloballyPositioned { coordinates ->
+                        // The mini player sits beside or above the whole dock, buttons included.
+                        NavigationBarState.navbarWidth = with(density) { coordinates.size.width.toDp() }
+                        NavigationBarState.navbarLeftOffset =
+                          with(density) { coordinates.positionInRoot().x.toDp() }
+                      },
+                    horizontalArrangement = Arrangement.spacedBy(DockActionGap),
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    ExpressivePillNavigationBar(
+                      visibleTabs = navigationTabs,
+                      selectedTab = navigationSelectedTab,
+                      onTabSelected = onTabSelected,
+                      pagerState = pagerState,
+                      kyantBackdrop = liquidNavigationBackdrop,
+                      liquidGlassEnabled = liquidGlassEnabled,
+                      publishBounds = false,
+                      modifier = Modifier.weight(1f),
+                    )
+                    DockActions(showMenu = showMenuButton, onSearch = dockSearch)
+                  }
                 }
               }
             }
@@ -1084,6 +1127,7 @@ internal fun ExpressivePillNavigationBar(
   pagerState: PagerState? = null,
   kyantBackdrop: Backdrop? = null,
   liquidGlassEnabled: Boolean = false,
+  publishBounds: Boolean = true,
 ) {
   if (visibleTabs.isEmpty()) return
 
@@ -1227,9 +1271,11 @@ internal fun ExpressivePillNavigationBar(
       .onSizeChanged { motion.resize(it.width / density.density, it.height / density.density) }
       .onGloballyPositioned { coordinates ->
         // The outer layout fills the screen; measure the real pill for mini-player clearance.
-        NavigationBarState.navbarWidth = with(density) { coordinates.size.width.toDp() }
         NavigationBarState.navigationPillHeight = with(density) { coordinates.size.height.toDp() }
-        NavigationBarState.navbarLeftOffset = with(density) { coordinates.positionInRoot().x.toDp() }
+        if (publishBounds) {
+          NavigationBarState.navbarWidth = with(density) { coordinates.size.width.toDp() }
+          NavigationBarState.navbarLeftOffset = with(density) { coordinates.positionInRoot().x.toDp() }
+        }
       }.then(
         if (reducedMotion) {
           Modifier

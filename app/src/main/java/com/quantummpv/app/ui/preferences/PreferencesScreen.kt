@@ -405,6 +405,12 @@ object PreferencesScreen : ScrollableSettingsScreen {
               icon = Icons.RoundedFilled.Folder,
               screen = FoldersPreferencesScreen,
             ),
+            SettingsDestination(
+              title = stringResource(R.string.library_insights_title),
+              summary = stringResource(R.string.pref_library_insights_summary),
+              icon = Icons.RoundedFilled.Insights,
+              screen = com.quantummpv.app.ui.browser.insights.LibraryInsightsScreen,
+            ),
             if (!isSecureFolderEntryHidden) {
               SettingsDestination(
                 title = stringResource(R.string.secure_folder_settings_title),
@@ -509,6 +515,12 @@ object PreferencesScreen : ScrollableSettingsScreen {
               summary = stringResource(R.string.pref_hall_of_fame_summary),
               icon = Icons.RoundedFilled.Star,
               screen = HallOfFameScreen,
+            ),
+            SettingsDestination(
+              title = stringResource(R.string.help_support_title),
+              summary = stringResource(R.string.help_support_summary),
+              icon = Icons.RoundedFilled.HelpOutline,
+              screen = HelpSupportScreen,
             ),
           ),
       ),

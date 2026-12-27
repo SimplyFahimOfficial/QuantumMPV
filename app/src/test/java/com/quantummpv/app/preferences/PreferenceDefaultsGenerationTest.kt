@@ -73,6 +73,35 @@ class PreferenceDefaultsGenerationTest {
   }
 
   @Test
+  fun quantumMpvProfileLayoutBecomesAnOrderAndAHiddenSet() {
+    prefs
+      .edit()
+      .putInt(PreferenceDefaultsGeneration.KEY, 3)
+      .putString("profile_layout", "PLAYLISTS,-RECENTS,CONTINUE_WATCHING,STATISTICS")
+      .putBoolean("show_recently_added_shelf", true)
+      .commit()
+
+    PreferenceDefaultsGeneration.apply(prefs, hasOtherAppData = true)
+    val appearance = AppearancePreferences(store(), context)
+
+    assertEquals("PLAYLISTS", appearance.profileSectionOrder.get().first())
+    assertEquals(setOf("RECENTS"), appearance.profileHiddenSections.get())
+    assertFalse(prefs.contains("profile_layout"))
+  }
+
+  @Test
+  fun upgradedProfileWithoutASavedLayoutKeepsOptInShelvesOff() {
+    prefs.edit().putInt(PreferenceDefaultsGeneration.KEY, 3).commit()
+
+    PreferenceDefaultsGeneration.apply(prefs, hasOtherAppData = true)
+
+    assertEquals(
+      setOf("CONTINUE_WATCHING", "RECENTLY_ADDED"),
+      AppearancePreferences(store(), context).profileHiddenSections.get(),
+    )
+  }
+
+  @Test
   fun fiveBandEqualizerBecomesSevenBandsOnce() {
     prefs
       .edit()

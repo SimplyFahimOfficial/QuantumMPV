@@ -305,6 +305,42 @@ object SearchablePreferences {
       )
       add(
         SearchablePreference(
+          titleRes = R.string.pref_more_menu_button_title,
+          summaryRes = R.string.pref_more_menu_button_summary,
+          keywords = listOf("more", "menu", "three dots", "button"),
+          category = "Appearance",
+          screen = AppearancePreferencesScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
+          titleRes = R.string.pref_more_menu_title,
+          summaryRes = R.string.pref_more_menu_summary,
+          keywords = listOf("more", "menu", "shortcuts"),
+          category = "Appearance",
+          screen = AppearancePreferencesScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
+          titleRes = R.string.library_insights_title,
+          summaryRes = R.string.pref_library_insights_summary,
+          keywords = listOf("insights", "history", "statistics", "continue watching"),
+          category = "Storage",
+          screen = com.quantummpv.app.ui.browser.insights.LibraryInsightsScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
+          titleRes = R.string.help_support_title,
+          summaryRes = R.string.help_support_summary,
+          keywords = listOf("help", "support", "bug", "feedback", "telegram"),
+          category = "About",
+          screen = HelpSupportScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
           titleRes = R.string.pref_layout_reset_recommended,
           summaryRes = R.string.pref_layout_reset_recommended_hint,
           keywords = listOf("controls", "layout", "reset", "buttons", "recommended"),

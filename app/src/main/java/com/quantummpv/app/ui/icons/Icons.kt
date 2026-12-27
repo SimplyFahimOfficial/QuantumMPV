@@ -70,6 +70,9 @@ import com.composables.icons.materialsymbols.roundedfilled.Explore
 import com.composables.icons.materialsymbols.roundedfilled.Fast_forward
 import com.composables.icons.materialsymbols.roundedfilled.Fast_rewind
 import com.composables.icons.materialsymbols.roundedfilled.Favorite
+import com.composables.icons.materialsymbols.roundedfilled.Insights
+import com.composables.icons.materialsymbols.roundedfilled.Open_in_new
+import com.composables.icons.materialsymbols.roundedfilled.Payments
 import com.composables.icons.materialsymbols.roundedfilled.File_download
 import com.composables.icons.materialsymbols.roundedfilled.File_open
 import com.composables.icons.materialsymbols.roundedfilled.File_upload
@@ -402,6 +405,9 @@ object Icons {
     val SortByAlpha by lazy(LazyThreadSafetyMode.NONE) { AppIcon(MaterialSymbols.RoundedFilled.Sort_by_alpha) }
     val Star by lazy(LazyThreadSafetyMode.NONE) { AppIcon(MaterialSymbols.RoundedFilled.Star) }
     val Favorite by lazy(LazyThreadSafetyMode.NONE) { AppIcon(MaterialSymbols.RoundedFilled.Favorite) }
+    val Insights by lazy(LazyThreadSafetyMode.NONE) { AppIcon(MaterialSymbols.RoundedFilled.Insights) }
+    val OpenInNew by lazy(LazyThreadSafetyMode.NONE) { AppIcon(MaterialSymbols.RoundedFilled.Open_in_new) }
+    val Payments by lazy(LazyThreadSafetyMode.NONE) { AppIcon(MaterialSymbols.RoundedFilled.Payments) }
     val FavoriteBorder by lazy(LazyThreadSafetyMode.NONE) {
       AppIcon(com.quantummpv.app.R.drawable.materialsymbols_ic_favorite_rounded)
     }

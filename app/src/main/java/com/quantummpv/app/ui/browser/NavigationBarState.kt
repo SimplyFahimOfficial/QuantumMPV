@@ -124,9 +124,13 @@ object NavigationBarState {
   val bottomOverlayClearance: Dp
     get() = maxOf(bottomBarClearance, miniPlayerClearance)
 
+  /** Width of the dock's buttons beside the pill; [navbarWidth] includes it. */
+  internal var dockActionsWidth: Dp by mutableStateOf(0.dp)
+
   internal fun canPlaceMiniPlayerBesideNavigation(availableWidth: Dp): Boolean =
     availableWidth >=
-      floatingBarSpacing + navigationPillMaxWidth + floatingBarSpacing + miniPlayerMinWidth + floatingBarSpacing
+      floatingBarSpacing + navigationPillMaxWidth + dockActionsWidth + floatingBarSpacing +
+      miniPlayerMinWidth + floatingBarSpacing
 
   var shouldHideNavigationBar: Boolean by mutableStateOf(false)
     private set

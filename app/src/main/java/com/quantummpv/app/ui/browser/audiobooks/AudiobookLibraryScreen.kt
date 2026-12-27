@@ -346,7 +346,8 @@ fun AudiobookLibraryContent(isMusicTabMode: Boolean = false) {
           },
         onCancelSelection = { },
         onSortClick = { isSortMenuExpanded = true },
-        onSearchClick = {
+        onSearchClick =
+          com.quantummpv.app.ui.browser.mainTabSearchAction(search) {
           search = !search
           if (!search) query = ""
         },

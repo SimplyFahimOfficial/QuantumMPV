@@ -1,6 +1,5 @@
 package com.quantummpv.app.utils.media
 
-import com.quantummpv.app.ui.browser.folderlist.folderSections
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -40,11 +39,4 @@ class TitleCleanerTest {
   @Test
   fun fallsBackToRawNameWhenOnlyAnIdIsLeft() = assertClean("[2K4T9HmEhWE]", "[2K4T9HmEhWE]", null)
 
-  @Test
-  fun folderSectionsSplitPinnedFromTheRest() {
-    assertEquals(listOf(0 to 2, 2 to 5), folderSections(pinnedCount = 2, total = 5))
-    assertEquals(listOf(0 to 5), folderSections(pinnedCount = 0, total = 5))
-    assertEquals(listOf(0 to 3), folderSections(pinnedCount = 3, total = 3))
-    assertEquals(emptyList<Pair<Int, Int>>(), folderSections(pinnedCount = 0, total = 0))
-  }
 }
