@@ -1131,7 +1131,6 @@ class ThumbnailRepository(
         }
       if (targetIndex == -1 || targetIndex + 1 >= pathSegments.size) return emptyList()
       val itemId = pathSegments[targetIndex + 1]
-      val apiKey = uri.getQueryParameter("api_key") ?: uri.getQueryParameter("ApiKey")
       val scheme = uri.scheme ?: "http"
       val authority = uri.encodedAuthority ?: return emptyList()
       val subPathSegments = pathSegments.subList(0, targetIndex)
@@ -1141,12 +1140,11 @@ class ThumbnailRepository(
         } else {
           "$scheme://$authority/" + subPathSegments.joinToString("/")
         }
-      val tokenParam = if (!apiKey.isNullOrBlank()) "&api_key=$apiKey" else ""
       listOf(
-        "$base/Items/$itemId/Images/Primary?maxWidth=$maxWidth&quality=80$tokenParam",
-        "$base/Items/$itemId/Images/Primary?fallback=true&maxWidth=$maxWidth&quality=80$tokenParam",
-        "$base/Items/$itemId/Images/Thumb?maxWidth=$maxWidth&quality=80$tokenParam",
-        "$base/Items/$itemId/Images/Backdrop/0?maxWidth=$maxWidth&quality=80$tokenParam",
+        "$base/Items/$itemId/Images/Primary?maxWidth=$maxWidth&quality=80",
+        "$base/Items/$itemId/Images/Primary?fallback=true&maxWidth=$maxWidth&quality=80",
+        "$base/Items/$itemId/Images/Thumb?maxWidth=$maxWidth&quality=80",
+        "$base/Items/$itemId/Images/Backdrop/0?maxWidth=$maxWidth&quality=80",
       )
     }.getOrDefault(emptyList())
 
