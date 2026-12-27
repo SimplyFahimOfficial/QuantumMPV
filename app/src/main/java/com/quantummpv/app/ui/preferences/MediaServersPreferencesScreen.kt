@@ -9,6 +9,11 @@
 
 package com.quantummpv.app.ui.preferences
 
+import com.quantummpv.app.presentation.components.AppDialogTextButton as TextButton
+import com.quantummpv.app.presentation.components.AppAlertDialog as AlertDialog
+import com.quantummpv.app.preferences.preference.collectAsState
+import com.quantummpv.app.ui.preferences.components.SwitchPreference
+import com.quantummpv.app.preferences.MediaServerPreferences
 import android.app.Application
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -96,6 +101,9 @@ object MediaServersPreferencesScreen : ScrollableSettingsScreen {
       viewModel(factory = AudiobookshelfViewModel.factory(context.applicationContext as Application))
     val audiobookshelfUiState by audiobookshelfViewModel.uiState.collectAsStateWithLifecycle()
 
+    val mediaServerPreferences = koinInject<MediaServerPreferences>()
+    val allowJellyfinHttp by mediaServerPreferences.allowJellyfinHttp.collectAsState()
+    var showJellyfinHttpWarning by remember { mutableStateOf(false) }
     var isAddServerOpen by remember { mutableStateOf(false) }
     var serverToReauth by remember { mutableStateOf<JellyfinServer?>(null) }
     var isSeerrConnectionDialogOpen by remember { mutableStateOf(false) }
@@ -103,6 +111,29 @@ object MediaServersPreferencesScreen : ScrollableSettingsScreen {
     var navidromeServerToEdit by remember { mutableStateOf<NavidromeServer?>(null) }
     var isAddAudiobookshelfServerOpen by remember { mutableStateOf(false) }
     var audiobookshelfServerToEdit by remember { mutableStateOf<AudiobookshelfServer?>(null) }
+
+    if (showJellyfinHttpWarning) {
+      AlertDialog(
+        onDismissRequest = { showJellyfinHttpWarning = false },
+        title = { Text(stringResource(R.string.pref_jellyfin_http_warning_title)) },
+        text = { Text(stringResource(R.string.pref_jellyfin_http_warning_message)) },
+        confirmButton = {
+          TextButton(
+            onClick = {
+              mediaServerPreferences.allowJellyfinHttp.set(true)
+              showJellyfinHttpWarning = false
+            },
+          ) {
+            Text(stringResource(R.string.pref_jellyfin_http_warning_enable))
+          }
+        },
+        dismissButton = {
+          TextButton(onClick = { showJellyfinHttpWarning = false }) {
+            Text(stringResource(R.string.generic_cancel))
+          }
+        },
+      )
+    }
 
     Scaffold(
       topBar = {
@@ -316,6 +347,32 @@ object MediaServersPreferencesScreen : ScrollableSettingsScreen {
           }
 
           // --- SEERR SECTION ---
+          item {
+            PreferenceCard {
+              SwitchPreference(
+                modifier = Modifier.settingsSearchTarget(R.string.pref_jellyfin_allow_http),
+                value = allowJellyfinHttp,
+                onValueChange = { enabled ->
+                  if (enabled) {
+                    showJellyfinHttpWarning = true
+                  } else {
+                    mediaServerPreferences.allowJellyfinHttp.set(false)
+                  }
+                },
+                title = { Text(stringResource(R.string.pref_jellyfin_allow_http)) },
+                summary = { Text(stringResource(R.string.pref_jellyfin_allow_http_desc)) },
+                icon = {
+                  Icon(
+                    imageVector = Icons.RoundedFilled.Warning,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(24.dp),
+                  )
+                },
+              )
+            }
+          }
+
           item {
             PreferenceSectionHeader(
               position = PreferenceSectionPosition.Middle,

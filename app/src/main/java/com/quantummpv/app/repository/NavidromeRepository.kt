@@ -9,6 +9,12 @@
 
 package com.quantummpv.app.repository
 
+import android.util.Log
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.Dispatchers
+import com.quantummpv.app.data.network.credentials.NetworkCredentialStorageException
+import com.quantummpv.app.data.network.credentials.NetworkCredentialCipher
+import com.quantummpv.app.data.network.credentials.AndroidNetworkCredentialKey
 import com.quantummpv.app.data.navidrome.NavidromeClient
 import com.quantummpv.app.data.navidrome.NavidromeSearchResult
 import com.quantummpv.app.database.dao.NavidromeServerDao
@@ -25,17 +31,19 @@ import kotlinx.coroutines.flow.map
 class NavidromeRepository(
   private val dao: NavidromeServerDao,
   private val client: NavidromeClient,
+  private val credentialCipher: NetworkCredentialCipher =
+    NetworkCredentialCipher(AndroidNetworkCredentialKey::getOrCreate),
 ) {
   val allServers: Flow<List<NavidromeServer>> =
-    dao.getAllServers().map { list -> list.map { it.toDomain() } }
+    dao.getAllServers().map { list -> list.map { decryptAndMigrate(it) } }.flowOn(Dispatchers.IO)
 
   val favoriteUpdates = MutableSharedFlow<Pair<String, Boolean>>(extraBufferCapacity = 64)
 
-  suspend fun getServerById(id: Long): NavidromeServer? = dao.getServerById(id)?.toDomain()
+  suspend fun getServerById(id: Long): NavidromeServer? = dao.getServerById(id)?.let { decryptAndMigrate(it) }
 
-  suspend fun saveServer(server: NavidromeServer): Long = dao.insert(NavidromeServerEntity.fromDomain(server))
+  suspend fun saveServer(server: NavidromeServer): Long = dao.insert(server.toStorageEntity())
 
-  suspend fun updateServer(server: NavidromeServer) = dao.update(NavidromeServerEntity.fromDomain(server))
+  suspend fun updateServer(server: NavidromeServer) = dao.update(server.toStorageEntity())
 
   suspend fun deleteServer(server: NavidromeServer) = dao.delete(NavidromeServerEntity.fromDomain(server))
 
@@ -153,4 +161,56 @@ class NavidromeRepository(
     song: NavidromeSong,
     size: Int = 500,
   ): String? = client.getSongCoverArtUrl(server, song, size)
+
+  private suspend fun decryptAndMigrate(entity: NavidromeServerEntity): NavidromeServer {
+    val passwordCredential = decryptCredential(entity.password)
+    val tokenCredential = decryptCredential(entity.token)
+    val password = passwordCredential.value
+    val token = tokenCredential.value
+    val passwordWasPlaintext = entity.password.isNotEmpty() && !credentialCipher.isEncrypted(entity.password)
+    val tokenWasPlaintext = entity.token.isNotEmpty() && !credentialCipher.isEncrypted(entity.token)
+    if ((passwordWasPlaintext || tokenWasPlaintext) && passwordCredential.isReadable && tokenCredential.isReadable) {
+      runCatching {
+        dao.replaceCredentials(
+          id = entity.id,
+          expectedPassword = entity.password,
+          expectedToken = entity.token,
+          newPassword = encryptForStorage(password),
+          newToken = encryptForStorage(token),
+        )
+      }.onFailure { Log.w(TAG, "Could not encrypt legacy Navidrome credentials; keeping them for now", it) }
+    }
+    return entity.toDomain().copy(password = password, token = token)
+  }
+
+  private data class DecryptedCredential(val value: String, val isReadable: Boolean)
+
+  private fun decryptCredential(storedValue: String): DecryptedCredential {
+    if (storedValue.isEmpty() || !credentialCipher.isEncrypted(storedValue)) {
+      return DecryptedCredential(storedValue, isReadable = true)
+    }
+    // Never throws inside allServers: an unreadable credential means "signed out", not a crash.
+    return runCatching { credentialCipher.decrypt(storedValue) }
+      .onFailure { Log.w(TAG, "Navidrome credential can no longer be decrypted; treating server as signed out", it) }
+      .fold(
+        onSuccess = { DecryptedCredential(it, isReadable = true) },
+        onFailure = { DecryptedCredential("", isReadable = false) },
+      )
+  }
+
+  private fun NavidromeServer.toStorageEntity(): NavidromeServerEntity {
+    val entity = NavidromeServerEntity.fromDomain(this)
+    return entity.copy(password = encryptForStorage(entity.password), token = encryptForStorage(entity.token))
+  }
+
+  private fun encryptForStorage(value: String): String =
+    if (value.isEmpty()) "" else try {
+      if (credentialCipher.isEncrypted(value)) value else credentialCipher.encrypt(value)
+    } catch (e: Exception) {
+      throw NetworkCredentialStorageException(e)
+    }
+
+  private companion object {
+    const val TAG = "NavidromeRepository"
+  }
 }

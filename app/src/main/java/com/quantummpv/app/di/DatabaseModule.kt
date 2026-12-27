@@ -1323,8 +1323,9 @@ val DatabaseModule =
 
     single {
       com.quantummpv.app.data.jellyfin.JellyfinClient(
-        httpClient = get(),
+        baseHttpClient = get(),
         json = get(),
+        allowCleartext = get<com.quantummpv.app.preferences.MediaServerPreferences>().allowJellyfinHttp,
       )
     }
 

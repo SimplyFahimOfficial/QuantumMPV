@@ -9,6 +9,8 @@
 
 package com.quantummpv.app.data.jellyfin
 
+import com.quantummpv.app.domain.jellyfin.JellyfinRequestPolicy
+import com.quantummpv.app.preferences.preference.Preference
 import android.content.Context
 import android.net.Uri
 import android.os.Build
@@ -42,9 +44,24 @@ import java.io.IOException
 import java.util.UUID
 
 class JellyfinClient(
-  private val httpClient: OkHttpClient,
+  baseHttpClient: OkHttpClient,
   private val json: Json,
+  private val allowCleartext: Preference<Boolean>,
 ) {
+  // No redirects: a server must not be able to send the token to another host.
+  private val httpClient =
+    baseHttpClient
+      .newBuilder()
+      .followRedirects(false)
+      .followSslRedirects(false)
+      .addInterceptor { chain ->
+        val request = chain.request()
+        if (!request.url.isHttps && !allowCleartext.get()) {
+          throw IOException("Plaintext Jellyfin connections are disabled in Jellyfin settings")
+        }
+        chain.proceed(request)
+      }.build()
+
   companion object {
     const val TICKS_PER_SECOND = 10_000_000L
     private const val TAG = "JellyfinClient"
@@ -930,7 +947,10 @@ class JellyfinClient(
 
             val subUrl =
               if (!deliveryUrl.isNullOrBlank()) {
-                if (deliveryUrl.startsWith("http")) deliveryUrl else "$base$deliveryUrl"
+                val candidate = if (deliveryUrl.startsWith("http")) deliveryUrl else "$base$deliveryUrl"
+                // The token is appended below, so a subtitle may only come from the server itself.
+                if (!JellyfinRequestPolicy.sameOrigin(base, candidate)) return@mapNotNull null
+                candidate
               } else {
                 "$base/Videos/$itemId/$mediaSourceId/Subtitles/$index/Stream.$codec"
               }

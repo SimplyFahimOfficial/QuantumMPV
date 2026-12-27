@@ -9,6 +9,12 @@
 
 package com.quantummpv.app.repository
 
+import android.util.Log
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.Dispatchers
+import com.quantummpv.app.data.network.credentials.NetworkCredentialStorageException
+import com.quantummpv.app.data.network.credentials.NetworkCredentialCipher
+import com.quantummpv.app.data.network.credentials.AndroidNetworkCredentialKey
 import com.quantummpv.app.data.jellyfin.JellyfinClient
 import com.quantummpv.app.database.dao.JellyfinServerDao
 import com.quantummpv.app.database.entities.JellyfinServerEntity
@@ -24,15 +30,17 @@ import kotlinx.coroutines.flow.map
 class JellyfinRepository(
   private val dao: JellyfinServerDao,
   private val client: JellyfinClient,
+  private val credentialCipher: NetworkCredentialCipher =
+    NetworkCredentialCipher(AndroidNetworkCredentialKey::getOrCreate),
 ) {
   val allServers: Flow<List<JellyfinServer>> =
-    dao.getAllServers().map { list -> list.map { it.toDomain() } }
+    dao.getAllServers().map { list -> list.map { decryptAndMigrate(it) } }.flowOn(Dispatchers.IO)
 
-  suspend fun getServerById(id: Long): JellyfinServer? = dao.getServerById(id)?.toDomain()
+  suspend fun getServerById(id: Long): JellyfinServer? = dao.getServerById(id)?.let { decryptAndMigrate(it) }
 
-  suspend fun saveServer(server: JellyfinServer): Long = dao.insert(JellyfinServerEntity.fromDomain(server))
+  suspend fun saveServer(server: JellyfinServer): Long = dao.insert(server.toStorageEntity())
 
-  suspend fun updateServer(server: JellyfinServer) = dao.update(JellyfinServerEntity.fromDomain(server))
+  suspend fun updateServer(server: JellyfinServer) = dao.update(server.toStorageEntity())
 
   suspend fun deleteServer(server: JellyfinServer) = dao.delete(JellyfinServerEntity.fromDomain(server))
 
@@ -364,4 +372,38 @@ class JellyfinRepository(
       playlistId = playlistId,
       itemIds = itemIds,
     )
+
+  /**
+   * Never throws: this runs inside [allServers], which JellyfinViewModel collects without a catch.
+   * A token whose Keystore key is gone (e.g. a backup restored on another device) reads as empty so
+   * the server stays listed as signed out; a failed legacy re-encryption keeps the readable token.
+   */
+  private suspend fun decryptAndMigrate(entity: JellyfinServerEntity): JellyfinServer {
+    if (entity.accessToken.isEmpty()) return entity.toDomain()
+    val token = if (credentialCipher.isEncrypted(entity.accessToken)) {
+      runCatching { credentialCipher.decrypt(entity.accessToken) }
+        .onFailure { Log.w(TAG, "Jellyfin token can no longer be decrypted; treating server as signed out", it) }
+        .getOrDefault("")
+    } else {
+      runCatching {
+        dao.replaceAccessToken(entity.id, expectedToken = entity.accessToken, newToken = encryptForStorage(entity.accessToken))
+      }.onFailure { Log.w(TAG, "Could not encrypt legacy Jellyfin token; keeping it for now", it) }
+      entity.accessToken
+    }
+    return entity.toDomain().copy(accessToken = token)
+  }
+
+  private fun JellyfinServer.toStorageEntity(): JellyfinServerEntity =
+    JellyfinServerEntity.fromDomain(this).let { entity -> entity.copy(accessToken = encryptForStorage(entity.accessToken)) }
+
+  private fun encryptForStorage(value: String): String =
+    if (value.isEmpty()) "" else try {
+      if (credentialCipher.isEncrypted(value)) value else credentialCipher.encrypt(value)
+    } catch (e: Exception) {
+      throw NetworkCredentialStorageException(e)
+    }
+
+  private companion object {
+    const val TAG = "JellyfinRepository"
+  }
 }
