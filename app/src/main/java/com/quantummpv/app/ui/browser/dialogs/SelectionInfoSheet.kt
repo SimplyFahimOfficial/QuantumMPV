@@ -425,7 +425,8 @@ private fun SelectionInfoPage(
                         // Share a report like MediaInfo; a large selection must not fill an Intent's Binder payload.
                         val uri =
                           withContext(Dispatchers.IO) {
-                            val report = File.createTempFile("selection_info_", ".txt", context.cacheDir)
+                            val shareDir = File(context.cacheDir, "shared").apply { mkdirs() }
+                            val report = File.createTempFile("selection_info_", ".txt", shareDir)
                             report.writeText(summaryText())
                             FileProvider.getUriForFile(context, context.packageName + ".provider", report)
                           }

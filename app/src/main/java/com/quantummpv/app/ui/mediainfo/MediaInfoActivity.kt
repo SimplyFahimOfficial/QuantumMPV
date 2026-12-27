@@ -380,7 +380,7 @@ class MediaInfoActivity : AppCompatActivity() {
     withContext(Dispatchers.IO) {
       try {
         val safeName = fileName.substringBeforeLast('.').replace(Regex("""[\\/:*?"<>|]"""), "_")
-        val file = File(cacheDir, "mediainfo_$safeName.txt")
+        val file = File(File(cacheDir, "shared").apply { mkdirs() }, "mediainfo_$safeName.txt")
         file.writeText(content)
 
         withContext(Dispatchers.Main) {

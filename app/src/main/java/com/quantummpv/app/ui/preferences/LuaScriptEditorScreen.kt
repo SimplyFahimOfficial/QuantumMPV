@@ -382,7 +382,7 @@ data class LuaScriptEditorScreen(
       val snapshotContent = scriptContent
       scope.launch(Dispatchers.IO) {
         try {
-          val cacheFile = File(context.cacheDir, targetName)
+          val cacheFile = File(File(context.cacheDir, "shared").apply { mkdirs() }, targetName)
           cacheFile.writeText(snapshotContent, Charsets.UTF_8)
           withContext(Dispatchers.Main) {
             shareLuaScriptFile(context, targetName, cacheFile)

@@ -192,7 +192,7 @@ class CrashActivity : AppCompatActivity() {
 
       val file =
         withContext(Dispatchers.IO) {
-          File(activity.cacheDir, "mpvrx_logs.txt").apply { writeText(concatLogs(deviceInfo, exceptionString, appLog)) }
+          File(File(activity.cacheDir, "crash_logs").apply { mkdirs() }, "mpvrx_logs.txt").apply { writeText(concatLogs(deviceInfo, exceptionString, appLog)) }
         }
       withContext(Dispatchers.Main) { shareReportFile(activity, file) }
     }
@@ -224,7 +224,7 @@ class CrashActivity : AppCompatActivity() {
           appendLine()
           if (!crashLogs.isNullOrBlank()) {
             appendLine("Exception:")
-            appendLine(crashLogs)
+            appendLine(com.quantummpv.app.utils.CredentialRedaction.redactMessage(crashLogs))
             appendLine()
           }
           appendLine("App log:")

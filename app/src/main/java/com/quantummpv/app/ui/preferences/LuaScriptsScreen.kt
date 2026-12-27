@@ -98,7 +98,7 @@ object LuaScriptsScreen : ScrollableSettingsScreen {
             ?.firstOrNull { it.isFile && it.name == scriptName }
 
         if (scriptFile != null) {
-          val cacheFile = File(context.cacheDir, scriptName)
+          val cacheFile = File(File(context.cacheDir, "shared").apply { mkdirs() }, scriptName)
           context.contentResolver.openInputStream(scriptFile.uri)?.use { input ->
             cacheFile.outputStream().use { output -> input.copyTo(output) }
           }
