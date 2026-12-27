@@ -9,6 +9,8 @@
 
 package com.quantummpv.app.database.repository
 
+import com.quantummpv.app.repository.WatchStatsRepository
+import com.quantummpv.app.ui.player.PlaybackIdentity
 import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
@@ -63,6 +65,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 class SecureFolderRepository(
   private val dao: SecureMediaDao,
+  private val watchStats: WatchStatsRepository,
 ) {
   companion object {
     private const val TAG = "SecureFolderRepository"
@@ -193,6 +196,8 @@ class SecureFolderRepository(
           removeFromMediaStore(context, video)
           RecentlyPlayedOps.onVideoDeleted(video.path)
           PlaybackStateOps.onVideoDeleted(video.path)
+          // Hidden videos must not stay in the Profile statistics.
+          forgetWatchStats(video)
 
           succeeded += video.id
         } catch (e: CancellationException) {
@@ -326,6 +331,7 @@ class SecureFolderRepository(
           try {
             if (move.video.uri in deletedUris) {
               PlaybackStateOps.onScopedVideoDeleted(move.video)
+              forgetWatchStats(move.video)
             } else {
               dao.deleteById(move.entityId)
               discardPrivateCopy(move.file)
@@ -882,6 +888,11 @@ class SecureFolderRepository(
     }
     output.flush()
     return bytesCopied
+  }
+
+  private suspend fun forgetWatchStats(video: Video) {
+    val uri = video.uri.toString()
+    watchStats.removeMedia(setOf(video.path, uri, PlaybackIdentity.forLocalPath(video.path), PlaybackIdentity.forUri(uri)))
   }
 
   private fun removeFromMediaStore(

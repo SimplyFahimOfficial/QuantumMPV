@@ -118,6 +118,12 @@ class WatchStatsRepository(
       _revision.value++
     }
 
+  /** Drops titles from the per-media statistics; [keys] are media ids, paths or URIs. */
+  suspend fun removeMedia(keys: Set<String>) =
+    update { current ->
+      current.copy(media = current.media.filterNot { (key, stats) -> key in keys || stats.sourceUri in keys })
+    }
+
   private suspend fun update(transform: (WatchStatsSnapshot) -> WatchStatsSnapshot) =
     mutex.withLock {
       withContext(Dispatchers.IO) {
