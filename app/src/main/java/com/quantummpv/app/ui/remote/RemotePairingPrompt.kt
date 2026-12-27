@@ -24,7 +24,8 @@ import com.quantummpv.app.ui.player.controls.components.tvInitialFocus
 fun RemotePairingPrompt() {
   val request by TvRemoteServer.pairingRequest.collectAsState()
   val pending = request ?: return
-  val allowFocus = rememberTvInitialFocusRequester(requestKey = pending.id)
+  // Focus starts on Deny, so a stray OK press on the TV remote never approves a stranger.
+  val denyFocus = rememberTvInitialFocusRequester(requestKey = pending.id)
 
   AppAlertDialog(
     onDismissRequest = { TvRemoteServer.respondToPairing(pending.id, allow = false) },
@@ -43,13 +44,15 @@ fun RemotePairingPrompt() {
     confirmButton = {
       AppDialogTextButton(
         onClick = { TvRemoteServer.respondToPairing(pending.id, allow = true) },
-        modifier = Modifier.tvInitialFocus(allowFocus),
       ) {
         Text(stringResource(R.string.remote_pair_allow))
       }
     },
     dismissButton = {
-      AppDialogTextButton(onClick = { TvRemoteServer.respondToPairing(pending.id, allow = false) }) {
+      AppDialogTextButton(
+        onClick = { TvRemoteServer.respondToPairing(pending.id, allow = false) },
+        modifier = Modifier.tvInitialFocus(denyFocus),
+      ) {
         Text(stringResource(R.string.remote_pair_deny))
       }
     },

@@ -26,6 +26,15 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
 
+/** The server accepts only peers on the local network; a port forwarded or public IPv6 route must not reach it. */
+// shortcut: CGNAT/VPN ranges such as 100.64.0.0/10 are refused too, allow them when a user needs remote over a VPN.
+internal fun isLocalPeer(address: java.net.InetAddress): Boolean =
+  address.isLoopbackAddress ||
+    address.isSiteLocalAddress ||
+    address.isLinkLocalAddress ||
+    // IPv6 unique local addresses (fc00::/7).
+    (address.address.size == 16 && (address.address[0].toInt() and 0xfe) == 0xfc)
+
 /** Listens only on Android TV while MPVRX is in the foreground; every new phone is approved on the TV. */
 object TvRemoteServer {
   data class PairingRequest(
@@ -164,7 +173,7 @@ object TvRemoteServer {
         } catch (_: IOException) {
           break
         }
-      if (sessions.size >= MAX_CONNECTIONS) {
+      if (sessions.size >= MAX_CONNECTIONS || !isLocalPeer(client.inetAddress)) {
         val _ = runCatching { client.close() }
         continue
       }
@@ -283,7 +292,9 @@ object TvRemoteServer {
     socket.soTimeout = 0
     socket.keepAlive = true
     while (true) {
-      val failure = TvInputDispatcher.perform(context, channel.receive())
+      val message = channel.receive()
+      // A paired phone must not be able to press "Allow" for the next one; only the TV's own remote may.
+      val failure = if (_pairingRequest.value != null) RemoteReason.BUSY else TvInputDispatcher.perform(context, message)
       channel.send(RemoteMessage(type = RemoteMessageType.ACK, ok = failure == null, reason = failure))
     }
   }

@@ -42,11 +42,13 @@
   "backup_exclusions": {
     "app/src/main/res/xml/backup_rules.xml": [
       ["file", "secure_media/"],
-      ["sharedpref", "secure_folder.xml"]
+      ["sharedpref", "secure_folder.xml"],
+      ["sharedpref", "remote_control.xml"]
     ],
     "app/src/main/res/xml/data_extraction_rules.xml": [
       ["file", "secure_media/"],
-      ["sharedpref", "secure_folder.xml"]
+      ["sharedpref", "secure_folder.xml"],
+      ["sharedpref", "remote_control.xml"]
     ]
   }
 }

@@ -25,7 +25,7 @@ internal data class PairedTv(
   val port: Int,
 )
 
-/** Pairing secrets live in their own file, so settings exports and backups never include them. */
+/** Pairing secrets live in their own file, kept out of settings exports and (backup_rules.xml) Android backups. */
 internal class RemoteControlStore(
   context: Context,
 ) {
@@ -33,7 +33,7 @@ internal class RemoteControlStore(
   private val json = Json { ignoreUnknownKeys = true }
 
   var serverEnabled: Boolean
-    get() = prefs.getBoolean(KEY_SERVER_ENABLED, true)
+    get() = prefs.getBoolean(KEY_SERVER_ENABLED, false)
     set(value) {
       prefs.edit().putBoolean(KEY_SERVER_ENABLED, value).apply()
     }
