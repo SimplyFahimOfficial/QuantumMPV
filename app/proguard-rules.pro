@@ -32,6 +32,10 @@
 # event type are invoked with the wrong event instance and their bridge casts crash
 # editor construction. Keep every Sora event class distinct and unmerged.
 -keep class io.github.rosemoe.sora.event.** { *; }
+# App class names are read at runtime: MiniPlayer hides itself by the screen's package name, and pinned
+# settings are saved as "<screen class name>:<key>", which must not change from one release to the next.
+-keepnames class com.quantummpv.app.**
+
 # Native code resolves bridge classes, fields and callbacks by their original JNI names/signatures.
 # Keep private members too; they are entry points that are invisible to R8's Java call graph.
 -keep class is.xyz.mpv.** { *; }
