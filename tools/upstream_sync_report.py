@@ -310,7 +310,7 @@ def render(c: dict, out_dir: Path) -> None:
           "Files master changed after a PR forked are `stale-base` and not compared.\n\n### Redundancy and duplicates\n\n"]
     # A PR used as --master-ref has neither commits nor changed files past it; neither is redundancy.
     red = [n for n in pr_nums if prs[n]["unique_commits"] == 0 and (prs[n]["commits"] or prs[n]["touched_files"])]
-    sub = [(n, prs[n]["file_subset_of"]) for n in pr_nums if prs[n]["touched_files"] and prs[n]["file_subset_of"]]
+    sub = [(n, prs[n]["file_subset_of"]) for n in pr_nums if prs[n]["file_subset_of"]]
     shared = [n for n in pr_nums if prs[n]["commits_shared_with_other_prs"]]
     p.append(f"- PRs with no commit of their own: {', '.join('#' + n for n in red) or 'none'}. PRs whose files are all inside another PR's files: " + ("; ".join(f"#{n} in " + ", ".join("#" + str(x) for x in v) for n, v in sub) or "none") + ".\n")
     if shared:

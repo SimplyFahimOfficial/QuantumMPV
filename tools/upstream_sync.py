@@ -976,7 +976,7 @@ def cmd_prs(a, c) -> None:
     counts = collections.Counter(i for v in pids.values() for i in v)
     for n in c["parity_prs"]:
         summary[n]["unique_commits"] = sum(1 for i in pids[str(n)] if counts[i] == 1)
-        summary[n]["file_subset_of"] = [m for m in c["parity_prs"] if m != n and set(summary[n]["touched_files"]) <= set(summary[m]["touched_files"])]
+        summary[n]["file_subset_of"] = [m for m in c["parity_prs"] if m != n and set(summary[n]["touched_files"]) <= set(summary[m]["touched_files"])] if summary[n]["touched_files"] else []
     try:
         listing = json.loads(subprocess.run(["gh", "api", f"repos/{c['fork']}/pulls?state=open&per_page=100"], capture_output=True, check=True).stdout)
         summary["other_open"] = [{"number": x["number"], "title": x["title"], "head": x["head"]["ref"]} for x in listing if x["number"] not in c["parity_prs"]]
