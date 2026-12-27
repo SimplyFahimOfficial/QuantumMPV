@@ -29,6 +29,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -115,10 +116,15 @@ class JellyfinOfflineSyncManager(
   suspend fun syncPending(): Boolean =
     withContext(Dispatchers.IO) {
       syncMutex.withLock {
-        val downloads = completedJellyfinDownloads()
-        if (downloads.isEmpty()) return@withLock false
-
         var anySynced = false
+        // Edits made while a server was unreachable, for downloads and streamed items alike.
+        runCatching {
+          jellyfinRepository.allServers.first().forEach { if (jellyfinRepository.syncPending(it) > 0) anySynced = true }
+        }.onFailure { error ->
+          if (error is CancellationException) throw error
+          Log.w(TAG, "Deferred queued Jellyfin edits: ${error.message}")
+        }
+        val downloads = completedJellyfinDownloads()
         val serverCache = HashMap<Long, JellyfinServer?>()
 
         for (download in downloads) {
@@ -139,6 +145,7 @@ class JellyfinOfflineSyncManager(
             serverCache.getOrPut(serverId) {
               runCatching { jellyfinRepository.getServerById(serverId) }.getOrNull()
             } ?: continue
+          if (download.jellyfinAccountId != null && download.jellyfinAccountId != server.userId) continue
 
           try {
             if (needsWatchedSync) {

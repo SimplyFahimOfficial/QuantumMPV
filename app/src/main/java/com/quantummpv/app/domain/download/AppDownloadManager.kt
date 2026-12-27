@@ -16,6 +16,7 @@ import com.quantummpv.app.BuildConfig
 import com.quantummpv.app.R
 import com.quantummpv.app.database.dao.DownloadItemDao
 import com.quantummpv.app.database.entities.DownloadItemEntity
+import com.quantummpv.app.domain.jellyfin.JellyfinRequestPolicy
 import com.quantummpv.app.domain.torrent.TorrentStreamingEngine
 import com.quantummpv.app.domain.torrent.magnetWithoutFileSelection
 import com.quantummpv.app.domain.torrent.parseMagnet
@@ -44,6 +45,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Protocol
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
@@ -69,6 +72,8 @@ class AppDownloadManager(
   private val dao: DownloadItemDao,
   val locations: DownloadLocations,
   private val outputReservations: DownloadOutputReservations,
+  /** Jellyfin tokens are never saved with a job; they are looked up when the request is made. */
+  private val jellyfinHeaders: suspend (DownloadItemEntity, String) -> Map<String, String> = { _, _ -> emptyMap() },
 ) {
   /** Live notification/UI info for the transfer currently on the wire. */
   data class ActiveSnapshot(
@@ -92,8 +97,20 @@ class AppDownloadManager(
       readTimeout(60, TimeUnit.SECONDS)
     }
 
+  // A redirect would carry the Jellyfin token to whatever host it names.
+  private val noRedirectClient by lazy {
+    httpClient
+      .newBuilder()
+      .followRedirects(false)
+      .followSslRedirects(false)
+      .build()
+  }
+
   private val cancelledIds: MutableSet<Long> = Collections.synchronizedSet(mutableSetOf<Long>())
   private val torrentEnqueueMutex = Mutex()
+
+  // A blocked read only notices a cancel when its call is closed.
+  @Volatile private var activeCall: Pair<Long, Call>? = null
 
   private val _activeSnapshot = MutableStateFlow<ActiveSnapshot?>(null)
 
@@ -129,24 +146,26 @@ class AppDownloadManager(
     headers: Map<String, String> = emptyMap(),
     subtitles: List<PlaybackSubtitleTrack> = emptyList(),
   ) {
+    val jellyfin = meta.source == DownloadSources.JELLYFIN
+
+    fun clean(value: String) = if (jellyfin) JellyfinRequestPolicy.stripCredentialQuery(value) else value
     scope.launch {
       runCatching {
         val reservation = outputReservations.reserve(directory, fileName)
         try {
           val queuedAt = System.currentTimeMillis()
-          val id =
-            dao.insert(
+          val job =
               DownloadItemEntity(
-                url = url,
+                url = clean(url),
                 dirPath = directory.absolutePath,
                 fileName = reservation.fileName,
                 // Auth headers ride along for the worker, encoded as simple lines.
-                stagingPath = encodeHeaders(headers),
+                stagingPath = encodeHeaders(headers.filterKeys { it.lowercase() !in CREDENTIAL_HEADERS }),
                 status = AppDownloadStatus.QUEUED.name,
                 source = meta.source,
                 title = meta.title,
-                posterUrl = meta.posterUrl,
-                sourceUrl = meta.sourceUrl,
+                posterUrl = meta.posterUrl?.let(::clean),
+                sourceUrl = meta.sourceUrl?.let(::clean),
                 jellyfinServerId = meta.jellyfinServerId,
                 jellyfinItemId = meta.jellyfinItemId,
                 jellyfinSeriesName = meta.jellyfinSeriesName,
@@ -154,9 +173,10 @@ class AppDownloadManager(
                 episodeNumber = meta.episodeNumber,
                 isAudio = meta.isAudio,
                 timeQueued = queuedAt,
-              ),
-            )
-          enqueueSubtitleSidecars(directory, reservation.fileName, subtitles, id, queuedAt)
+                jellyfinAccountId = meta.jellyfinAccountId,
+              )
+          val id = dao.insert(job)
+          enqueueSubtitleSidecars(directory, subtitles, job.copy(id = id))
         } finally {
           withContext(NonCancellable) { outputReservations.release(reservation) }
         }
@@ -259,13 +279,13 @@ class AppDownloadManager(
     _activeSnapshot.value?.let { cancel(it.id) }
   }
 
-  private suspend fun runDownload(
+  internal suspend fun runDownload(
     entity: DownloadItemEntity,
     onUpdate: (ActiveSnapshot) -> Unit,
   ) {
     val id = entity.id
     cancelledIds.remove(id)
-    dao.update(entity.copy(status = AppDownloadStatus.RUNNING.name))
+    if (dao.transition(id, AppDownloadStatus.QUEUED.name, AppDownloadStatus.RUNNING.name) == 0) return
 
     val directory = File(entity.dirPath)
     val finalFile = File(directory, entity.fileName)
@@ -280,95 +300,11 @@ class AppDownloadManager(
           DownloadOutputReservations.publish(partFile, finalFile)
           return@runCatching total
         }
-        val legacyPart = File(directory, entity.fileName + PART_SUFFIX)
-        if (!partFile.exists() && legacyPart.isFile) {
-          val owners =
-            dao.getAll().count {
-              File(it.dirPath).canonicalPath == directory.canonicalPath &&
-                it.fileName.equals(entity.fileName, ignoreCase = true)
-            }
-          if (owners == 1 && !finalFile.exists()) {
-            java.nio.file.Files
-              .move(legacyPart.toPath(), partFile.toPath())
-          } else {
-            Log.w(TAG, "Leaving ambiguous legacy partial download untouched for item $id")
-          }
-        }
-        var resumeFrom = if (partFile.isFile) partFile.length() else 0L
-
-        val requestBuilder = Request.Builder().url(entity.url).get()
-        decodeHeaders(entity.stagingPath).forEach { (key, value) -> requestBuilder.header(key, value) }
-        if (resumeFrom > 0) requestBuilder.header("Range", "bytes=$resumeFrom-")
-
-        httpClient.newCall(requestBuilder.build()).awaitResponse().use { response ->
-          if (resumeFrom > 0 && response.code != 206) {
-            // Server ignored the range; start over.
-            partFile.delete()
-            resumeFrom = 0
-          }
-          check(response.isSuccessful) { "HTTP ${response.code}" }
-          if (resumeFrom > 0) {
-            val rangeStart =
-              response
-                .header("Content-Range")
-                ?.substringAfter("bytes ", "")
-                ?.substringBefore('-')
-                ?.toLongOrNull()
-            check(rangeStart == resumeFrom) { "Server returned an incorrect download resume range" }
-          }
-          val body = response.body
-          val totalBytes =
-            body.contentLength().takeIf { it > 0 }?.plus(resumeFrom) ?: 0L
-
-          var downloaded = resumeFrom
-          var windowBytes = 0L
-          var windowStart = System.currentTimeMillis()
-          var lastDbWrite = 0L
-
-          body.byteStream().use { input ->
-            FileOutputStream(partFile, resumeFrom > 0).use { output ->
-              val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-              while (true) {
-                currentCoroutineContext().ensureActive()
-                if (id in cancelledIds) throw CancelledDownloadException()
-                val read = input.read(buffer)
-                if (read < 0) break
-                output.write(buffer, 0, read)
-                downloaded += read
-                windowBytes += read
-
-                val now = System.currentTimeMillis()
-                if (now - windowStart >= PROGRESS_INTERVAL_MS) {
-                  val speed = windowBytes * 1000 / (now - windowStart).coerceAtLeast(1)
-                  windowBytes = 0
-                  windowStart = now
-                  val progress =
-                    if (totalBytes > 0) ((downloaded * 100) / totalBytes).toInt().coerceIn(0, 100) else 0
-                  val snapshot =
-                    ActiveSnapshot(
-                      id = id,
-                      title = entity.title.ifBlank { entity.fileName },
-                      progress = progress,
-                      downloadedBytes = downloaded,
-                      totalBytes = totalBytes,
-                      speedBytesPerSec = speed,
-                    )
-                  _activeSnapshot.value = snapshot
-                  onUpdate(snapshot)
-                  if (now - lastDbWrite >= DB_WRITE_INTERVAL_MS) {
-                    lastDbWrite = now
-                    dao.findById(id)?.let {
-                      dao.update(it.copy(progress = progress, totalBytes = totalBytes))
-                    }
-                  }
-                }
-              }
-            }
-          }
-
-          if (id in cancelledIds || dao.findById(id) == null) throw CancelledDownloadException()
-          DownloadOutputReservations.publish(partFile, finalFile)
-          totalBytes.takeIf { it > 0 } ?: finalFile.length()
+        try {
+          transferHttp(entity, partFile, finalFile, onUpdate)
+        } catch (_: RestartDownloadException) {
+          // The partial file was discarded, so this attempt starts from zero.
+          transferHttp(entity, partFile, finalFile, onUpdate)
         }
       }
 
@@ -390,7 +326,7 @@ class AppDownloadManager(
         if (error is CancellationException) throw error
         when {
           error is CancelledDownloadException || id in cancelledIds -> {
-            val _ = runCatching { partFile.delete() }
+            discardPartial(partFile)
             dao.findById(id)?.let { dao.update(it.copy(status = AppDownloadStatus.CANCELLED.name)) }
           }
           else -> {
@@ -408,6 +344,144 @@ class AppDownloadManager(
         }
       }
     cancelledIds.remove(id)
+  }
+
+  private suspend fun requestHeaders(
+    entity: DownloadItemEntity,
+    url: String,
+  ): Map<String, String> =
+    decodeHeaders(entity.stagingPath) +
+      if (entity.source == DownloadSources.JELLYFIN) jellyfinHeaders(entity, url) else emptyMap()
+
+  private fun clientFor(entity: DownloadItemEntity) =
+    if (entity.source == DownloadSources.JELLYFIN) noRedirectClient else httpClient
+
+  private fun resumeFile(partFile: File) = File(partFile.parentFile, partFile.name + RESUME_SUFFIX)
+
+  private fun discardPartial(partFile: File) {
+    partFile.delete()
+    resumeFile(partFile).delete()
+  }
+
+  /**
+   * One HTTP attempt. Bytes are appended only when the server proves (strong ETag and Content-Range)
+   * that the partial file belongs to the same resource; the file is published only when complete.
+   */
+  private suspend fun transferHttp(
+    entity: DownloadItemEntity,
+    partFile: File,
+    finalFile: File,
+    onUpdate: (ActiveSnapshot) -> Unit,
+  ): Long {
+    val id = entity.id
+    val resumeFile = resumeFile(partFile)
+    val partialLength = if (partFile.isFile) partFile.length() else 0L
+    val saved =
+      resumeFile
+        .takeIf { it.isFile }
+        ?.let { HttpResumeMetadata.parse(it.readText()) }
+        ?.takeIf { it.canResume(entity.url, partialLength) }
+
+    // Transparent gzip would hide Content-Length and make completeness unverifiable.
+    val requestBuilder = Request.Builder().url(entity.url).get().header("Accept-Encoding", "identity")
+    requestHeaders(entity, entity.url).forEach { (key, value) -> requestBuilder.header(key, value) }
+    if (saved != null) {
+      requestBuilder.header("Range", "bytes=$partialLength-")
+      requestBuilder.header("If-Range", saved.strongEtag)
+    }
+
+    val call = clientFor(entity).newCall(requestBuilder.build())
+    activeCall = id to call
+    return call.awaitResponse().use { response ->
+      if (response.code == 416) {
+        discardPartial(partFile)
+        throw RestartDownloadException("Server rejected the resume range (HTTP 416)")
+      }
+      val append = response.code == 206
+      check(response.code == 200 || append) { "HTTP ${response.code}" }
+      val body = response.body
+      val totalBytes: Long
+      if (append) {
+        val range =
+          saved?.let {
+            HttpResumeValidation.validatePartial(
+              it,
+              partialLength,
+              response.header("ETag"),
+              response.header("Content-Range"),
+              body.contentLength(),
+            )
+          }
+        if (range == null) {
+          discardPartial(partFile)
+          throw RestartDownloadException("Partial response could not be verified")
+        }
+        totalBytes = requireNotNull(range.total)
+      } else {
+        totalBytes = body.contentLength().coerceAtLeast(0L)
+        // Without a length, only chunked and HTTP/2 bodies can tell a complete transfer from a cut one.
+        check(
+          totalBytes > 0 ||
+            response.header("Transfer-Encoding")?.trim().equals("chunked", ignoreCase = true) ||
+            response.protocol == Protocol.HTTP_2,
+        ) { "Response is missing a valid Content-Length" }
+        discardPartial(partFile)
+        val etag = HttpResumeValidation.strongEtag(response.header("ETag"))
+        if (etag != null && totalBytes > 0) {
+          resumeFile.writeText(HttpResumeMetadata(etag, totalBytes, HttpResumeMetadata.hashUrl(entity.url)).encode())
+        }
+      }
+
+      var downloaded = if (append) partialLength else 0L
+      var windowBytes = 0L
+      var windowStart = System.currentTimeMillis()
+      var lastDbWrite = 0L
+
+      body.byteStream().use { input ->
+        FileOutputStream(partFile, append).use { output ->
+          val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+          while (true) {
+            currentCoroutineContext().ensureActive()
+            if (id in cancelledIds) throw CancelledDownloadException()
+            val read = input.read(buffer)
+            if (read < 0) break
+            output.write(buffer, 0, read)
+            downloaded += read
+            windowBytes += read
+
+            val now = System.currentTimeMillis()
+            if (now - windowStart >= PROGRESS_INTERVAL_MS) {
+              val speed = windowBytes * 1000 / (now - windowStart).coerceAtLeast(1)
+              windowBytes = 0
+              windowStart = now
+              val progress =
+                if (totalBytes > 0) ((downloaded * 100) / totalBytes).toInt().coerceIn(0, 100) else 0
+              val snapshot =
+                ActiveSnapshot(
+                  id = id,
+                  title = entity.title.ifBlank { entity.fileName },
+                  progress = progress,
+                  downloadedBytes = downloaded,
+                  totalBytes = totalBytes,
+                  speedBytesPerSec = speed,
+                )
+              _activeSnapshot.value = snapshot
+              onUpdate(snapshot)
+              if (now - lastDbWrite >= DB_WRITE_INTERVAL_MS) {
+                lastDbWrite = now
+                dao.findById(id)?.let { dao.update(it.copy(progress = progress, totalBytes = totalBytes)) }
+              }
+            }
+          }
+        }
+      }
+
+      if (id in cancelledIds || dao.findById(id) == null) throw CancelledDownloadException()
+      check(totalBytes == 0L || downloaded == totalBytes) { "Truncated response ($downloaded of $totalBytes bytes)" }
+      DownloadOutputReservations.publish(partFile, finalFile)
+      resumeFile.delete()
+      totalBytes.takeIf { it > 0 } ?: finalFile.length()
+    }
   }
 
   private suspend fun transferTorrent(
@@ -449,13 +523,13 @@ class AppDownloadManager(
    */
   private fun enqueueSubtitleSidecars(
     directory: File,
-    videoFileName: String,
     tracks: List<PlaybackSubtitleTrack>,
-    downloadId: Long,
-    queuedAt: Long,
+    entity: DownloadItemEntity,
   ) {
     if (tracks.isEmpty()) return
-    val baseName = videoFileName.substringBeforeLast('.')
+    val downloadId = entity.id
+    val queuedAt = entity.timeQueued
+    val baseName = entity.fileName.substringBeforeLast('.')
     scope.launch {
       tracks.forEachIndexed { index, track ->
         runCatching {
@@ -467,13 +541,9 @@ class AppDownloadManager(
               .take(24)
           val target = File(directory, "$baseName.$label.$extension")
           if (target.isFile && target.length() > 0) return@forEachIndexed
-          val request =
-            Request
-              .Builder()
-              .url(track.url)
-              .get()
-              .build()
-          httpClient.newCall(request).awaitResponse().use { response ->
+          val request = Request.Builder().url(track.url).get()
+          requestHeaders(entity, track.url).forEach { (key, value) -> request.header(key, value) }
+          clientFor(entity).newCall(request.build()).awaitResponse().use { response ->
             check(response.isSuccessful) { "HTTP ${response.code}" }
             val body = response.body.bytes()
             check(body.isNotEmpty()) { "Empty subtitle body" }
@@ -560,14 +630,16 @@ class AppDownloadManager(
     }
   }
 
-  fun cancel(id: Long) {
+  private fun stopTransfer(id: Long) {
     cancelledIds.add(id)
+    activeCall?.takeIf { it.first == id }?.second?.cancel()
+  }
+
+  fun cancel(id: Long) {
+    stopTransfer(id)
     scope.launch {
-      val entity = dao.findById(id) ?: return@launch
       // The worker handles rows it is streaming; queued rows are finalized here.
-      if (entity.status == AppDownloadStatus.QUEUED.name) {
-        dao.update(entity.copy(status = AppDownloadStatus.CANCELLED.name))
-      }
+      dao.transition(id, AppDownloadStatus.QUEUED.name, AppDownloadStatus.CANCELLED.name)
     }
   }
 
@@ -591,9 +663,9 @@ class AppDownloadManager(
   ) {
     scope.launch {
       val entity = download.entity
-      if (download.isActive) cancelledIds.add(entity.id)
+      if (download.isActive) stopTransfer(entity.id)
       dao.delete(entity.id)
-      val _ = runCatching { partialFile(entity).delete() }
+      discardPartial(partialFile(entity))
       if (deleteFile) {
         ownedSidecars(download).forEach {
           runCatching {
@@ -606,18 +678,38 @@ class AppDownloadManager(
     }
   }
 
+  // Same name as QuantumMPV 2.x, so its interrupted downloads resume.
   private fun partialFile(entity: DownloadItemEntity): File =
-    File(entity.dirPath, ".mpvrx-download-${entity.id}-${entity.timeQueued}$PART_SUFFIX")
+    File(entity.dirPath, ".quantummpv-download-${entity.id}-${entity.timeQueued}$PART_SUFFIX")
 
-  /** Completed, still-on-disk download for a Jellyfin item, if any. */
-  fun playableForJellyfinItem(itemId: String): AppDownload? =
-    downloads.value.firstOrNull { it.entity.jellyfinItemId == itemId && it.isPlayable }
+  /** Completed, still-on-disk download of a Jellyfin item for this server account, if any. */
+  fun playableForJellyfinItem(
+    serverId: Long,
+    accountId: String,
+    itemId: String,
+  ): AppDownload? = downloads.value.firstOrNull { it.isJellyfinItem(serverId, accountId, itemId) && it.isPlayable }
 
   /** Any live or completed entry for a Jellyfin item, used to avoid duplicates. */
-  fun entryForJellyfinItem(itemId: String): AppDownload? =
-    downloads.value.firstOrNull {
-      it.entity.jellyfinItemId == itemId && (it.isActive || it.isPlayable)
-    }
+  fun entryForJellyfinItem(
+    serverId: Long,
+    accountId: String,
+    itemId: String,
+  ): AppDownload? =
+    downloads.value.firstOrNull { it.isJellyfinItem(serverId, accountId, itemId) && (it.isActive || it.isPlayable) }
+
+  // Rows saved before accounts were recorded belong to whoever is signed in to that server.
+  private fun AppDownload.isJellyfinItem(
+    serverId: Long,
+    accountId: String,
+    itemId: String,
+  ): Boolean =
+    entity.jellyfinItemId == itemId &&
+      entity.jellyfinServerId == serverId.toString() &&
+      (entity.jellyfinAccountId == null || entity.jellyfinAccountId == accountId)
+
+  private class RestartDownloadException(
+    message: String,
+  ) : IOException(message)
 
   private class CancelledDownloadException : IOException("Cancelled")
 
@@ -651,6 +743,9 @@ class AppDownloadManager(
     }
 
     private const val PART_SUFFIX = ".part"
+    private const val RESUME_SUFFIX = ".resume"
+    private val CREDENTIAL_HEADERS =
+      setOf("x-emby-token", "x-emby-authorization", "x-mediabrowser-token", "authorization")
     private const val PROGRESS_INTERVAL_MS = 750L
     private const val DB_WRITE_INTERVAL_MS = 1_500L
 

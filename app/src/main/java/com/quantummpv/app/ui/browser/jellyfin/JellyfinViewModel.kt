@@ -2362,7 +2362,7 @@ class JellyfinViewModel(
     server: JellyfinServer,
     item: JellyfinItem,
   ): Boolean {
-    if (downloadManager.entryForJellyfinItem(item.id) != null) return false
+    if (downloadManager.entryForJellyfinItem(server.id, server.userId, item.id) != null) return false
 
     val streamUrl = jellyfinRepository.getStreamUrl(server, item)
     if (streamUrl.isBlank()) return false
@@ -2409,6 +2409,7 @@ class JellyfinViewModel(
         seasonNumber = item.parentIndexNumber,
         episodeNumber = item.indexNumber,
         isAudio = item.isAudio,
+        jellyfinAccountId = server.userId,
       )
 
     downloadManager.enqueueVideo(
@@ -2416,8 +2417,6 @@ class JellyfinViewModel(
       directory = directory,
       fileName = fileName,
       meta = meta,
-      // Belt and braces for reverse proxies that strip query-string auth.
-      headers = mapOf("X-Emby-Token" to server.accessToken),
       subtitles = subtitleTracks,
     )
     return true
@@ -2431,7 +2430,8 @@ class JellyfinViewModel(
     posterUrl: String?,
     backdropUrl: String?,
   ): Boolean {
-    val download = downloadManager.playableForJellyfinItem(item.id) ?: return false
+    val server = _uiState.value.activeServer ?: return false
+    val download = downloadManager.playableForJellyfinItem(server.id, server.userId, item.id) ?: return false
     MediaUtils.playFile(
       source = download.file.absolutePath,
       context = context,
@@ -2678,7 +2678,7 @@ class JellyfinViewModel(
 
       // Offline-first: a completed download plays locally with its sidecar subtitles.
       if (!isAudio) {
-        val localDownload = downloadManager.playableForJellyfinItem(targetItem.id)
+        val localDownload = downloadManager.playableForJellyfinItem(server.id, server.userId, targetItem.id)
         if (localDownload != null) {
           if (startFromBeginning) {
             val _ =

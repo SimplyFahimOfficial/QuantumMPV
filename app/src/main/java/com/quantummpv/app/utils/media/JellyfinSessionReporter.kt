@@ -12,8 +12,10 @@ package com.quantummpv.app.utils.media
 import android.net.Uri
 import com.quantummpv.app.data.jellyfin.JellyfinClient
 import com.quantummpv.app.data.jellyfin.JellyfinClient.Companion.addJellyfinHeaders
+import com.quantummpv.app.domain.jellyfin.JellyfinSessions
 import com.quantummpv.app.network.SharedHttpClient
 import com.quantummpv.app.network.awaitResponse
+import com.quantummpv.app.repository.JellyfinRepository
 import com.quantummpv.app.utils.logging.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -28,6 +30,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.koin.core.context.GlobalContext
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -86,6 +89,7 @@ class JellyfinSessionReporter(
           uri.getQueryParameter("api_key")
             ?: uri.getQueryParameter("ApiKey")
             ?: fallbackToken
+            ?: JellyfinSessions.headersFor(url)["X-Emby-Token"]
             ?: return null
         val playSessionId =
           uri.getQueryParameter("playSessionId")
@@ -160,7 +164,7 @@ class JellyfinSessionReporter(
 
   fun reportPlaybackStart(positionMs: Long) {
     reporterScope.launch {
-      val urlString = "$baseUrl/Sessions/Playing?api_key=$apiKey"
+      val urlString = "$baseUrl/Sessions/Playing"
       val info =
         PlaybackStartInfo(
           ItemId = itemId,
@@ -180,7 +184,7 @@ class JellyfinSessionReporter(
     eventName: String? = null,
   ) {
     reporterScope.launch {
-      val urlString = "$baseUrl/Sessions/Playing/Progress?api_key=$apiKey"
+      val urlString = "$baseUrl/Sessions/Playing/Progress"
       val info =
         PlaybackProgressInfo(
           ItemId = itemId,
@@ -198,7 +202,7 @@ class JellyfinSessionReporter(
 
   fun reportPlaybackStop(positionMs: Long) {
     reporterScope.launch {
-      val urlString = "$baseUrl/Sessions/Playing/Stopped?api_key=$apiKey"
+      val urlString = "$baseUrl/Sessions/Playing/Stopped"
       val info =
         PlaybackStopInfo(
           ItemId = itemId,
@@ -207,14 +211,23 @@ class JellyfinSessionReporter(
           PositionTicks = (positionMs.coerceAtLeast(0L)) * TICKS_PER_MILLISECOND,
         )
       val jsonBody = json.encodeToString(info)
-      sendPostRequest(urlString, jsonBody)
+      if (!sendPostRequest(urlString, jsonBody)) {
+        // Koin is absent in isolated tests; the position is then only reported, not queued.
+        runCatching {
+          GlobalContext
+            .get()
+            .get<JellyfinRepository>()
+            .queueUnsentStop(urlString, apiKey, itemId, positionMs.coerceAtLeast(0L) * TICKS_PER_MILLISECOND)
+        }.onFailure { Log.w(TAG, "Could not keep the unsent playback position", it) }
+      }
     }
   }
 
+  /** False when the server could not be reached, so the report is worth keeping. */
   private suspend fun sendPostRequest(
     urlString: String,
     jsonBody: String,
-  ) {
+  ): Boolean {
     try {
       val request =
         Request
@@ -226,17 +239,19 @@ class JellyfinSessionReporter(
           .post(jsonBody.toRequestBody(JSON_MEDIA_TYPE))
           .build()
 
-      httpClient.newCall(request).awaitResponse().use { response ->
+      return httpClient.newCall(request).awaitResponse().use { response ->
         if (response.isSuccessful) {
           Log.d(TAG, "Successfully reported status to Jellyfin ($urlString): ${response.code}")
         } else {
           Log.e(TAG, "Failed to report status to Jellyfin ($urlString): ${response.code} ${response.message}")
         }
+        response.code < 500
       }
     } catch (cancellation: CancellationException) {
       throw cancellation
     } catch (e: Exception) {
       Log.e(TAG, "Error sending playback report to Jellyfin: ${e.message}", e)
+      return false
     }
   }
 }

@@ -30,6 +30,43 @@ fun interface JellyfinCredentialResolver {
   suspend fun resolve(serverId: Long): JellyfinCredential?
 }
 
+/**
+ * Tokens of the signed-in servers, so a player request can be authenticated when it is made instead
+ * of carrying the token in its URL (and from there into mpv history and the database).
+ */
+object JellyfinSessions {
+  private val sessions = java.util.concurrent.ConcurrentHashMap<Long, JellyfinCredential>()
+
+  @Volatile
+  var allowCleartext: () -> Boolean = { false }
+
+  fun put(
+    serverId: Long,
+    serverUrl: String,
+    token: String,
+  ) {
+    if (token.isBlank()) remove(serverId) else sessions[serverId] = JellyfinCredential(serverUrl, token)
+  }
+
+  fun remove(serverId: Long) {
+    sessions.remove(serverId)
+  }
+
+  fun retain(serverIds: Set<Long>) {
+    sessions.keys.retainAll(serverIds)
+  }
+
+  /** The token header for [requestUrl], or nothing unless it belongs to a signed-in server. */
+  fun headersFor(requestUrl: String): Map<String, String> {
+    val session =
+      sessions.values.firstOrNull {
+        JellyfinRequestPolicy.isUnderServer(it.serverUrl, requestUrl)
+      } ?: return emptyMap()
+    if (!JellyfinRequestPolicy.isCleartextAllowed(requestUrl, allowCleartext())) return emptyMap()
+    return mapOf("X-Emby-Token" to session.token)
+  }
+}
+
 object JellyfinRequestPolicy {
   private val CREDENTIAL_QUERY_KEYS = setOf("api_key", "apikey", "token", "access_token", "accesstoken", "x-emby-token")
 
@@ -61,6 +98,17 @@ object JellyfinRequestPolicy {
     val left = originOf(a) ?: return false
     val right = originOf(b) ?: return false
     return left == right
+  }
+
+  /** Same origin and inside the server's base path, so a neighbouring service never gets the token. */
+  fun isUnderServer(
+    serverUrl: String,
+    requestUrl: String,
+  ): Boolean {
+    if (!sameOrigin(serverUrl, requestUrl)) return false
+    val base = runCatching { URI(serverUrl.trim()).path.orEmpty().trimEnd('/') }.getOrNull() ?: return false
+    val path = requestUrl.substringAfter("://").substringAfter('/', "").substringBefore('?')
+    return base.isEmpty() || "/$path".startsWith("$base/")
   }
 
   fun isCleartextAllowed(url: String, allowCleartext: Boolean): Boolean {

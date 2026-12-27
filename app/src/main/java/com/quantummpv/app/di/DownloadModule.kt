@@ -28,7 +28,10 @@ val DownloadModule =
         get<com.quantummpv.app.database.MpvRxDatabase>().downloadItemDao(),
         get(),
         get(),
-      )
+      ) { entity, url ->
+        get<com.quantummpv.app.repository.JellyfinRepository>()
+          .requestHeaders(entity.jellyfinServerId?.toLongOrNull(), entity.jellyfinAccountId, url)
+      }
     }
     single { YtdlpDownloadEngine(androidContext(), get(), get(), get()) }
     single { LinkDownloadCoordinator(get(), get()) }

@@ -34,6 +34,14 @@ interface DownloadItemDao {
   @Update
   suspend fun update(entity: DownloadItemEntity)
 
+  /** Moves a row between states only if it is still in [from]; returns 0 when another caller got there first. */
+  @Query("UPDATE download_items SET status = :to WHERE id = :id AND status = :from")
+  suspend fun transition(
+    id: Long,
+    from: String,
+    to: String,
+  ): Int
+
   @Query("DELETE FROM download_items WHERE id = :id")
   suspend fun delete(id: Long)
 }

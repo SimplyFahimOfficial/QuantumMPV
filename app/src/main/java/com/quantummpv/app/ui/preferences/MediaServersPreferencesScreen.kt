@@ -1047,10 +1047,9 @@ private fun JellyfinServerAvatar(
   modifier: Modifier = Modifier,
 ) {
   val avatarUrl =
-    remember(server.serverUrl, server.userId, server.accessToken) {
+    remember(server.serverUrl, server.userId) {
       if (server.serverUrl.isNotBlank() && server.userId.isNotBlank()) {
-        val tokenParam = if (server.accessToken.isNotBlank()) "&api_key=${server.accessToken}" else ""
-        "${server.serverUrl.trimEnd('/')}/Users/${server.userId}/Images/Primary?maxWidth=120&quality=80$tokenParam"
+        "${server.serverUrl.trimEnd('/')}/Users/${server.userId}/Images/Primary?maxWidth=120&quality=80"
       } else {
         null
       }

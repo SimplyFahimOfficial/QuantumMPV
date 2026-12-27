@@ -35,6 +35,7 @@ import com.quantummpv.app.preferences.MpvConfigOverridePolicy
 import com.quantummpv.app.preferences.PlayerPreferences
 import com.quantummpv.app.presentation.crash.AppLogging
 import com.quantummpv.app.ui.components.AppToast
+import com.quantummpv.app.domain.jellyfin.JellyfinSessions
 import com.quantummpv.app.ui.player.ytdlp.YtdlpCookies
 import com.quantummpv.app.utils.logging.Log
 import com.quantummpv.app.utils.media.HttpUtils
@@ -709,7 +710,8 @@ object PlaybackSession : MPVLib.EventObserver {
       val userAgent = if (HttpUtils.isDirectRadioUrl(uri)) HttpUtils.DIRECT_RADIO_USER_AGENT else defaultUserAgent
       val headers =
         PlaybackHttpHeaders.withDefault(
-          PlaybackHttpHeaders.merge(defaultRequestHeaders, *sources),
+          // Jellyfin URLs carry no token; it is added here for signed-in servers only.
+          PlaybackHttpHeaders.merge(defaultRequestHeaders, JellyfinSessions.headersFor(playableUri), *sources),
           "User-Agent",
           userAgent,
         )

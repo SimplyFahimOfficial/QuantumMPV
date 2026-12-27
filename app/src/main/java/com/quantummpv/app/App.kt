@@ -236,6 +236,11 @@ class App :
     startIdleMpvCoreReaper()
     startWidgetUpdates()
     startWatchStatsTracking()
+    // Jellyfin tokens must be known before a stream from history is opened.
+    applicationScope.launch(Dispatchers.IO) {
+      runCatching { getKoin().get<com.quantummpv.app.repository.JellyfinRepository>().allServers.collect {} }
+        .onFailure { Log.w(TAG, "Failed to load Jellyfin sessions", it) }
+    }
     applicationScope.launch(Dispatchers.IO) {
       delay(2_000L)
       runCatching {

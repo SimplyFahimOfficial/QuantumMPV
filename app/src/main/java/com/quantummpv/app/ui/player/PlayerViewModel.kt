@@ -36,6 +36,7 @@ import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.quantummpv.app.R
+import com.quantummpv.app.domain.jellyfin.JellyfinSessions
 import com.quantummpv.app.data.network.client.NetworkMimeTypes
 import com.quantummpv.app.data.network.proxy.NetworkStreamingProxy
 import com.quantummpv.app.domain.anime4k.Anime4KManager
@@ -877,7 +878,7 @@ class PlayerViewModel(
       runCatching { uri.getQueryParameter("static")?.equals("true", ignoreCase = true) }.getOrNull() == true
     val hasAuthentication =
       item.headers.any { (name, value) -> name.equals("X-Emby-Token", ignoreCase = true) && value.isNotBlank() } ||
-        runCatching { !uri.getQueryParameter("api_key").isNullOrBlank() }.getOrDefault(false)
+        JellyfinSessions.headersFor(sourceUrl).isNotEmpty()
     return if (videoSegmentIndex >= 0 && isStaticStream && hasAuthentication) {
       JellyfinVideoSource(sourceUrl = sourceUrl, headers = item.headers, itemId = itemId)
     } else {

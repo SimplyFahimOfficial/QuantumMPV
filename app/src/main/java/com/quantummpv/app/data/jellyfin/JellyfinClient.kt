@@ -48,6 +48,8 @@ class JellyfinClient(
   private val json: Json,
   private val allowCleartext: Preference<Boolean>,
 ) {
+  fun isCleartextAllowed(): Boolean = allowCleartext.get()
+
   // No redirects: a server must not be able to send the token to another host.
   private val httpClient =
     baseHttpClient
@@ -143,12 +145,11 @@ class JellyfinClient(
     fun getStreamUrl(
       serverUrl: String,
       itemId: String,
-      token: String,
       isAudio: Boolean = false,
     ): String {
       val base = normalizeUrl(serverUrl)
       val endpoint = if (isAudio) "Audio" else "Videos"
-      return "$base/$endpoint/$itemId/stream?static=true&api_key=$token"
+      return "$base/$endpoint/$itemId/stream?static=true"
     }
 
     fun getImageUrl(
@@ -161,8 +162,7 @@ class JellyfinClient(
     ): String {
       val base = normalizeUrl(serverUrl)
       val tagParam = if (!imageTag.isNullOrBlank()) "&tag=$imageTag" else ""
-      val tokenParam = if (!token.isNullOrBlank()) "&api_key=$token" else ""
-      return "$base/Items/$itemId/Images/$imageType?maxWidth=$maxWidth&quality=90$tagParam$tokenParam"
+      return "$base/Items/$itemId/Images/$imageType?maxWidth=$maxWidth&quality=90$tagParam"
     }
 
     fun getBackdropUrl(
@@ -174,8 +174,7 @@ class JellyfinClient(
     ): String {
       val base = normalizeUrl(serverUrl)
       val tagParam = if (!imageTag.isNullOrBlank()) "&tag=$imageTag" else ""
-      val tokenParam = if (!token.isNullOrBlank()) "&api_key=$token" else ""
-      return "$base/Items/$itemId/Images/Backdrop/0?maxWidth=$maxWidth&quality=80$tagParam$tokenParam"
+      return "$base/Items/$itemId/Images/Backdrop/0?maxWidth=$maxWidth&quality=80$tagParam"
     }
 
     fun getLogoUrl(
@@ -187,8 +186,7 @@ class JellyfinClient(
     ): String {
       val base = normalizeUrl(serverUrl)
       val tagParam = if (!imageTag.isNullOrBlank()) "&tag=$imageTag" else ""
-      val tokenParam = if (!token.isNullOrBlank()) "&api_key=$token" else ""
-      return "$base/Items/$itemId/Images/Logo?format=png&maxWidth=$maxWidth$tagParam$tokenParam"
+      return "$base/Items/$itemId/Images/Logo?format=png&maxWidth=$maxWidth$tagParam"
     }
   }
 
@@ -876,9 +874,8 @@ class JellyfinClient(
   fun getStreamUrl(
     serverUrl: String,
     itemId: String,
-    token: String,
     isAudio: Boolean = false,
-  ): String = Companion.getStreamUrl(serverUrl, itemId, token, isAudio)
+  ): String = Companion.getStreamUrl(serverUrl, itemId, isAudio)
 
   fun getImageUrl(
     serverUrl: String,
@@ -948,16 +945,16 @@ class JellyfinClient(
             val subUrl =
               if (!deliveryUrl.isNullOrBlank()) {
                 val candidate = if (deliveryUrl.startsWith("http")) deliveryUrl else "$base$deliveryUrl"
-                // The token is appended below, so a subtitle may only come from the server itself.
+                // Requests to it carry the token header, so a subtitle may only come from the server itself.
                 if (!JellyfinRequestPolicy.sameOrigin(base, candidate)) return@mapNotNull null
-                candidate
+                // Jellyfin puts api_key in DeliveryUrl.
+                JellyfinRequestPolicy.stripCredentialQuery(candidate)
               } else {
                 "$base/Videos/$itemId/$mediaSourceId/Subtitles/$index/Stream.$codec"
               }
 
-            val finalUrl = if (subUrl.contains("?")) "$subUrl&api_key=$token" else "$subUrl?api_key=$token"
             PlaybackSubtitleTrack(
-              url = finalUrl,
+              url = subUrl,
               label = displayTitle,
               languageCode = language,
             )

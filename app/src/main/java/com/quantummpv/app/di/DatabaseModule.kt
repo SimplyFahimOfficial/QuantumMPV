@@ -1334,6 +1334,7 @@ val DatabaseModule =
       com.quantummpv.app.repository.JellyfinRepository(
         dao = get(),
         client = get(),
+        pendingDao = get(),
       )
     }
 

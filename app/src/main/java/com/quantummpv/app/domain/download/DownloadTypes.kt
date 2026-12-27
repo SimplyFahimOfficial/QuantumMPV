@@ -45,6 +45,7 @@ data class DownloadMetadata(
   val seasonNumber: Int? = null,
   val episodeNumber: Int? = null,
   val isAudio: Boolean = false,
+  val jellyfinAccountId: String? = null,
 )
 
 /** A registry row with typed status and file helpers, consumed by the UI. */
