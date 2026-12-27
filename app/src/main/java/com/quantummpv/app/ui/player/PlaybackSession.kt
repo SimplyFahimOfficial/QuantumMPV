@@ -3350,7 +3350,6 @@ object PlaybackSession : MPVLib.EventObserver {
 
   private fun desiredAutoEqFilterLocked(): String? {
     if (!nativeCoreReady ||
-      !audioPreferences.equalizerEnabled.get() ||
       !audioPreferences.autoEqEnabled.get() ||
       MpvConfigOverridePolicy.isOwnedByMpvConf("af") ||
       failedAutoEqGeneration == _state.value.generation
@@ -3361,7 +3360,6 @@ object PlaybackSession : MPVLib.EventObserver {
     val item = state.currentItem ?: return null
     if (loadedGeneration != state.generation ||
       state.phase !in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND) ||
-      !item.isDefinitelyAudioOnly() ||
       item.audiobook != null ||
       MPVLib.getPropertyString("audio-params/format")?.startsWith("spdif") == true ||
       MPVLib.getPropertyString("audio-out-params/format")?.startsWith("spdif") == true

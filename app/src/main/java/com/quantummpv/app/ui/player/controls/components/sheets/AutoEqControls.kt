@@ -62,7 +62,6 @@ import org.koin.compose.koinInject
 
 @Composable
 internal fun AutoEqControls(
-  enabled: Boolean,
   onChooseHeadphones: () -> Unit,
 ) {
   val preferences = koinInject<AudioPreferences>()
@@ -83,7 +82,6 @@ internal fun AutoEqControls(
         stringResource(
           when {
             !correctionEnabled || profile == null -> R.string.player_sheets_off
-            !enabled -> R.string.autoeq_correction_bypassed
             else -> R.string.autoeq_correction_enabled
           },
         ),
@@ -95,7 +93,6 @@ internal fun AutoEqControls(
     }
     IconSwitch(
       checked = correctionEnabled && profile != null,
-      enabled = enabled,
       onCheckedChange = { checked ->
         if (checked && profile == null) {
           onChooseHeadphones()
@@ -142,7 +139,7 @@ internal fun AutoEqControls(
       modifier = Modifier.padding(top = 8.dp),
     )
   }
-  if (enabled && correctionEnabled && (unavailable || (savedProfile.isNotBlank() && profile == null))) {
+  if (correctionEnabled && (unavailable || (savedProfile.isNotBlank() && profile == null))) {
     Text(
       stringResource(R.string.autoeq_unavailable),
       color = MaterialTheme.colorScheme.error,

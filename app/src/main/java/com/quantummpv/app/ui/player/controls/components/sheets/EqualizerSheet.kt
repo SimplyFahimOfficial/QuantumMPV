@@ -220,7 +220,6 @@ fun EqualizerSheet(
 
         if (showAutoEq) {
           AutoEqControls(
-            enabled = state.isEnabled,
             onChooseHeadphones = { showHeadphonePicker = true },
           )
         } else {
