@@ -3672,7 +3672,17 @@ class PlayerViewModel(
     )
   }
 
+  private val _playbackError = MutableStateFlow<PlaybackErrorUi?>(null)
+
+  /** Why the current media could not be played; shown as a card until the next load. */
+  val playbackError: StateFlow<PlaybackErrorUi?> = _playbackError.asStateFlow()
+
+  fun reportPlaybackError(error: PlaybackErrorUi?) {
+    _playbackError.value = error
+  }
+
   fun onVideoLoadStarted() {
+    reportPlaybackError(null)
     if (tvSeekFeedbackJob != null) {
       tvSeekFeedbackJob?.cancel()
       tvSeekFeedbackJob = null
@@ -4386,6 +4396,8 @@ class PlayerViewModel(
         if (!_externalAudioTracks.contains(uriString)) {
           _externalAudioTracks.add(uriString)
         }
+        // Lets saved track keys name the source file instead of a one-shot fd:// path.
+        mpvPathToUriMap[path] = uriString
 
         if (!forRestore && audioTracks.value.any { it.externalFilename == path }) {
           com.quantummpv.app.utils.logging.Log.d(
@@ -6534,6 +6546,11 @@ class PlayerViewModel(
   @Volatile private var savedSubtitleBoxStyle: SubtitleGestureBoxStyle? = null
 
   @Volatile private var hiddenSubtitleVisibility: String? = null
+
+  /** The user's primary subtitle visibility, ignoring the temporary hide while the other track is dragged. */
+  internal val userSubtitleVisibility: Boolean?
+    get() =
+      if (hiddenSubtitleVisibility == "sub-visibility") true else PlaybackSession.getPropertyBoolean("sub-visibility")
   private var lastSubtitleGestureText: String? = null
 
   internal fun setGesturePlaybackSpeed(

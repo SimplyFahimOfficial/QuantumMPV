@@ -9,6 +9,9 @@
 
 package com.quantummpv.app.ui.player
 
+import com.quantummpv.app.ui.player.controls.components.PlaybackErrorScrim
+import com.quantummpv.app.ui.player.controls.components.PlaybackErrorCard
+import androidx.compose.foundation.background
 import android.animation.ValueAnimator
 import android.app.KeyguardManager
 import android.content.BroadcastReceiver
@@ -978,6 +981,7 @@ class PlayerActivity :
     setupPresentationArtwork()
     setupOsdLayer()
     setupPlayerControls()
+    startPeriodicProgressSave()
     setupAudioPlayerViewObserver()
     setupMotionInterpolationObserver()
     startCapturingLastPlaybackQueueSnapshot()
@@ -1480,6 +1484,20 @@ class PlayerActivity :
               contentReady = playerControlsReady,
               onMinimize = ::minimizeFromHandOff,
             )
+            val playbackError by viewModel.playbackError.collectAsState()
+            playbackError?.let { error ->
+              Box(Modifier.fillMaxSize().background(PlaybackErrorScrim))
+              PlaybackErrorCard(
+                error = error,
+                onRetry = { retryPlaybackAfterError(softwareDecoding = false) },
+                onSoftwareDecoding = { retryPlaybackAfterError(softwareDecoding = true) },
+                onOpenExternally = ::openFailedMediaExternally,
+                onClose = {
+                  viewModel.reportPlaybackError(null)
+                  finish()
+                },
+              )
+            }
             RemotePairingPrompt()
             YouTubeAuthenticationRecovery(onRetry = ::retryAfterYouTubeCookieImport)
           }
@@ -5428,7 +5446,21 @@ class PlayerActivity :
       }
 
       MPVLib.MpvEvent.MPV_EVENT_END_FILE -> {
-        val recovery = pendingMediaLoadRecovery ?: return
+        val recovery = pendingMediaLoadRecovery
+        if (recovery == null) {
+          // END_FILE arrives before the session publishes ERROR; check once it has settled.
+          val generation = PlaybackSession.state.value.generation
+          lifecycleScope.launch {
+            delay(PLAYBACK_LOAD_ERROR_SETTLE_MS)
+            val latest = PlaybackSession.state.value
+            if (latest.generation == generation && latest.phase == PlaybackPhase.ERROR && ownsPlaybackSession() &&
+              pendingMediaLoadRecovery == null
+            ) {
+              handleMidPlaybackError(latest)
+            }
+          }
+          return
+        }
         val session = PlaybackSession.state.value
         if (session.generation == recovery.generation && session.phase == PlaybackPhase.ERROR) {
           // Some playlist/redirect paths emit END_FILE immediately before a new START_FILE for the
@@ -5985,6 +6017,35 @@ class PlayerActivity :
     }
   }
 
+  /**
+   * Saves the resume position every few seconds while playing in the foreground, so a crash or
+   * low-memory kill loses little progress. The background service saves while the screen is stopped.
+   */
+  private fun startPeriodicProgressSave() {
+    lifecycleScope.launch {
+      repeatOnLifecycle(Lifecycle.State.STARTED) {
+        PlaybackSession.propBoolean["pause"].collectLatest { paused ->
+          while (paused == false) {
+            delay(PlaybackProgressSavePolicy.INTERVAL_MS)
+            val shouldSave =
+              PlaybackProgressSavePolicy.shouldSave(
+                mpvInitialized = mpvInitialized,
+                isExiting = player.isExiting || isFinishing,
+                ownsSession = ownsPlaybackSession(),
+                isForeground = true,
+                mediaTitle = fileName,
+              )
+            if (shouldSave) {
+              // A later pause must not be dropped as a duplicate of an older immediate save.
+              lastImmediatePlaybackStateSnapshot = null
+              saveVideoPlaybackState(fileName)
+            }
+          }
+        }
+      }
+    }
+  }
+
   private fun startJellyfinProgressLoop() {
     jellyfinProgressJob?.cancel()
     jellyfinProgressJob =
@@ -6049,6 +6110,10 @@ class PlayerActivity :
         sessionManualSid = sessionManualSubtitles?.first,
         sessionManualSecondarySid = sessionManualSubtitles?.second,
         externalAudio = viewModel.externalAudioTracks.joinToString("|"),
+        subVisibility = viewModel.userSubtitleVisibility,
+        sidKey = TrackKeys.currentKey("sub", viewModel::clipSubtitleSource),
+        secondarySidKey = TrackKeys.currentKey("sub2", viewModel::clipSubtitleSource),
+        aidKey = TrackKeys.currentKey("audio", viewModel::clipSubtitleSource),
       )
     }
   }
@@ -6167,7 +6232,7 @@ class PlayerActivity :
         } else if (
           state != null &&
           playerPreferences.resumePlaybackMode.get() == ResumePlaybackMode.Always &&
-          state.lastPosition > 3 &&
+          PlaybackResumePolicy.shouldRestore(state.lastPosition, state.timeRemaining) &&
           !viewModel.isAudioOnly.value &&
           !isCurrentMediaKnownAudio() &&
           playerPreferences.showResumeIndicatorOverlay.get()
@@ -6248,16 +6313,24 @@ class PlayerActivity :
     }
     if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return PlaybackStateRestoreResult()
 
+    // Saved ids are positional; the stable keys find the same tracks after files were added or removed.
+    val subtitleTracks = TrackKeys.tracks("sub", viewModel::clipSubtitleSource)
+    val remapped =
+      TrackKeys.remapManualPicks(state, subtitleTracks, TrackKeys.tracks("audio", viewModel::clipSubtitleSource))
+
     if (!MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.SUBTITLE_TRACK_SELECTION)) {
-      val restoredSid = state.sid.takeIf { it > 0 }?.toString() ?: "no"
-      if (player.sid != (state.sid.takeIf { it > 0 } ?: -1)) {
-        PlaybackSession.commandForGeneration(loadGeneration, "set", "sid", restoredSid)
+      TrackKeys.restoredSlot(state.sidKey, state.sid, "sub", subtitleTracks)?.let { sid ->
+        if (player.sid != (sid.takeIf { it > 0 } ?: -1)) {
+          PlaybackSession.commandForGeneration(loadGeneration, "set", "sid", if (sid > 0) "$sid" else "no")
+        }
       }
-      val restoredSecondarySid = state.secondarySid.takeIf { it > 0 }?.toString() ?: "no"
-      if (player.secondarySid != (state.secondarySid.takeIf { it > 0 } ?: -1)) {
-        PlaybackSession.commandForGeneration(loadGeneration, "set", "secondary-sid", restoredSecondarySid)
+      TrackKeys.restoredSlot(state.secondarySidKey, state.secondarySid, "sub", subtitleTracks)?.let { sid ->
+        if (player.secondarySid != (sid.takeIf { it > 0 } ?: -1)) {
+          PlaybackSession.commandForGeneration(loadGeneration, "set", "secondary-sid", if (sid > 0) "$sid" else "no")
+        }
       }
     }
+    state.subVisibility?.let { PlaybackSession.setPropertyBoolean("sub-visibility", it) }
 
     applySubtitleLayout(
       primaryPosition = subtitlesPreferences.subPos.get(),
@@ -6270,7 +6343,7 @@ class PlayerActivity :
     // decided, so TrackSelector's automatic preferred-language pick cannot override the
     // track the user chose by hand for this file. A manual record that is not usable for
     // this load leaves the record stored and lets the automatic rules decide this open.
-    val manualSubtitlesApplied = trackSelector.applySavedSubtitleSelection(state, loadGeneration)
+    val manualSubtitlesApplied = trackSelector.applySavedSubtitleSelection(remapped, loadGeneration)
     if (!PlaybackSession.isCurrentGeneration(loadGeneration)) return PlaybackStateRestoreResult()
 
     // The saved manual audio selection is applied here, inside the restore — ahead of the
@@ -6279,7 +6352,20 @@ class PlayerActivity :
     // old code skipped the audio restore exactly for those). A manual record that is not
     // usable for this load leaves the record stored and lets the automatic rules decide
     // this open; applySavedAudioSelection reports which of the two happened.
-    val manualAudioApplied = trackSelector.applySavedAudioSelection(state, loadGeneration)
+    val manualAudioApplied = trackSelector.applySavedAudioSelection(remapped, loadGeneration)
+    // A pick that moved to a new id is re-recorded, so the next save stores that id.
+    if (manualAudioApplied && remapped.manualAudioId != state.manualAudioId) {
+      ManualAudioSelectionTracker.mark(state.mediaTitle, remapped.manualAudioId)
+    }
+    if (manualSubtitlesApplied &&
+      (remapped.manualSid != state.manualSid || remapped.manualSecondarySid != state.manualSecondarySid)
+    ) {
+      ManualSubtitleSelectionTracker.mark(
+        state.mediaTitle,
+        remapped.manualSid,
+        remapped.manualSecondarySid.coerceAtLeast(0),
+      )
+    }
 
     PlaybackSession.setPropertyDouble("sub-delay", subDelay)
     // The secondary track has its own delay property and is otherwise left on the startup
@@ -6307,7 +6393,7 @@ class PlayerActivity :
     if (state == null || viewModel.isAudioOnly.value || isCurrentMediaKnownAudio()) return
 
     val resumeMode = playerPreferences.resumePlaybackMode.get()
-    val hasValidSavedPosition = state.lastPosition > 3
+    val hasValidSavedPosition = PlaybackResumePolicy.shouldRestore(state.lastPosition, state.timeRemaining)
     val meetsMinimumDuration =
       resumeMode != ResumePlaybackMode.MinimumDuration ||
         PlaybackSession
@@ -7140,8 +7226,8 @@ class PlayerActivity :
         effectivePositionOverride.positionSeconds?.takeIf { it.isFinite() && it > 0.0 }
       } else if (resumeMode == ResumePlaybackMode.Always) {
         savedState
+          ?.takeIf { PlaybackResumePolicy.shouldRestore(it.lastPosition, it.timeRemaining) }
           ?.lastPosition
-          ?.takeIf { it > 3 }
           ?.toDouble()
       } else {
         null
@@ -7358,9 +7444,117 @@ class PlayerActivity :
       youtubeAuthenticationRecovery = request
       viewModel.showControls()
     } else {
-      viewModel.showToast(getString(R.string.toast_playback_load_failed))
+      lastFailedLoad = request
+      viewModel.reportPlaybackError(classifyPlaybackError(request.item, message))
     }
     Log.e(TAG, "Media load failed after recovery: $message")
+  }
+
+  /** The load that failed most recently, kept so the error card can retry it. */
+  private var lastFailedLoad: PendingMediaLoadRecovery? = null
+
+  /** Generation for which a dropped stream was already reopened once automatically. */
+  private var midPlaybackRetryGeneration = Long.MIN_VALUE
+
+  private fun classifyPlaybackError(
+    item: PlaybackItem,
+    error: String?,
+  ): PlaybackErrorUi {
+    val localPath =
+      sequenceOf(item.originalUri, item.playableUri)
+        .firstOrNull { it.startsWith("/") || it.startsWith("file://") }
+        ?.let { if (it.startsWith("file://")) Uri.parse(it).path else it }
+    val hwdec = PlaybackSession.getPropertyString("hwdec-current").orEmpty()
+    return PlaybackErrorClassifier.classify(
+      error = error,
+      sourceUri = item.originalUri,
+      localFileMissing = localPath != null && !File(localPath).exists(),
+      hardwareDecodingActive = hwdec.isNotBlank() && hwdec != "no",
+    )
+  }
+
+  /**
+   * Media that was already playing ended with an error, typically a dropped stream. A network source
+   * is reopened once at the last position; otherwise the error card is shown.
+   */
+  private fun handleMidPlaybackError(session: PlaybackSessionState) {
+    // YouTube sign-in refusals have their own prompt.
+    if (session.youtubeAuthenticationRequired) return
+    val item = session.currentItem ?: return
+    lastFailedLoad =
+      PendingMediaLoadRecovery(
+        item = item,
+        generation = session.generation,
+        attempt = MAX_PLAYBACK_LOAD_RETRIES,
+        requestGeneration = mediaRequestGeneration,
+        legacyMediaIdentifier = legacyMediaIdentifier,
+        positionRestoreOverride =
+          PlaybackPositionRestoreOverride(
+            positionSeconds = viewModel.precisePosition.value.toDouble().takeIf { it > 0.0 },
+            paused = false,
+          ),
+      )
+    val error = classifyPlaybackError(item, session.error)
+    if (error.kind == PlaybackErrorKind.NETWORK && midPlaybackRetryGeneration != session.generation) {
+      midPlaybackRetryGeneration = session.generation
+      Log.w(TAG, "Stream dropped mid-playback; reopening once at the last position")
+      retryPlaybackAfterError(softwareDecoding = false)
+      return
+    }
+    viewModel.reportPlaybackError(error)
+  }
+
+  /** Reopens the media that failed, optionally with hardware decoding switched off. */
+  private fun retryPlaybackAfterError(softwareDecoding: Boolean) {
+    val failed = lastFailedLoad ?: return
+    if (softwareDecoding) PlaybackSession.setPropertyString("hwdec", "no")
+    if (!beginMediaRequest()) return
+    val requestGeneration = mediaRequestGeneration
+    mediaLoadJob?.cancel()
+    cancelPlaybackLoadRecovery()
+    isReady = false
+    playWhenFileLoaded = true
+    viewModel.onVideoLoadStarted()
+    mediaLoadJob =
+      lifecycleScope.launch(mediaLoadDispatcher) {
+        try {
+          issuePlaybackLoad(
+            item = failed.item,
+            attempt = 0,
+            requestGeneration = requestGeneration,
+            legacyMediaIdentifier = failed.legacyMediaIdentifier,
+            ytdlFormat = failed.ytdlFormat,
+            positionRestoreOverride = failed.positionRestoreOverride,
+          )
+        } catch (cancellation: CancellationException) {
+          throw cancellation
+        } catch (error: Exception) {
+          Log.e(TAG, "Retry after playback error could not be issued", error)
+          withContext(Dispatchers.Main) {
+            if (!isCurrentMediaRequest(requestGeneration)) return@withContext
+            playWhenFileLoaded = false
+            viewModel.onVideoLoadCompleted()
+            viewModel.reportPlaybackError(classifyPlaybackError(failed.item, error.message))
+          }
+        }
+      }
+  }
+
+  /** Hands the failed media to another installed player. */
+  private fun openFailedMediaExternally() {
+    val item = lastFailedLoad?.item ?: return
+    val uri =
+      if (item.originalUri.startsWith("/")) Uri.fromFile(File(item.originalUri)) else Uri.parse(item.originalUri)
+    val view =
+      Intent(Intent.ACTION_VIEW)
+        .setDataAndType(uri, item.mimeType ?: "video/*")
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    // file:// cannot be shared across apps; only content and network URIs are offered.
+    if (uri.scheme == "file" ||
+      runCatching { startActivity(Intent.createChooser(view, getString(R.string.playback_error_open_with))) }.isFailure
+    ) {
+      viewModel.showToast(getString(R.string.playback_error_open_with_unavailable))
+    }
   }
 
   private fun retryAfterYouTubeCookieImport(generation: Long): Boolean {

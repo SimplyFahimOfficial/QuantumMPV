@@ -44,6 +44,11 @@ internal data class PlaybackStateSnapshot(
   // Separator-joined ("|") external audio URIs known to the capturing side. Blank keeps
   // the stored list, mirroring how the service treats externalSubtitles.
   val externalAudio: String = "",
+  // Null means "not captured": the stored value is kept while it still describes the saved track.
+  val subVisibility: Boolean? = null,
+  val sidKey: String? = null,
+  val secondarySidKey: String? = null,
+  val aidKey: String? = null,
   val isPositionRestorePending: Boolean = false,
   /** A live stream's position is a moment in a broadcast that will be gone on the next visit. */
   val isLive: Boolean = false,
@@ -121,6 +126,12 @@ internal object PlaybackStatePersistence {
       manualSid = manualSid,
       manualSecondarySid = manualSecondarySid,
       externalAudio = snapshot.externalAudio.ifBlank { oldState?.externalAudio.orEmpty() },
+      subVisibility = snapshot.subVisibility ?: oldState?.subVisibility,
+      sidKey = snapshot.sidKey ?: oldState?.sidKey.takeIf { oldState?.sid == snapshot.sid },
+      secondarySidKey =
+        snapshot.secondarySidKey ?: oldState?.secondarySidKey.takeIf { oldState?.secondarySid == snapshot.secondarySid },
+      aidKey = snapshot.aidKey ?: oldState?.aidKey.takeIf { oldState?.aid == snapshot.aid },
+      mediaLocation = oldState?.mediaLocation,
       hasBeenWatched =
         !snapshot.isAudio &&
           isWatched(
