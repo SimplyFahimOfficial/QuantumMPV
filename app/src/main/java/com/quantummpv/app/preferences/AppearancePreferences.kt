@@ -108,6 +108,9 @@ class AppearancePreferences(
     preferenceStore.getBoolean("legacy_navigation_bar", Build.VERSION.SDK_INT < Build.VERSION_CODES.S)
   val progressiveNavigationBlur = preferenceStore.getBoolean("progressive_navigation_blur", !DevicePerformance.isLowEnd)
   val useSystemFont = preferenceStore.getBoolean("use_system_font", false)
+
+  /** mpv's on-screen text uses the Android system font instead of the bundled Google Sans Flex. */
+  val useSystemOsdFont = preferenceStore.getBoolean("use_system_osd_font", false)
   val googleFontFamily = preferenceStore.getString("google_font_family", "")
   val googleFontRevision = preferenceStore.getInt("google_font_revision", 0)
   val appUiScale = preferenceStore.getFloat("app_ui_scale", 0.95f)

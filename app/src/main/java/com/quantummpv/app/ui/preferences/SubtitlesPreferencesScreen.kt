@@ -525,6 +525,24 @@ object SubtitlesPreferencesScreen : ScrollableSettingsScreen {
 
                 PreferenceDivider()
 
+                val useSystemOsdFont by appearancePreferences.useSystemOsdFont.collectAsState()
+                ExpressivePreferenceItem {
+                  SwitchPreference(
+                    value = useSystemOsdFont,
+                    enabled = "osd-font" !in configOwnedOptions,
+                    onValueChange = appearancePreferences.useSystemOsdFont::set,
+                    title = { Text(stringResource(R.string.pref_appearance_osd_font_title)) },
+                    summary = {
+                      Text(
+                        stringResource(R.string.pref_appearance_osd_font_summary),
+                        color = MaterialTheme.colorScheme.outline,
+                      )
+                    },
+                  )
+                }
+
+                PreferenceDivider()
+
                 ExpressivePreferenceItem {
                   Preference(
                     modifier = Modifier.settingsSearchTarget(R.string.reload_fonts),

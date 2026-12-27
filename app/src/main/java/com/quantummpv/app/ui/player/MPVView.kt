@@ -206,7 +206,8 @@ class MPVView(
     val audioKey = "${audioPreferences.audioOutput.get().name},${audioPreferences.audioPassthrough.get().name}"
     val coreConfigurationKey =
       "${requestedBackend.configurationKey}|conf=${MpvConfigOverridePolicy.configurationKey()}" +
-        "|mpv=${mpvConfigCache.configurationKey()}|scripts=$scriptsKey|audio=$audioKey"
+        "|mpv=${mpvConfigCache.configurationKey()}|scripts=$scriptsKey|audio=$audioKey" +
+        "|osdSystem=${appearancePreferences.useSystemOsdFont.get()}"
     return PlaybackSession.initialize(
       context = context.applicationContext,
       configDir = configDir,
@@ -371,6 +372,9 @@ class MPVView(
   private fun computeInitInputs(): InitInputs {
     val screenshotDirectory = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
     screenshotDirectory.mkdirs()
+    // Bundled fallback and OSD fonts must exist before fontconfig's first scan; this runs off the main thread.
+    SubtitleFontInstaller.install(context)
+    MpvOsdFont.ensureInstalled(context)
     return InitInputs(
       statisticsScriptPath = MpvScriptAssets.installStatisticsScript(context).absolutePath,
       profile = decoderPreferences.profile.get(),
@@ -596,6 +600,12 @@ class MPVView(
     // Save the selection and apply it in postInitOptions(), before the first loadfile.
     pendingStartupShaders = StartupShaderSelection(backend, requestedHdrMode, hdrScreenMode)
 
+    if (!MpvConfigOverridePolicy.isOwnedByMpvConf("osd-font")) {
+      PlaybackSession.setOptionString(
+        "osd-font",
+        if (appearancePreferences.useSystemOsdFont.get()) MpvOsdFont.SYSTEM_FAMILY else MpvOsdFont.FAMILY,
+      )
+    }
     setupSubtitlesOptions()
     setupAudioOptions()
     // The built-in hook reads script-opts when MPVLib.init() creates it.
@@ -639,7 +649,23 @@ class MPVView(
     for ((name, format) in observedProps) PlaybackSession.observeProperty(name, format)
   }
 
+  /** mpv.conf is read by now, so a custom sub-fonts-dir gets its own verified copy of the bundled fonts. */
+  private fun installFontsInConfiguredDirectory() {
+    val configured = runCatching { PlaybackSession.getPropertyString("options/sub-fonts-dir") }.getOrNull()
+    SubtitleFontInstaller.installInConfiguredDirectory(context, context.filesDir.path, configured)
+    SubtitleFontInstaller.installInConfiguredDirectory(
+      context = context,
+      configDirectoryPath = context.filesDir.path,
+      configuredDirectory = configured,
+      fileName = MpvOsdFont.FONT_FILE_NAME,
+      expectedSizeBytes = MpvOsdFont.FONT_SIZE_BYTES,
+      expectedSha256 = MpvOsdFont.FONT_SHA256,
+      openSource = { MpvOsdFont.openFontResource(context.applicationContext) },
+    )
+  }
+
   private fun postInitOptions() {
+    installFontsInConfiguredDirectory()
     // Also disable a stock copy enabled by mpv.conf. Only the managed renderer owns stats.
     PlaybackSession.setIntegrationOptionString("load-stats-overlay", "no")
     PlaybackSession.updateStatisticsLanguage(context)

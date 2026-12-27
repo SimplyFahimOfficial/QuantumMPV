@@ -4,6 +4,8 @@
 
 package com.quantummpv.app.domain.fonts
 
+import com.quantummpv.app.ui.player.MpvOsdFont
+import com.quantummpv.app.ui.player.SubtitleFontInstaller
 import android.content.Context
 import android.graphics.Typeface
 import android.util.AtomicFile
@@ -164,7 +166,8 @@ class GoogleFontsRepository(
   fun clearImportedMpvFonts() {
     synchronized(installedFontsLock) {
       mpvFontsDirectory.listFiles()?.forEach { file ->
-        if (!file.isFile || !file.name.startsWith(MPV_GOOGLE_FONT_PREFIX)) {
+        val bundled = file.name == MpvOsdFont.FONT_FILE_NAME || file.name == SubtitleFontInstaller.FONT_FILE_NAME
+        if (!file.isFile || (!file.name.startsWith(MPV_GOOGLE_FONT_PREFIX) && !bundled)) {
           file.deleteRecursively()
         }
       }

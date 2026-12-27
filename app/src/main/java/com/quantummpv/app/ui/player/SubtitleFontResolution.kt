@@ -13,16 +13,15 @@ import com.quantummpv.app.preferences.SubtitlesPreferences
  *
  * Primary and secondary subtitles share one family: official mpv has no
  * `secondary-sub-font`, secondary inherits `sub-font`. Blank, mpv's generic
- * `sans-serif`, and the old bundled Google Sans value all resolve to
- * `sans-serif`, which mpvlib's fonts.conf maps to the system Roboto, with Noto
- * Sans covering other scripts.
+ * `sans-serif`, and the old Google Sans value all resolve to the bundled
+ * [MpvOsdFont]; the bundled Go Noto fallback covers other scripts.
  */
 fun resolveSubtitleFontFamily(explicitFont: String): String =
   explicitFont.takeUnless {
     it.isBlank() ||
       it == DEFAULT_SUBTITLE_FONT_FAMILY ||
       it == LEGACY_DEFAULT_SUBTITLE_FONT_FAMILY
-  } ?: DEFAULT_SUBTITLE_FONT_FAMILY
+  } ?: MpvOsdFont.FAMILY
 
 fun resolveSubtitleFontFamily(subtitlesPreferences: SubtitlesPreferences): String =
   resolveSubtitleFontFamily(subtitlesPreferences.font.get())
