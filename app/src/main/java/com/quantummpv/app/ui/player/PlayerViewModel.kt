@@ -81,7 +81,6 @@ import com.quantummpv.app.ui.player.screenshot.ScreenshotSettings
 import com.quantummpv.app.ui.player.ytdlp.YtdlpManager
 import com.quantummpv.app.ui.preferences.CustomButton
 import com.quantummpv.app.ui.preferences.CustomButtonScriptLanguage
-import com.quantummpv.app.utils.media.AudioEqualizerManager
 import com.quantummpv.app.utils.media.ChecksumUtils
 import com.quantummpv.app.utils.media.MediaInfoParser
 import com.quantummpv.app.utils.media.ParsedMediaInfo
@@ -893,7 +892,6 @@ class PlayerViewModel : ViewModel(),
         volumeBoostDb = audioPreferences.equalizerVolumeBoost.get(),
       ),
     )
-  private val audioEqualizerManager = AudioEqualizerManager()
   private var equalizerMpvDebounceJob: Job? = null
 
   data class LyricsUiState(
@@ -1427,15 +1425,7 @@ class PlayerViewModel : ViewModel(),
   fun applyEqualizerMpvFilters(immediate: Boolean = false) {
     val state = equalizerState.value
 
-    // 1. Hardware Android AudioFx (Equalizer & LoudnessEnhancer matching AFinity)
-    // The sheet is locked while mpv.conf owns af, so a restored equalizer must stay off there.
-    audioEqualizerManager.updateState(
-      enabled = state.isEnabled && !MpvConfigOverridePolicy.isOwnedByMpvConf("af"),
-      bandGains = state.bandGains,
-      volumeBoostDb = state.volumeBoostDb,
-    )
-
-    // 2. MPV Audio Filter Fallback
+    // The equalizer is an mpv filter only, so it never touches other apps' audio.
     // Changing MPV "af" filter property during playback causes MPV to recreate audio filter graph.
     // Debouncing while dragging prevents audio stutter/breaking.
     equalizerMpvDebounceJob?.cancel()
@@ -7467,7 +7457,6 @@ val isBrightnessSliderShown = MutableStateFlow(false)
     runCatching { metadataCache.evictAll() }
 
     runCatching { syncplayManager.clearPlayerBindings() }
-    runCatching { audioEqualizerManager.release() }
     _isAmbientLifecycleActive.value = false
     runCatching { disableAmbientShader() }
 
