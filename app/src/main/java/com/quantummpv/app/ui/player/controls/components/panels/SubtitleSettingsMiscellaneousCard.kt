@@ -65,10 +65,11 @@ fun SubtitlesMiscellaneousCard(
   val scaleOptions = setOf("sub-scale", "secondary-sub-scale")
   val blendOptions = setOf("blend-subtitles")
   val bidiOptions = setOf("sub-vsfilter-bidi-compat")
+  val scaleByWindowOptions = setOf("sub-scale-by-window", "sub-use-margins")
   val showShift = FongMiMpv.isBuildSupported
   val shiftOptions = if (showShift) setOf("sub-offset-y", "secondary-sub-offset-y") else emptySet()
   val miscellaneousOptions =
-    layoutOptions + scaleOptions + blendOptions + bidiOptions + shiftOptions
+    layoutOptions + scaleOptions + scaleByWindowOptions + blendOptions + bidiOptions + shiftOptions
   var isExpanded by remember { mutableStateOf(true) }
   ExpandableCard(
     isExpanded,
@@ -96,7 +97,7 @@ fun SubtitlesMiscellaneousCard(
           (secondarySid ?: PlaybackSession.getPropertyString("secondary-sid")?.toIntOrNull() ?: 0) > 0
         // Scale, position and (FongMi) vertical shift per track, after five switches and before reset.
         val tilesPerTrack = if (showShift) 3 else 2
-        val secondaryFirstIndex = 4 + tilesPerTrack
+        val secondaryFirstIndex = 5 + tilesPerTrack
         val connectedItemCount = secondaryFirstIndex + (if (isSecondaryActive) tilesPerTrack else 0) + 1
         SwitchPreference(
           overrideAssSubs,
@@ -162,13 +163,29 @@ fun SubtitlesMiscellaneousCard(
           title = { Text(stringResource(R.string.player_sheets_sub_force_rtl)) },
           summary = { Text(stringResource(R.string.player_sheets_sub_force_rtl_summary)) },
         )
+        var scaleByWindow by remember {
+          mutableStateOf(preferences.scaleByWindow.get())
+        }
+        SwitchPreference(
+          scaleByWindow,
+          groupIndex = 4,
+          groupSize = connectedItemCount,
+          enabled = scaleByWindowOptions.none(configOwnedOptions::contains),
+          onValueChange = {
+            scaleByWindow = it
+            preferences.scaleByWindow.set(it)
+            applySubtitleScaleByWindow(it)
+          },
+          title = { Text(stringResource(R.string.player_sheets_sub_scale_by_window)) },
+          summary = { Text(stringResource(R.string.player_sheets_sub_scale_by_window_summary)) },
+        )
         val subScale by preferences.subScale.collectAsState()
         val subPos by PlaybackSession.propInt["sub-pos"].collectAsState()
         val secondarySubScale by preferences.secondarySubScale.collectAsState()
         val secondarySubPos by PlaybackSession.propInt["secondary-sub-pos"].collectAsState()
         val subShift by preferences.subOffsetY.collectAsState()
         val secondarySubShift by preferences.secondarySubOffsetY.collectAsState()
-        PanelConnectedTile(index = 4, itemCount = connectedItemCount) {
+        PanelConnectedTile(index = 5, itemCount = connectedItemCount) {
           SliderItem(
             label =
               stringResource(
@@ -190,7 +207,7 @@ fun SubtitlesMiscellaneousCard(
             },
           )
         }
-        PanelConnectedTile(index = 5, itemCount = connectedItemCount) {
+        PanelConnectedTile(index = 6, itemCount = connectedItemCount) {
           SliderItem(
             label =
               stringResource(
@@ -217,7 +234,7 @@ fun SubtitlesMiscellaneousCard(
           )
         }
         if (showShift) {
-          PanelConnectedTile(index = 6, itemCount = connectedItemCount) {
+          PanelConnectedTile(index = 7, itemCount = connectedItemCount) {
             SubtitleShiftSlider(
               label =
                 stringResource(
@@ -306,6 +323,8 @@ fun SubtitlesMiscellaneousCard(
                 forceRtlSubtitles = defaultForceRtl
                 PlaybackSession.setPropertyString("sub-vsfilter-bidi-compat", if (defaultForceRtl) "yes" else "no")
                 PlaybackSession.command("sub-reload")
+                scaleByWindow = preferences.scaleByWindow.deleteAndGet()
+                applySubtitleScaleByWindow(scaleByWindow)
                 if (showShift) {
                   PlaybackSession.setPropertyInt("sub-offset-y", preferences.subOffsetY.deleteAndGet())
                   PlaybackSession.setPropertyInt(
@@ -349,3 +368,9 @@ private fun SubtitleShiftSlider(
 }
 
 private const val SUBTITLE_SHIFT_LIMIT = 50
+
+private fun applySubtitleScaleByWindow(enabled: Boolean) {
+  val value = if (enabled) "yes" else "no"
+  PlaybackSession.setPropertyString("sub-scale-by-window", value)
+  PlaybackSession.setPropertyString("sub-use-margins", value)
+}

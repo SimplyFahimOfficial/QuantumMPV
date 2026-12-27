@@ -1089,6 +1089,11 @@ class MPVView(
       add("embeddedfonts" to "yes")
       // Auto-detect font provider (system fonts, embedded fonts, etc.)
       add("sub-font-provider" to "auto")
+      // mpv's default is on; write only the user's opt-out.
+      if (!subtitlesPreferences.scaleByWindow.get()) {
+        add("sub-scale-by-window" to "no")
+        add("sub-use-margins" to "no")
+      }
       add("sub-vsfilter-bidi-compat" to if (subtitlesPreferences.forceRtlSubtitles.get()) "yes" else "no")
 
       // Delay for both primary and secondary (secondary-sub-delay exists in official mpv).

@@ -66,7 +66,7 @@ fun PlaybackSpeedSheet(
 ) {
   val speedHaptics =
     com.quantummpv.app.ui.utils
-      .rememberAdjustmentHaptics(0.05f, 4f, landmarks = listOf(1f))
+      .rememberAdjustmentHaptics(0.05f, 8f, landmarks = listOf(1f))
   val actionHaptics =
     com.quantummpv.app.ui.utils
       .rememberAppHaptics()
@@ -122,7 +122,7 @@ fun PlaybackSpeedSheet(
             Slider(
               value = speed,
               onValueChange = { adjustSpeed((it * 20).roundToInt() / 20f) },
-              valueRange = 0.1f..4f,
+              valueRange = 0.1f..8f,
               enabled = speedControlEnabled,
               modifier =
                 Modifier
@@ -130,7 +130,7 @@ fun PlaybackSpeedSheet(
                   .tvFocusHighlight(MaterialTheme.shapes.small, enabled = speedControlEnabled),
             )
             RepeatingIconButton(
-              onClick = { adjustSpeed((speed + 0.05f).coerceAtMost(4f)) },
+              onClick = { adjustSpeed((speed + 0.05f).coerceAtMost(8f)) },
               enabled = speedControlEnabled,
               modifier = Modifier.size(48.dp),
             ) {

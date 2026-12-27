@@ -187,6 +187,16 @@ object GesturePreferencesScreen : ScrollableSettingsScreen {
 
               PreferenceDivider()
 
+              val twoFingerSpeedSwipe by preferences.twoFingerSpeedSwipe.collectAsState()
+              SwitchPreference(
+                value = twoFingerSpeedSwipe,
+                onValueChange = preferences.twoFingerSpeedSwipe::set,
+                title = { Text(stringResource(R.string.pref_player_gestures_two_finger_speed_swipe)) },
+                summary = { Text(stringResource(R.string.pref_player_gestures_two_finger_speed_swipe_summary)) },
+              )
+
+              PreferenceDivider()
+
               val swipeSubtitlesToSeekDialog by preferences.swipeSubtitlesToSeekDialog.collectAsState()
               SwitchPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_player_gestures_swipe_subtitles_to_seek_dialog),
@@ -304,6 +314,17 @@ object GesturePreferencesScreen : ScrollableSettingsScreen {
                   sliderValue = holdSpeedSliderValue,
                 )
               }
+
+              PreferenceDivider()
+
+              val rememberHoldSpeed by playerPreferences.rememberHoldSpeed.collectAsState()
+              SwitchPreference(
+                value = rememberHoldSpeed,
+                enabled = holdSpeedSliderValue != 0f,
+                onValueChange = playerPreferences.rememberHoldSpeed::set,
+                title = { Text(stringResource(R.string.pref_player_gestures_remember_hold_speed)) },
+                summary = { Text(stringResource(R.string.pref_player_gestures_remember_hold_speed_summary)) },
+              )
             }
           }
 

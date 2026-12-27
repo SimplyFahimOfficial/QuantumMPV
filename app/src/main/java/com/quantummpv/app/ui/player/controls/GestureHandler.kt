@@ -62,6 +62,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.ceil
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.pow
@@ -97,6 +99,40 @@ private enum class GestureOwner {
   HORIZONTAL_SEEK,
   SUBTITLE_SEEK,
 }
+
+private const val SWIPE_SPEED_STEP = 0.25f
+private const val SWIPE_SPEED_MIN = 0.5f
+private const val SWIPE_SPEED_MAX = 4f
+private const val SWIPE_SPEED_FEEDBACK_MS = 1_000L
+private val SWIPE_SPEED_STEP_DISTANCE = 20.dp
+
+/** Next 0.25x step; 1.1x lands on 1.25x or 1x, and a speed outside 0.5x-4x never moves further out. */
+internal fun swipeSpeedStep(
+  speed: Float,
+  up: Boolean,
+): Float {
+  val grid = speed / SWIPE_SPEED_STEP
+  return if (up) {
+    ((floor(grid + 0.001f) + 1f) * SWIPE_SPEED_STEP).coerceAtMost(maxOf(SWIPE_SPEED_MAX, speed))
+  } else {
+    ((ceil(grid - 0.001f) - 1f) * SWIPE_SPEED_STEP).coerceAtLeast(minOf(SWIPE_SPEED_MIN, speed))
+  }
+}
+
+internal fun swipeSpeedAfter(
+  start: Float,
+  steps: Int,
+): Float {
+  var speed = start
+  repeat(abs(steps)) { speed = swipeSpeedStep(speed, up = steps > 0) }
+  return speed
+}
+
+internal fun clearOwnedSpeedSwipeUpdate(
+  current: PlayerUpdates,
+  shownSpeed: PlayerUpdates.DynamicSpeedControl?,
+): PlayerUpdates =
+  if (shownSpeed != null && current === shownSpeed) PlayerUpdates.None else current
 
 private fun nearestHoldSpeedPreset(speed: Float): Float =
   holdSpeedPresets.minByOrNull { abs(it - speed) } ?: holdSpeedPresets.first()
@@ -229,6 +265,8 @@ fun GestureHandler(
   val volumeGesture by playerPreferences.volumeGesture.collectAsState()
   val swapVolumeAndBrightness by playerPreferences.swapVolumeAndBrightness.collectAsState()
   val pinchToZoomGesture by playerPreferences.pinchToZoomGesture.collectAsState()
+  val twoFingerSpeedSwipe by gesturePreferences.twoFingerSpeedSwipe.collectAsState()
+  val rememberHoldSpeed by playerPreferences.rememberHoldSpeed.collectAsState()
   val panAndZoomEnabled by playerPreferences.panAndZoomEnabled.collectAsState()
   val horizontalSwipeToSeek by playerPreferences.horizontalSwipeToSeek.collectAsState()
   val horizontalSwipeSensitivity by playerPreferences.horizontalSwipeSensitivity.collectAsState()
@@ -1307,6 +1345,7 @@ fun GestureHandler(
               isLongPressing = false
               isDynamicSpeedControlActive = false
               hasSwipedEnough = false
+              if (rememberHoldSpeed) playerPreferences.holdForMultipleSpeed.set(lastAppliedSpeed)
               if (!isSpeedLocked) {
                 viewModel.setGesturePlaybackSpeed(originalSpeed, subtitleGestureGeneration, ramp = true)
               }
@@ -1392,8 +1431,9 @@ fun GestureHandler(
         centerVerticalSubtitlePositionGesture,
         anyPanelShown,
         allowGesturesInPanels,
+        twoFingerSpeedSwipe,
       ) {
-        if ((!pinchToZoomGesture && !pinchToZoomSubtitles && !panAndZoomEnabled) ||
+        if ((!pinchToZoomGesture && !pinchToZoomSubtitles && !panAndZoomEnabled && !twoFingerSpeedSwipe) ||
           (anyPanelShown && !allowGesturesInPanels) ||
           areControlsLocked
         ) {
@@ -1425,6 +1465,18 @@ fun GestureHandler(
           var currentPanY = 0f
           var sw = 0f
           var sh = 0f
+
+          // Two fingers moving up or down together change the speed; pinch and pan wait until that is ruled out.
+          var startDist = 0f
+          var startMidX = 0f
+          var startMidY = 0f
+          var speedSwipeRuledOut = true
+          var speedSwipeMode = false
+          var swipeStartSpeed = 1f
+          var swipedSpeed = 1f
+          var swipeFirstStep = 0
+          var swipeExtraSteps = 0
+          var swipeAnchorY = 0f
 
           val down = awaitFirstDown(requireUnconsumed = false)
           beginGesture(down.id.value, down.uptimeMillis)
@@ -1506,7 +1558,57 @@ fun GestureHandler(
                   } else {
                     isSubZoomMode = false
                   }
+                  startDist = dist
+                  startMidX = midX
+                  startMidY = midY
+                  speedSwipeRuledOut =
+                    !twoFingerSpeedSwipe ||
+                    isSubZoomMode ||
+                    MpvConfigOverridePolicy.isOwnedByMpvConf("speed") ||
+                    (panAndZoomEnabled && viewModel.videoZoom.value > 0f)
                 } else {
+                  if (!speedSwipeRuledOut && !speedSwipeMode) {
+                    val travelX = midX - startMidX
+                    val travelY = midY - startMidY
+                    val spread = abs(dist - startDist)
+                    if ((spread > 12.dp.toPx() && spread >= abs(travelY) / 2f) ||
+                      (abs(travelX) > 24.dp.toPx() && abs(travelX) > abs(travelY))
+                    ) {
+                      speedSwipeRuledOut = true
+                    } else if (abs(travelY) > 40.dp.toPx() && spread < abs(travelY) / 2f) {
+                      speedSwipeMode = true
+                      swipeStartSpeed = PlaybackSession.getPropertyFloat("speed") ?: 1f
+                      swipeFirstStep = if (travelY < 0f) 1 else -1
+                      swipeAnchorY = midY
+                      swipedSpeed = swipeSpeedAfter(swipeStartSpeed, swipeFirstStep)
+                      // At 0.5x or 4x a step that changes nothing must not count when reversing.
+                      if (swipedSpeed == swipeStartSpeed) swipeFirstStep = 0
+                      PlaybackSession.setPropertyFloat("speed", swipedSpeed)
+                      viewModel.playerUpdate.update { PlayerUpdates.DynamicSpeedControl(swipedSpeed) }
+                    }
+                  } else if (speedSwipeMode) {
+                    val stepPx = SWIPE_SPEED_STEP_DISTANCE.toPx()
+                    val travelledSteps = (swipeAnchorY - midY) / stepPx
+                    // The extra 0.2 step of travel keeps a finger resting on a boundary from flickering.
+                    if (abs(travelledSteps - swipeExtraSteps) > 0.7f) {
+                      val nextExtraSteps = travelledSteps.roundToInt()
+                      val nextSpeed = swipeSpeedAfter(swipeStartSpeed, swipeFirstStep + nextExtraSteps)
+                      if (nextSpeed != swipedSpeed) {
+                        swipeExtraSteps = nextExtraSteps
+                        swipedSpeed = nextSpeed
+                        PlaybackSession.setPropertyFloat("speed", nextSpeed)
+                        viewModel.playerUpdate.update { PlayerUpdates.DynamicSpeedControl(nextSpeed) }
+                      } else {
+                        // Pinned at a limit: move the anchor with the fingers so reversing responds at once.
+                        swipeAnchorY = midY + swipeExtraSteps * stepPx
+                      }
+                    }
+                  }
+                  if (!speedSwipeRuledOut) {
+                    pressed.forEach { it.consume() }
+                    continue
+                  }
+
                   if (isSubZoomMode) {
                     // Pinch is zoom-only: vertical midpoint drift must not move the
                     // subtitle position. Position changes only via press-and-hold
@@ -1634,7 +1736,17 @@ fun GestureHandler(
             }
             if (pinchHighlightShown) viewModel.setSubtitleGestureHighlight(false)
             releaseGesture(GestureOwner.PINCH)
-            viewModel.playerUpdate.update { PlayerUpdates.None }
+            if (speedSwipeMode) {
+              // Keep the final speed on screen for a moment, unless something else has replaced it.
+              val shown = PlayerUpdates.DynamicSpeedControl(swipedSpeed)
+              viewModel.playerUpdate.update { shown }
+              coroutineScope.launch {
+                delay(SWIPE_SPEED_FEEDBACK_MS)
+                viewModel.playerUpdate.update { clearOwnedSpeedSwipeUpdate(it, shown) }
+              }
+            } else {
+              viewModel.playerUpdate.update { PlayerUpdates.None }
+            }
           }
         }
       }.pointerInput(

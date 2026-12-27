@@ -417,6 +417,7 @@ class PlayerPreferences(
   val showBrightnessGestureOverlay = preferenceStore.getBoolean("show_brightness_gesture_overlay", true)
 
   /** Show any speed overlay (badge or full slider) during long-press hold-speed. */
+  val rememberHoldSpeed = preferenceStore.getBoolean("remember_hold_speed", false)
   val showHoldSpeedOverlay = preferenceStore.getBoolean("show_hold_speed_overlay", true)
 
   /** Show the action pill when cycling aspect ratio. */
