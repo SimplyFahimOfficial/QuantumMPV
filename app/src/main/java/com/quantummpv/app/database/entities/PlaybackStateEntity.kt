@@ -51,4 +51,11 @@ data class PlaybackStateEntity(
   // The hand-picked secondary subtitle track paired with [manualSid]: >0 is an mpv track id,
   // 0 is no secondary track in the manual choice, -1 is no manual record.
   val manualSecondarySid: Int = -1,
+  // QuantumMPV columns carried over from schema 28,
+  val subVisibility: Boolean? = null,
+  val sidKey: String? = null,
+  val secondarySidKey: String? = null,
+  val aidKey: String? = null,
+  val mediaLocation: String? = null,
+  val aidManual: Boolean = false,
 )

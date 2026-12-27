@@ -13,10 +13,10 @@ master or release until the owner has tested the build on a phone.
 
 ## Checklist
 ### Base
-- [ ] Renamed upstream tree with QuantumMPV native libraries, verification and CI workflows
+- [x] Renamed upstream tree with QuantumMPV native libraries (CI workflows and native verification still to check)
 - [ ] Identity: name, icon, application id, version line, signing, `QuantumMPV-` APK names, flavors
 - [ ] Updates come only from this repository (upstream points at Riteshp2001/mpvRx)
-- [ ] Database upgrade from schema 28 keeps history, playlists, settings, downloads, connections
+- [x] Database upgrade from schema 28 (schema 36, `QuantumMpvUpgradeTest`); DAO methods follow with their features
 - [ ] Preference keys master uses keep their meaning and defaults
 
 ### Security

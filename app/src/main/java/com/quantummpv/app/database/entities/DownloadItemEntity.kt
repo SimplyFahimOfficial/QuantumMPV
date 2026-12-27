@@ -46,4 +46,6 @@ data class DownloadItemEntity(
   val seasonNumber: Int? = null,
   val episodeNumber: Int? = null,
   val isAudio: Boolean = false,
+  val jellyfinAccountId: String? = null,
+  val jellyfinEditionId: String? = null,
 )

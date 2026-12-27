@@ -9,6 +9,8 @@
 
 package com.quantummpv.app.di
 
+import com.quantummpv.app.domain.jellyfin.JellyfinRequestPolicy
+import com.quantummpv.app.utils.CredentialRedaction
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
@@ -34,35 +36,14 @@ import org.koin.core.module.dsl.singleOf
 import org.koin.dsl.bind
 import org.koin.dsl.module
 
-/**
- * Migration from version 1 (v1.0.0) to version 2 (v1.1.0)
- *
- * This is a squashed migration that handles ALL schema changes between v1.0.0 and v1.1.0
- *
- * Version 1 (v1.0.0) had 3 tables:
- * - PlaybackStateEntity (with secondarySid and secondarySubDelay columns, no videoZoom)
- * - RecentlyPlayedEntity (with columns: id, filePath, fileName, timestamp, launchSource)
- * - ExternalSubtitleEntity
- *
- * Version 2 (v1.1.0) changes:
- * - PlaybackStateEntity: Removes secondarySid and secondarySubDelay, adds videoZoom
- * - Removes ExternalSubtitleEntity table
- * - Adds video_metadata_cache table (for MediaInfo caching)
- * - Adds network_connections table (for SMB/FTP/WebDAV)
- * - Adds PlaylistEntity table (for custom playlists)
- * - Adds PlaylistItemEntity table (playlist items with foreign key)
- * - Adds 6 new columns to RecentlyPlayedEntity (videoTitle, duration, fileSize, width, height, playlistId)
- */
 val MIGRATION_1_2 =
   object : Migration(1, 2) {
     override fun migrate(db: SupportSQLiteDatabase) {
       try {
-        com.quantummpv.app.utils.logging.Log
-          .d("Migration_1_2", "Starting migration from v1.0.0 to v1.1.0")
+        android.util.Log.d("Migration_1_2", "Starting migration from v1.0.0 to v1.1.0")
 
         // ===== 1. Update PlaybackStateEntity: Remove secondarySid/secondarySubDelay, add videoZoom =====
-        com.quantummpv.app.utils.logging.Log
-          .d("Migration_1_2", "Updating PlaybackStateEntity schema")
+        android.util.Log.d("Migration_1_2", "Updating PlaybackStateEntity schema")
 
         // Create new PlaybackStateEntity table with correct schema
         db.execSQL(
@@ -100,13 +81,11 @@ val MIGRATION_1_2 =
         db.execSQL("ALTER TABLE `PlaybackStateEntity_new` RENAME TO `PlaybackStateEntity`")
 
         // ===== 2. Drop ExternalSubtitleEntity table =====
-        com.quantummpv.app.utils.logging.Log
-          .d("Migration_1_2", "Removing ExternalSubtitleEntity table")
+        android.util.Log.d("Migration_1_2", "Removing ExternalSubtitleEntity table")
         db.execSQL("DROP TABLE IF EXISTS `ExternalSubtitleEntity`")
 
         // ===== 3. Create video_metadata_cache table =====
-        com.quantummpv.app.utils.logging.Log
-          .d("Migration_1_2", "Creating video_metadata_cache table")
+        android.util.Log.d("Migration_1_2", "Creating video_metadata_cache table")
         db.execSQL(
           """
           CREATE TABLE IF NOT EXISTS `video_metadata_cache` (
@@ -124,8 +103,7 @@ val MIGRATION_1_2 =
         )
 
         // ===== 4. Create network_connections table =====
-        com.quantummpv.app.utils.logging.Log
-          .d("Migration_1_2", "Creating network_connections table")
+        android.util.Log.d("Migration_1_2", "Creating network_connections table")
         db.execSQL(
           """
           CREATE TABLE IF NOT EXISTS `network_connections` (
@@ -145,8 +123,7 @@ val MIGRATION_1_2 =
         )
 
         // ===== 5. Create PlaylistEntity table =====
-        com.quantummpv.app.utils.logging.Log
-          .d("Migration_1_2", "Creating PlaylistEntity table")
+        android.util.Log.d("Migration_1_2", "Creating PlaylistEntity table")
         db.execSQL(
           """
           CREATE TABLE IF NOT EXISTS `PlaylistEntity` (
@@ -159,8 +136,7 @@ val MIGRATION_1_2 =
         )
 
         // ===== 6. Create PlaylistItemEntity table with foreign key =====
-        com.quantummpv.app.utils.logging.Log
-          .d("Migration_1_2", "Creating PlaylistItemEntity table")
+        android.util.Log.d("Migration_1_2", "Creating PlaylistItemEntity table")
         db.execSQL(
           """
           CREATE TABLE IF NOT EXISTS `PlaylistItemEntity` (
@@ -184,8 +160,7 @@ val MIGRATION_1_2 =
         )
 
         // ===== 7. Add new columns to RecentlyPlayedEntity =====
-        com.quantummpv.app.utils.logging.Log
-          .d("Migration_1_2", "Adding columns to RecentlyPlayedEntity")
+        android.util.Log.d("Migration_1_2", "Adding columns to RecentlyPlayedEntity")
         db.execSQL("ALTER TABLE `RecentlyPlayedEntity` ADD COLUMN `videoTitle` TEXT")
         db.execSQL("ALTER TABLE `RecentlyPlayedEntity` ADD COLUMN `duration` INTEGER NOT NULL DEFAULT 0")
         db.execSQL("ALTER TABLE `RecentlyPlayedEntity` ADD COLUMN `fileSize` INTEGER NOT NULL DEFAULT 0")
@@ -193,11 +168,9 @@ val MIGRATION_1_2 =
         db.execSQL("ALTER TABLE `RecentlyPlayedEntity` ADD COLUMN `height` INTEGER NOT NULL DEFAULT 0")
         db.execSQL("ALTER TABLE `RecentlyPlayedEntity` ADD COLUMN `playlistId` INTEGER")
 
-        com.quantummpv.app.utils.logging.Log
-          .d("Migration_1_2", "Migration completed successfully")
+        android.util.Log.d("Migration_1_2", "Migration completed successfully")
       } catch (e: Exception) {
-        com.quantummpv.app.utils.logging.Log
-          .e("Migration_1_2", "Migration failed", e)
+        android.util.Log.e("Migration_1_2", "Migration failed", e)
         throw e
       }
     }
@@ -213,8 +186,7 @@ val MIGRATION_2_3 =
   object : Migration(2, 3) {
     override fun migrate(db: SupportSQLiteDatabase) {
       try {
-        com.quantummpv.app.utils.logging.Log
-          .d("Migration_2_3", "Starting migration from version 2 to version 3")
+        android.util.Log.d("Migration_2_3", "Starting migration from version 2 to version 3")
 
         // Add externalSubtitles column to PlaybackStateEntity
         db.execSQL("ALTER TABLE `PlaybackStateEntity` ADD COLUMN `externalSubtitles` TEXT NOT NULL DEFAULT ''")
@@ -222,11 +194,9 @@ val MIGRATION_2_3 =
         // Add subtitleCodec column to video_metadata_cache
         db.execSQL("ALTER TABLE video_metadata_cache ADD COLUMN subtitleCodec TEXT NOT NULL DEFAULT ''")
 
-        com.quantummpv.app.utils.logging.Log
-          .d("Migration_2_3", "Migration completed successfully")
+        android.util.Log.d("Migration_2_3", "Migration completed successfully")
       } catch (e: Exception) {
-        com.quantummpv.app.utils.logging.Log
-          .e("Migration_2_3", "Migration failed", e)
+        android.util.Log.e("Migration_2_3", "Migration failed", e)
         throw e
       }
     }
@@ -242,8 +212,7 @@ val MIGRATION_3_4 =
   object : Migration(3, 4) {
     override fun migrate(db: SupportSQLiteDatabase) {
       try {
-        com.quantummpv.app.utils.logging.Log
-          .d("Migration_3_4", "Starting migration from version 3 to version 4")
+        android.util.Log.d("Migration_3_4", "Starting migration from version 3 to version 4")
 
         // Add M3U-related columns to PlaylistEntity
         db.execSQL(
@@ -253,11 +222,9 @@ val MIGRATION_3_4 =
           "ALTER TABLE `PlaylistEntity` ADD COLUMN `isM3uPlaylist` INTEGER NOT NULL DEFAULT 0",
         )
 
-        com.quantummpv.app.utils.logging.Log
-          .d("Migration_3_4", "Migration completed successfully")
+        android.util.Log.d("Migration_3_4", "Migration completed successfully")
       } catch (e: Exception) {
-        com.quantummpv.app.utils.logging.Log
-          .e("Migration_3_4", "Migration failed", e)
+        android.util.Log.e("Migration_3_4", "Migration failed", e)
         throw e
       }
     }
@@ -274,19 +241,16 @@ val MIGRATION_4_5 =
   object : Migration(4, 5) {
     override fun migrate(db: SupportSQLiteDatabase) {
       try {
-        com.quantummpv.app.utils.logging.Log
-          .d("Migration_4_5", "Starting migration from version 4 to version 5")
+        android.util.Log.d("Migration_4_5", "Starting migration from version 4 to version 5")
 
         // Add secondarySid column to PlaybackStateEntity (-1 means disabled)
         db.execSQL(
           "ALTER TABLE `PlaybackStateEntity` ADD COLUMN `secondarySid` INTEGER NOT NULL DEFAULT -1",
         )
 
-        com.quantummpv.app.utils.logging.Log
-          .d("Migration_4_5", "Migration completed successfully")
+        android.util.Log.d("Migration_4_5", "Migration completed successfully")
       } catch (e: Exception) {
-        com.quantummpv.app.utils.logging.Log
-          .e("Migration_4_5", "Migration failed", e)
+        android.util.Log.e("Migration_4_5", "Migration failed", e)
         throw e
       }
     }
@@ -296,8 +260,7 @@ val MIGRATION_5_6 =
   object : Migration(5, 6) {
     override fun migrate(db: SupportSQLiteDatabase) {
       try {
-        com.quantummpv.app.utils.logging.Log
-          .d("Migration_5_6", "Starting migration from version 5 to 6")
+        android.util.Log.d("Migration_5_6", "Starting migration from version 5 to 6")
 
         // Get existing columns to check what needs to be added
         val cursor = db.query("PRAGMA table_info(video_metadata_cache)")
@@ -312,18 +275,12 @@ val MIGRATION_5_6 =
         if (!existingColumns.contains("subtitleCodec")) {
           try {
             db.execSQL("ALTER TABLE `video_metadata_cache` ADD COLUMN `subtitleCodec` TEXT NOT NULL DEFAULT ''")
-            com.quantummpv.app.utils.logging.Log
-              .d("Migration_5_6", "Added subtitleCodec column")
+            android.util.Log.d("Migration_5_6", "Added subtitleCodec column")
           } catch (e: Exception) {
-            com.quantummpv.app.utils.logging.Log.w(
-              "Migration_5_6",
-              "Error adding subtitleCodec column, may already exist",
-              e,
-            )
+            android.util.Log.w("Migration_5_6", "Error adding subtitleCodec column, may already exist", e)
           }
         } else {
-          com.quantummpv.app.utils.logging.Log
-            .d("Migration_5_6", "subtitleCodec column already exists, skipping")
+          android.util.Log.d("Migration_5_6", "subtitleCodec column already exists, skipping")
         }
 
         // Add hasEmbeddedSubtitles if it doesn't exist
@@ -332,25 +289,17 @@ val MIGRATION_5_6 =
             db.execSQL(
               "ALTER TABLE `video_metadata_cache` ADD COLUMN `hasEmbeddedSubtitles` INTEGER NOT NULL DEFAULT 0",
             )
-            com.quantummpv.app.utils.logging.Log
-              .d("Migration_5_6", "Added hasEmbeddedSubtitles column")
+            android.util.Log.d("Migration_5_6", "Added hasEmbeddedSubtitles column")
           } catch (e: Exception) {
-            com.quantummpv.app.utils.logging.Log.w(
-              "Migration_5_6",
-              "Error adding hasEmbeddedSubtitles column, may already exist",
-              e,
-            )
+            android.util.Log.w("Migration_5_6", "Error adding hasEmbeddedSubtitles column, may already exist", e)
           }
         } else {
-          com.quantummpv.app.utils.logging.Log
-            .d("Migration_5_6", "hasEmbeddedSubtitles column already exists, skipping")
+          android.util.Log.d("Migration_5_6", "hasEmbeddedSubtitles column already exists, skipping")
         }
 
-        com.quantummpv.app.utils.logging.Log
-          .d("Migration_5_6", "Migration completed successfully")
+        android.util.Log.d("Migration_5_6", "Migration completed successfully")
       } catch (e: Exception) {
-        com.quantummpv.app.utils.logging.Log
-          .e("Migration_5_6", "Migration failed", e)
+        android.util.Log.e("Migration_5_6", "Migration failed", e)
         throw e
       }
     }
@@ -366,17 +315,14 @@ val MIGRATION_6_7 =
   object : Migration(6, 7) {
     override fun migrate(db: SupportSQLiteDatabase) {
       try {
-        com.quantummpv.app.utils.logging.Log
-          .d("Migration_6_7", "Starting migration from version 6 to 7")
+        android.util.Log.d("Migration_6_7", "Starting migration from version 6 to 7")
 
         // Add useHttps column to network_connections table
         db.execSQL("ALTER TABLE `network_connections` ADD COLUMN `useHttps` INTEGER NOT NULL DEFAULT 0")
 
-        com.quantummpv.app.utils.logging.Log
-          .d("Migration_6_7", "Migration completed successfully")
+        android.util.Log.d("Migration_6_7", "Migration completed successfully")
       } catch (e: Exception) {
-        com.quantummpv.app.utils.logging.Log
-          .e("Migration_6_7", "Migration failed", e)
+        android.util.Log.e("Migration_6_7", "Migration failed", e)
         throw e
       }
     }
@@ -392,17 +338,14 @@ val MIGRATION_7_8 =
   object : Migration(7, 8) {
     override fun migrate(db: SupportSQLiteDatabase) {
       try {
-        com.quantummpv.app.utils.logging.Log
-          .d("Migration_7_8", "Starting migration from version 7 to 8")
+        android.util.Log.d("Migration_7_8", "Starting migration from version 7 to 8")
 
         // Add hasBeenWatched column to PlaybackStateEntity
         db.execSQL("ALTER TABLE `PlaybackStateEntity` ADD COLUMN `hasBeenWatched` INTEGER NOT NULL DEFAULT 0")
 
-        com.quantummpv.app.utils.logging.Log
-          .d("Migration_7_8", "Migration completed successfully")
+        android.util.Log.d("Migration_7_8", "Migration completed successfully")
       } catch (e: Exception) {
-        com.quantummpv.app.utils.logging.Log
-          .e("Migration_7_8", "Migration failed", e)
+        android.util.Log.e("Migration_7_8", "Migration failed", e)
         throw e
       }
     }
@@ -423,8 +366,7 @@ val MIGRATION_8_9 =
   object : Migration(8, 9) {
     override fun migrate(db: SupportSQLiteDatabase) {
       try {
-        com.quantummpv.app.utils.logging.Log
-          .d("Migration_8_9", "Starting migration from version 8 to 9 (schema repair)")
+        android.util.Log.d("Migration_8_9", "Starting migration from version 8 to 9 (schema repair)")
 
         // Check current schema to see if we need to repair
         val cursor = db.query("PRAGMA table_info(PlaybackStateEntity)")
@@ -435,8 +377,7 @@ val MIGRATION_8_9 =
         }
         cursor.close()
 
-        com.quantummpv.app.utils.logging.Log
-          .d("Migration_8_9", "Existing columns: $existingColumns")
+        android.util.Log.d("Migration_8_9", "Existing columns: $existingColumns")
 
         // Check if we have the wrong schema (secondarySubDelay instead of externalSubtitles)
         val hasSecondarySubDelay = existingColumns.contains("secondarySubDelay")
@@ -444,8 +385,7 @@ val MIGRATION_8_9 =
         val hasHasBeenWatched = existingColumns.contains("hasBeenWatched")
 
         if (hasSecondarySubDelay || !hasExternalSubtitles || !hasHasBeenWatched) {
-          com.quantummpv.app.utils.logging.Log
-            .d("Migration_8_9", "Schema mismatch detected, recreating table")
+          android.util.Log.d("Migration_8_9", "Schema mismatch detected, recreating table")
 
           // Create new table with correct schema
           db.execSQL(
@@ -514,16 +454,13 @@ val MIGRATION_8_9 =
           db.execSQL("DROP TABLE `PlaybackStateEntity`")
           db.execSQL("ALTER TABLE `PlaybackStateEntity_new` RENAME TO `PlaybackStateEntity`")
 
-          com.quantummpv.app.utils.logging.Log
-            .d("Migration_8_9", "Table recreated successfully")
+          android.util.Log.d("Migration_8_9", "Table recreated successfully")
         } else {
-          com.quantummpv.app.utils.logging.Log
-            .d("Migration_8_9", "Schema is correct, no repair needed")
+          android.util.Log.d("Migration_8_9", "Schema is correct, no repair needed")
         }
 
         // Add M3U-specific metadata columns to PlaylistItemEntity
-        com.quantummpv.app.utils.logging.Log
-          .d("Migration_8_9", "Adding M3U metadata columns to PlaylistItemEntity")
+        android.util.Log.d("Migration_8_9", "Adding M3U metadata columns to PlaylistItemEntity")
 
         val itemCursor = db.query("PRAGMA table_info(PlaylistItemEntity)")
         val itemColumns = mutableSetOf<String>()
@@ -571,11 +508,9 @@ val MIGRATION_8_9 =
           db.execSQL("ALTER TABLE `PlaylistEntity` ADD COLUMN `userAgent` TEXT DEFAULT NULL")
         }
 
-        com.quantummpv.app.utils.logging.Log
-          .d("Migration_8_9", "Migration completed successfully")
+        android.util.Log.d("Migration_8_9", "Migration completed successfully")
       } catch (e: Exception) {
-        com.quantummpv.app.utils.logging.Log
-          .e("Migration_8_9", "Migration failed", e)
+        android.util.Log.e("Migration_8_9", "Migration failed", e)
         throw e
       }
     }
@@ -775,12 +710,8 @@ val MIGRATION_16_17 =
         )
         """.trimIndent(),
       )
-      db.execSQL(
-        "CREATE INDEX IF NOT EXISTS `index_download_items_systemDownloadId` ON `download_items` (`systemDownloadId`)",
-      )
-      db.execSQL(
-        "CREATE INDEX IF NOT EXISTS `index_download_items_jellyfinItemId` ON `download_items` (`jellyfinItemId`)",
-      )
+      db.execSQL("CREATE INDEX IF NOT EXISTS `index_download_items_systemDownloadId` ON `download_items` (`systemDownloadId`)")
+      db.execSQL("CREATE INDEX IF NOT EXISTS `index_download_items_jellyfinItemId` ON `download_items` (`jellyfinItemId`)")
     }
   }
 
@@ -825,13 +756,12 @@ val MIGRATION_19_20 =
           "`lastConnected` INTEGER NOT NULL" +
           ")",
       )
-      try {
+      // Older preview tables may lack these columns; any other SQL error must fail the migration.
+      if (!db.hasColumn("navidrome_servers", "token")) {
         db.execSQL("ALTER TABLE `navidrome_servers` ADD COLUMN `token` TEXT NOT NULL DEFAULT ''")
-      } catch (_: Exception) {
       }
-      try {
+      if (!db.hasColumn("navidrome_servers", "authMode")) {
         db.execSQL("ALTER TABLE `navidrome_servers` ADD COLUMN `authMode` TEXT NOT NULL DEFAULT 'CREDENTIALS'")
-      } catch (_: Exception) {
       }
     }
   }
@@ -851,13 +781,12 @@ val MIGRATION_20_21 =
           "`lastConnected` INTEGER NOT NULL" +
           ")",
       )
-      try {
+      // Older preview tables may lack these columns; any other SQL error must fail the migration.
+      if (!db.hasColumn("navidrome_servers", "token")) {
         db.execSQL("ALTER TABLE `navidrome_servers` ADD COLUMN `token` TEXT NOT NULL DEFAULT ''")
-      } catch (_: Exception) {
       }
-      try {
+      if (!db.hasColumn("navidrome_servers", "authMode")) {
         db.execSQL("ALTER TABLE `navidrome_servers` ADD COLUMN `authMode` TEXT NOT NULL DEFAULT 'CREDENTIALS'")
-      } catch (_: Exception) {
       }
     }
   }
@@ -877,13 +806,12 @@ val MIGRATION_19_21 =
           "`lastConnected` INTEGER NOT NULL" +
           ")",
       )
-      try {
+      // Older preview tables may lack these columns; any other SQL error must fail the migration.
+      if (!db.hasColumn("navidrome_servers", "token")) {
         db.execSQL("ALTER TABLE `navidrome_servers` ADD COLUMN `token` TEXT NOT NULL DEFAULT ''")
-      } catch (_: Exception) {
       }
-      try {
+      if (!db.hasColumn("navidrome_servers", "authMode")) {
         db.execSQL("ALTER TABLE `navidrome_servers` ADD COLUMN `authMode` TEXT NOT NULL DEFAULT 'CREDENTIALS'")
-      } catch (_: Exception) {
       }
     }
   }
@@ -891,7 +819,22 @@ val MIGRATION_19_21 =
 val MIGRATION_21_22 =
   object : Migration(21, 22) {
     override fun migrate(db: SupportSQLiteDatabase) {
-      db.execSQL("ALTER TABLE `PlaybackStateEntity` ADD COLUMN `newLabelOverride` INTEGER")
+      db.execSQL(
+        "CREATE TABLE IF NOT EXISTS `ytdlp_download_jobs` (" +
+          "`id` INTEGER NOT NULL, " +
+          "`url` TEXT NOT NULL, " +
+          "`title` TEXT NOT NULL, " +
+          "`directory` TEXT NOT NULL, " +
+          "`state` TEXT NOT NULL, " +
+          "`progressPercent` REAL NOT NULL, " +
+          "`detail` TEXT NOT NULL, " +
+          "`error` TEXT, " +
+          "`outputFile` TEXT, " +
+          "`createdAt` INTEGER NOT NULL, " +
+          "`updatedAt` INTEGER NOT NULL, " +
+          "PRIMARY KEY(`id`)" +
+          ")",
+      )
     }
   }
 
@@ -899,99 +842,310 @@ val MIGRATION_22_23 =
   object : Migration(22, 23) {
     override fun migrate(db: SupportSQLiteDatabase) {
       db.execSQL(
-        """CREATE TABLE IF NOT EXISTS `audiobooks` (
-        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `sourceKey` TEXT NOT NULL,
-        `title` TEXT NOT NULL, `subtitle` TEXT NOT NULL, `author` TEXT NOT NULL,
-        `narrator` TEXT NOT NULL, `series` TEXT NOT NULL, `seriesPart` TEXT NOT NULL,
-        `description` TEXT NOT NULL, `genre` TEXT NOT NULL, `language` TEXT NOT NULL,
-        `publisher` TEXT NOT NULL, `publishedYear` TEXT NOT NULL, `isbn` TEXT NOT NULL,
-        `asin` TEXT NOT NULL, `abridged` INTEGER, `coverUri` TEXT, `addedAt` INTEGER NOT NULL,
-        `lastPlayedAt` INTEGER NOT NULL, `currentTrackId` INTEGER, `positionMs` INTEGER NOT NULL,
-        `progressMs` INTEGER NOT NULL, `finished` INTEGER NOT NULL, `playbackSpeed` REAL NOT NULL,
-        `rewindSeconds` INTEGER NOT NULL)""",
+        "ALTER TABLE `ytdlp_download_jobs` ADD COLUMN `formatSelector` TEXT NOT NULL DEFAULT 'bestvideo*+bestaudio/best'",
+      )
+    }
+  }
+val MIGRATION_23_24 =
+  object : Migration(23, 24) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+      db.execSQL("CREATE TABLE IF NOT EXISTS `media_index` (`uri` TEXT NOT NULL, `path` TEXT NOT NULL, `parentFolder` TEXT NOT NULL, `displayName` TEXT NOT NULL, `extension` TEXT NOT NULL, `mediaType` INTEGER NOT NULL, `size` INTEGER NOT NULL, `lastModified` INTEGER NOT NULL, `durationMs` INTEGER, `hasThumbnail` INTEGER NOT NULL, PRIMARY KEY(`uri`))")
+      db.execSQL("CREATE INDEX IF NOT EXISTS `index_media_index_parentFolder` ON `media_index` (`parentFolder`)")
+      db.execSQL("CREATE INDEX IF NOT EXISTS `index_media_index_mediaType` ON `media_index` (`mediaType`)")
+      db.execSQL("CREATE VIRTUAL TABLE IF NOT EXISTS `media_index_fts` USING FTS4(`displayName`, `path`, content=`media_index`)")
+    }
+  }
+
+/**
+ * Brings every pre-25 database (v1.0/v1.1 shipped version 23, previews briefly shipped 24) to the
+ * version-25 schema. Each statement is idempotent so it is also safe for databases that already
+ * received some of these objects from an earlier preview build.
+ */
+val MIGRATION_24_25 =
+  object : Migration(24, 25) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+      if (!db.hasColumn("PlaybackStateEntity", "newLabelOverride")) {
+        db.execSQL("ALTER TABLE `PlaybackStateEntity` ADD COLUMN `newLabelOverride` INTEGER")
+      }
+
+      db.execSQL(
+        "CREATE TABLE IF NOT EXISTS `ytdlp_download_jobs` (`id` INTEGER NOT NULL, `url` TEXT NOT NULL, " +
+          "`title` TEXT NOT NULL, `directory` TEXT NOT NULL, `formatSelector` TEXT NOT NULL, " +
+          "`state` TEXT NOT NULL, `progressPercent` REAL NOT NULL, `detail` TEXT NOT NULL, `error` TEXT, " +
+          "`outputFile` TEXT, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+      )
+
+      db.execSQL(
+        "CREATE TABLE IF NOT EXISTS `media_index` (`uri` TEXT NOT NULL, `path` TEXT NOT NULL, " +
+          "`parentFolder` TEXT NOT NULL, `displayName` TEXT NOT NULL, `extension` TEXT NOT NULL, " +
+          "`mediaType` INTEGER NOT NULL, `size` INTEGER NOT NULL, `lastModified` INTEGER NOT NULL, " +
+          "`durationMs` INTEGER, `hasThumbnail` INTEGER NOT NULL, PRIMARY KEY(`uri`))",
+      )
+      db.execSQL("CREATE INDEX IF NOT EXISTS `index_media_index_parentFolder` ON `media_index` (`parentFolder`)")
+      db.execSQL("CREATE INDEX IF NOT EXISTS `index_media_index_mediaType` ON `media_index` (`mediaType`)")
+      // The 23→24 preview migration created the FTS table without Room's content-sync triggers.
+      // Recreate it with Room's definition, rebuild it from media_index, then install the triggers.
+      db.execSQL("DROP TABLE IF EXISTS `media_index_fts`")
+      db.execSQL(
+        "CREATE VIRTUAL TABLE IF NOT EXISTS `media_index_fts` USING FTS4(" +
+          "`displayName` TEXT NOT NULL, `path` TEXT NOT NULL, content=`media_index`)",
+      )
+      db.execSQL("INSERT INTO `media_index_fts`(`media_index_fts`) VALUES('rebuild')")
+      MEDIA_INDEX_FTS_TRIGGERS.forEach(db::execSQL)
+
+      db.execSQL(
+        "CREATE TABLE IF NOT EXISTS `audiobooks` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+          "`sourceKey` TEXT NOT NULL, `title` TEXT NOT NULL, `subtitle` TEXT NOT NULL, `author` TEXT NOT NULL, " +
+          "`narrator` TEXT NOT NULL, `series` TEXT NOT NULL, `seriesPart` TEXT NOT NULL, " +
+          "`description` TEXT NOT NULL, `genre` TEXT NOT NULL, `language` TEXT NOT NULL, " +
+          "`publisher` TEXT NOT NULL, `publishedYear` TEXT NOT NULL, `isbn` TEXT NOT NULL, `asin` TEXT NOT NULL, " +
+          "`abridged` INTEGER, `coverUri` TEXT, `addedAt` INTEGER NOT NULL, `lastPlayedAt` INTEGER NOT NULL, " +
+          "`currentTrackId` INTEGER, `positionMs` INTEGER NOT NULL, `progressMs` INTEGER NOT NULL, " +
+          "`finished` INTEGER NOT NULL, `playbackSpeed` REAL NOT NULL, `rewindSeconds` INTEGER NOT NULL)",
       )
       db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_audiobooks_sourceKey` ON `audiobooks` (`sourceKey`)")
+
       db.execSQL(
-        """CREATE TABLE IF NOT EXISTS `audiobook_tracks` (
-        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `bookId` INTEGER NOT NULL,
-        `uri` TEXT NOT NULL, `fileName` TEXT NOT NULL, `title` TEXT NOT NULL,
-        `position` INTEGER NOT NULL, `durationMs` INTEGER NOT NULL, `size` INTEGER NOT NULL,
-        FOREIGN KEY(`bookId`) REFERENCES `audiobooks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)""",
+        "CREATE TABLE IF NOT EXISTS `audiobook_tracks` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+          "`bookId` INTEGER NOT NULL, `uri` TEXT NOT NULL, `fileName` TEXT NOT NULL, `title` TEXT NOT NULL, " +
+          "`position` INTEGER NOT NULL, `durationMs` INTEGER NOT NULL, `size` INTEGER NOT NULL, " +
+          "FOREIGN KEY(`bookId`) REFERENCES `audiobooks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
       )
       db.execSQL("CREATE INDEX IF NOT EXISTS `index_audiobook_tracks_bookId` ON `audiobook_tracks` (`bookId`)")
       db.execSQL(
         "CREATE UNIQUE INDEX IF NOT EXISTS `index_audiobook_tracks_bookId_uri` ON `audiobook_tracks` (`bookId`, `uri`)",
       )
-      db.execSQL(
-        """CREATE TABLE IF NOT EXISTS `audiobook_chapters` (
-        `trackId` INTEGER NOT NULL, `startMs` INTEGER NOT NULL, `endMs` INTEGER NOT NULL, `title` TEXT NOT NULL,
-        PRIMARY KEY(`trackId`, `startMs`),
-        FOREIGN KEY(`trackId`) REFERENCES `audiobook_tracks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)""",
-      )
-      db.execSQL(
-        """CREATE TABLE IF NOT EXISTS `audiobook_bookmarks` (
-        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `bookId` INTEGER NOT NULL,
-        `trackId` INTEGER NOT NULL, `positionMs` INTEGER NOT NULL, `title` TEXT NOT NULL, `createdAt` INTEGER NOT NULL,
-        FOREIGN KEY(`bookId`) REFERENCES `audiobooks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE,
-        FOREIGN KEY(`trackId`) REFERENCES `audiobook_tracks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)""",
-      )
-      db.execSQL("CREATE INDEX IF NOT EXISTS `index_audiobook_bookmarks_bookId` ON `audiobook_bookmarks` (`bookId`)")
-      db.execSQL("CREATE INDEX IF NOT EXISTS `index_audiobook_bookmarks_trackId` ON `audiobook_bookmarks` (`trackId`)")
-    }
-  }
 
-val MIGRATION_23_24 =
-  object : Migration(23, 24) {
-    override fun migrate(db: SupportSQLiteDatabase) {
       db.execSQL(
-        """CREATE TABLE IF NOT EXISTS `playback_bookmarks` (
-        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `mediaId` TEXT NOT NULL,
-        `positionMs` INTEGER NOT NULL, `title` TEXT NOT NULL, `createdAt` INTEGER NOT NULL,
-        `bookTrackId` INTEGER,
-        FOREIGN KEY(`bookTrackId`) REFERENCES `audiobook_tracks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)""",
+        "CREATE TABLE IF NOT EXISTS `audiobook_chapters` (`trackId` INTEGER NOT NULL, `startMs` INTEGER NOT NULL, " +
+          "`endMs` INTEGER NOT NULL, `title` TEXT NOT NULL, PRIMARY KEY(`trackId`, `startMs`), " +
+          "FOREIGN KEY(`trackId`) REFERENCES `audiobook_tracks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+      )
+
+      db.execSQL(
+        "CREATE TABLE IF NOT EXISTS `audiobookshelf_servers` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+          "`name` TEXT NOT NULL, `serverUrl` TEXT NOT NULL, `username` TEXT NOT NULL, `token` TEXT NOT NULL, " +
+          "`userId` TEXT NOT NULL, `activeLibraryId` TEXT, `lastConnected` INTEGER NOT NULL)",
+      )
+
+      db.execSQL(
+        "CREATE TABLE IF NOT EXISTS `playback_bookmarks` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+          "`mediaId` TEXT NOT NULL, `positionMs` INTEGER NOT NULL, `title` TEXT NOT NULL, " +
+          "`createdAt` INTEGER NOT NULL, `bookTrackId` INTEGER, " +
+          "FOREIGN KEY(`bookTrackId`) REFERENCES `audiobook_tracks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
       )
       db.execSQL("CREATE INDEX IF NOT EXISTS `index_playback_bookmarks_mediaId` ON `playback_bookmarks` (`mediaId`)")
       db.execSQL(
         "CREATE INDEX IF NOT EXISTS `index_playback_bookmarks_bookTrackId` ON `playback_bookmarks` (`bookTrackId`)",
       )
-      db.execSQL(
-        """INSERT INTO `playback_bookmarks` (`id`, `mediaId`, `positionMs`, `title`, `createdAt`, `bookTrackId`)
-        SELECT `id`, 'audiobook:' || `bookId`, `positionMs`, `title`, `createdAt`, `trackId` FROM `audiobook_bookmarks`""",
-      )
-      db.execSQL("DROP TABLE `audiobook_bookmarks`")
     }
   }
 
 /**
- * Records the size of network playlist entries at the time they were added, so the playlist can
- * show it without reaching out to the share. Table and column names must match Room's generated
- * schema exactly, or Room rejects the database on open.
+ * v26: stable track keys and subtitle visibility for playback state, the last known media location
+ * (for sweeping state of vanished files), app-managed playlist kinds (Favorites is identified by
+ * kind instead of by name) and an ordered index for playlist item queries. Additive only.
+ */
+val MIGRATION_25_26 =
+  object : Migration(25, 26) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+      fun addColumn(
+        table: String,
+        column: String,
+        type: String,
+      ) {
+        if (!db.hasColumn(table, column)) db.execSQL("ALTER TABLE `$table` ADD COLUMN `$column` $type")
+      }
+      addColumn("PlaybackStateEntity", "subVisibility", "INTEGER")
+      addColumn("PlaybackStateEntity", "sidKey", "TEXT")
+      addColumn("PlaybackStateEntity", "secondarySidKey", "TEXT")
+      addColumn("PlaybackStateEntity", "aidKey", "TEXT")
+      addColumn("PlaybackStateEntity", "mediaLocation", "TEXT")
+      addColumn("PlaylistEntity", "systemKind", "TEXT")
+      // Earlier builds recognised Favorites by name; keep exactly those rows protected.
+      db.execSQL("UPDATE `PlaylistEntity` SET `systemKind` = 'favorites' WHERE `name` = 'Favorites' COLLATE NOCASE")
+      db.execSQL(
+        "CREATE INDEX IF NOT EXISTS `index_PlaylistItemEntity_playlistId_position` " +
+          "ON `PlaylistItemEntity` (`playlistId`, `position`)",
+      )
+    }
+  }
+
+/**
+ * v27: manual audio-track memory (mpvRx 1ec7b08b, adapted) and saved external audio tracks.
+ * Additive only. Until now every saved audio track was restored on the next open, so rows that
+ * hold one keep that behaviour: they are marked manual. From v27 on only an explicit pick is.
  */
 val MIGRATION_26_27 =
   object : Migration(26, 27) {
     override fun migrate(db: SupportSQLiteDatabase) {
-      db.execSQL("ALTER TABLE `PlaylistItemEntity` ADD COLUMN `fileSize` INTEGER")
+      if (!db.hasColumn("PlaybackStateEntity", "aidManual")) {
+        db.execSQL("ALTER TABLE `PlaybackStateEntity` ADD COLUMN `aidManual` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("UPDATE `PlaybackStateEntity` SET `aidManual` = 1 WHERE `aid` > 0")
+      }
+      if (!db.hasColumn("PlaybackStateEntity", "externalAudio")) {
+        db.execSQL("ALTER TABLE `PlaybackStateEntity` ADD COLUMN `externalAudio` TEXT NOT NULL DEFAULT ''")
+      }
     }
   }
 
 /**
- * Network connections become tombstones instead of being deleted, so a re-created connection with
- * the same settings can revive the row and keep the id that playlist entries reference.
+ * v28: bind Jellyfin downloads and offline pending changes to a composite server/account/item/
+ * edition identity. Legacy rows are scrubbed so tokens no longer remain in URLs or persisted
+ * request headers.
  */
 val MIGRATION_27_28 =
   object : Migration(27, 28) {
     override fun migrate(db: SupportSQLiteDatabase) {
-      db.execSQL("ALTER TABLE `network_connections` ADD COLUMN `isDeleted` INTEGER NOT NULL DEFAULT 0")
+      if (!db.hasColumn("download_items", "jellyfinAccountId")) {
+        db.execSQL("ALTER TABLE `download_items` ADD COLUMN `jellyfinAccountId` TEXT")
+      }
+      if (!db.hasColumn("download_items", "jellyfinEditionId")) {
+        db.execSQL("ALTER TABLE `download_items` ADD COLUMN `jellyfinEditionId` TEXT")
+      }
+      db.execSQL(
+        "CREATE TABLE IF NOT EXISTS `jellyfin_pending_ops` (" +
+          "`opKey` TEXT NOT NULL, `serverId` INTEGER NOT NULL, `accountId` TEXT NOT NULL, " +
+          "`itemId` TEXT NOT NULL, `editionId` TEXT, `operation` TEXT NOT NULL, " +
+          "`positionTicks` INTEGER NOT NULL, `isPaused` INTEGER NOT NULL, " +
+          "`updatedAt` INTEGER NOT NULL, `attempts` INTEGER NOT NULL, `lastError` TEXT, " +
+          "`nextAttemptAt` INTEGER NOT NULL, `rejected` INTEGER NOT NULL, `serverBaseline` INTEGER, `unknownBaselineSince` INTEGER, PRIMARY KEY(`opKey`))",
+      )
+      db.execSQL(
+        "CREATE INDEX IF NOT EXISTS `index_jellyfin_pending_ops_serverId_accountId` " +
+          "ON `jellyfin_pending_ops` (`serverId`, `accountId`)",
+      )
+      scrubLegacyJellyfinRows(db)
     }
   }
 
+private fun scrubLegacyJellyfinRows(db: SupportSQLiteDatabase) {
+  val accounts =
+    mutableMapOf<String, String>()
+  val jellyfinOrigins = mutableListOf<String>()
+  db.query("SELECT `id`, `userId` FROM `jellyfin_servers`").use { cursor ->
+    while (cursor.moveToNext()) {
+      accounts[cursor.getLong(0).toString()] = cursor.getString(1).orEmpty()
+    }
+  }
+  db.query("SELECT `serverUrl` FROM `jellyfin_servers`").use { cursor ->
+    while (cursor.moveToNext()) {
+      cursor.getString(0)?.trimEnd('/')?.takeIf { it.isNotBlank() }?.let { jellyfinOrigins += it }
+    }
+  }
+  val downloadUpdates = mutableListOf<Pair<Int, List<Any?>>>()
+  db.query(
+    "SELECT `id`, `url`, `sourceUrl`, `posterUrl`, `stagingPath`, `source`, `jellyfinServerId`, " +
+      "`jellyfinAccountId` FROM `download_items`",
+  ).use { cursor ->
+    while (cursor.moveToNext()) {
+      val id = cursor.getInt(0)
+      val source = cursor.getString(5).orEmpty()
+      val originalUrl = cursor.getString(1).orEmpty()
+      val originalSourceUrl = cursor.getString(2)
+      val originalPosterUrl = cursor.getString(3)
+      val url =
+        if (source == "jellyfin") JellyfinRequestPolicy.stripCredentialQuery(originalUrl) else originalUrl
+      val sourceUrl =
+        if (source == "jellyfin") originalSourceUrl?.let { JellyfinRequestPolicy.stripCredentialQuery(it) } else originalSourceUrl
+      val posterUrl =
+        if (source == "jellyfin") originalPosterUrl?.let { JellyfinRequestPolicy.stripCredentialQuery(it) } else originalPosterUrl
+      val serverId = cursor.getString(6)
+      val accountId = cursor.getString(7) ?: serverId?.let { accounts[it] }
+      val stagingPath =
+        if (source == "jellyfin") {
+          null
+        } else {
+          cursor.getString(4)
+        }
+      downloadUpdates +=
+        id to listOf(url, sourceUrl, posterUrl, stagingPath, accountId)
+    }
+  }
+  downloadUpdates.forEach { (id, values) ->
+    db.execSQL(
+      "UPDATE `download_items` SET `url` = ?, `sourceUrl` = ?, `posterUrl` = ?, " +
+        "`stagingPath` = ?, `jellyfinAccountId` = ? WHERE `id` = ?",
+      arrayOf(values[0], values[1], values[2], values[3], values[4], id),
+    )
+  }
+  val playbackUpdates = mutableListOf<Pair<String, List<Any?>>>()
+  db.query(
+    "SELECT `mediaTitle`, `mediaLocation`, `externalSubtitles` FROM `PlaybackStateEntity`",
+  ).use { cursor ->
+    while (cursor.moveToNext()) {
+      val title = cursor.getString(0)
+      val location = cursor.getString(1)
+      val subtitles = cursor.getString(2)
+      val belongsToJellyfin =
+        location != null &&
+          jellyfinOrigins.any { origin ->
+            location == origin ||
+              location.startsWith("$origin/") ||
+              location.startsWith("$origin?") ||
+              location.startsWith("$origin#")
+          }
+      val cleanLocation =
+        if (belongsToJellyfin) JellyfinRequestPolicy.stripCredentialQuery(location) else location
+      val cleanSubtitles =
+        if (belongsToJellyfin) subtitles?.let { CredentialRedaction.redactMessage(it) } else subtitles
+      if (cleanLocation != location || cleanSubtitles != subtitles) {
+        playbackUpdates += title to listOf(cleanLocation, cleanSubtitles)
+      }
+    }
+  }
+  playbackUpdates.forEach { (title, values) ->
+    db.execSQL(
+      "UPDATE `PlaybackStateEntity` SET `mediaLocation` = ?, `externalSubtitles` = ? " +
+        "WHERE `mediaTitle` = ?",
+      arrayOf(values[0], values[1], title),
+    )
+  }
+}
+
+private val MEDIA_INDEX_FTS_TRIGGERS =
+  listOf(
+    "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_media_index_fts_BEFORE_UPDATE BEFORE UPDATE ON " +
+      "`media_index` BEGIN DELETE FROM `media_index_fts` WHERE `docid`=OLD.`rowid`; END",
+    "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_media_index_fts_BEFORE_DELETE BEFORE DELETE ON " +
+      "`media_index` BEGIN DELETE FROM `media_index_fts` WHERE `docid`=OLD.`rowid`; END",
+    "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_media_index_fts_AFTER_UPDATE AFTER UPDATE ON " +
+      "`media_index` BEGIN INSERT INTO `media_index_fts`(`docid`, `displayName`, `path`) " +
+      "VALUES (NEW.`rowid`, NEW.`displayName`, NEW.`path`); END",
+    "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_media_index_fts_AFTER_INSERT AFTER INSERT ON " +
+      "`media_index` BEGIN INSERT INTO `media_index_fts`(`docid`, `displayName`, `path`) " +
+      "VALUES (NEW.`rowid`, NEW.`displayName`, NEW.`path`); END",
+  )
+
+private fun SupportSQLiteDatabase.hasColumn(
+  table: String,
+  column: String,
+): Boolean =
+  query("PRAGMA table_info(`$table`)").use { cursor ->
+    val nameIndex = cursor.getColumnIndex("name")
+    while (cursor.moveToNext()) {
+      if (cursor.getString(nameIndex) == column) return@use true
+    }
+    false
+  }
+
 /**
- * Frame captures are metadata-only rows: the image is written to the system gallery, and this table
- * records where it went and which moment of which video it came from.
+ * QuantumMPV 2.x (schema 28) to the mpvRx 3.4.0 base (schema 36). Versions 29-35 never shipped
+ * in QuantumMPV, so this is the only step; it runs upstream's additions on the fork's tables.
  */
-val MIGRATION_28_29 =
-  object : Migration(28, 29) {
+val MIGRATION_28_36 =
+  object : Migration(28, 36) {
     override fun migrate(db: SupportSQLiteDatabase) {
+      // Upstream's own 24..28 changes, which the fork's migrations did not include.
+      if (!db.hasColumn("RecentlyPlayedEntity", "artworkUrl")) {
+        db.execSQL("ALTER TABLE `RecentlyPlayedEntity` ADD COLUMN `artworkUrl` TEXT DEFAULT NULL")
+      }
+      if (!db.hasColumn("network_connections", "isDeleted")) {
+        db.execSQL("ALTER TABLE `network_connections` ADD COLUMN `isDeleted` INTEGER NOT NULL DEFAULT 0")
+      }
+      if (!db.hasColumn("PlaylistItemEntity", "fileSize")) {
+        db.execSQL("ALTER TABLE `PlaylistItemEntity` ADD COLUMN `fileSize` INTEGER")
+      }
       db.execSQL(
         """CREATE TABLE IF NOT EXISTS `frame_captures` (
         `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
@@ -1005,17 +1159,6 @@ val MIGRATION_28_29 =
       )""",
       )
       db.execSQL("CREATE INDEX IF NOT EXISTS `index_frame_captures_capturedAt` ON `frame_captures` (`capturedAt`)")
-    }
-  }
-
-/**
- * Snapshot folders are an in-app grouping only: the images stay in the gallery's `mpvSnaps` album,
- * and `frame_captures.folderId` records which folder a row belongs to (null = the root). No foreign
- * key — see the note on `FrameCaptureEntity` — so the column is nullable with the root as its meaning.
- */
-val MIGRATION_29_30 =
-  object : Migration(29, 30) {
-    override fun migrate(db: SupportSQLiteDatabase) {
       db.execSQL(
         """CREATE TABLE IF NOT EXISTS `snapshot_folders` (
         `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
@@ -1026,120 +1169,54 @@ val MIGRATION_29_30 =
       db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_snapshot_folders_name` ON `snapshot_folders` (`name`)")
       db.execSQL("ALTER TABLE `frame_captures` ADD COLUMN `folderId` INTEGER")
       db.execSQL("CREATE INDEX IF NOT EXISTS `index_frame_captures_folderId` ON `frame_captures` (`folderId`)")
-    }
-  }
-
-/**
- * The mosaic layout tiles frames by their own aspect ratio, so a capture row now remembers the size
- * of the image it points at. Nullable: rows written before this migration have none and are filled
- * in on first browse.
- */
-val MIGRATION_30_31 =
-  object : Migration(30, 31) {
-    override fun migrate(db: SupportSQLiteDatabase) {
       db.execSQL("ALTER TABLE `frame_captures` ADD COLUMN `imageWidth` INTEGER")
       db.execSQL("ALTER TABLE `frame_captures` ADD COLUMN `imageHeight` INTEGER")
-    }
-  }
-
-/**
- * Audio selection fix, schema side. PlaybackStateEntity gains three columns:
- * hasManualAudioSelection/manualAudioId record a hand-made audio choice (see the entity),
- * and externalAudio stores hand-added external audio tracks for re-adding on the next open.
- * Existing rows default to "no manual record": a saved aid from before this fix was whatever
- * track happened to be playing at exit, with manual and automatic picks indistinguishable,
- * so it must not be promoted to a manual selection.
- *
- * The version jumps straight to 34 because two reverted builds already shipped versions 32
- * and 33 with different meanings; staying above them keeps those devices on a migration
- * path instead of a downgrade failure. Devices on 31 take this direct step.
- */
-val MIGRATION_31_34 =
-  object : Migration(31, 34) {
-    override fun migrate(db: SupportSQLiteDatabase) {
       db.execSQL("ALTER TABLE `PlaybackStateEntity` ADD COLUMN `hasManualAudioSelection` INTEGER NOT NULL DEFAULT 0")
       db.execSQL("ALTER TABLE `PlaybackStateEntity` ADD COLUMN `manualAudioId` INTEGER NOT NULL DEFAULT -1")
-      db.execSQL("ALTER TABLE `PlaybackStateEntity` ADD COLUMN `externalAudio` TEXT NOT NULL DEFAULT ''")
-    }
-  }
-
-/**
- * Version 32 existed only in the first reverted build, whose 31 -> 32 migration marked every
- * existing row as a manual selection. Those flags say nothing about what the user actually
- * picked, so they are cleared here rather than carried into [manualAudioId]; affected files
- * fall back to the automatic rules until the user picks a track by hand again.
- */
-val MIGRATION_32_34 =
-  object : Migration(32, 34) {
-    override fun migrate(db: SupportSQLiteDatabase) {
-      db.execSQL("ALTER TABLE `PlaybackStateEntity` ADD COLUMN `manualAudioId` INTEGER NOT NULL DEFAULT -1")
-      db.execSQL("ALTER TABLE `PlaybackStateEntity` ADD COLUMN `externalAudio` TEXT NOT NULL DEFAULT ''")
-      db.execSQL("UPDATE `PlaybackStateEntity` SET `hasManualAudioSelection` = 0")
-    }
-  }
-
-/**
- * Version 33 was the second reverted build. It stored the manual pick in `aid` itself
- * (>0 = track id, 0 = audio off) with trustworthy flags, so flagged rows are carried into
- * [manualAudioId] unchanged; unflagged rows keep the -1 default. A flagged row whose aid is
- * negative holds no usable pick and is unflagged for consistency.
- */
-val MIGRATION_33_34 =
-  object : Migration(33, 34) {
-    override fun migrate(db: SupportSQLiteDatabase) {
-      db.execSQL("ALTER TABLE `PlaybackStateEntity` ADD COLUMN `manualAudioId` INTEGER NOT NULL DEFAULT -1")
+      // A hand-picked audio track stays hand-picked.
       db.execSQL(
-        "UPDATE `PlaybackStateEntity` SET `manualAudioId` = `aid` WHERE `hasManualAudioSelection` != 0 AND `aid` >= 0",
+        "UPDATE `PlaybackStateEntity` SET `hasManualAudioSelection` = 1, `manualAudioId` = `aid` " +
+          "WHERE `aidManual` != 0 AND `aid` >= 0",
       )
-      db.execSQL(
-        "UPDATE `PlaybackStateEntity` SET `hasManualAudioSelection` = 0 WHERE `hasManualAudioSelection` != 0 AND `aid` < 0",
-      )
-    }
-  }
-
-/**
- * Manual subtitle selection, schema side. PlaybackStateEntity gains the subtitle counterpart
- * of the manual audio record: hasManualSubtitleSelection/manualSid/manualSecondarySid record
- * a hand-made primary+secondary subtitle choice (see the entity). Existing rows default to
- * "no manual record": a saved sid from before this fix was whatever track happened to be
- * playing at exit (the automatic preferred-language selection overwrote hand-made picks on
- * the next open), so it must not be promoted to a manual selection. The legacy sid columns
- * are still restored exactly as before; only a hand-made pick is protected from the
- * automatic re-selection.
- */
-val MIGRATION_34_35 =
-  object : Migration(34, 35) {
-    override fun migrate(db: SupportSQLiteDatabase) {
       db.execSQL("ALTER TABLE `PlaybackStateEntity` ADD COLUMN `hasManualSubtitleSelection` INTEGER NOT NULL DEFAULT 0")
       db.execSQL("ALTER TABLE `PlaybackStateEntity` ADD COLUMN `manualSid` INTEGER NOT NULL DEFAULT -1")
       db.execSQL("ALTER TABLE `PlaybackStateEntity` ADD COLUMN `manualSecondarySid` INTEGER NOT NULL DEFAULT -1")
     }
   }
 
-val MIGRATION_24_25 =
-  object : Migration(24, 25) {
-    override fun migrate(db: SupportSQLiteDatabase) {
-      db.execSQL(
-        """CREATE TABLE IF NOT EXISTS `audiobookshelf_servers` (
-        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
-        `name` TEXT NOT NULL,
-        `serverUrl` TEXT NOT NULL,
-        `username` TEXT NOT NULL,
-        `token` TEXT NOT NULL,
-        `userId` TEXT NOT NULL,
-        `activeLibraryId` TEXT,
-        `lastConnected` INTEGER NOT NULL
-      )""",
-      )
-    }
-  }
-
-val MIGRATION_25_26 =
-  object : Migration(25, 26) {
-    override fun migrate(db: SupportSQLiteDatabase) {
-      db.execSQL("ALTER TABLE `RecentlyPlayedEntity` ADD COLUMN `artworkUrl` TEXT DEFAULT NULL")
-    }
-  }
+/** Every migration registered with Room, in registration order. Shared with the migration tests. */
+val DATABASE_MIGRATIONS: Array<Migration> =
+  arrayOf(
+    MIGRATION_1_2,
+    MIGRATION_2_3,
+    MIGRATION_3_4,
+    MIGRATION_4_5,
+    MIGRATION_5_6,
+    MIGRATION_6_7,
+    MIGRATION_7_8,
+    MIGRATION_8_9,
+    MIGRATION_9_10,
+    MIGRATION_10_11,
+    MIGRATION_11_12,
+    MIGRATION_12_13,
+    MIGRATION_13_14,
+    MIGRATION_14_15,
+    MIGRATION_15_16,
+    MIGRATION_16_17,
+    MIGRATION_17_18,
+    MIGRATION_18_19,
+    MIGRATION_19_20,
+    MIGRATION_20_21,
+    MIGRATION_19_21,
+    MIGRATION_21_22,
+    MIGRATION_22_23,
+    MIGRATION_23_24,
+    MIGRATION_24_25,
+    MIGRATION_25_26,
+    MIGRATION_26_27,
+    MIGRATION_27_28,
+    MIGRATION_28_36,
+  )
 
 val DatabaseModule =
   module {
@@ -1155,43 +1232,7 @@ val DatabaseModule =
       Room
         .databaseBuilder(context, MpvRxDatabase::class.java, "mpvrx.db")
         .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
-        .addMigrations(
-          MIGRATION_1_2,
-          MIGRATION_2_3,
-          MIGRATION_3_4,
-          MIGRATION_4_5,
-          MIGRATION_5_6,
-          MIGRATION_6_7,
-          MIGRATION_7_8,
-          MIGRATION_8_9,
-          MIGRATION_9_10,
-          MIGRATION_10_11,
-          MIGRATION_11_12,
-          MIGRATION_12_13,
-          MIGRATION_13_14,
-          MIGRATION_14_15,
-          MIGRATION_15_16,
-          MIGRATION_16_17,
-          MIGRATION_17_18,
-          MIGRATION_18_19,
-          MIGRATION_19_20,
-          MIGRATION_20_21,
-          MIGRATION_19_21,
-          MIGRATION_21_22,
-          MIGRATION_22_23,
-          MIGRATION_23_24,
-          MIGRATION_24_25,
-          MIGRATION_25_26,
-          MIGRATION_26_27,
-          MIGRATION_27_28,
-          MIGRATION_28_29,
-          MIGRATION_29_30,
-          MIGRATION_30_31,
-          MIGRATION_31_34,
-          MIGRATION_32_34,
-          MIGRATION_33_34,
-          MIGRATION_34_35,
-        ).build()
+        .addMigrations(*DATABASE_MIGRATIONS).build()
     }
 
     singleOf(::PlaybackStateRepositoryImpl).bind(PlaybackStateRepository::class)
@@ -1206,6 +1247,9 @@ val DatabaseModule =
 
     single { get<MpvRxDatabase>().audiobookDao() }
     single { get<MpvRxDatabase>().playbackBookmarkDao() }
+    single { get<MpvRxDatabase>().ytdlpDownloadJobDao() }
+    single { get<MpvRxDatabase>().jellyfinPendingOpDao() }
+    single { get<MpvRxDatabase>().mediaIndexDao() }
     single { get<MpvRxDatabase>().frameCaptureDao() }
     single { get<MpvRxDatabase>().snapshotFolderDao() }
 

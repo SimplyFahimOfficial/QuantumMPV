@@ -25,6 +25,7 @@ import androidx.room.PrimaryKey
   ],
   indices = [
     Index(value = ["playlistId"]),
+    Index(value = ["playlistId", "position"]),
     Index(value = ["isFavorite"]),
   ],
 )

@@ -71,8 +71,13 @@ import com.quantummpv.app.domain.network.NetworkConnection
     AudiobookshelfServerEntity::class,
     FrameCaptureEntity::class,
     SnapshotFolderEntity::class,
+    // QuantumMPV tables
+    com.quantummpv.app.database.entities.MediaIndexEntity::class,
+    com.quantummpv.app.database.entities.MediaIndexFtsEntity::class,
+    com.quantummpv.app.database.entities.JellyfinPendingOpEntity::class,
+    com.quantummpv.app.database.entities.YtdlpDownloadJobEntity::class,
   ],
-  version = 35,
+  version = 36,
   exportSchema = true,
 )
 @TypeConverters(NetworkProtocolConverter::class, NetworkStreamEntryTypeConverter::class)
@@ -108,4 +113,10 @@ abstract class MpvRxDatabase : RoomDatabase() {
   abstract fun frameCaptureDao(): FrameCaptureDao
 
   abstract fun snapshotFolderDao(): SnapshotFolderDao
+
+  abstract fun mediaIndexDao(): com.quantummpv.app.database.dao.MediaIndexDao
+
+  abstract fun jellyfinPendingOpDao(): com.quantummpv.app.database.dao.JellyfinPendingOpDao
+
+  abstract fun ytdlpDownloadJobDao(): com.quantummpv.app.database.dao.YtdlpDownloadJobDao
 }

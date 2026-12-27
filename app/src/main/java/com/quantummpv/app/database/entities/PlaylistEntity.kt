@@ -34,6 +34,7 @@ data class PlaylistEntity(
   val xtreamServerUrl: String? = null,
   val xtreamUsername: String? = null,
   val xtreamEncryptedPassword: String? = null,
+  val systemKind: String? = null,
 ) {
   @get:Ignore
   val isZipPlaylist: Boolean
