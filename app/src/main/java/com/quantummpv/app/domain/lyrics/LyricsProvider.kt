@@ -100,6 +100,9 @@ enum class LyricsProvider(
     val available: List<LyricsProvider> =
       if (com.quantummpv.app.BuildConfig.IS_PLAY_STORE_BUILD) listOf(LRCLIB) else LyricsProvider.entries
 
+    /** The providers a lookup may contact: LRCLIB alone until the user turns on more sources. */
+    fun enabled(moreSources: Boolean): List<LyricsProvider> = if (moreSources) available else listOf(LRCLIB)
+
     /**
      * Contacted only when nothing above [GENIUS] has answered: it is a plain
      * web scrape, so it stays out of the way of the sources that can be asked

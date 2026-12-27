@@ -201,12 +201,22 @@ class LyricsRepository(
     val mediaPath: String,
     val allowOnline: Boolean,
     val autoFetchOnline: Boolean,
+    val moreSources: Boolean,
   )
 
   private fun cacheKey(
     mediaPath: String,
     allowOnline: Boolean,
-  ): CacheKey = CacheKey(mediaPath, allowOnline, audioPreferences.lyricsAutoFetchOnline.get())
+  ): CacheKey =
+    CacheKey(
+      mediaPath,
+      allowOnline,
+      audioPreferences.lyricsAutoFetchOnline.get(),
+      audioPreferences.lyricsMoreSources.get(),
+    )
+
+  private fun enabledProviders(): List<LyricsProvider> =
+    LyricsProvider.enabled(audioPreferences.lyricsMoreSources.get())
 
   private val cache = LruCache<CacheKey, LyricsResult>(64)
   private val providerCache = LyricsProviderCache(File(context.cacheDir, "lyrics/providers-v4"))
@@ -494,7 +504,7 @@ class LyricsRepository(
 
       val resolved = withRecording(query)
 
-      if (provider != null) {
+      if (provider != null && provider in enabledProviders()) {
         val outcome = fetchProvider(provider, resolved, mediaPath)
         if (outcome is ProviderOutcome.Found) {
           val answers = mediaPath?.let(providerCache::read).orEmpty() + (provider to outcome.lyrics)
@@ -564,7 +574,7 @@ class LyricsRepository(
    */
   private suspend fun withRecording(query: LyricsFetchQuery): LyricsFetchQuery {
     if (!query.isrc.isNullOrBlank()) return query
-    if (LyricsProvider.BINI_LYRICS !in LyricsProvider.available) return query
+    if (LyricsProvider.BINI_LYRICS !in enabledProviders()) return query
     val key = recordingKey(query) ?: return query
     isrcs.get(key)?.let { return query.copy(isrc = it) }
     val found =
@@ -651,7 +661,7 @@ class LyricsRepository(
   ): OnlineLyricsResult =
     coroutineScope {
       val jobs =
-        LyricsProvider.available.filterNot { it in excluded }.map { provider ->
+        enabledProviders().filterNot { it in excluded }.map { provider ->
           val start = if (provider in LyricsProvider.LAZY_PROVIDERS) CoroutineStart.LAZY else CoroutineStart.DEFAULT
           provider to
             async(Dispatchers.IO, start = start) {

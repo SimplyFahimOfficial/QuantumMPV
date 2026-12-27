@@ -894,6 +894,22 @@ object AudioPreferencesScreen : ScrollableSettingsScreen {
                 },
               )
 
+              if (!com.quantummpv.app.BuildConfig.IS_PLAY_STORE_BUILD) {
+                PreferenceDivider()
+                val lyricsMoreSources by preferences.lyricsMoreSources.collectAsState()
+                SwitchPreference(
+                  value = lyricsMoreSources,
+                  onValueChange = preferences.lyricsMoreSources::set,
+                  title = { Text(stringResource(R.string.pref_lyrics_more_sources)) },
+                  summary = {
+                    Text(
+                      stringResource(R.string.pref_lyrics_more_sources_summary),
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                )
+              }
+
               DevicePreference(R.string.pref_floating_lyrics_title) {
                 PreferenceDivider()
                 FloatingLyricsPreference(preferences)

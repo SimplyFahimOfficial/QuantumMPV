@@ -3954,7 +3954,7 @@
   <string name="pref_online_cover_art_summary">Fetch a cover from Apple\'s iTunes Search for tracks that have none. Each lookup sends the title, artist and album to Apple; results are cached for a week.</string>
   <string name="pref_floating_lyrics">Floating lyrics</string>
   <string name="pref_lyrics_more_sources">More lyrics sources</string>
-  <string name="pref_lyrics_more_sources_summary">When LRCLIB has nothing, ask LRC.red and Better Lyrics. Each lookup sends the title and artist to those services.</string>
+  <string name="pref_lyrics_more_sources_summary">Ask other online lyrics services besides LRCLIB. Each lookup sends the title and artist to those services.</string>
   <string name="pref_profile_sections_title">Profile sections</string>
   <string name="pref_profile_sections_summary">Choose which shelves the profile shows and their order. Continue watching lists started videos from your history; Recently added reads the newest videos on this device.</string>
   <string name="pref_profile_section_move_up">Move %1$s up</string>

@@ -94,6 +94,8 @@ class AudioPreferences(
 
   /** Fetch from external lyric providers automatically only when local lyrics are absent. */
   val lyricsAutoFetchOnline = preferenceStore.getBoolean("lyrics_auto_fetch_online", true)
+  /** Online lyrics come from LRCLIB only until this is on: each lookup sends the title and artist to every source. */
+  val lyricsMoreSources = preferenceStore.getBoolean("lyrics_more_sources", false)
   val lyricsAutoTranslate = preferenceStore.getBoolean("lyrics_auto_translate", false)
   val lyricsTargetLanguage = preferenceStore.getString("lyrics_target_language", "en")
   val lyricsTranslationDisplayMode =

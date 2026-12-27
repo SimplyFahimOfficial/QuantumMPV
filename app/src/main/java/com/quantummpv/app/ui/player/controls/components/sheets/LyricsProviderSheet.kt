@@ -11,6 +11,9 @@
 
 package com.quantummpv.app.ui.player.controls.components.sheets
 
+import com.quantummpv.app.preferences.preference.collectAsState
+import com.quantummpv.app.preferences.AudioPreferences
+import org.koin.compose.koinInject
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -77,6 +80,8 @@ fun LyricsProviderSheet(
   modifier: Modifier = Modifier,
 ) {
   val state by viewModel.lyricsUiState.collectAsState()
+  val moreSources by koinInject<AudioPreferences>().lyricsMoreSources.collectAsState()
+  val providers = LyricsProvider.enabled(moreSources)
 
   PlayerSheet(
     onDismissRequest,
@@ -110,11 +115,11 @@ fun LyricsProviderSheet(
           enabled = state.onlineEnabled,
           onClick = { viewModel.switchLyricsProvider(null) },
           groupIndex = 0,
-          groupSize = LyricsProvider.available.size + 1,
+          groupSize = providers.size + 1,
         )
       }
 
-      itemsIndexed(LyricsProvider.available, key = { _, provider -> provider.name }) { index, provider ->
+      itemsIndexed(providers, key = { _, provider -> provider.name }) { index, provider ->
         val status = providerStatus(provider, state)
         ProviderRow(
           title = provider.label,
@@ -123,7 +128,7 @@ fun LyricsProviderSheet(
           enabled = state.onlineEnabled,
           onClick = { viewModel.switchLyricsProvider(provider) },
           groupIndex = index + 1,
-          groupSize = LyricsProvider.available.size + 1,
+          groupSize = providers.size + 1,
         )
       }
     }
