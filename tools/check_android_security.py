@@ -166,7 +166,8 @@ class Checker:
                     )
                 if is_android_true(flag):
                     exported.add(name)
-                    if tag == "provider":
+                    # A DocumentsProvider must be exported; MANAGE_DOCUMENTS is held by the system only.
+                    if tag == "provider" and component.get(ANDROID + "permission") != "android.permission.MANAGE_DOCUMENTS":
                         self.add("MAN004", "high", f"Content provider {name} is exported.", rel)
         return exported
 

@@ -5,6 +5,7 @@
  */
 package com.quantummpv.app.ui.player.controls
 
+import androidx.core.content.ContextCompat
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -218,7 +219,7 @@ private fun rememberHudBatteryLevel(): Int {
         }
       }
     // BATTERY_CHANGED is a protected system broadcast and supplies the initial sticky value.
-    context.registerReceiver(receiver, filter)
+    ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
     onDispose { val _ = runCatching { context.unregisterReceiver(receiver) } }
   }
   return level

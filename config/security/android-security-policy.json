@@ -8,12 +8,13 @@
     ".ui.player.WebStreamLinksActivityAlias": "Opens supported web video links (YouTube, Vimeo, Twitch, ...) in the player. Routed through PlayerActivity and PlayerIntentSanitizer.",
     ".ui.downloads.QuickDownloadActivity": "Accepts shared http(s) links; downloads require an explicit user choice in the quality picker.",
     ".ui.torrent.TorrentSelectionActivity": "Accepts magnet links and .torrent files; external launches require explicit user consent (TorrentConsentTest).",
-    ".ui.mediainfo.MediaInfoActivity": "Media information viewer. Incoming intents pass through PlayerIntentSanitizer.",
     ".ui.mediainfo.MediaInfoActivityAlias": "SEND/VIEW entry point for MediaInfoActivity.",
     "androidx.mediarouter.media.MediaTransferReceiver": "AndroidX MediaRouter library component required for Cast output switching.",
     "androidx.media.session.MediaButtonReceiver": "AndroidX media button receiver (MEDIA_BUTTON).",
     ".ui.widget.MediaWidgetProvider": "Home-screen playback widget (APPWIDGET_UPDATE, sent only by the system). It reads no extras; its buttons are immutable PendingIntents to the non-exported playback service.",
-    ".utils.media.MediaScanReceiver": "Listens for system media-scanner broadcasts; the only effect is a library refresh."
+    ".utils.media.MediaScanReceiver": "Listens for system media-scanner broadcasts; the only effect is a library refresh.",
+    ".ui.editor.ExternalTextEditorActivity": "Opens text and config files from other apps. Private paths and own-provider URIs are refused by PlayerIntentSanitizer's policy; writing and importing need an explicit tap.",
+    ".ui.tv.TvDocumentsProvider": "Android TV file picker. DocumentsProvider requires export; it is protected by the system-only MANAGE_DOCUMENTS permission, lists no roots and rejects paths outside mounted storage."
   },
   "permissions": {
     "android.permission.INTERNET": "Network playback, network shares, subtitle search, updater.",
@@ -34,7 +35,9 @@
     "android.permission.RECORD_AUDIO": "Optional audio visualizer, requested at runtime only when the user enables it.",
     "android.permission.POST_PROMOTED_NOTIFICATIONS": "Android 16 promoted (live update) notifications for downloads.",
     "android.permission.REQUEST_INSTALL_PACKAGES": "In-app updater installs SHA-256 verified update APKs.",
-    "android.permission.USE_BIOMETRIC": "Secure folder biometric unlock."
+    "android.permission.USE_BIOMETRIC": "Secure folder biometric unlock.",
+    "android.permission.CHANGE_WIFI_MULTICAST_STATE": "Normal permission. Multicast lock held only while the user searches for media servers or TV remotes.",
+    "android.permission.VIBRATE": "Normal permission. Haptic feedback."
   },
   "accepted_exceptions": {
     "nsc-base-cleartext": "Cleartext HTTP is permitted in base-config because the player must reach user-selected LAN servers, IPTV and WebDAV/HTTP shares whose hosts cannot be enumerated in a static network security config. Jellyfin enforces its own opt-in. Re-review if a per-feature opt-in becomes available for all clients."
@@ -43,12 +46,14 @@
     "app/src/main/res/xml/backup_rules.xml": [
       ["file", "secure_media/"],
       ["sharedpref", "secure_folder.xml"],
-      ["sharedpref", "remote_control.xml"]
+      ["sharedpref", "remote_control.xml"],
+      ["root", "app_webview/"]
     ],
     "app/src/main/res/xml/data_extraction_rules.xml": [
       ["file", "secure_media/"],
       ["sharedpref", "secure_folder.xml"],
-      ["sharedpref", "remote_control.xml"]
+      ["sharedpref", "remote_control.xml"],
+      ["root", "app_webview/"]
     ]
   }
 }

@@ -165,6 +165,7 @@ internal class SpotifyToken(
           settings.domStorageEnabled = true
           settings.userAgentString = WEB_USER_AGENT
           cookieManager.setAcceptThirdPartyCookies(this, true)
+          // security-policy: allow SRC001 -- the bridge only receives a token string; it returns no app data.
           addJavascriptInterface(TokenBridge(deferred), BRIDGE_NAME)
           webChromeClient =
             object : WebChromeClient() {

@@ -39,6 +39,9 @@ QuantumMPV makes network requests when you use a feature that needs them:
 - browsing network shares (SMB, FTP, SFTP, WebDAV) or media servers (Jellyfin,
   Navidrome/Subsonic, Audiobookshelf, Seerr) that you add
 - casting to a device you select on your local network
+- the TV remote, which is off until you turn it on: on Android TV the app then
+  accepts connections from the local network while it is in the foreground, and
+  each new phone must be approved on the TV
 - searching for subtitles (Wyzie, SubHub), lyrics (LRCLIB), or skip segments
   (IntroDB, TheIntroDB, AniSkip, Anime Skip)
 - AI features (subtitle translation, speech-to-subtitles, renaming), which send
@@ -69,6 +72,8 @@ you use a third-party service, that service's own privacy policy applies.
 | `REQUEST_INSTALL_PACKAGES` | Installing an update you chose to download |
 | `USE_BIOMETRIC` | Optional biometric unlock for the Secure Folder |
 | `MODIFY_AUDIO_SETTINGS` | Audio focus handling during playback |
+| `CHANGE_WIFI_MULTICAST_STATE` | Finding media servers and TV remotes on your local network while you search for them |
+| `VIBRATE` | Haptic feedback |
 
 No permission is used for data collection.
 
