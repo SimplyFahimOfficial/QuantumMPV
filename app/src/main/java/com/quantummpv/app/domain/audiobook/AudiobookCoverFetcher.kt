@@ -83,7 +83,7 @@ object AudiobookCoverFetcher {
           Request
             .Builder()
             .url(url)
-            .header("User-Agent", "mpvRx/AudiobookCoverFetcher")
+            .header("User-Agent", "QuantumMPV/AudiobookCoverFetcher")
             .build()
 
         val response = client.newCall(request).awaitResponse()
@@ -144,7 +144,7 @@ object AudiobookCoverFetcher {
           Request
             .Builder()
             .url(url)
-            .header("User-Agent", "mpvRx/AudiobookCoverFetcher")
+            .header("User-Agent", "QuantumMPV/AudiobookCoverFetcher")
             .build()
 
         val response = client.newCall(request).awaitResponse()
@@ -191,7 +191,7 @@ object AudiobookCoverFetcher {
           Request
             .Builder()
             .url(coverUrl)
-            .header("User-Agent", "mpvRx/AudiobookCoverFetcher")
+            .header("User-Agent", "QuantumMPV/AudiobookCoverFetcher")
             .build()
 
         val response = client.newCall(request).awaitResponse()

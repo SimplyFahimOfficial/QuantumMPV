@@ -282,7 +282,7 @@ class GoogleFontsRepository(
   private companion object {
     const val CATALOG_URL = "https://fonts.google.com/metadata/fonts"
     const val CSS_URL = "https://fonts.googleapis.com/css"
-    const val USER_AGENT = "mpvRx Google Fonts"
+    const val USER_AGENT = "QuantumMPV Google Fonts"
     const val LEGACY_ANDROID_USER_AGENT =
       "Mozilla/5.0 (Linux; U; Android 4.4; en-us) AppleWebKit/534.30 Version/4.0 Mobile Safari/534.30"
     const val DIRECTORY_NAME = "app-fonts"

@@ -296,7 +296,7 @@ internal class HighQualityArtworkRepository(
     private const val TAG = "HighQualityArtwork"
     private const val CACHE_DIRECTORY = "hq_artwork"
     private const val ITUNES_SEARCH = "https://itunes.apple.com/search"
-    private const val USER_AGENT = "Mozilla/5.0 (Android) mpvRx"
+    private const val USER_AGENT = "Mozilla/5.0 (Android) QuantumMPV"
     private const val MAX_DOWNLOAD_BYTES = 25L * 1024 * 1024
     private const val MAX_CACHE_BYTES = 400L * 1024 * 1024
     private const val MISS_TTL_MS = 3L * 24 * 60 * 60 * 1000

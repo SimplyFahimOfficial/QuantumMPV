@@ -150,7 +150,7 @@ class CrashActivity : AppCompatActivity() {
         }
         val text = withContext(Dispatchers.IO) { report.readText() }
         getSystemService(ClipboardManager::class.java)
-          .setPrimaryClip(ClipData.newPlainText("mpvRx crash report", text))
+          .setPrimaryClip(ClipData.newPlainText("QuantumMPV crash report", text))
       } catch (cancellation: CancellationException) {
         throw cancellation
       } catch (_: Exception) {
@@ -192,7 +192,7 @@ class CrashActivity : AppCompatActivity() {
 
       val file =
         withContext(Dispatchers.IO) {
-          File(File(activity.cacheDir, "crash_logs").apply { mkdirs() }, "mpvrx_logs.txt").apply { writeText(concatLogs(deviceInfo, exceptionString, appLog)) }
+          File(File(activity.cacheDir, "crash_logs").apply { mkdirs() }, "quantummpv_logs.txt").apply { writeText(concatLogs(deviceInfo, exceptionString, appLog)) }
         }
       withContext(Dispatchers.Main) { shareReportFile(activity, file) }
     }
@@ -207,7 +207,7 @@ class CrashActivity : AppCompatActivity() {
         Intent(Intent.ACTION_SEND).apply {
           type = "text/plain"
           putExtra(Intent.EXTRA_STREAM, uri)
-          clipData = ClipData.newRawUri("mpvRx crash report", uri)
+          clipData = ClipData.newRawUri("QuantumMPV crash report", uri)
           addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
       activity.startActivity(Intent.createChooser(sendIntent, activity.getString(R.string.crash_screen_share)))

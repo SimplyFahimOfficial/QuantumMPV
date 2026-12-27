@@ -222,7 +222,7 @@ internal class GitHubContributorsRepository(
           .url(url.build())
           .header("Accept", "application/vnd.github+json")
           .header("X-GitHub-Api-Version", "2022-11-28")
-          .header("User-Agent", "mpvRx-Android")
+          .header("User-Agent", "QuantumMPV-Android")
           .build()
       val hasNextPage =
         client.newCall(request).awaitResponse().use { response ->
@@ -286,7 +286,7 @@ internal class GitHubContributorsRepository(
   )
 
   private companion object {
-    const val API_URL = "https://api.github.com/repos/Riteshp2001/mpvRx"
+    const val API_URL = "https://api.github.com/repos/SimplyFahimOfficial/QuantumMPV"
     const val PAGE_SIZE = 100
     const val RECENT_WINDOW_DAYS = 90L
     const val CREDIT_PAGE_LIMIT = 3

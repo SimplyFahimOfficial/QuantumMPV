@@ -43,7 +43,7 @@
   <string name="pref_liquid_glass_in_hdr_warning_message">Liquid Glass перетворює HDR на SDR через TextureView і може витрачати більше батареї. Вимкніть для справжнього HDR.</string>
   <string name="pref_liquid_glass_in_hdr_warning_confirm">Усе одно ввімкнути</string>
   <string name="pref_appearance_system_font_title">Використовувати системний шрифт</string>
-  <string name="pref_appearance_system_font_summary">Використовувати системний шрифт Android у mpvRx замість Google Sans</string>
+  <string name="pref_appearance_system_font_summary">Використовувати системний шрифт Android у QuantumMPV замість Google Sans</string>
   <string name="pref_appearance_app_font_title">Шрифт додатка</string>
   <string name="pref_appearance_app_font_summary">Поточний: %1$s</string>
   <string name="pref_appearance_app_font_summary_search">Виберіть вбудований шрифт, системний шрифт Android або шрифт із Google Fonts</string>
@@ -1298,7 +1298,7 @@
   <string name="storage_permission_needed_desc">Надайте доступ до сховища, щоб переглядати та відтворювати ваші медіафайли.</string>
   <string name="storage_permission_grant">Надати доступ</string>
   <string name="pref_player_web_stream_links_title">Відкривати посилання стрімінгових сайтів</string>
-  <string name="pref_player_web_stream_links_summary">Відкривати посилання підтримуваних сайтів у mpvRx. Прямі медіапосилання працюють і без цієї опції.</string>
+  <string name="pref_player_web_stream_links_summary">Відкривати посилання підтримуваних сайтів у QuantumMPV. Прямі медіапосилання працюють і без цієї опції.</string>
   <string name="player_unknown_video">Невідоме відео</string>
   <string name="media_widget_name">Відтворення QuantumMPV</string>
   <string name="media_widget_description">Керування відтворенням аудіо та відео</string>
@@ -1668,15 +1668,10 @@
   <string name="ui_pan_zoom">Панорамування та масштаб</string>
   <string name="ui_decrease_zoom">Зменшити масштаб</string>
   <string name="ui_increase_zoom">Збільшити масштаб</string>
-  <string name="ui_by_ritesh_pandit">Автор: Ritesh Pandit</string>
+  <string name="ui_by_ritesh_pandit">Створено на основі mpvRx (автор: Ritesh Pandit)</string>
   <string name="ui_github">GitHub</string>
   <string name="ui_privacy_policy">Політика конфіденційності</string>
   <string name="ui_device_info">Відомості про пристрій</string>
-  <string name="ui_buy_me_a_coffee">Купити мені каву</string>
-  <string name="ui_if_you_enjoy_mpvrx_consider_supporting_its_development_every_bit">Якщо вам подобається mpvRx, підтримайте його розробку. Кожен внесок має значення!</string>
-  <string name="ui_upi_id">Ідентифікатор UPI</string>
-  <string name="ui_panditritesh2001_okhdfcbank">panditritesh2001@okhdfcbank</string>
-  <string name="ui_send_love">Надіслати підтримку</string>
   <string name="ui_auto_check_for_updates">Автоперевірка оновлень</string>
   <string name="ui_check_on_startup">Перевіряти під час запуску</string>
   <string name="ui_check_for_updates_now">Перевірити наявність оновлень зараз</string>
@@ -1690,9 +1685,7 @@
   <string name="update_package">Пакет</string>
   <string name="update_unknown_size">Невідомий розмір</string>
   <string name="ui_core_open_source_dependencies_used_by_mpvrx">Основні відкриті залежності, що використовуються в QuantumMPV.</string>
-  <string name="ui_copy_upi_id">Скопіювати UPI ID</string>
   <string name="ui_already_using_latest_version">Уже використовується остання версія</string>
-  <string name="ui_no_upi_app_found">Додаток UPI не знайдено</string>
   <string name="ui_install_and_update_yt_dlp_for_streaming_support">Встановіть та оновіть yt-dlp для підтримки потокового відео</string>
   <string name="ui_instructions_for_ai_file_renaming">Інструкції для перейменування файлів за допомогою ШІ…</string>
   <string name="ui_instructions_for_ai_subtitle_translation">Інструкції для перекладу субтитрів за допомогою ШІ…</string>

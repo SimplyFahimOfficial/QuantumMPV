@@ -75,8 +75,8 @@ class OpenRouterSpeechClient(
                 .Builder()
                 .url(URL)
                 .header("Authorization", "Bearer $apiKey")
-                .header("HTTP-Referer", "https://mpvrx.app")
-                .header("X-OpenRouter-Title", "mpvRx")
+                .header("HTTP-Referer", "https://github.com/SimplyFahimOfficial/QuantumMPV")
+                .header("X-OpenRouter-Title", "QuantumMPV")
                 .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
                 .build(),
             )

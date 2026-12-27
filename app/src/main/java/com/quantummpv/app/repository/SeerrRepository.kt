@@ -89,7 +89,7 @@ class SeerrRepository(
           Request
             .Builder()
             .url(cleanUrl)
-            .header("User-Agent", "mpvRx Android")
+            .header("User-Agent", "QuantumMPV Android")
             .get()
             .build()
         shortClient.newCall(request).awaitResponse().use { it.isSuccessful }
@@ -129,7 +129,7 @@ class SeerrRepository(
       Request
         .Builder()
         .url(httpUrlBuilder.build())
-        .header("User-Agent", "mpvRx Android")
+        .header("User-Agent", "QuantumMPV Android")
 
     val apiKey = preferences.apiKey.get().trim()
     if (apiKey.isNotBlank()) {

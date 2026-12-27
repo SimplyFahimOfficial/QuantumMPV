@@ -139,8 +139,8 @@ class OpenRouterClient(
             .Builder()
             .url("$BASE_URL/chat/completions")
             .header("Authorization", "Bearer $apiKey")
-            .header("HTTP-Referer", "https://mpvrx.app")
-            .header("X-OpenRouter-Title", "mpvRx")
+            .header("HTTP-Referer", "https://github.com/SimplyFahimOfficial/QuantumMPV")
+            .header("X-OpenRouter-Title", "QuantumMPV")
             .post(requestBody.toRequestBody(JSON_MEDIA_TYPE))
             .build()
 
