@@ -30,7 +30,7 @@ val DownloadModule =
         get(),
       )
     }
-    single { YtdlpDownloadEngine(androidContext(), get(), get()) }
+    single { YtdlpDownloadEngine(androidContext(), get(), get(), get()) }
     single { LinkDownloadCoordinator(get(), get()) }
     single {
       JellyfinOfflineSyncManager(

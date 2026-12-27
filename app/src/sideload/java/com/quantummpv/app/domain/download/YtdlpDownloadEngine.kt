@@ -11,12 +11,15 @@ package com.quantummpv.app.domain.download
 
 import android.content.Context
 import android.net.Uri
+import com.quantummpv.app.database.dao.YtdlpDownloadJobDao
+import com.quantummpv.app.database.entities.YtdlpDownloadJobEntity
 import com.quantummpv.app.network.AndroidCookieJar
 import com.quantummpv.app.preferences.YtdlPreferences
 import com.quantummpv.app.ui.player.ytdlp.YtdlpManager
 import com.quantummpv.app.utils.logging.Log
 import com.quantummpv.app.utils.media.HttpUtils
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -45,6 +48,7 @@ class YtdlpDownloadEngine(
   private val context: Context,
   private val preferences: YtdlPreferences,
   private val outputReservations: DownloadOutputReservations,
+  private val jobDao: YtdlpDownloadJobDao,
 ) {
   enum class JobState { QUEUED, RUNNING, SUCCESS, FAILED, CANCELLED }
 
@@ -66,7 +70,9 @@ class YtdlpDownloadEngine(
     val isActive: Boolean get() = state == JobState.QUEUED || state == JobState.RUNNING
   }
 
-  private val nextId = AtomicInteger(1)
+  // Time-seeded so a job added before the saved queue has loaded cannot reuse a saved id.
+  private val nextId = AtomicInteger((System.currentTimeMillis() / 1000).toInt())
+  private val restored = CompletableDeferred<Unit>()
 
   private data class JobFiles(
     val reservation: DownloadOutputReservations.Reservation,
@@ -92,6 +98,77 @@ class YtdlpDownloadEngine(
 
   @Volatile
   private var cancelRequested = false
+
+  init {
+    cleanupScope.launch {
+      val saved =
+        try {
+          jobDao.getAll().map { it.toJob() }
+        } catch (error: CancellationException) {
+          throw error
+        } catch (error: Exception) {
+          Log.e(TAG, "Could not restore the yt-dlp download queue", error)
+          emptyList()
+        }
+      saved.maxOfOrNull { it.id }?.let { maxId -> nextId.updateAndGet { maxOf(it, maxId + 1) } }
+      _jobs.update { added -> saved + added }
+      restored.complete(Unit)
+      if (saved.any { it.state == JobState.QUEUED }) {
+        // Refused while the app is in the background; the next queue action starts it then.
+        runCatching { YtdlpDownloadService.start(context) }
+      }
+      persistQueue(saved)
+    }
+  }
+
+  // One collector writes every change in order. Progress ticks are not saved: an interrupted job restarts.
+  private suspend fun persistQueue(saved: List<Job>) {
+    var written = saved.associate { it.id to it.durable() }
+    _jobs.collect { jobs ->
+      val current = jobs.associate { it.id to it.durable() }
+      try {
+        (written.keys - current.keys).forEach { jobDao.delete(it) }
+        current.values.filter { written[it.id] != it }.forEach { jobDao.upsert(it.toEntity()) }
+        written = current
+      } catch (error: CancellationException) {
+        throw error
+      } catch (error: Exception) {
+        Log.e(TAG, "Could not save the yt-dlp download queue", error)
+      }
+    }
+  }
+
+  private fun Job.durable() = copy(progressPercent = 0f, detail = "", posterUrl = null, artifactFiles = emptySet())
+
+  private fun Job.toEntity() =
+    YtdlpDownloadJobEntity(
+      id = id,
+      url = url,
+      title = title,
+      directory = directory,
+      formatSelector = formatSelector.orEmpty(),
+      state = state.name,
+      error = error,
+      outputFile = outputFile,
+    )
+
+  private fun YtdlpDownloadJobEntity.toJob(): Job {
+    // Selectors with "+" come from the previous QuantumMPV engine and need ffmpeg, which is not bundled.
+    val selector = formatSelector.takeUnless { it.isBlank() || '+' in it }
+    val saved = JobState.entries.firstOrNull { it.name == state } ?: JobState.FAILED
+    return Job(
+      id = id,
+      url = url,
+      title = title,
+      directory = directory,
+      formatSelector = selector,
+      mergeSeparateStreams = selector?.contains(',') == true,
+      state = if (saved == JobState.RUNNING) JobState.QUEUED else saved,
+      progressPercent = if (saved == JobState.SUCCESS) 100f else 0f,
+      error = error,
+      outputFile = outputFile,
+    )
+  }
 
   fun enqueue(
     url: String,
@@ -158,6 +235,7 @@ class YtdlpDownloadEngine(
 
   /** Runs queued jobs sequentially until the queue drains. Called from the service. */
   suspend fun drainQueue(onJobUpdate: (Job) -> Unit) {
+    restored.await()
     while (true) {
       val job = _jobs.value.firstOrNull { it.state == JobState.QUEUED } ?: return
       updateJob(job.id) { it.copy(state = JobState.RUNNING) }
@@ -517,7 +595,14 @@ class YtdlpDownloadEngine(
     val files = jobFiles.remove(id)
     try {
       if (removal.deleteFiles || removal.job.state != JobState.SUCCESS) {
-        files?.published?.let { output ->
+        // A job restored after a restart has no reservation; its saved output path still belongs to it.
+      val published =
+        files?.published
+          ?: removal.job.outputFile
+            ?.takeIf { removal.deleteFiles }
+            ?.let(::File)
+            ?.takeIf { it.parentFile == File(removal.job.directory) }
+      published?.let { output ->
           if (output.exists() && !output.delete()) Log.w(TAG, "Could not delete owned download ${output.name}")
         }
       }

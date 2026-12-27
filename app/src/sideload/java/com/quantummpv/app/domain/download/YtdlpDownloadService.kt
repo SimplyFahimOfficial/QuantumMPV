@@ -60,7 +60,8 @@ class YtdlpDownloadService : Service() {
           stopSelf()
         }
     }
-    return START_NOT_STICKY
+    // Redelivered after a process death so the saved queue resumes.
+    return START_REDELIVER_INTENT
   }
 
   override fun onDestroy() {

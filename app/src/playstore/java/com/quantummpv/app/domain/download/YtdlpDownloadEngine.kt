@@ -5,6 +5,7 @@
 package com.quantummpv.app.domain.download
 
 import android.content.Context
+import com.quantummpv.app.database.dao.YtdlpDownloadJobDao
 import com.quantummpv.app.preferences.YtdlPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -17,6 +18,7 @@ class YtdlpDownloadEngine(
   context: Context,
   preferences: YtdlPreferences,
   outputReservations: DownloadOutputReservations,
+  jobDao: YtdlpDownloadJobDao,
 ) {
   enum class JobState { QUEUED, RUNNING, SUCCESS, FAILED, CANCELLED }
 
