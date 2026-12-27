@@ -563,6 +563,7 @@ internal object AudiobookPlayback {
           .setData(Uri.parse(current.originalUri))
           .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_GRANT_READ_URI_PERMISSION)
           .putExtra("internal_launch", true)
+          .also(InternalPlayerLaunch::mark)
           .putExtra("is_audio", true)
           .putExtra("media_library_audio", true)
           .putExtra("title", launch.items[launch.currentIndex].title)

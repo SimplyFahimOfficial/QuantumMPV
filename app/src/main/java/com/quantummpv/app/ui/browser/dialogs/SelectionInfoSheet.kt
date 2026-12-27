@@ -149,6 +149,7 @@ fun rememberSelectionInfoAction(
         Intent(context, MediaInfoActivity::class.java).apply {
           action = Intent.ACTION_VIEW
           data = selectedVideos.single().uri
+          com.quantummpv.app.ui.player.InternalPlayerLaunch.mark(this)
         },
       )
       onSingleOpened()
@@ -716,6 +717,7 @@ private fun SelectionInfoPage(
                           Intent(context, MediaInfoActivity::class.java).apply {
                             action = Intent.ACTION_VIEW
                             data = video.uri
+                            com.quantummpv.app.ui.player.InternalPlayerLaunch.mark(this)
                           },
                         )
                       },

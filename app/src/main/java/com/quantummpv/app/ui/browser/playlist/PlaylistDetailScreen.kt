@@ -9,6 +9,7 @@
 
 package com.quantummpv.app.ui.browser.playlist
 
+import com.quantummpv.app.ui.player.InternalPlayerLaunch
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
@@ -309,6 +310,7 @@ data class PlaylistDetailScreen(
           val intent = Intent(context, com.quantummpv.app.ui.mediainfo.MediaInfoActivity::class.java)
           intent.action = Intent.ACTION_VIEW
           intent.data = item.video.uri
+          com.quantummpv.app.ui.player.InternalPlayerLaunch.mark(intent)
           context.startActivity(intent)
         }
         selectionManager.clear()
@@ -368,6 +370,7 @@ data class PlaylistDetailScreen(
           action = Intent.ACTION_VIEW
           data = playUri
           putExtra("internal_launch", true)
+          InternalPlayerLaunch.mark(this)
           // ZIP/stream entries must keep the URI identity the playlist queue uses, or progress is never saved.
           item.video.path
             .takeIf { it.startsWith('/') }

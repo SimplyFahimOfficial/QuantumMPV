@@ -9,6 +9,7 @@
 
 package com.quantummpv.app.ui.player.controls
 
+import com.quantummpv.app.ui.player.InternalPlayerLaunch
 import android.content.Intent
 import android.content.res.Configuration.ORIENTATION_PORTRAIT
 import android.database.ContentObserver
@@ -344,6 +345,7 @@ internal fun AudioPlayerScreen(
               action = MediaPlaybackService.ACTION_OPEN_PLAYER
               putExtra("is_audio", true)
               putExtra("internal_launch", true)
+              InternalPlayerLaunch.mark(this)
               putExtra(PlayerActivity.EXTRA_PLAYER_PRESENTATION_VIDEO, true)
               flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             }

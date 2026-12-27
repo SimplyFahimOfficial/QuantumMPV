@@ -700,6 +700,8 @@ class PlayerActivity :
     startForResultOrToast(intent, requestCode) { target -> super.startActivityForResult(target, requestCode, options) }
 
   override fun onCreate(savedInstanceState: Bundle?) {
+    // Must run before anything reads the launch intent: the player is exported.
+    intent = PlayerIntentSanitizer.sanitize(this, intent)
     // A fresh launch drops the rotation picked for the previous session; re-entry keeps it.
     if (savedInstanceState == null && intent.action != MediaPlaybackService.ACTION_OPEN_PLAYER) {
       PlayerOrientationPolicy.manualOrientation = null
@@ -3241,6 +3243,7 @@ class PlayerActivity :
           putExtra("launch_source", "notification")
         }
         putExtra("internal_launch", true)
+        InternalPlayerLaunch.mark(this)
         val isAudio =
           sourceIntent.getBooleanExtra("is_audio", false) ||
             sourceIntent.getBooleanExtra("media_library_audio", false) ||
@@ -4189,6 +4192,7 @@ class PlayerActivity :
       setDataAndType(Uri.parse(item.originalUri), item.mimeType)
       removeExtra("playlist")
       putExtra("internal_launch", true)
+      InternalPlayerLaunch.mark(this)
       putExtra(EXTRA_PREPARED_PLAYBACK_QUEUE, true)
       putExtra(EXTRA_PREPARED_PLAYBACK_TOKEN, token)
       putExtra("playlist_index", index)
@@ -6524,7 +6528,8 @@ class PlayerActivity :
    *
    * @param intent The new intent
    */
-  override fun onNewIntent(intent: Intent) {
+  override fun onNewIntent(incoming: Intent) {
+    val intent = PlayerIntentSanitizer.sanitize(this, incoming)
     super.onNewIntent(intent)
     if (isKnownAudioLaunch(intent)) coverVideoForAudioLoad()
     val creation = playerCreationJob
@@ -6848,6 +6853,7 @@ class PlayerActivity :
               intent.setDataAndType(Uri.parse(bookItem.originalUri), "audio/*")
               intent
                 .putExtra("internal_launch", true)
+                .also(InternalPlayerLaunch::mark)
                 .putExtra(EXTRA_PREPARED_PLAYBACK_QUEUE, true)
                 .putExtra("playlist_index", recovered.currentIndex)
               acceptedPreparedPlaybackLaunch = recovered

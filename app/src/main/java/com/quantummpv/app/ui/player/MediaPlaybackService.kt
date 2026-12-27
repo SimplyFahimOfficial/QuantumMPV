@@ -2159,6 +2159,7 @@ class MediaPlaybackService :
         )
         putExtra("launch_source", "notification")
         putExtra("internal_launch", true)
+        InternalPlayerLaunch.mark(this)
         putExtra("is_audio", isAudio)
         putExtra("media_library_audio", isAudio)
         currentItem?.audiobook?.let { book ->

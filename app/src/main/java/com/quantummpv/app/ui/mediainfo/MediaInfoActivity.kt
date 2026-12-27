@@ -144,6 +144,9 @@ class MediaInfoActivity : AppCompatActivity() {
   private val appearancePreferences by inject<AppearancePreferences>()
 
   override fun onCreate(savedInstanceState: Bundle?) {
+    // Exported with VIEW/SEND filters: apply the same private-storage policy as the player so other
+    // apps cannot read metadata (or the text export) of files only this app can access.
+    intent = com.quantummpv.app.ui.player.PlayerIntentSanitizer.sanitize(this, intent)
     super.onCreate(savedInstanceState)
 
     setContent {

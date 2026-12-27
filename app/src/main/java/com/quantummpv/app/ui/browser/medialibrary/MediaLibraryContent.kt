@@ -9,6 +9,7 @@
 
 package com.quantummpv.app.ui.browser.medialibrary
 
+import com.quantummpv.app.ui.player.InternalPlayerLaunch
 import android.content.Intent
 import android.os.Environment
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -390,6 +391,7 @@ fun MediaLibraryContent(forceAudio: Boolean = false) {
         setClass(context, PlayerActivity::class.java)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         putExtra("internal_launch", true)
+        InternalPlayerLaunch.mark(this)
         putExtra(PlayerActivity.EXTRA_PREPARED_PLAYBACK_QUEUE, true)
         putExtra(PlayerActivity.EXTRA_PREPARED_PLAYBACK_TOKEN, launchToken)
         putExtra("playlist_id", ALL_VIDEOS_PLAYLIST_ID)

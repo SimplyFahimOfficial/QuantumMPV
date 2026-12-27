@@ -9,6 +9,7 @@
 
 package com.quantummpv.app.ui.browser.networkstreaming
 
+import com.quantummpv.app.ui.player.InternalPlayerLaunch
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
@@ -264,6 +265,7 @@ class NetworkBrowserViewModel(
     val intent = Intent(Intent.ACTION_VIEW, uri)
     intent.setClass(application, PlayerActivity::class.java)
     intent.putExtra("internal_launch", true)
+    InternalPlayerLaunch.mark(intent)
     intent.putExtra("launch_source", "network_stream")
     intent.putExtra(PlayerActivity.EXTRA_PREPARED_PLAYBACK_QUEUE, true)
     intent.putExtra(PlayerActivity.EXTRA_PREPARED_PLAYBACK_TOKEN, launchToken)

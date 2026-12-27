@@ -551,6 +551,7 @@ class MediaPlayerWidget : AppWidgetProvider() {
             putExtra("media_identifier", item.stableId)
             putExtra("launch_source", "widget")
             putExtra("internal_launch", true)
+            InternalPlayerLaunch.mark(this)
             putExtra("is_audio", item.isDefinitelyAudioOnly())
             putExtra("media_library_audio", item.isDefinitelyAudioOnly())
             item.audiobook?.let { book ->

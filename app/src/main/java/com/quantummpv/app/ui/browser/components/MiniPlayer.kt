@@ -9,6 +9,7 @@
 
 package com.quantummpv.app.ui.browser.components
 
+import com.quantummpv.app.ui.player.InternalPlayerLaunch
 import android.app.Activity
 import android.app.ActivityOptions
 import android.content.Context
@@ -412,6 +413,7 @@ private fun MiniPlayerContent(
               action = MediaPlaybackService.ACTION_OPEN_PLAYER
               putExtra("is_audio", isAudioOnlyItem)
               putExtra("internal_launch", true)
+              InternalPlayerLaunch.mark(this)
               putExtra("launch_source", "mini_player")
               flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             }

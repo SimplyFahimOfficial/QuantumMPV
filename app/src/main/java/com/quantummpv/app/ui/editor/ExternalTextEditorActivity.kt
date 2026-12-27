@@ -47,6 +47,7 @@ import com.quantummpv.app.preferences.AdvancedPreferences
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
 import com.quantummpv.app.ui.player.MpvConfigCache
+import com.quantummpv.app.ui.player.PlayerIntentSanitizer
 import com.quantummpv.app.ui.theme.MpvrxTheme
 import com.quantummpv.app.ui.tv.startForResultOrToast
 import kotlinx.coroutines.Dispatchers
@@ -88,7 +89,10 @@ class ExternalTextEditorActivity : AppCompatActivity() {
       finish()
       return
     }
-    if (source.scheme != "content" && source.scheme != "file") {
+    // Exported: another app must not use the editor to read or overwrite this app's private files.
+    if (source.scheme != "content" && source.scheme != "file" ||
+      PlayerIntentSanitizer.policyFor(this).isPrivateUri(source)
+    ) {
       finish()
       return
     }

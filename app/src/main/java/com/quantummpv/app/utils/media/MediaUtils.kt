@@ -9,6 +9,7 @@
 
 package com.quantummpv.app.utils.media
 
+import com.quantummpv.app.ui.player.InternalPlayerLaunch
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
@@ -92,6 +93,7 @@ object MediaUtils {
           .setData(Uri.parse(queueItems[selectedIndex].originalUri))
           .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_SINGLE_TOP)
           .putExtra("internal_launch", true)
+          .also(InternalPlayerLaunch::mark)
           .putExtra("is_audio", true)
           .putExtra(PlayerActivity.EXTRA_PREPARED_PLAYBACK_QUEUE, true)
           .putExtra(PlayerActivity.EXTRA_PREPARED_PLAYBACK_TOKEN, token)
@@ -174,6 +176,7 @@ object MediaUtils {
         addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         putExtra("internal_launch", true)
+        InternalPlayerLaunch.mark(this)
         putExtra(PlayerActivity.EXTRA_PREPARED_PLAYBACK_QUEUE, true)
         putExtra(PlayerActivity.EXTRA_PREPARED_PLAYBACK_TOKEN, launchToken)
         putExtra("playlist_index", selectedIndex)
@@ -386,6 +389,7 @@ object MediaUtils {
     intent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
     intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     intent.putExtra("internal_launch", true)
+    InternalPlayerLaunch.mark(intent)
     localPath?.let { intent.putExtra("local_media_path", it) }
     if (videoSource != null) {
       intent.putExtra("is_audio", videoSource.isAudio)
@@ -549,6 +553,7 @@ object MediaUtils {
           isExplicitQueue = true,
         )
       intent.putExtra("internal_launch", true)
+      InternalPlayerLaunch.mark(intent)
       intent.putExtra(PlayerActivity.EXTRA_PREPARED_PLAYBACK_QUEUE, true)
       intent.putExtra(PlayerActivity.EXTRA_PREPARED_PLAYBACK_TOKEN, launchToken)
       intent.putExtra("playlistIndex", selectedIndex)
