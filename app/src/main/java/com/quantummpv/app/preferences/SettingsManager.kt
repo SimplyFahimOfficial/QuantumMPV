@@ -16,6 +16,7 @@ import android.util.Base64
 import android.util.Xml
 import androidx.documentfile.provider.DocumentFile
 import com.quantummpv.app.BuildConfig
+import com.quantummpv.app.data.network.credentials.NetworkCredentialCipher
 import com.quantummpv.app.database.MpvRxDatabase
 import com.quantummpv.app.domain.network.NetworkConnection
 import com.quantummpv.app.domain.network.NetworkProtocol
@@ -45,6 +46,8 @@ class SettingsManager(
   private val context: Context,
   private val preferenceStore: PreferenceStore,
   private val database: MpvRxDatabase,
+  /** Creates every preference holder, so kinds and secret keys are declared before a backup is read or written. */
+  private val loadPreferenceDeclarations: (() -> Unit)? = null,
 ) {
   companion object {
     private const val TAG_ROOT = "mpvRxSettings"
@@ -245,7 +248,8 @@ class SettingsManager(
     return digest.digest().joinToString("") { byte -> "%02x".format(byte) }
   }
 
-  private suspend fun writeSettingsToXml(outputStream: OutputStream): ExportStats {
+  internal suspend fun writeSettingsToXml(outputStream: OutputStream): ExportStats {
+    declareAllPreferences()
     val allPreferences: MutableMap<String, Any?> = preferenceStore.getAll().toMutableMap()
     val wallpaper = allPreferences[AppearancePreferences.CUSTOM_WALLPAPER_URI_KEY] as? String
     if (!wallpaper.isNullOrBlank()) {
@@ -279,9 +283,9 @@ class SettingsManager(
         key != AdvancedPreferences.AUTO_BACKUP_ENABLED_KEY &&
         key != AdvancedPreferences.AUTO_BACKUP_FOLDER_URI_KEY &&
         key != LEGACY_MEASURE_ENABLED_KEY &&
-        value != null
+        SettingsBackupPolicy.isExportable(key, value)
       ) {
-        writePreference(serializer, key, value)
+        writePreference(serializer, key, value!!)
         exportedCount++
         exportedKeys.add("pref:$key")
       }
@@ -410,7 +414,7 @@ class SettingsManager(
     serializer.endTag(null, TAG_NETWORK_CONNECTION)
   }
 
-  private suspend fun readSettingsFromXml(inputStream: InputStream): ImportStats {
+  internal suspend fun readSettingsFromXml(inputStream: InputStream): ImportStats {
     declareAllPreferences()
     val parser: XmlPullParser = Xml.newPullParser()
     parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
@@ -514,6 +518,7 @@ class SettingsManager(
 
   /** Every preference declares its kind when created; make sure all of them exist before validating. */
   private fun declareAllPreferences() {
+    loadPreferenceDeclarations?.let { return it() }
     val koin = runCatching { GlobalContext.get() }.getOrNull() ?: return
     listOf<() -> Any>(
       { koin.get<AppearancePreferences>() },
@@ -555,6 +560,7 @@ class SettingsManager(
   private suspend fun readPreference(parser: XmlPullParser): Pair<String, Any> {
     val key =
       requireNotNull(parser.getAttributeValue(null, ATTR_KEY)?.takeIf(String::isNotBlank)) { "Missing preference key" }
+    require(!SettingsBackupPolicy.isProtectedKey(key)) { "protected setting" }
     val type = requireNotNull(parser.getAttributeValue(null, ATTR_TYPE)) { "Missing preference type" }
     val valueStr = requireNotNull(parser.getAttributeValue(null, ATTR_VALUE)) { "Missing preference value" }
     val encoding = parser.getAttributeValue(null, ATTR_ENCODING)
@@ -600,14 +606,9 @@ class SettingsManager(
         is Set<*> -> PreferenceKind.STRING_SET
         else -> null
       }
-    val value =
-      if (expected ==
-        null
-      ) {
-        parsed
-      } else {
-        coerce(parsed, expected) ?: error("expected ${expected.name.lowercase()}")
-      }
+    requireNotNull(expected) { "unknown setting" }
+    require(!(parsed is String && NetworkCredentialCipher.isEncryptedValue(parsed))) { "encrypted value" }
+    val value = coerce(parsed, expected) ?: error("expected ${expected.name.lowercase()}")
 
     return key to
       when (value) {

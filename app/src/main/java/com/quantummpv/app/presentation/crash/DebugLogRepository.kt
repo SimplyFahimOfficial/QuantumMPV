@@ -9,6 +9,7 @@
 
 package com.quantummpv.app.presentation.crash
 
+import com.quantummpv.app.utils.CredentialRedaction
 import android.content.Context
 import android.os.Process
 import android.os.SystemClock
@@ -122,11 +123,13 @@ internal object AppLogBuffer {
     timeMillis: Long = System.currentTimeMillis(),
     tid: Int = Process.myTid(),
   ) {
+    // Every line (app, mpv, stdout, logcat) passes here before it can be shown, saved or shared.
+    val safe = CredentialRedaction.redactMessage(message.take(MAX_MESSAGE_CHARS)).orEmpty()
     val text =
       if (message.length <= MAX_MESSAGE_CHARS) {
-        message
+        safe
       } else {
-        message.take(MAX_MESSAGE_CHARS) + "… (${message.length - MAX_MESSAGE_CHARS} more characters)"
+        safe + "… (${message.length - MAX_MESSAGE_CHARS} more characters)"
       }
     val entry: DebugLogEntry
     synchronized(lock) {

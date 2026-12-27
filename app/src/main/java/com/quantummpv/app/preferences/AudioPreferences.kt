@@ -9,6 +9,7 @@
 
 package com.quantummpv.app.preferences
 
+import com.quantummpv.app.preferences.preference.encrypted
 import androidx.annotation.StringRes
 import com.quantummpv.app.R
 import com.quantummpv.app.preferences.preference.PreferenceStore
@@ -70,7 +71,7 @@ class AudioPreferences(
   val animatedArtworkAppleMusic = preferenceStore.getBoolean("audio_animated_artwork_apple_music", true)
   val animatedArtworkTidal = preferenceStore.getBoolean("audio_animated_artwork_tidal", true)
   val animatedArtworkSpotify = preferenceStore.getBoolean("audio_animated_artwork_spotify", true)
-  val spotifySpDcCookie = preferenceStore.getString("spotify_sp_dc_cookie", "")
+  val spotifySpDcCookie = preferenceStore.getString("spotify_sp_dc_cookie", "").encrypted()
   val highQualityArtwork = preferenceStore.getBoolean("audio_high_quality_artwork", true)
   val audioWavySeekbar = preferenceStore.getBoolean("audio_wavy_seekbar", true)
   val showVolumeSlider = preferenceStore.getBoolean("audio_show_volume_slider", false)

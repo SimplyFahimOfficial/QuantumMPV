@@ -1,5 +1,7 @@
 package com.quantummpv.app.presentation.crash
 
+import java.io.BufferedReader
+import com.quantummpv.app.utils.CredentialRedaction
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -199,6 +201,11 @@ internal object CrashReportStore {
     }
   }
 
+  /** Exception messages and logcat lines can quote stream URLs; a report is made to be shared. */
+  private fun BufferedWriter.appendRedacted(reader: BufferedReader) {
+    reader.forEachLine { appendLine(CredentialRedaction.redactMessage(it)) }
+  }
+
   @Synchronized
   fun complete(
     context: Context,
@@ -217,10 +224,10 @@ internal object CrashReportStore {
     val hasFullException = matchingCapture && File(directory, "exception.txt").isFile
     writeAtomically(report) { writer ->
       if (hasFullException) {
-        AtomicFile(File(directory, "exception.txt")).openRead().bufferedReader().use { it.copyTo(writer) }
+        AtomicFile(File(directory, "exception.txt")).openRead().bufferedReader().use { writer.appendRedacted(it) }
       } else {
         writer.appendLine("Full on-disk exception capture was unavailable.")
-        writer.appendLine(intent.getStringExtra("exception").orEmpty())
+        writer.appendLine(CredentialRedaction.redactMessage(intent.getStringExtra("exception")).orEmpty())
       }
       writer.appendLine()
       writer.appendLine("=== Recovery metadata ===")
@@ -236,7 +243,7 @@ internal object CrashReportStore {
       try {
         val process = ProcessBuilder(arguments).redirectErrorStream(true).start()
         try {
-          process.inputStream.bufferedReader().use { it.copyTo(writer) }
+          process.inputStream.bufferedReader().use { writer.appendRedacted(it) }
           val exitCode = process.waitFor()
           if (exitCode != 0) writer.appendLine("Logcat exited with status $exitCode")
         } finally {

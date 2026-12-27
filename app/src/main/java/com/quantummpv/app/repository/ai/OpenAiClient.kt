@@ -9,6 +9,7 @@
 
 package com.quantummpv.app.repository.ai
 
+import com.quantummpv.app.data.network.LocalNetworkRoute
 import com.quantummpv.app.network.awaitResponse
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -66,10 +67,35 @@ class OpenAiClient(
   companion object {
     private const val BASE_URL = "https://api.openai.com/v1"
     private val JSON_MEDIA_TYPE = "application/json".toMediaType()
+
+    /**
+     * Why [raw] cannot be used as a custom endpoint, or null when it can. HTTPS anywhere; plain HTTP only to this
+     * device or a private LAN address literal, where the key never crosses the internet. Hostnames are refused for
+     * HTTP because DNS could point them anywhere. No credentials, query or fragment in the URL.
+     */
+    fun customEndpointProblem(raw: String): String? {
+      val url = raw.trim().trimEnd('/').toHttpUrlOrNull() ?: return "Enter an http:// or https:// URL"
+      if (url.username.isNotEmpty() || url.password.isNotEmpty() || url.query != null || url.fragment != null) {
+        return "The URL must not contain a user name, password, query or fragment"
+      }
+      if (url.isHttps) return null
+      val host = url.host
+      val loopback = host == "localhost" || LocalNetworkRoute.literalAddress(host)?.isLoopbackAddress == true
+      return if (loopback || LocalNetworkRoute.privateLiteral(host) != null) {
+        null
+      } else {
+        "Plain http:// is allowed only for this device or a private LAN address such as 192.168.1.10; use https://"
+      }
+    }
   }
 
   private val apiClient: OkHttpClient =
-    client.withAiChatTimeouts()
+    client
+      .withAiChatTimeouts()
+      .newBuilder()
+      // A custom endpoint must not be able to forward the request body to another server.
+      .apply { if (compatible) followRedirects(false).followSslRedirects(false) }
+      .build()
 
   override suspend fun fetchModels(apiKey: String): Result<List<AiModelInfo>> =
     withContext(Dispatchers.IO) {
@@ -190,6 +216,7 @@ class OpenAiClient(
     }
 
   private fun endpoint(path: String): HttpUrl {
+    if (compatible) customEndpointProblem(baseUrl())?.let { throw IllegalArgumentException("$providerName: $it") }
     val url = baseUrl().trim().trimEnd('/').toHttpUrlOrNull()
     requireNotNull(url) { "$providerName base URL must be an absolute HTTP or HTTPS URL" }
     require(url.username.isEmpty() && url.password.isEmpty() && url.query == null && url.fragment == null) {
