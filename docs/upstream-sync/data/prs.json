@@ -977,23 +977,10 @@
   "title": "PR-06: remember the equalizer across restarts",
   "draft": false,
   "mergeable_state": "blocked",
-  "head": "b261c122",
+  "head": "4d2585bc",
   "commits_shared_with_other_prs": 0,
   "unique_commits": 0,
-  "file_subset_of": [
-   264,
-   265,
-   266,
-   267,
-   269,
-   270,
-   271,
-   272,
-   273,
-   274,
-   275,
-   276
-  ]
+  "file_subset_of": []
  },
  "269": {
   "touched": 19,
