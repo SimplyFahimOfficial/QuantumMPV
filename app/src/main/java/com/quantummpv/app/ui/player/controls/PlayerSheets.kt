@@ -9,6 +9,7 @@
 
 package com.quantummpv.app.ui.player.controls
 
+import com.quantummpv.app.ui.utils.currentMpvConfigOverrideOptions
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -570,7 +571,13 @@ fun PlayerSheets(
           }
         }
 
+      val autoCropEnabled by playerPreferences.autoCropBlackBars.collectAsState()
+      val autoCropState by viewModel.autoCropState.collectAsState()
       AspectRatioSheet(
+        autoCropEnabled = autoCropEnabled,
+        autoCropState = autoCropState,
+        autoCropControlEnabled = "video-crop" !in currentMpvConfigOverrideOptions(),
+        onAutoCropChanged = viewModel::setAutoCropBlackBars,
         currentMode = currentMode,
         currentRatio = currentRatio,
         customRatios = customRatios,

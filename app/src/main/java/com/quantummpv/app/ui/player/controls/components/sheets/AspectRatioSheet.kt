@@ -9,6 +9,9 @@
 
 package com.quantummpv.app.ui.player.controls.components.sheets
 
+import androidx.compose.material3.Switch
+import androidx.compose.material3.ListItem
+import com.quantummpv.app.ui.player.AutoCropState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -60,6 +63,10 @@ fun AspectRatioSheet(
   currentRatio: Double?,
   customRatios: List<AspectRatio>,
   onSelectMode: (VideoAspect) -> Unit,
+  autoCropEnabled: Boolean,
+  autoCropState: AutoCropState,
+  autoCropControlEnabled: Boolean,
+  onAutoCropChanged: (Boolean) -> Unit,
   onSelectRatio: (Double) -> Unit,
   onAddCustomRatio: (String, Double) -> Unit,
   onDeleteCustomRatio: (AspectRatio) -> Unit,
@@ -111,6 +118,35 @@ fun AspectRatioSheet(
           )
         }
       }
+
+      val autoCropSummary =
+        when {
+          !autoCropControlEnabled -> com.quantummpv.app.R.string.ui_auto_crop_black_bars_managed
+          !autoCropEnabled -> com.quantummpv.app.R.string.ui_auto_crop_black_bars_summary
+          autoCropState == AutoCropState.ANALYZING -> com.quantummpv.app.R.string.ui_auto_crop_black_bars_analyzing
+          autoCropState == AutoCropState.APPLIED -> com.quantummpv.app.R.string.ui_auto_crop_black_bars_applied
+          autoCropState == AutoCropState.NO_BARS -> com.quantummpv.app.R.string.ui_auto_crop_black_bars_none
+          autoCropState == AutoCropState.UNSUPPORTED -> com.quantummpv.app.R.string.ui_auto_crop_black_bars_unsupported
+          autoCropState == AutoCropState.ERROR -> com.quantummpv.app.R.string.ui_auto_crop_black_bars_failed
+          else -> com.quantummpv.app.R.string.ui_auto_crop_black_bars_summary
+        }
+      ListItem(
+        content = {
+          Text(androidx.compose.ui.res.stringResource(com.quantummpv.app.R.string.ui_auto_crop_black_bars))
+        },
+        supportingContent = { Text(androidx.compose.ui.res.stringResource(autoCropSummary)) },
+        trailingContent = {
+          Switch(
+            checked = autoCropEnabled,
+            onCheckedChange = onAutoCropChanged,
+            enabled = autoCropControlEnabled,
+          )
+        },
+        modifier =
+          Modifier.clickable(enabled = autoCropControlEnabled) {
+            onAutoCropChanged(!autoCropEnabled)
+          },
+      )
 
       // Preset ratios
       PlayerSheetSectionHeader(
