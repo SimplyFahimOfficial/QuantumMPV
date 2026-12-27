@@ -2568,7 +2568,8 @@ class JellyfinViewModel(
           )
         }
         loadHomeDashboard(savedServer)
-        if (!appearancePreferences.showJellyfinTab.get()) {
+        // Signing in again must not bring back a tab the user hid.
+        if (existingServerId == null) {
           appearancePreferences.showJellyfinTab.set(true)
         }
         onSuccess()

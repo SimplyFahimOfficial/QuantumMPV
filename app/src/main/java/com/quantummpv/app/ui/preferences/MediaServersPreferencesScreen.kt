@@ -906,7 +906,7 @@ object MediaServersPreferencesScreen : ScrollableSettingsScreen {
           onSuccess = {
             isAddServerOpen = false
             serverToReauth = null
-            if (!appearancePreferences.showJellyfinTab.get()) {
+            if (existingId == null) {
               appearancePreferences.showJellyfinTab.set(true)
             }
           },
