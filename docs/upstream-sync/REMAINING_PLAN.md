@@ -39,7 +39,7 @@ The first plan proposed 10 new PRs. This one puts work into the 10 existing draf
 | WG-05-visualizer | #266 | - | 33 | 2507 | 9 | PR-04 owns visualizer input, trackball rotation and decoded-audio capture |
 | WG-04-music-lyrics | #270 | - | 77 | 24615 | 1 | PR-08 owns lyrics timing, parsing and provider policy |
 | WG-13-media-tools | distributed | - | 224 | 12172 | - | split by audit scope: S22 clip export to #271, S35/S36 image previews and Media Info to #272, S55 editor to #275 |
-| WG-02-player-core | #265 | - | 184 | 62570 | 6 | PR-03 owns playback lifecycle, queue and native-event ordering |
+| WG-02-player-core | #265 | - | 184 | 62571 | 6 | PR-03 owns playback lifecycle, queue and native-event ordering |
 | WG-03-player-controls-ui | #271 | - | 96 | 36713 | 2 | the audit assigns 11 of its 12 checkpoints (gestures, layout, live settings, subtitles) to PR-09 |
 | WG-07-network-servers | #269 | - | 78 | 22979 | 2 | PR-07 owns SMB, LAN discovery and Xtream streaming |
 | WG-06-library-thumbnails | #267 | - | 143 | 36546 | 6 | PR-05 owns folder identity, metadata batching and file operations |
@@ -132,7 +132,7 @@ These drafts are QuantumMPV-original designs, not ports; `closes` is 0 for every
 
 ### Redundancy and duplicates
 
-- PRs with no commit of their own: #268. PRs whose files are all inside another PR's files: #268 in #264, #265, #266, #267, #269, #270, #271, #272, #273, #274, #275, #276.
+- PRs with no commit of their own: none. PRs whose files are all inside another PR's files: none.
 - 5 commits are identical (same patch-id) in #265, #271, #272, #273, #274, #275, #276: "PR-03: decouple autoplay queue and serialize native events"; "PR-03: extract player orientation policy"; "PR-03: extract player orientation policy with tests"; "PR-03: repin mpvlib v1.1.9 and enable player predictive ba"; "PR-03: wire predictive back and TV focus in player sheets". Merging the owner (#265) first lets the others drop them on rebase; never cherry-pick them twice. None of the PRs is redundant, but #271, #272, #273, #274, #275, #276 each carry 5 commits that exist only to stack on #265.
 - Open Dependabot Gradle PRs own routine bumps, so R1 must not duplicate them: #260 build(deps): bump gradle-wrapper from 9.8.2 to 9.9.4; #259 build(deps): bump the kotlin-toolchain group across 1 direct; #251 build(deps): bump io.netty:netty-codec from 4.2.19.Final to ; #249 build(deps): bump ch.qos.logback:logback-core from 1.6.6 to ; #246 build(deps): bump com.squareup.wire:wire-runtime from 6.4.5 .
 
