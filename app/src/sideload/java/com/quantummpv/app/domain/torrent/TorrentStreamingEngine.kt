@@ -36,6 +36,7 @@ import org.libtorrent4j.SessionHandle
 import org.libtorrent4j.SessionManager
 import org.libtorrent4j.SessionParams
 import org.libtorrent4j.SettingsPack
+import org.libtorrent4j.swig.settings_pack
 import org.libtorrent4j.Sha1Hash
 import org.libtorrent4j.TorrentFlags
 import org.libtorrent4j.TorrentHandle
@@ -418,6 +419,9 @@ class TorrentStreamingEngine(
           setMaxMetadataSize(MAX_METADATA_BYTES.toInt())
           setEnableDht(true)
           setEnableLsd(true)
+          // Never ask the router to open a port to this device.
+          setBoolean(settings_pack.bool_types.enable_upnp.swigValue(), false)
+          setBoolean(settings_pack.bool_types.enable_natpmp.swigValue(), false)
         }
       startedSession.start(SessionParams(settings))
       ensureCurrent(startGeneration)

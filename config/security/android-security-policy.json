@@ -11,7 +11,6 @@
     ".ui.mediainfo.MediaInfoActivityAlias": "SEND/VIEW entry point for MediaInfoActivity.",
     "androidx.mediarouter.media.MediaTransferReceiver": "AndroidX MediaRouter library component required for Cast output switching.",
     "androidx.media.session.MediaButtonReceiver": "AndroidX media button receiver (MEDIA_BUTTON).",
-    ".ui.widget.MediaWidgetProvider": "Home-screen playback widget (APPWIDGET_UPDATE, sent only by the system). It reads no extras; its buttons are immutable PendingIntents to the non-exported playback service.",
     ".utils.media.MediaScanReceiver": "Listens for system media-scanner broadcasts; the only effect is a library refresh.",
     ".ui.editor.ExternalTextEditorActivity": "Opens text and config files from other apps. Private paths and own-provider URIs are refused by PlayerIntentSanitizer's policy; writing and importing need an explicit tap.",
     ".ui.tv.TvDocumentsProvider": "Android TV file picker. DocumentsProvider requires export; it is protected by the system-only MANAGE_DOCUMENTS permission, lists no roots and rejects paths outside mounted storage."
