@@ -34,11 +34,11 @@ master or release until the owner has tested the build on a phone.
 
 ### App
 - [ ] A yt-dlp download queue (persisted jobs, service, settings)
-- [ ] B Simple appearance: Liquid Glass switch only; no surface styles, glass sliders, Cinema mode
-- [ ] C Search screen and media index
-- [ ] D Library insights
-- [ ] E Profile sections and More-menu settings
-- [ ] F Support and donation screen (UPI)
+- [x] B Simple appearance: Liquid Glass switch only; no surface styles, glass sliders, Cinema mode
+- [x] C Search: mpvRx inline search plus recent searches (media index unused, as on master)
+- [x] D Library insights
+- [x] E Profile sections and More-menu settings
+- [x] F Support and donation screen (UPI)
 - [ ] G Jellyfin offline sync
 - [ ] Floating buttons, resume card, quick download, media widget, FTP listing, folder deletion
 
