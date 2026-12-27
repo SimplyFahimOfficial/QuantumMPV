@@ -9,6 +9,9 @@
 
 package com.quantummpv.app.ui.browser.networkstreaming
 
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.font.FontFamily
+import com.quantummpv.app.domain.network.SftpHostKeyChallenge
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -301,6 +304,19 @@ object NetworkStreamingScreen : BottomOverlayAwareScreen {
           }
         }
       }
+
+    val pendingHostKey =
+      connectionStatuses.values.firstNotNullOfOrNull { status ->
+        status.hostKeyChallenge?.let { challenge -> connections.firstOrNull { it.id == status.connectionId }?.let { it to challenge } }
+      }
+    pendingHostKey?.let { (connection, challenge) ->
+      SftpHostKeyDialog(
+        connectionName = connection.name,
+        challenge = challenge,
+        onTrust = { viewModel.trustSftpHostKey(connection, challenge) },
+        onCancel = { viewModel.dismissSftpHostKey(connection.id) },
+      )
+    }
 
     BackHandler(enabled = isSearching) {
       isSearching = false
@@ -693,6 +709,60 @@ object NetworkStreamingScreen : BottomOverlayAwareScreen {
       }
     }
   }
+}
+
+@Composable
+private fun SftpHostKeyDialog(
+  connectionName: String,
+  challenge: SftpHostKeyChallenge,
+  onTrust: () -> Unit,
+  onCancel: () -> Unit,
+) {
+  androidx.compose.material3.AlertDialog(
+    onDismissRequest = onCancel,
+    icon = {
+      Icon(
+        if (challenge.isChanged) Icons.RoundedFilled.Warning else Icons.RoundedFilled.Key,
+        contentDescription = null,
+        tint = if (challenge.isChanged) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+      )
+    },
+    title = {
+      Text(
+        stringResource(
+          if (challenge.isChanged) R.string.sftp_host_key_changed_title else R.string.sftp_host_key_new_title,
+        ),
+      )
+    },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+          stringResource(
+            if (challenge.isChanged) R.string.sftp_host_key_changed_message else R.string.sftp_host_key_new_message,
+            connectionName,
+            challenge.hostPort,
+          ),
+        )
+        challenge.previousFingerprint?.let { previous ->
+          Text(stringResource(R.string.sftp_host_key_previous), style = MaterialTheme.typography.labelMedium)
+          Text(previous, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+        }
+        Text(stringResource(R.string.sftp_host_key_presented), style = MaterialTheme.typography.labelMedium)
+        Text(challenge.fingerprint, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+      }
+    },
+    confirmButton = {
+      TextButton(onClick = onTrust) {
+        Text(
+          stringResource(if (challenge.isChanged) R.string.sftp_host_key_replace else R.string.sftp_host_key_trust),
+          color = if (challenge.isChanged) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+        )
+      }
+    },
+    dismissButton = {
+      TextButton(onClick = onCancel) { Text(stringResource(R.string.generic_cancel)) }
+    },
+  )
 }
 
 @Composable

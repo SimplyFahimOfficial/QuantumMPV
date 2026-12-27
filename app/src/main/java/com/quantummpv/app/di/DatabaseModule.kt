@@ -1289,6 +1289,8 @@ val DatabaseModule =
 
     single {
       com.quantummpv.app.repository.NetworkRepository(
+        sftpKnownHosts = com.quantummpv.app.data.network.client.SharedPreferencesSftpKnownHosts(androidContext()),
+        localRoute = com.quantummpv.app.data.network.LocalNetworkRoute(androidContext())::socketFactoryFor,
         dao = get(),
         credentialCipher = get(),
       )

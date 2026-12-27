@@ -103,12 +103,15 @@ internal object DlnaXml {
       }
     }
 
+  private fun HttpUrl.sameServer(base: HttpUrl): Boolean =
+    host.equals(base.host, ignoreCase = true) && username.isEmpty() && password.isEmpty()
+
   fun description(
     xml: String,
     location: HttpUrl,
   ): DlnaDevice {
     val root = parse(xml)
-    val base = root.text("URLBase")?.let(location::resolve) ?: location
+    val base = root.text("URLBase")?.let(location::resolve)?.takeIf { it.sameServer(location) } ?: location
     val service =
       root.descendants("service").firstOrNull {
         it
@@ -119,7 +122,7 @@ internal object DlnaXml {
       } ?: throw IOException("Server has no DLNA ContentDirectory service")
     val type = service.text("serviceType") ?: throw IOException("DLNA service type is missing")
     val control =
-      service.text("controlURL")?.let(base::resolve)
+      service.text("controlURL")?.let(base::resolve)?.takeIf { it.sameServer(location) }
         ?: throw IOException("DLNA control URL is invalid")
     if (control.username.isNotEmpty() || control.password.isNotEmpty()) throw IOException("Invalid DLNA control URL")
     return DlnaDevice(root.text("friendlyName").orEmpty(), type, control, base)
@@ -170,7 +173,7 @@ internal object DlnaXml {
         val album = element.text("album")?.takeIf(String::isNotBlank)
         val artwork =
           element.text("albumArtURI")?.let(base::resolve)?.takeIf {
-            it.username.isEmpty() && it.password.isEmpty()
+            it.sameServer(base)
           }
         if (elementName == "container") {
           val ordered = type.contains("playlistcontainer") || type.contains("musicalbum")
@@ -200,8 +203,14 @@ internal object DlnaXml {
             .mapNotNull resource@{ res ->
               val protocol = res.getAttribute("protocolInfo")
               if (protocol.isNotBlank() && !protocol.startsWith("http-get:", true)) return@resource null
-              val url = base.resolve(res.textContent.trim()) ?: return@resource null
-              if (url.username.isNotEmpty() || url.password.isNotEmpty()) return@resource null
+              val url = base.resolve(res.textContent.trim())?.takeIf { it.sameServer(base) } ?: return@resource null
+              // A playlist or HLS manifest names further URLs that are not checked against this server.
+              if (url.encodedPath.endsWith(".m3u8", true) ||
+                url.encodedPath.endsWith(".m3u", true) ||
+                protocol.contains("mpegurl", true)
+              ) {
+                return@resource null
+              }
               val mime =
                 protocol
                   .split(':')

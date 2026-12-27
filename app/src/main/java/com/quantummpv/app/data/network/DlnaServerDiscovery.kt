@@ -13,6 +13,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import com.quantummpv.app.data.network.client.DlnaRedirects
 import com.quantummpv.app.data.network.client.DlnaXml
 import com.quantummpv.app.domain.network.NetworkPath
 import com.quantummpv.app.domain.network.NetworkProtocol
@@ -35,12 +36,36 @@ import java.util.concurrent.TimeUnit
 internal class DlnaServerDiscovery(
   context: Context,
 ) {
-  private companion object {
-    const val MAX_DESCRIPTION_ATTEMPTS = 2
+  internal companion object {
+    private val ipLiteral = Regex("[0-9.]+|.*:.*")
+
+    /**
+     * The LOCATION must name the device that answered: either its address, or a hostname whose
+     * resolution includes that address. The description is then fetched from the answering address
+     * only, so a spoofed reply cannot make the app contact another machine.
+     */
+    fun namesSender(
+      host: String,
+      sender: InetAddress,
+      resolve: (String) -> List<InetAddress>,
+    ): Boolean {
+      val senderText = sender.hostAddress?.substringBefore('%') ?: return false
+      if (host.equals(senderText, ignoreCase = true)) return true
+      if (ipLiteral.matches(host)) return false
+      return runCatching { resolve(host) }.getOrDefault(emptyList()).any { it == sender }
+    }
+
+    private const val MAX_DESCRIPTION_ATTEMPTS = 2
   }
 
   private val manager = context.applicationContext.getSystemService(ConnectivityManager::class.java)
-  private val http = SharedHttpClient.derive { callTimeout(3, TimeUnit.SECONDS) }
+  private val http =
+    SharedHttpClient.derive {
+      callTimeout(3, TimeUnit.SECONDS)
+      followRedirects(false)
+      followSslRedirects(false)
+      addInterceptor(DlnaRedirects)
+    }
 
   @Suppress("DEPRECATION")
   suspend fun discover(onServer: (ServerSuggestion) -> Unit) =
@@ -74,7 +99,8 @@ internal class DlnaServerDiscovery(
           http
             .newBuilder()
             .socketFactory(network.socketFactory)
-            .dns { host -> network.getAllByName(host).toList() }
+            // A pool of its own, so a socket from another network is never reused.
+            .connectionPool(okhttp3.ConnectionPool(1, 10, TimeUnit.SECONDS))
             .build()
         }
       DatagramSocket().use { socket ->
@@ -130,6 +156,11 @@ internal class DlnaServerDiscovery(
           ) {
             continue
           }
+          val sender = packet.address ?: continue
+          val resolve: (String) -> List<InetAddress> = { host ->
+            (network?.getAllByName(host) ?: InetAddress.getAllByName(host)).toList()
+          }
+          if (!namesSender(location.host, sender, resolve)) continue
           val path =
             runCatching { NetworkPath.from(location.pathSegments.joinToString("/")).value }.getOrNull() ?: continue
           val suggestion =
@@ -140,7 +171,9 @@ internal class DlnaServerDiscovery(
                   .url(location)
                   .get()
                   .build()
-              networkHttp.newCall(request).execute().use { result ->
+              // Connect to the answering address only; the hostname is kept for Host and the saved connection.
+              val pinned = networkHttp.newBuilder().dns { listOf(sender) }.build()
+              pinned.newCall(request).execute().use { result ->
                 if (!result.isSuccessful) return@use null
                 val device = DlnaXml.description(DlnaXml.readBounded(result.body.byteStream()), result.request.url)
                 ServerSuggestion(

@@ -33,6 +33,7 @@ import java.util.concurrent.TimeUnit
 /** UPnP ContentDirectory browsing with durable object IDs and ranged HTTP playback. */
 class DlnaClient(
   private val connection: NetworkConnection,
+  private val localRoute: (String) -> javax.net.SocketFactory? = { null },
 ) : NetworkClient {
   companion object {
     private const val PAGE_SIZE = 128
@@ -40,11 +41,31 @@ class DlnaClient(
     private const val MAX_METADATA_ENTRIES = 4096
     private val soapType = "text/xml; charset=utf-8".toMediaType()
     private val contentRange = Regex("bytes\\s+(\\d+)-(\\d+)/(\\d+|\\*)", RegexOption.IGNORE_CASE)
-    private val http by lazy { SharedHttpClient.derive { callTimeout(0, TimeUnit.SECONDS) } }
+    // OkHttp redirects stay off; DlnaRedirects follows only same-host ones, so a device cannot move the session elsewhere.
+    private val sharedHttp by lazy {
+      SharedHttpClient.derive {
+        callTimeout(0, TimeUnit.SECONDS)
+        followRedirects(false)
+        followSslRedirects(false)
+        addInterceptor(DlnaRedirects)
+      }
+    }
   }
 
   @Volatile private var device: DlnaDevice? = null
   private val metadata = LruCache<String, DlnaEntry>(MAX_METADATA_ENTRIES)
+
+  // A server on a LAN that is not the default network is reached through that LAN, with its own pool so
+  // no socket from the default network is reused. A failed socket drops it, so the next request looks again.
+  @Volatile private var routedHttp: okhttp3.OkHttpClient? = null
+  private val routedPool by lazy { okhttp3.ConnectionPool() }
+  private val http: okhttp3.OkHttpClient
+    get() =
+      routedHttp ?: (
+        localRoute(connection.host)?.let { factory ->
+          sharedHttp.newBuilder().socketFactory(factory).connectionPool(routedPool).build()
+        } ?: sharedHttp
+      ).also { routedHttp = it }
 
   private fun descriptionUrl(): HttpUrl {
     val builder =
@@ -82,6 +103,7 @@ class DlnaClient(
       } catch (cancelled: CancellationException) {
         throw cancelled
       } catch (error: Exception) {
+        if (error is java.net.SocketException) routedHttp = null
         device = null
         Result.failure(error)
       }
@@ -163,6 +185,7 @@ class DlnaClient(
       } catch (cancelled: CancellationException) {
         throw cancelled
       } catch (error: Exception) {
+        if (error is java.net.SocketException) routedHttp = null
         Result.failure(error)
       }
     }
@@ -184,6 +207,7 @@ class DlnaClient(
       } catch (cancelled: CancellationException) {
         throw cancelled
       } catch (error: Exception) {
+        if (error is java.net.SocketException) routedHttp = null
         Result.failure(error)
       }
     }
@@ -224,6 +248,7 @@ class DlnaClient(
       } catch (cancelled: CancellationException) {
         throw cancelled
       } catch (error: Exception) {
+        if (error is java.net.SocketException) routedHttp = null
         Result.failure(error)
       }
     }
@@ -278,6 +303,7 @@ class DlnaClient(
       }
       return RangedResponse(response, offset, end, total)
     } catch (error: Exception) {
+      if (error is java.net.SocketException) routedHttp = null
       response.close()
       throw error
     }
@@ -352,6 +378,7 @@ class DlnaClient(
       } catch (cancelled: CancellationException) {
         throw cancelled
       } catch (error: Exception) {
+        if (error is java.net.SocketException) routedHttp = null
         Result.failure(error)
       }
     }
