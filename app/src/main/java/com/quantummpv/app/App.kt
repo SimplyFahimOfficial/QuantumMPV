@@ -33,6 +33,7 @@ import com.quantummpv.app.preferences.AppearancePreferences
 import com.quantummpv.app.preferences.DecoderPreferences
 import com.quantummpv.app.preferences.PlayerPreferences
 import com.quantummpv.app.preferences.SettingsRestoreGuard
+import com.quantummpv.app.preferences.preference.defaultSharedPreferences
 import com.quantummpv.app.presentation.crash.AppLogBuffer
 import com.quantummpv.app.presentation.crash.AppLogFile
 import com.quantummpv.app.presentation.crash.AppLogging
@@ -191,6 +192,12 @@ class App :
     applicationScope.launch(Dispatchers.IO) {
       val _ = runCatching { SettingsRestoreGuard.discardLegacyRollback(this@App) }
     }
+
+    // Before anything reads a preference: existing installs keep the defaults and settings they had.
+    com.quantummpv.app.preferences.PreferenceDefaultsGeneration.apply(
+      defaultSharedPreferences(),
+      hasOtherAppData = getDatabasePath("mpvrx.db").exists(),
+    )
 
     // Initialize Koin
     startKoin {

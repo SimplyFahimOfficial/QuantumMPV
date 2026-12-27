@@ -21,7 +21,7 @@ object SettingsBackupPolicy {
   private val excludedPrefixes = listOf("secure_folder_")
 
   // Caches and bookkeeping that are only meaningful on the device that wrote them.
-  private val excludedKeys = setOf("wyzie_cached_sources_json", "ai_last_verified")
+  private val excludedKeys = setOf("wyzie_cached_sources_json", "ai_last_verified", PreferenceDefaultsGeneration.KEY)
 
   /** Name fragments that mark a value as a credential even if it was never wrapped in encryption. */
   private val secretNamePattern = Regex("(^|_)(api_key|apikey|token|password|passwd|secret|pin|hash|salt|cookie)(_|$)")
