@@ -52,7 +52,7 @@ class DlnaClientRedirectTest {
     "HTTP/1.1 200 OK\r\nContent-Type: text/xml\r\nContent-Length: ${body.toByteArray().size}\r\nConnection: close\r\n\r\n$body"
 
   private fun client(port: Int) =
-    DlnaClient(NetworkConnection(name = "t", protocol = NetworkProtocol.DLNA, host = "127.0.0.1", port = port, path = "/desc/"))
+    DlnaClient(NetworkConnection(name = "t", protocol = NetworkProtocol.DLNA, host = "127.0.0.1", port = port, path = "/desc.xml"))
 
   @Test
   fun aRedirectToAnotherHostIsNeverRequested() {
@@ -60,7 +60,7 @@ class DlnaClientRedirectTest {
       TinyServer("127.0.0.1") { redirect("http://127.0.0.2:${target.socket.localPort}/x.xml") }.use { origin ->
         val dlna = client(origin.socket.localPort)
         assertTrue(runBlocking { dlna.connect() }.isFailure)
-        assertEquals(listOf("/desc/"), origin.paths)
+        assertEquals(listOf("/desc.xml"), origin.paths)
         assertEquals(emptyList<String>(), target.paths)
       }
     }
@@ -68,10 +68,10 @@ class DlnaClientRedirectTest {
 
   @Test
   fun aRedirectOnTheSameHostIsFollowed() {
-    TinyServer("127.0.0.1") { path -> if (path == "/desc/") redirect("/real.xml") else ok(description) }.use { origin ->
+    TinyServer("127.0.0.1") { path -> if (path == "/desc.xml") redirect("/real.xml") else ok(description) }.use { origin ->
       val dlna = client(origin.socket.localPort)
       assertTrue(runBlocking { dlna.connect() }.isSuccess)
-      assertEquals(listOf("/desc/", "/real.xml"), origin.paths)
+      assertEquals(listOf("/desc.xml", "/real.xml"), origin.paths)
     }
   }
 }

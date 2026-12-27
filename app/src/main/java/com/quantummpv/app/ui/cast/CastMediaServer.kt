@@ -30,7 +30,8 @@ internal class CastMediaServer private constructor(
   private val mimeType: String,
   private val contentLength: Long,
   private val token: String,
-) : NanoHTTPD("0.0.0.0", 0) {
+  bindAddress: String,
+) : NanoHTTPD(bindAddress, 0) {
   override fun serve(session: IHTTPSession): Response {
     if (session.uri != "/$token") return textResponse(Response.Status.NOT_FOUND, "Not found")
     if (session.method == Method.OPTIONS) {
@@ -181,6 +182,8 @@ internal class CastMediaServer private constructor(
           mimeType = mimeType,
           contentLength = runCatching { queryLength(context, source) }.getOrDefault(-1L),
           token = token,
+          // Only the LAN address the receiver is told about: never mobile data, VPN or a public interface.
+          bindAddress = host,
         )
       return runCatching {
         server.start(SOCKET_READ_TIMEOUT, false)
@@ -221,7 +224,7 @@ internal class CastMediaServer private constructor(
           .filter { runCatching { it.isUp && !it.isLoopback }.getOrDefault(false) }
           .sortedBy { it.isVpn() }
           .flatMap { network -> network.interfaceAddresses.map { network to it } }
-          .filter { (_, address) -> address.address is Inet4Address }
+          .filter { (_, address) -> (address.address as? Inet4Address)?.isSiteLocalAddress == true }
       // Hotspot, VPN or mobile-data setups put the receiver outside the active network, so match its subnet first.
       if (receiver is Inet4Address) {
         local

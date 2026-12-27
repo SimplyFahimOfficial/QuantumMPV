@@ -5044,7 +5044,7 @@ class PlayerActivity :
 
     val uri = parsePathFromIntent(intent)
     if (uri == null) {
-      Log.e(TAG, "Unable to resolve playable media URI: ${extractUriFromIntent(intent)}")
+      Log.e(TAG, "Unable to resolve playable media URI: ${com.quantummpv.app.utils.redactUriForLog(extractUriFromIntent(intent)?.toString())}")
       viewModel.onVideoLoadCompleted()
       viewModel.showToast(getString(R.string.toast_playback_load_failed))
       return null

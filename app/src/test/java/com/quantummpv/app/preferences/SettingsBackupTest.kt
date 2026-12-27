@@ -68,6 +68,7 @@ class SettingsBackupTest {
     val stats =
       import(
         settingsFile(
+          """<preference key="save_position" type="boolean" value="false" />""",
           """<preference key="secure_folder_pin_hash" type="string" value="attacker-hash" />""",
           """<preference key="secure_folder_pin_salt" type="string" value="attacker-salt" />""",
           """<preference key="secure_folder_biometric_enabled" type="boolean" value="false" />""",
@@ -75,7 +76,7 @@ class SettingsBackupTest {
       )
 
     assertTrue(secureFolder.verifyPin("482913"))
-    assertEquals(0, stats.imported)
+    assertEquals(1, stats.imported)
     assertEquals(3, stats.failed)
   }
 
@@ -105,7 +106,7 @@ class SettingsBackupTest {
         settingsFile(
           """<preference key="save_position" type="boolean" value="false" />""",
           """<preference key="save_position_typo" type="boolean" value="true" />""",
-          """<preference key="player_time_to_disappear" type="string" value="9000" />""",
+          """<preference key="player_time_to_disappear" type="string" value="soon" />""",
         ),
       )
 
@@ -118,9 +119,16 @@ class SettingsBackupTest {
   @Test
   fun ciphertextIsNeverImportedAndSecretKeysAreRecognised() {
     player.savePositionOnQuit.set(true)
-    val stats = import(settingsFile("""<preference key="custom_intro_keywords" type="string" value="mpvrx-credential:v1:a.b" />"""))
+    val stats =
+      import(
+        settingsFile(
+          """<preference key="save_position" type="boolean" value="false" />""",
+          """<preference key="custom_intro_keywords" type="string" value="mpvrx-credential:v1:a.b" />""",
+        ),
+      )
 
-    assertEquals(0, stats.imported)
+    assertEquals(1, stats.imported)
+    assertEquals(1, stats.failed)
     assertTrue(SettingsBackupPolicy.isProtectedKey("wyzie_api_key"))
     assertTrue(SettingsBackupPolicy.isProtectedKey("spotify_sp_dc_cookie"))
     assertFalse(SettingsBackupPolicy.isProtectedKey("pinned_folders"))
