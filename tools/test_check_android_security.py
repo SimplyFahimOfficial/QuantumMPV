@@ -261,6 +261,20 @@ class ManifestTest(FixtureTest):
         self.policy(permissions={**POLICY["permissions"], "android.permission.WAKE_LOCK": "Old entry."})
         self.assertEqual(self.check(), ([("MAN003", "low")], 0))
 
+    def test_flavor_manifests_are_reviewed_with_the_main_one(self) -> None:
+        overlay = (
+            '<manifest xmlns:android="http://schemas.android.com/apk/res/android" '
+            'xmlns:tools="http://schemas.android.com/tools">{}<application>{}</application></manifest>'
+        )
+        rel = "app/src/sideload/AndroidManifest.xml"
+        removed = '<activity android:name=".Gone" android:exported="true" tools:node="remove" />'
+        self.write(rel, overlay.format("", removed))
+        self.assertEqual(self.check(), ([], 0))
+        self.write(rel, overlay.format("", '<activity android:name=".New" android:exported="true" />'))
+        self.assert_blocks("MAN002", "medium")
+        self.write(rel, overlay.format('<uses-permission android:name="android.permission.CAMERA" />', ""))
+        self.assert_blocks("MAN003", "medium")
+
     def test_file_provider(self) -> None:
         self.replace(MANIFEST, 'android:grantUriPermissions="true"', 'android:grantUriPermissions="false"')
         self.assert_blocks("MAN004", "medium")

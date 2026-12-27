@@ -45,9 +45,12 @@ jobs:
           summary "Repository: SimplyFahimOfficial/QuantumMPV"
           summary ""
           summary "### Known policy-sensitive Gradle dependencies"
+          # The Cast dependency is added to the non-F-Droid flavors only (castDistributions).
           if grep -RniE --include='*.gradle' --include='*.gradle.kts' --include='*.toml' \
             '(com\.google\.android\.gms|com\.google\.firebase|play-services|firebase-|cast\.framework|coroutines-play-services)' \
-            app gradle 2>/dev/null | tee "$RUNNER_TEMP/proprietary-deps.txt"; then
+            app gradle 2>/dev/null \
+            | grep -vE '^app/build/|castDistributions\.forEach|^gradle/libs\.versions\.toml:[0-9]+:google-cast-framework ' \
+            | tee "$RUNNER_TEMP/proprietary-deps.txt"; then
             echo "::warning::Potential Google Play Services / Firebase / Cast dependency found. Move it behind a FOSS-safe source set or replace it; do not remove it from Play/GitHub variants."
             summary_file "$RUNNER_TEMP/proprietary-deps.txt"
             blockers=$((blockers + 1))

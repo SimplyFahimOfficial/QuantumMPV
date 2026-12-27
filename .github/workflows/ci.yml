@@ -34,7 +34,7 @@ jobs:
   validate:
     name: Lint, test, and build debug APK
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
 
     steps:
       - name: Check out source
@@ -91,6 +91,7 @@ jobs:
         shell: bash
         run: |
           set +e
+          # assembleDebug covers every flavor, playstore and fdroid included.
           ./gradlew :app:lintStandardDebug :app:testStandardDebugUnitTest :app:assembleStandardDebugAndroidTest assembleDebug --stacktrace --no-daemon --max-workers=1
           status=$?
           echo "Gradle validation exited with status $status"
@@ -110,6 +111,21 @@ jobs:
           while IFS= read -r -d '' apk; do
             python3 tools/verify_native_artifacts.py --apk "$apk"
           done < <(find app/build/outputs/apk -type f -name '*.apk' ! -path '*/androidTest/*' -print0)
+      - name: Verify Play and F-Droid APKs carry nothing their store forbids
+        if: ${{ !cancelled() && steps.debug-validation.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          aapt="$ANDROID_HOME/build-tools/37.0.0/aapt"
+          check() {
+            local permissions
+            permissions="$("$aapt" dump permissions "app/build/outputs/apk/$1/debug/app-$1-universal-debug.apk")"
+            if grep -qE "$2" <<< "$permissions"; then
+              echo "::error::The $1 APK declares a permission matching $2"; exit 1
+            fi
+          }
+          check playstore 'REQUEST_INSTALL_PACKAGES|MANAGE_EXTERNAL_STORAGE'
+          check fdroid 'REQUEST_INSTALL_PACKAGES|UPDATE_PACKAGES_WITHOUT_USER_ACTION'
+
       - name: Upload debug lint reports
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

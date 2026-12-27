@@ -18,6 +18,7 @@ on:
     tags:
       - 'v1.*.*'
       - 'v2.*.*'
+      - 'v3.*.*'
       - '!*-preview.*'
   # Run manually from the tag itself ("Use workflow from" -> Tags -> vX.Y.Z),
   # so the production environment's tag deployment policy applies.
@@ -36,8 +37,8 @@ env:
     -Dorg.gradle.jvmargs=-Xmx4g -XX:+HeapDumpOnOutOfMemoryError
     -Dkotlin.daemon.jvm.options=-Xmx4g
   BUILD_TOOLS: 37.0.0
-  # Expected number of published APKs: standard universal + 4 ABIs, FongMi, non-Vulkan.
-  EXPECTED_APK_COUNT: 7
+  # Expected number of published APKs: standard universal + 4 ABIs, FongMi, non-Vulkan, F-Droid.
+  EXPECTED_APK_COUNT: 8
 
 permissions: {}
 
@@ -81,8 +82,8 @@ jobs:
             exit 1
           fi
 
-          if [[ ! "$tag_name" =~ ^v[12]\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::Invalid stable release tag '${tag_name}'. Expected v1.MINOR.PATCH or v2.MINOR.PATCH (preview tags use pre-release.yml)."
+          if [[ ! "$tag_name" =~ ^v[123]\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Invalid stable release tag '${tag_name}'. Expected v1.MINOR.PATCH, v2.MINOR.PATCH or v3.MINOR.PATCH (preview tags use pre-release.yml)."
             exit 1
           fi
 
@@ -146,7 +147,7 @@ jobs:
     name: Build unsigned release APKs
     needs: resolve
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 150
     permissions:
       contents: read
     env:
@@ -214,10 +215,11 @@ jobs:
           # TODO: Remove this workaround when AGP fixes https://issuetracker.google.com/402800800.
           # AGP 9.5.1's AAB task fails when ABI APK splits create multiple shrunk-resources outputs.
           # Build the AAB without ABI APK splits first; APK builds below keep their normal outputs.
-          ./gradlew -PbundleWithoutAbiSplits=true bundleStandardRelease --stacktrace --no-daemon --max-workers=1
+          ./gradlew -PbundleWithoutAbiSplits=true bundlePlaystoreRelease --stacktrace --no-daemon --max-workers=1
           ./gradlew assembleStandardRelease --stacktrace --no-daemon --max-workers=1
           ./gradlew assembleFongmiRelease --stacktrace --no-daemon --max-workers=1
           ./gradlew assembleNoVulkanRelease --stacktrace --no-daemon --max-workers=1
+          ./gradlew assembleFdroidRelease --stacktrace --no-daemon --max-workers=1
 
       - name: Stage and validate unsigned APKs
         shell: bash
@@ -263,15 +265,16 @@ jobs:
           stage "$release_dir/app-standard-x86_64-release-unsigned.apk" x86_64 4
           stage "app/build/outputs/apk/fongmi/release/app-fongmi-universal-release-unsigned.apk" fongmi 0
           stage "app/build/outputs/apk/noVulkan/release/app-noVulkan-universal-release-unsigned.apk" no-vulkan 0
+          stage "app/build/outputs/apk/fdroid/release/app-fdroid-universal-release-unsigned.apk" fdroid 0
 
-          # The Standard App Bundle is the only Play artifact; Google Play generates device APKs.
-          play_bundle="app/build/outputs/bundle/standardRelease/app-standard-release.aab"
+          # The playstore App Bundle is the only Play artifact; Google Play generates device APKs.
+          play_bundle="app/build/outputs/bundle/playstoreRelease/app-playstore-release.aab"
           if [[ ! -f "$play_bundle" ]]; then
             echo "::error::Missing Google Play bundle $play_bundle"
             find app/build/outputs/bundle -type f -name '*.aab' -print || true
             exit 1
           fi
-          cp "$play_bundle" "unsigned/QuantumMPV-standard-${VERSION_TAG}.aab"
+          cp "$play_bundle" "unsigned/QuantumMPV-playstore-${VERSION_TAG}.aab"
 
           count="$(find unsigned -maxdepth 1 -name '*.apk' | wc -l)"
           [[ "$count" -eq "$EXPECTED_APK_COUNT" ]] || { echo "::error::Staged ${count} APKs, expected ${EXPECTED_APK_COUNT}"; exit 1; }
@@ -296,7 +299,7 @@ jobs:
             a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29 "$bundletool" \
             | sha256sum --check --status
 
-          play_bundle="unsigned/QuantumMPV-standard-${VERSION_TAG}.aab"
+          play_bundle="unsigned/QuantumMPV-playstore-${VERSION_TAG}.aab"
           dump_value() {
             java -jar "$bundletool" dump manifest --bundle="$play_bundle" --xpath="$1"
           }
@@ -313,6 +316,10 @@ jobs:
             echo "::error::AAB has versionName ${version_name}, expected ${EXPECTED_VERSION_NAME}"; exit 1; }
           [[ "$version_code" == "$expected_bundle_code" ]] || {
             echo "::error::AAB has versionCode ${version_code}, expected ${expected_bundle_code}"; exit 1; }
+          manifest="$(java -jar "$bundletool" dump manifest --bundle="$play_bundle")"
+          if grep -qE 'REQUEST_INSTALL_PACKAGES|MANAGE_EXTERNAL_STORAGE' <<< "$manifest"; then
+            echo "::error::The Google Play bundle declares a permission only sideload builds may have."; exit 1
+          fi
           echo "PASS AAB manifest: ${package_name} ${version_name} versionCode=${version_code}"
           python3 tools/verify_native_artifacts.py --aab "$play_bundle"
 
@@ -332,7 +339,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     # Holds the production signing secrets. Configure required reviewers and a
-    # deployment policy allowing tags v1.*.* and v2.*.* (docs/RELEASE.md).
+    # deployment policy allowing tags v1.*.*, v2.*.* and v3.*.* (docs/RELEASE.md).
     environment: production
     permissions: {}
     env:
@@ -428,11 +435,11 @@ jobs:
             echo "Signed and verified $name"
           done
 
-          # Sign and verify the standard AAB with the same upload key as the APK variants.
-          unsigned_aab="unsigned/QuantumMPV-standard-${VERSION_TAG}.aab"
-          signed_aab="signed/QuantumMPV-standard-${VERSION_TAG}.aab"
+          # Sign and verify the playstore AAB with the same upload key as the APK variants.
+          unsigned_aab="unsigned/QuantumMPV-playstore-${VERSION_TAG}.aab"
+          signed_aab="signed/QuantumMPV-playstore-${VERSION_TAG}.aab"
           if [[ ! -f "$unsigned_aab" ]]; then
-            echo "::error::The standard Play App Bundle is missing."
+            echo "::error::The Play App Bundle is missing."
             exit 1
           fi
           jarsigner -keystore "$keystore" -storepass:env KS_PASS -keypass:env KEY_PASS \
@@ -581,15 +588,16 @@ jobs:
           variant_guide = """
           ### APK variants
 
-          All variants contain the same QuantumMPV app version and features, with bundled native mpv backends. See [CITATION.md](https://github.com/SimplyFahimOfficial/QuantumMPV/blob/master/CITATION.md) for upstream and library credits. Choose the package that best matches your device:
+          All variants are the same QuantumMPV app version, with bundled native mpv backends. See [CITATION.md](https://github.com/SimplyFahimOfficial/QuantumMPV/blob/master/CITATION.md) for upstream and library credits. Choose the package that best matches your device:
 
           - **Standard** (`QuantumMPV-<architecture>-<version>.apk`): Recommended for most devices. Available as Universal and architecture-specific APKs with the standard Vulkan-capable playback backend.
           - **FongMi** (`QuantumMPV-fongmi-<version>.apk`): Universal package using the FongMi native profile for Vulkan, direct MediaCodec, and Dolby Vision playback.
           - **Non-Vulkan** (`QuantumMPV-no-vulkan-<version>.apk`): Universal OpenGL-only package for devices without compatible Vulkan support or with unstable legacy GPU drivers.
+          - **F-Droid style** (`QuantumMPV-fdroid-<version>.apk`): Universal package without Google Cast or other Google Play services, self-update, yt-dlp or torrents. This GitHub download is not an F-Droid catalogue release.
 
           ### Google Play
 
-          `QuantumMPV-standard-<version>.aab` is the signed Google Play App Bundle for the Standard flavor. Google Play generates device-specific APKs from it. Upload it with the **Publish to Google Play** workflow after publishing this GitHub release.
+          `QuantumMPV-playstore-<version>.aab` is the signed Google Play App Bundle (no self-update, yt-dlp or torrents). Google Play generates device-specific APKs from it. Upload it with the **Publish to Google Play** workflow after publishing this GitHub release.
 
           ### Verifying downloads
 

@@ -22,7 +22,13 @@ assert 'target_link_options(${target} PRIVATE ${MPVRX_NATIVE_LINK_OPTIONS})' in 
 # AGP 9.4.1 is the floor that moved Android tooling off vulnerable Bouncy Castle 1.79
 # (see NATIVE_ARTIFACT_AUDIT.md). Newer AGP releases are accepted so routine
 # Dependabot bumps do not fail this check; downgrades below the floor still do.
-agp_match = re.search(r'^agp = "(\d+)\.(\d+)\.(\d+)"$', (root / 'gradle/libs.versions.toml').read_text(), re.MULTILINE)
+# The one accepted pre-release is the pin that comes with the mpvRx 3.4.0 base: its release build does not
+# compile with the last stable AGP (9.5.3). Drop the exception once a stable 9.6 is pinned.
+agp_match = re.search(
+    r'^agp = "(\d+)\.(\d+)\.(\d+)(?:(?<=9\.6\.0)-alpha08)?"$',
+    (root / 'gradle/libs.versions.toml').read_text(),
+    re.MULTILINE,
+)
 assert agp_match, 'gradle/libs.versions.toml must pin agp to a stable MAJOR.MINOR.PATCH version'
 assert tuple(map(int, agp_match.groups())) >= (9, 4, 1), f'AGP {".".join(agp_match.groups())} is below the 9.4.1 security floor'
 wrapper_properties = (root / 'gradle/wrapper/gradle-wrapper.properties').read_text()
@@ -82,7 +88,8 @@ assert font.stat().st_size == 14_700_060, 'unexpected bundled subtitle font size
 assert sha256(font.read_bytes()).hexdigest() == '882afbab965608c2d2bc627fd8016b962aa5a6be2d358f9de24a7b5967c5632e', 'bundled subtitle font checksum mismatch'
 assert font_license.is_file() and 'SIL OPEN FONT LICENSE Version 1.1' in font_license.read_text()
 assert 'ASSET_PATH = "subtitle-fonts/GoNotoCurrent-Regular.ttf"' in installer_text
-assert 'SubtitleFontInstaller.install(context.applicationContext)' in player_text
+assert 'SubtitleFontInstaller.install(context)' in player_text
+assert 'val appContext = context.applicationContext' in installer_text
 assert 'SHA-256' in installer_text and 'sub-fonts-dir' in player_text
 
 # Exercise the AAB verifier with a synthetic App Bundle and pinned AAR fixture.
@@ -99,8 +106,10 @@ artifact_spec = {
     'yt_dlp_revision': 'fixture-yt-dlp',
     'quickjs_revision': 'fixture-quickjs',
 }
-fixture_manifest = {'artifacts': {'standard': artifact_spec}}
-metadata = '\n'.join(f'standard.{key}={value}' for key, value in artifact_spec.items() if key != 'file')
+fixture_manifest = {'artifacts': {'standard': artifact_spec, 'fongmi': artifact_spec}}
+metadata = '\n'.join(
+    f'{flavor}.{key}={value}' for flavor in fixture_manifest['artifacts'] for key, value in artifact_spec.items() if key != 'file'
+)
 
 with TemporaryDirectory() as temporary:
     fixture_dir = Path(temporary)
@@ -123,11 +132,11 @@ with TemporaryDirectory() as temporary:
                         contents = b'not-the-pinned-native-library'
                     package.writestr(f'{prefix}lib/{abi}/{library}', contents)
 
-    valid_aab = fixture_dir / 'QuantumMPV-standard-fixture.aab'
+    valid_aab = fixture_dir / 'QuantumMPV-playstore-fixture.aab'
     write_package(valid_aab, bundle=True)
     verifier.verify_native_package(fixture_manifest, valid_aab, is_bundle=True)
 
-    incomplete_aab = fixture_dir / 'QuantumMPV-standard-incomplete.aab'
+    incomplete_aab = fixture_dir / 'QuantumMPV-playstore-incomplete.aab'
     write_package(incomplete_aab, bundle=True, omit_abi='x86_64')
     try:
         verifier.verify_native_package(fixture_manifest, incomplete_aab, is_bundle=True)
@@ -136,7 +145,7 @@ with TemporaryDirectory() as temporary:
     else:
         raise AssertionError('AAB verifier accepted a missing ABI')
 
-    altered_aab = fixture_dir / 'QuantumMPV-standard-altered.aab'
+    altered_aab = fixture_dir / 'QuantumMPV-playstore-altered.aab'
     write_package(altered_aab, bundle=True, corrupt=('arm64-v8a', 'libmpv.so'))
     try:
         verifier.verify_native_package(fixture_manifest, altered_aab, is_bundle=True)
@@ -144,6 +153,17 @@ with TemporaryDirectory() as temporary:
         assert 'differs from pinned' in str(error)
     else:
         raise AssertionError('AAB verifier accepted a changed native library')
+
+    standard_aab = fixture_dir / 'QuantumMPV-standard-fixture.aab'
+    write_package(standard_aab, bundle=True)
+    try:
+        verifier.verify_native_package(fixture_manifest, standard_aab, is_bundle=True)
+    except SystemExit as error:
+        assert 'only the playstore flavor' in str(error)
+    else:
+        raise AssertionError('AAB verifier accepted a sideload bundle')
+    assert verifier.expected_flavor(Path('app-playstore-universal-debug.apk')) == 'fongmi'
+    assert verifier.expected_flavor(Path('app-fdroid-universal-debug.apk')) == 'standard'
 
     apk = fixture_dir / 'QuantumMPV-arm64-v8a-fixture.apk'
     write_package(apk, bundle=False, omit_abi='armeabi-v7a')

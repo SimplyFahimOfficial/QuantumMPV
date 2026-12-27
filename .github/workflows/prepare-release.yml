@@ -45,8 +45,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ ! "$VERSION" =~ ^[12]\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::Invalid version '${VERSION}'. Expected 1.MINOR.PATCH or 2.MINOR.PATCH."
+          if [[ ! "$VERSION" =~ ^[123]\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Invalid version '${VERSION}'. Expected 1.MINOR.PATCH, 2.MINOR.PATCH or 3.MINOR.PATCH."
             exit 1
           fi
 
