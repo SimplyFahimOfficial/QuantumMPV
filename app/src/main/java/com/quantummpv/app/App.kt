@@ -89,7 +89,6 @@ class App :
   private val fastThumbnailsStarted = AtomicBoolean(false)
   private val imageCacheCleanupStarted = AtomicBoolean(false)
   private val settingsAutoBackupRunning = AtomicBoolean(false)
-  private var startedActivityCount = 0
   private val mediaStoreLiveMonitor by lazy {
     com.quantummpv.app.utils.media
       .MediaStoreLiveMonitor(this, applicationScope)
@@ -113,6 +112,11 @@ class App :
   )
 
   companion object {
+    @Volatile
+    @JvmStatic
+    var startedActivityCount = 0
+      private set
+
     private val _foregroundState = MutableStateFlow(false)
     val foregroundState = _foregroundState.asStateFlow()
 
@@ -206,15 +210,6 @@ class App :
         .collect { LogcatTap.setEnabled(it) }
     }
     registerActivityLifecycleCallbacks(this)
-    if (BuildConfig.ENABLE_UPDATE_FEATURE) {
-      applicationScope.launch(Dispatchers.IO) {
-        delay(1_500L)
-        runCatching {
-          com.quantummpv.app.domain.update.UpdateWork
-            .monitor(this@App)
-        }.onFailure { Log.w(TAG, "Update work monitoring stopped", it) }
-      }
-    }
     PlaybackSession.addObserver(PlaybackPerformanceTrace)
     startPlaybackPerformanceTracing()
     // A library initialized during startup may have replaced the handler; keep ours on top.
@@ -452,14 +447,6 @@ class App :
 
   override fun onActivityResumed(activity: Activity) {
     TvInputDispatcher.onActivityResumed(activity)
-    if (BuildConfig.ENABLE_UPDATE_FEATURE) {
-      applicationScope.launch(Dispatchers.IO) {
-        runCatching {
-          com.quantummpv.app.domain.update.UpdateInstaller
-            .onForeground(this@App)
-        }.onFailure { Log.w(TAG, "Could not resume update installation", it) }
-      }
-    }
     when (activity) {
       is PlayerActivity -> {
         PlaybackPerformanceTrace.mark("PLAYER_ACTIVITY_RESUMED")

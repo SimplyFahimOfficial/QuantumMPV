@@ -108,7 +108,6 @@ import com.quantummpv.app.ui.theme.rememberThemeTransitionState
 import com.quantummpv.app.ui.tv.TvSafeArea
 import com.quantummpv.app.ui.tv.startForResultOrToast
 import com.quantummpv.app.ui.update.UpdateSheet
-import com.quantummpv.app.ui.update.UpdateUiState
 import com.quantummpv.app.ui.update.UpdateViewModel
 import com.quantummpv.app.ui.utils.LocalBackStack
 import com.quantummpv.app.ui.utils.LocalRootBackStack
@@ -422,24 +421,16 @@ open class MainActivity : AppCompatActivity() {
         null
       }
 
-    val fallbackUpdateState = remember { MutableStateFlow(UpdateUiState()) }
-    val updateState by (updateViewModel?.uiState ?: fallbackUpdateState).collectAsState()
-    if (updateViewModel != null) {
-      val usesCiUpdates by updateViewModel.usesCiUpdates.collectAsState()
-      LaunchedEffect(updateViewModel, usesCiUpdates) {
-        if (usesCiUpdates) {
-          this@MainActivity.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            updateViewModel.watchCiUpdates()
-          }
-        }
-      }
+    val fallbackUpdateState = remember {
+      MutableStateFlow<UpdateViewModel.UpdateState>(UpdateViewModel.UpdateState.Idle)
     }
-    LaunchedEffect(openUpdateSheet, updateViewModel) {
-      if (openUpdateSheet && updateViewModel != null) {
-        updateViewModel.showPendingUpdate()
-        openUpdateSheet = false
-      }
-    }
+    val fallbackIsDownloading = remember { MutableStateFlow(false) }
+    val fallbackDownloadProgress = remember { MutableStateFlow(0f) }
+    val updateState by (updateViewModel?.updateState ?: fallbackUpdateState).collectAsState()
+    val isDownloading by (updateViewModel?.isDownloading ?: fallbackIsDownloading).collectAsState()
+    val downloadProgress by (updateViewModel?.downloadProgress ?: fallbackDownloadProgress).collectAsState()
+    val downloadError by (updateViewModel?.downloadError ?: MutableStateFlow(null)).collectAsState()
+
     val liquidGlassEnabled by appearancePreferences.liquidGlassEnabled.collectAsState()
     val legacyNavigationBar by appearancePreferences.legacyNavigationBar.collectAsState()
     val connectedMiniPlayerNavigation by appearancePreferences.connectedMiniPlayerNavigation.collectAsState()
@@ -671,18 +662,39 @@ open class MainActivity : AppCompatActivity() {
         }
       }
 
-      // One call site preserves sheet state across loading, selection, errors and completion.
-      if (BuildConfig.ENABLE_UPDATE_FEATURE && updateViewModel != null && updateState.visible) {
-        UpdateSheet(
-          state = updateState,
-          currentVersion = currentVersion,
-          onDismiss = updateViewModel::dismiss,
-          onDownload = updateViewModel::downloadUpdate,
-          onCancelDownload = updateViewModel::cancelDownload,
-          onInstall = updateViewModel::installUpdate,
-          onIgnore = updateViewModel::ignoreVersion,
-          onRetryCheck = updateViewModel::retryCheck,
-        )
+      // Display the update sheet when appropriate (only if update feature is enabled)
+      if (BuildConfig.ENABLE_UPDATE_FEATURE && updateViewModel != null) {
+        when (updateState) {
+          is UpdateViewModel.UpdateState.Available -> {
+            val release = (updateState as UpdateViewModel.UpdateState.Available).release
+            UpdateSheet(
+              release = release,
+              isDownloading = isDownloading,
+              error = downloadError,
+              progress = downloadProgress,
+              isInstallReady = false,
+              currentVersion = currentVersion,
+              onDismiss = { updateViewModel.dismiss() },
+              onAction = { updateViewModel.downloadUpdate(release) },
+              onIgnore = { updateViewModel.ignoreVersion(release.tagName) },
+            )
+          }
+          is UpdateViewModel.UpdateState.ReadyToInstall -> {
+            val release = (updateState as UpdateViewModel.UpdateState.ReadyToInstall).release
+            UpdateSheet(
+              release = release,
+              isDownloading = isDownloading,
+              error = downloadError,
+              progress = downloadProgress,
+              isInstallReady = true,
+              currentVersion = currentVersion,
+              onDismiss = { updateViewModel.dismiss() },
+              onAction = { updateViewModel.installUpdate(release) },
+              onIgnore = { updateViewModel.ignoreVersion(release.tagName) },
+            )
+          }
+          else -> {}
+        }
       }
     }
   }

@@ -9,6 +9,17 @@
 
 package com.quantummpv.app.ui.preferences
 
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import android.text.format.DateUtils
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.runtime.LaunchedEffect
+import com.quantummpv.app.domain.update.AppUpdateChannel
+import com.quantummpv.app.ui.components.themedSegmentedButtonColors
+import kotlinx.coroutines.flow.MutableStateFlow
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
@@ -109,6 +120,34 @@ object AboutScreen : ScrollableSettingsScreen {
       } else {
         null
       }
+    // Re-read on every resume so "Last checked: 5 minutes ago" stays current.
+    var resumedAt by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LifecycleResumeEffect(Unit) {
+      resumedAt = System.currentTimeMillis()
+      onPauseOrDispose { }
+    }
+    val updateState by (
+      updateViewModel?.updateState ?: MutableStateFlow(
+        UpdateViewModel.UpdateState.Idle,
+      )
+    ).collectAsState()
+
+    // Show toast when no update is available after manual check (only if update feature is enabled)
+    LaunchedEffect(updateState) {
+      if (BuildConfig.ENABLE_UPDATE_FEATURE &&
+        updateViewModel != null &&
+        updateState is UpdateViewModel.UpdateState.NoUpdate
+      ) {
+        Toast
+          .makeText(
+            context,
+            context.getString(com.quantummpv.app.R.string.ui_already_using_latest_version),
+            Toast.LENGTH_SHORT,
+          ).show()
+        updateViewModel.dismissNoUpdate()
+      }
+    }
+
     Scaffold(
       topBar = {
         SettingsTopAppBar(
@@ -492,6 +531,7 @@ object AboutScreen : ScrollableSettingsScreen {
         if (!BuildConfig.IS_PLAY_STORE_BUILD) Spacer(Modifier.height(8.dp))
 
         // Updates Section (only show if update feature is enabled)
+        // Updates Section (only show if update feature is enabled)
         if (BuildConfig.ENABLE_UPDATE_FEATURE && updateViewModel != null) {
           PreferenceSectionHeader(
             position = PreferenceSectionPosition.Middle,
@@ -499,42 +539,53 @@ object AboutScreen : ScrollableSettingsScreen {
           )
           PreferenceCard {
             val isAutoUpdateEnabled by updateViewModel.isAutoUpdateEnabled.collectAsState()
-            val isAutoInstallEnabled by updateViewModel.isAutoInstallEnabled.collectAsState()
-            val usesCiUpdates by updateViewModel.usesCiUpdates.collectAsState()
-            if (UpdateManager.supportsCiUpdates) {
-              val updateState by updateViewModel.uiState.collectAsState()
-              SwitchPreference(
-                title = { Text(stringResource(R.string.update_use_ci_builds)) },
-                summary = { Text(stringResource(R.string.update_use_ci_builds_summary)) },
-                value = usesCiUpdates,
-                onValueChange = updateViewModel::toggleCiUpdates,
-                enabled = !updateState.isDownloading && !updateState.isInstalling && !updateState.awaitingApproval,
-                modifier = Modifier.settingsSearchTarget(R.string.update_use_ci_builds),
-              )
-            }
-            if (!usesCiUpdates) {
+            val lastCheckedAt by updateViewModel.lastCheckedAt.collectAsState()
+            val updateChannel by updateViewModel.updateChannel.collectAsState()
+            Column {
               Row(
                 modifier =
                   Modifier
                     .fillMaxWidth()
-                    .settingsSearchTarget(R.string.ui_auto_check_for_updates)
                     .clickable { updateViewModel.toggleAutoUpdate(!isAutoUpdateEnabled) }
                     .padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
               ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                  modifier = Modifier.weight(1f),
+                ) {
                   Text(
-                    text = stringResource(R.string.ui_auto_check_for_updates),
+                    text =
+                      androidx.compose.ui.res.stringResource(
+                        com.quantummpv.app.R.string.ui_auto_check_for_updates,
+                      ),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = cs.onSurface,
                   )
                   Spacer(modifier = Modifier.height(2.dp))
                   Text(
-                    text = stringResource(R.string.ui_check_on_startup),
+                    text =
+                      androidx.compose.ui.res.stringResource(
+                        com.quantummpv.app.R.string.ui_check_on_startup,
+                      ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = cs.outline,
+                  )
+                  Text(
+                    text =
+                      stringResource(
+                        R.string.ui_last_checked,
+                        if (lastCheckedAt <= 0L) {
+                          stringResource(R.string.ui_last_checked_never)
+                        } else {
+                          DateUtils
+                            .getRelativeTimeSpanString(lastCheckedAt, maxOf(resumedAt, lastCheckedAt), DateUtils.MINUTE_IN_MILLIS)
+                            .toString()
+                        },
+                      ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSurfaceVariant,
                   )
                 }
                 IconSwitch(
@@ -542,53 +593,113 @@ object AboutScreen : ScrollableSettingsScreen {
                   onCheckedChange = { updateViewModel.toggleAutoUpdate(it) },
                 )
               }
-            }
 
-            if (!usesCiUpdates && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-              Row(
-                modifier =
-                  Modifier
-                    .fillMaxWidth()
-                    .settingsSearchTarget(R.string.update_auto_install)
-                    .clickable { updateViewModel.toggleAutoInstall(!isAutoInstallEnabled) }
-                    .padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+              PreferenceDivider()
+
+              Column(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
               ) {
                 Text(
-                  text = stringResource(R.string.update_auto_install),
-                  modifier = Modifier.weight(1f),
+                  text = stringResource(R.string.ui_update_channel),
                   style = MaterialTheme.typography.titleMedium,
                   fontWeight = FontWeight.SemiBold,
                   color = cs.onSurface,
                 )
-                IconSwitch(
-                  checked = isAutoInstallEnabled,
-                  onCheckedChange = { updateViewModel.toggleAutoInstall(it) },
-                )
-              }
-            }
-
-            Column(modifier = Modifier.padding(16.dp)) {
-              Button(
-                onClick = { updateViewModel.checkForUpdate(manual = true) },
-                modifier = Modifier.fillMaxWidth().height(50.dp),
-                shape = RoundedCornerShape(12.dp),
-                colors =
-                  ButtonDefaults.buttonColors(
-                    containerColor = cs.secondaryContainer,
-                    contentColor = cs.onSecondaryContainer,
-                  ),
-                elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp),
-              ) {
-                Icon(Icons.RoundedFilled.Update, null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
                 Text(
-                  androidx.compose.ui.res.stringResource(
-                    com.quantummpv.app.R.string.ui_check_for_updates_now,
-                  ),
-                  fontWeight = FontWeight.SemiBold,
+                  text = stringResource(R.string.ui_preview_builds_summary),
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = cs.outline,
                 )
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                  AppUpdateChannel.entries.forEachIndexed { index, channel ->
+                    SegmentedButton(
+                      selected = updateChannel == channel,
+                      onClick = { updateViewModel.setUpdateChannel(channel) },
+                      shape = SegmentedButtonDefaults.itemShape(index, AppUpdateChannel.entries.size),
+                      colors = themedSegmentedButtonColors(),
+                      label = {
+                        Text(
+                          stringResource(
+                            when (channel) {
+                              AppUpdateChannel.STABLE -> R.string.ui_stable_releases
+                              AppUpdateChannel.PREVIEW -> R.string.ui_preview_builds
+                            },
+                          ),
+                        )
+                      },
+                    )
+                  }
+                }
+              }
+
+              PreferenceDivider()
+
+              val isAutoInstallEnabled by updateViewModel.isAutoInstallEnabled.collectAsState()
+              Column(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+              ) {
+                Row(
+                  modifier =
+                    Modifier
+                      .fillMaxWidth()
+                      .clickable { updateViewModel.toggleAutoInstall(!isAutoInstallEnabled) }
+                      .padding(vertical = 4.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                      text = stringResource(R.string.ui_auto_install_updates),
+                      style = MaterialTheme.typography.titleMedium,
+                      fontWeight = FontWeight.SemiBold,
+                      color = cs.onSurface,
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                      text = stringResource(R.string.ui_auto_install_summary),
+                      style = MaterialTheme.typography.bodyMedium,
+                      color = cs.outline,
+                    )
+                  }
+                  IconSwitch(
+                    checked = isAutoInstallEnabled,
+                    onCheckedChange = { updateViewModel.toggleAutoInstall(it) },
+                  )
+                }
+                if (updateChannel == AppUpdateChannel.PREVIEW) {
+                  Text(
+                    text = stringResource(R.string.ui_preview_rollback_warning),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                  )
+                }
+              }
+
+              PreferenceDivider()
+
+              Column(modifier = Modifier.padding(16.dp)) {
+                Button(
+                  onClick = { updateViewModel.checkForUpdate(manual = true) },
+                  modifier = Modifier.fillMaxWidth().height(50.dp),
+                  shape = RoundedCornerShape(12.dp),
+                  colors =
+                    ButtonDefaults.buttonColors(
+                      containerColor = cs.secondaryContainer,
+                      contentColor = cs.onSecondaryContainer,
+                    ),
+                  elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp),
+                ) {
+                  Icon(Icons.RoundedFilled.Update, null, modifier = Modifier.size(18.dp))
+                  Spacer(Modifier.width(8.dp))
+                  Text(
+                    androidx.compose.ui.res.stringResource(
+                      com.quantummpv.app.R.string.ui_check_for_updates_now,
+                    ),
+                    fontWeight = FontWeight.SemiBold,
+                  )
+                }
               }
             }
           }
