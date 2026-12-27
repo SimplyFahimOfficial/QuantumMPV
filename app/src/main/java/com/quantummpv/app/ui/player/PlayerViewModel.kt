@@ -49,6 +49,7 @@ import com.quantummpv.app.preferences.AdvancedPreferences
 import com.quantummpv.app.preferences.AudioChannels
 import com.quantummpv.app.preferences.AudioPreferences
 import com.quantummpv.app.preferences.DecoderPreferences
+import com.quantummpv.app.preferences.EqualizerSettingsCodec
 import com.quantummpv.app.preferences.GesturePreferences
 import com.quantummpv.app.preferences.IntroSegmentProvider
 import com.quantummpv.app.preferences.MpvConfigControlledFeatures
@@ -885,7 +886,7 @@ class PlayerViewModel : ViewModel(),
   val showVisualizerInAudioPlayer = MutableStateFlow(audioPreferences.showAudioVisualizer.get())
   val equalizerState =
     MutableStateFlow(
-      com.quantummpv.app.preferences.EqualizerSettingsCodec.decode(
+      EqualizerSettingsCodec.decode(
         enabled = audioPreferences.equalizerEnabled.get(),
         presetName = audioPreferences.equalizerPreset.get().name,
         bandsCsv = audioPreferences.equalizerBands.get(),
@@ -1096,7 +1097,7 @@ class PlayerViewModel : ViewModel(),
     audioPreferences.equalizerEnabled.set(state.isEnabled)
     audioPreferences.equalizerPreset.set(state.currentPreset)
     audioPreferences.equalizerBands.set(
-      com.quantummpv.app.preferences.EqualizerSettingsCodec.encodeBands(state.bandGains),
+      EqualizerSettingsCodec.encodeBands(state.bandGains),
     )
     audioPreferences.equalizerVolumeBoost.set(state.volumeBoostDb)
   }
@@ -1416,7 +1417,7 @@ class PlayerViewModel : ViewModel(),
 
   fun setEqualizerVolumeBoost(db: Int) {
     if (equalizerState.value.volumeBoostDb != db) {
-      equalizerState.value = equalizerState.value.copy(volumeBoostDb = db.coerceIn(0, 10))
+      equalizerState.value = equalizerState.value.copy(volumeBoostDb = EqualizerSettingsCodec.clampBoost(db))
       persistEqualizerState(equalizerState.value)
       applyEqualizerMpvFilters(immediate = false)
     }
