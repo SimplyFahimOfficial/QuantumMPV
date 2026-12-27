@@ -91,6 +91,7 @@ data object SecureFolderScreen : BottomOverlayAwareScreen {
   @OptIn(ExperimentalMaterial3Api::class)
   @Composable
   override fun Content() {
+    SecureWindowEffect()
     val context = LocalContext.current
     val backstack = LocalBackStack.current
     val viewModel: SecureFolderViewModel =

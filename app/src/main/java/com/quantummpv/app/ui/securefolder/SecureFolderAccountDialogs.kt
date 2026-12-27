@@ -9,15 +9,16 @@
 
 package com.quantummpv.app.ui.securefolder
 
+import com.quantummpv.app.ui.components.AppToast as Toast
+import com.quantummpv.app.preferences.SecureFolderCheck
+import androidx.compose.ui.platform.LocalContext
+import android.content.Context
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -55,18 +56,19 @@ fun ChangePinDialog(
 ) {
   if (!isOpen) return
 
+  val context = LocalContext.current
   var step by rememberSaveable(isOpen) { mutableStateOf(AccountDialogStep.VERIFY_CURRENT_PIN) }
   var currentPin by rememberSaveable(isOpen) { mutableStateOf("") }
   var newPin by rememberSaveable(isOpen) { mutableStateOf("") }
   var confirmPin by rememberSaveable(isOpen) { mutableStateOf("") }
   var showPin by rememberSaveable(isOpen) { mutableStateOf(false) }
-  var newLength by rememberSaveable(isOpen) { mutableStateOf(preferences.pinLength.get()) }
+  val newLength = SecureFolderPreferences.PIN_LENGTH
   var errorRes by rememberSaveable(isOpen) { mutableStateOf<Int?>(null) }
 
   fun submit() {
     when (step) {
       AccountDialogStep.VERIFY_CURRENT_PIN -> {
-        if (preferences.verifyPin(currentPin)) {
+        if (preferences.checkPin(currentPin).passedOrReport(context)) {
           errorRes = null
           step = AccountDialogStep.ENTER_NEW
         } else {
@@ -106,7 +108,7 @@ fun ChangePinDialog(
             PinField(
               value = currentPin,
               onValueChange = {
-                currentPin = it.filter(Char::isDigit).take(preferences.pinLength.get())
+                currentPin = it.filter(Char::isDigit).take(preferences.requiredPinLength())
                 errorRes = null
               },
               showPin = showPin,
@@ -115,15 +117,6 @@ fun ChangePinDialog(
               onDone = ::submit,
             )
           AccountDialogStep.ENTER_NEW -> {
-            PinLengthSelector(
-              selected = newLength,
-              onSelected = {
-                newLength = it
-                newPin = ""
-                confirmPin = ""
-                errorRes = null
-              },
-            )
             PinField(
               value = newPin,
               onValueChange = {
@@ -185,6 +178,7 @@ fun ChangeSecurityQuestionDialog(
 ) {
   if (!isOpen) return
 
+  val context = LocalContext.current
   var step by rememberSaveable(isOpen) { mutableStateOf(AccountDialogStep.VERIFY_CURRENT_PIN) }
   var currentPin by rememberSaveable(isOpen) { mutableStateOf("") }
   var showPin by rememberSaveable(isOpen) { mutableStateOf(false) }
@@ -196,7 +190,7 @@ fun ChangeSecurityQuestionDialog(
   fun submit() {
     when (step) {
       AccountDialogStep.VERIFY_CURRENT_PIN -> {
-        if (preferences.verifyPin(currentPin)) {
+        if (preferences.checkPin(currentPin).passedOrReport(context)) {
           errorRes = null
           step = AccountDialogStep.ENTER_NEW
         } else {
@@ -234,7 +228,7 @@ fun ChangeSecurityQuestionDialog(
             PinField(
               value = currentPin,
               onValueChange = {
-                currentPin = it.filter(Char::isDigit).take(preferences.pinLength.get())
+                currentPin = it.filter(Char::isDigit).take(preferences.requiredPinLength())
                 errorRes = null
               },
               showPin = showPin,
@@ -300,20 +294,30 @@ fun ForgotPinDialog(
 ) {
   if (!isOpen) return
 
+  val context = LocalContext.current
   var step by rememberSaveable(isOpen) { mutableStateOf(ForgotPinStep.ANSWER_QUESTION) }
   var answer by rememberSaveable(isOpen) { mutableStateOf("") }
   var newPin by rememberSaveable(isOpen) { mutableStateOf("") }
   var confirmPin by rememberSaveable(isOpen) { mutableStateOf("") }
   var showPin by rememberSaveable(isOpen) { mutableStateOf(false) }
-  var newLength by rememberSaveable(isOpen) { mutableStateOf(preferences.pinLength.get()) }
+  val newLength = SecureFolderPreferences.PIN_LENGTH
   var errorRes by rememberSaveable(isOpen) { mutableStateOf<Int?>(null) }
+
+  // A matching answer alone never replaces the PIN on a device that has a screen lock.
+  val confirmScreenLock =
+    rememberDeviceCredentialPrompt(
+      title = stringResource(R.string.secure_folder_recover_with_screen_lock),
+      subtitle = stringResource(R.string.secure_folder_recover_with_screen_lock_subtitle),
+      onUnavailable = { errorRes = R.string.secure_folder_screen_lock_failed },
+      onSuccess = { step = ForgotPinStep.ENTER_NEW_PIN },
+    )
 
   fun submit() {
     when (step) {
       ForgotPinStep.ANSWER_QUESTION -> {
-        if (preferences.verifySecurityAnswer(answer)) {
+        if (preferences.checkSecurityAnswer(answer).passedOrReport(context)) {
           errorRes = null
-          step = ForgotPinStep.ENTER_NEW_PIN
+          if (isDeviceSecure(context)) confirmScreenLock() else step = ForgotPinStep.ENTER_NEW_PIN
         } else {
           errorRes = R.string.secure_folder_error_recovery_no_match
         }
@@ -364,15 +368,6 @@ fun ForgotPinDialog(
             )
           }
           ForgotPinStep.ENTER_NEW_PIN -> {
-            PinLengthSelector(
-              selected = newLength,
-              onSelected = {
-                newLength = it
-                newPin = ""
-                confirmPin = ""
-                errorRes = null
-              },
-            )
             PinField(
               value = newPin,
               onValueChange = {
@@ -427,36 +422,6 @@ fun ForgotPinDialog(
   )
 }
 
-/** 4 / 6 digit chooser shown wherever a new PIN is created. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun PinLengthSelector(
-  selected: Int,
-  onSelected: (Int) -> Unit,
-  modifier: Modifier = Modifier,
-) {
-  val options = SecureFolderPreferences.SUPPORTED_PIN_LENGTHS
-  Column(modifier = modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-    Text(
-      text = stringResource(R.string.secure_folder_pin_length),
-      style = MaterialTheme.typography.labelLarge,
-      color = MaterialTheme.colorScheme.onSurfaceVariant,
-      modifier = Modifier.padding(bottom = 4.dp),
-    )
-    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-      options.forEachIndexed { index, length ->
-        SegmentedButton(
-          selected = length == selected,
-          onClick = { onSelected(length) },
-          shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
-        ) {
-          Text(stringResource(R.string.secure_folder_pin_length_option, length))
-        }
-      }
-    }
-  }
-}
-
 /** Asks for the current Secure Folder PIN and calls [onVerified] once it matches. */
 @Composable
 fun VerifyPinDialog(
@@ -468,12 +433,13 @@ fun VerifyPinDialog(
 ) {
   if (!isOpen) return
 
+  val context = LocalContext.current
   var pin by rememberSaveable(isOpen) { mutableStateOf("") }
   var showPin by rememberSaveable(isOpen) { mutableStateOf(false) }
   var errorRes by rememberSaveable(isOpen) { mutableStateOf<Int?>(null) }
 
   fun submit() {
-    if (preferences.verifyPin(pin)) {
+    if (preferences.checkPin(pin).passedOrReport(context)) {
       onVerified()
       onDismiss()
     } else {
@@ -490,7 +456,7 @@ fun VerifyPinDialog(
         PinField(
           value = pin,
           onValueChange = {
-            pin = it.filter(Char::isDigit).take(preferences.pinLength.get())
+            pin = it.filter(Char::isDigit).take(preferences.requiredPinLength())
             errorRes = null
           },
           showPin = showPin,
@@ -517,4 +483,19 @@ fun VerifyPinDialog(
       TextButton(onClick = onDismiss) { Text(stringResource(R.string.generic_cancel)) }
     },
   )
+}
+
+/** True when the check passed; a lockout is announced, since the dialog's own error only says the value was wrong. */
+private fun SecureFolderCheck.passedOrReport(context: Context): Boolean {
+  if (this is SecureFolderCheck.LockedOut) {
+    Toast.makeText(context, context.secureFolderLockoutText(remainingMillis), Toast.LENGTH_LONG).show()
+  }
+  return this == SecureFolderCheck.Success
+}
+
+internal fun Context.secureFolderLockoutText(remainingMillis: Long): String {
+  val seconds = ((remainingMillis + 999) / 1000).toInt().coerceAtLeast(1)
+  if (seconds < 60) return resources.getQuantityString(R.plurals.secure_folder_locked_seconds, seconds, seconds)
+  val minutes = (seconds + 59) / 60
+  return resources.getQuantityString(R.plurals.secure_folder_locked_minutes, minutes, minutes)
 }

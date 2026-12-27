@@ -47,7 +47,7 @@ fun rememberDeviceCredentialPrompt(
 
   val legacyLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-      if (result.resultCode == Activity.RESULT_OK) currentOnSuccess()
+      if (result.resultCode == Activity.RESULT_OK && SecureFolderResetProof.completeLegacy()) currentOnSuccess()
     }
 
   return remember(context, title, subtitle, legacyLauncher) {
@@ -55,24 +55,39 @@ fun rememberDeviceCredentialPrompt(
       val activity = context as? FragmentActivity
       when {
         !isDeviceSecure(context) -> currentOnUnavailable()
-        activity != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> {
-          val callback =
-            object : BiometricPrompt.AuthenticationCallback() {
-              override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                currentOnSuccess()
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> {
+          // The cipher is the proof: success counts only if the keystore accepts it after the user confirmed the lock.
+          val cipher = if (activity != null) SecureFolderResetProof.newCipher() else null
+          if (activity == null || cipher == null) {
+            currentOnUnavailable()
+          } else {
+            val callback =
+              object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                  if (SecureFolderResetProof.complete(result.cryptoObject?.cipher)) currentOnSuccess()
+                }
+
+                override fun onAuthenticationError(
+                  errorCode: Int,
+                  errString: CharSequence,
+                ) {
+                  SecureFolderResetProof.cancel(cipher)
+                }
               }
-            }
-          val info =
-            BiometricPrompt.PromptInfo
-              .Builder()
-              .setTitle(title)
-              .setSubtitle(subtitle)
-              .setAllowedAuthenticators(BiometricManager.Authenticators.DEVICE_CREDENTIAL)
-              .build()
-          BiometricPrompt(activity, ContextCompat.getMainExecutor(context), callback).authenticate(info)
+            val info =
+              BiometricPrompt.PromptInfo
+                .Builder()
+                .setTitle(title)
+                .setSubtitle(subtitle)
+                .setAllowedAuthenticators(BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+                .build()
+            BiometricPrompt(activity, ContextCompat.getMainExecutor(context), callback)
+              .authenticate(info, BiometricPrompt.CryptoObject(cipher))
+          }
         }
         else -> {
-          val intent = legacyCredentialIntent(context, title, subtitle)
+          val intent =
+            if (SecureFolderResetProof.prepareLegacy()) legacyCredentialIntent(context, title, subtitle) else null
           if (intent != null) legacyLauncher.launch(intent) else currentOnUnavailable()
         }
       }
@@ -80,7 +95,7 @@ fun rememberDeviceCredentialPrompt(
   }
 }
 
-private fun isDeviceSecure(context: Context): Boolean =
+internal fun isDeviceSecure(context: Context): Boolean =
   context.getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true
 
 // DEVICE_CREDENTIAL alone is unsupported by BiometricPrompt before Android 11.

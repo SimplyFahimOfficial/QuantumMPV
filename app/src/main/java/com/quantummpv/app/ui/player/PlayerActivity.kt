@@ -772,6 +772,7 @@ class PlayerActivity :
     }
     // Read from the actual launch intent now that it's safe to (see isSecureFolderLaunch kdoc).
     isSecureFolderLaunch = intent.getStringExtra("launch_source") == "secure_folder"
+    applySecureWindowFlag()
     // Decide whether a live background core is being adopted before native initialization can
     // change session state, then overlap MPVLib.init() with the remaining Android window setup.
     releaseDetachedBackgroundPlaybackBeforeFreshLaunch()
@@ -6651,6 +6652,7 @@ class PlayerActivity :
     // means it only changes when genuinely new media is being loaded, not on every onNewIntent
     // call, so a stale true/false from the previous file never leaks into the next one.
     isSecureFolderLaunch = intent.getStringExtra("launch_source") == "secure_folder"
+    applySecureWindowFlag()
 
     // Check if this intent has playlist information
     val hasPlaylistExtras =
@@ -9933,6 +9935,16 @@ class PlayerActivity :
     PlaybackSession.markForeground()
     isInBackgroundPlayback = false
   }
+
+  /** Hidden media must not appear in screenshots, recordings or the Recents thumbnail. */
+  private fun applySecureWindowFlag() {
+    if (isSecureFolderLaunch) {
+      window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    } else {
+      window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    }
+  }
+
 
   companion object {
     private val USER_MPV_ASSET_LOCK = Any()

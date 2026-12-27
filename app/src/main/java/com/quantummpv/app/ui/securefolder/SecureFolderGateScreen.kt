@@ -9,6 +9,17 @@
 
 package com.quantummpv.app.ui.securefolder
 
+import androidx.compose.runtime.DisposableEffect
+import javax.crypto.SecretKey
+import javax.crypto.KeyGenerator
+import javax.crypto.Cipher
+import java.security.KeyStore
+import android.view.WindowManager
+import android.security.keystore.KeyProperties
+import android.security.keystore.KeyGenParameterSpec
+import android.content.ContextWrapper
+import android.content.Context
+import android.app.Activity
 import android.os.Build
 import androidx.activity.compose.LocalActivity
 import androidx.biometric.BiometricManager
@@ -113,6 +124,46 @@ import com.quantummpv.app.presentation.components.PasswordOutputTransformation
 import com.quantummpv.app.presentation.components.rememberTextFieldStateForValue
 import com.quantummpv.app.ui.components.AppToast as Toast
 
+private const val SECURE_FOLDER_BIOMETRIC_KEYSTORE = "AndroidKeyStore"
+private const val SECURE_FOLDER_BIOMETRIC_KEY_ALIAS = "mpvrx.secure-folder-biometric.v1"
+private const val SECURE_FOLDER_BIOMETRIC_TRANSFORMATION = "AES/GCM/NoPadding"
+private val BIOMETRIC_CHALLENGE = byteArrayOf(0x6d, 0x70, 0x76, 0x72, 0x78)
+
+@Synchronized
+private fun getOrCreateSecretKey(alias: String = SECURE_FOLDER_BIOMETRIC_KEY_ALIAS): SecretKey {
+  val keyStore = KeyStore.getInstance(SECURE_FOLDER_BIOMETRIC_KEYSTORE).apply { load(null) }
+  (keyStore.getKey(alias, null) as? SecretKey)?.let { return it }
+
+  val keyGenerator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, SECURE_FOLDER_BIOMETRIC_KEYSTORE)
+  val keySpecBuilder =
+    KeyGenParameterSpec
+      .Builder(
+        alias,
+        KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+      ).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+      .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+      .setRandomizedEncryptionRequired(true)
+      .setUserAuthenticationRequired(true)
+  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+    keySpecBuilder.setUserAuthenticationParameters(
+      0,
+      KeyProperties.AUTH_BIOMETRIC_STRONG or KeyProperties.AUTH_DEVICE_CREDENTIAL,
+    )
+  } else {
+    @Suppress("DEPRECATION")
+    keySpecBuilder.setUserAuthenticationValidityDurationSeconds(-1)
+  }
+  keyGenerator.init(keySpecBuilder.build())
+  return keyGenerator.generateKey()
+}
+
+private fun buildBiometricCipherOrNull(): Cipher? =
+  runCatching {
+    Cipher.getInstance(SECURE_FOLDER_BIOMETRIC_TRANSFORMATION).apply {
+      init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
+    }
+  }.getOrNull()
+
 /** Preset security question resource IDs — no free-text question, only the answer is typed. */
 val SECURITY_QUESTION_PRESET_RES_IDS =
   persistentListOf(
@@ -144,7 +195,6 @@ data object SecureFolderGateScreen : Screen {
     val gateStep by viewModel.gateStep.collectAsState()
     val gateError by viewModel.gateError.collectAsState()
     val isSettingsEntryHidden by viewModel.preferences.isEntryPointHidden.collectAsState()
-    val storedPinLength by viewModel.preferences.pinLength.collectAsState()
     val pinChangedMessage = stringResource(R.string.secure_folder_pin_changed)
     val keyboardController = LocalSoftwareKeyboardController.current
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
@@ -171,6 +221,19 @@ data object SecureFolderGateScreen : Screen {
       mutableStateOf(!isBiometricEnabled || !isBiometricAvailable || !viewModel.preferences.isPinSet())
     }
 
+    // Recovery replaces the PIN, so a matching answer is not enough on a device with a screen lock.
+    val confirmScreenLock =
+      rememberDeviceCredentialPrompt(
+        title = stringResource(R.string.secure_folder_recover_with_screen_lock),
+        subtitle = stringResource(R.string.secure_folder_recover_with_screen_lock_subtitle),
+        onUnavailable = {
+          Toast.makeText(context, R.string.secure_folder_screen_lock_failed, Toast.LENGTH_SHORT).show()
+        },
+        onSuccess = { viewModel.recoveredWithScreenLock() },
+      )
+
+    SecureWindowEffect()
+
     // Recreate the callback with the Activity so an in-flight prompt survives rotation.
     val biometricPrompt =
       remember(fragmentActivity) {
@@ -180,6 +243,13 @@ data object SecureFolderGateScreen : Screen {
             ContextCompat.getMainExecutor(context),
             object : BiometricPrompt.AuthenticationCallback() {
               override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                // A callback alone never unlocks after a biometric: the keystore must accept the prompt's cipher.
+                if (canAuthenticateBiometric &&
+                  runCatching { result.cryptoObject!!.cipher!!.doFinal(BIOMETRIC_CHALLENGE) }.isFailure
+                ) {
+                  showPinEntry = true
+                  return
+                }
                 if (backstack.lastOrNull() == SecureFolderGateScreen) {
                   keyboardController?.hide()
                   backstack.replaceTop(SecureFolderScreen)
@@ -226,7 +296,16 @@ data object SecureFolderGateScreen : Screen {
       } else {
         promptInfoBuilder.setAllowedAuthenticators(BiometricManager.Authenticators.DEVICE_CREDENTIAL)
       }
-      biometricPrompt.authenticate(promptInfoBuilder.build())
+      if (!canAuthenticateBiometric) {
+        biometricPrompt.authenticate(promptInfoBuilder.build())
+        return
+      }
+      val cipher = buildBiometricCipherOrNull()
+      if (cipher == null) {
+        showPinEntry = true
+        return
+      }
+      biometricPrompt.authenticate(promptInfoBuilder.build(), BiometricPrompt.CryptoObject(cipher))
     }
 
     LaunchedEffect(isGateOnTop, lifecycleState, isBiometricEnabled, isBiometricAvailable) {
@@ -317,7 +396,7 @@ data object SecureFolderGateScreen : Screen {
                         ok
                       },
                       onForgotPin = { viewModel.startForgotPinFlow() },
-                      pinLength = storedPinLength,
+                      pinLength = viewModel.requiredPinLength(),
                       isBiometricAvailable = isBiometricAvailable,
                       isBiometricEnabled = isBiometricEnabled,
                       canAuthenticateBiometric = canAuthenticateBiometric,
@@ -340,7 +419,18 @@ data object SecureFolderGateScreen : Screen {
                   SecurityQuestionAnswerContent(
                     question = viewModel.preferences.securityQuestion.get(),
                     error = gateError,
-                    onSubmit = { answer -> viewModel.verifySecurityAnswerForRecovery(answer) },
+                    onSubmit = { answer ->
+                      val ok = viewModel.verifySecurityAnswerForRecovery(answer)
+                      if (ok) {
+                        if (isDeviceSecure(context)) confirmScreenLock() else viewModel.recoverWithoutScreenLock()
+                      }
+                      ok
+                    },
+                    // Accounts set up without a recovery question can only be recovered with the screen lock.
+                    onUseScreenLock =
+                      confirmScreenLock.takeIf {
+                        !viewModel.preferences.isSecurityQuestionSet() && isDeviceSecure(context)
+                      },
                     onCancel = { viewModel.cancelForgotPinFlow() },
                   )
 
@@ -416,7 +506,7 @@ private fun EnterPinContent(
     return ok
   }
 
-  // The PIN length is known up front (4 or 6), so verify the instant it's complete.
+  // The PIN length is known up front (6, or 4 on older accounts), so verify the instant it's complete.
   LaunchedEffect(pin) {
     if (pin.length == pinLength) {
       submit()
@@ -595,7 +685,7 @@ private fun SetupContent(
   var pin by rememberSaveable { mutableStateOf("") }
   var confirmPin by rememberSaveable { mutableStateOf("") }
   var showPin by rememberSaveable { mutableStateOf(false) }
-  var pinLength by rememberSaveable { mutableStateOf(SecureFolderPreferences.DEFAULT_PIN_LENGTH) }
+  val pinLength = SecureFolderPreferences.PIN_LENGTH
   var question by rememberSaveable(presets) { mutableStateOf(presets.first()) }
   var answer by rememberSaveable { mutableStateOf("") }
   var validationErrorRes by remember { mutableStateOf<Int?>(null) }
@@ -651,15 +741,6 @@ private fun SetupContent(
 
     Spacer(modifier = Modifier.height(28.dp))
 
-    PinLengthSelector(
-      selected = pinLength,
-      onSelected = {
-        pinLength = it
-        pin = ""
-        confirmPin = ""
-        validationErrorRes = null
-      },
-    )
 
     PinField(
       value = pin,
@@ -746,7 +827,7 @@ private fun ChoosePinContent(
   var pin by rememberSaveable { mutableStateOf("") }
   var confirmPin by rememberSaveable { mutableStateOf("") }
   var showPin by rememberSaveable { mutableStateOf(false) }
-  var pinLength by rememberSaveable { mutableStateOf(SecureFolderPreferences.DEFAULT_PIN_LENGTH) }
+  val pinLength = SecureFolderPreferences.PIN_LENGTH
   var mismatchErrorRes by remember { mutableStateOf<Int?>(null) }
 
   Column(
@@ -800,15 +881,6 @@ private fun ChoosePinContent(
 
     Spacer(modifier = Modifier.height(28.dp))
 
-    PinLengthSelector(
-      selected = pinLength,
-      onSelected = {
-        pinLength = it
-        pin = ""
-        confirmPin = ""
-        mismatchErrorRes = null
-      },
-    )
 
     PinField(
       value = pin,
@@ -870,6 +942,7 @@ private fun SecurityQuestionAnswerContent(
   question: String,
   error: String?,
   onSubmit: (String) -> Boolean,
+  onUseScreenLock: (() -> Unit)?,
   onCancel: () -> Unit,
 ) {
   var answer by rememberSaveable { mutableStateOf("") }
@@ -957,6 +1030,17 @@ private fun SecurityQuestionAnswerContent(
       )
     }
 
+    if (onUseScreenLock != null) {
+      Spacer(modifier = Modifier.height(8.dp))
+      OutlinedButton(
+        onClick = onUseScreenLock,
+        modifier = Modifier.fillMaxWidth().height(54.dp),
+        shape = AppShapeScale.large,
+      ) {
+        Text(stringResource(R.string.secure_folder_recover_with_screen_lock))
+      }
+    }
+
     Spacer(modifier = Modifier.height(8.dp))
 
     OutlinedButton(
@@ -1010,3 +1094,49 @@ internal fun PinField(
     modifier = modifier.fillMaxWidth(),
   )
 }
+
+/**
+ * Keeps Secure Folder content out of screenshots, screen recordings and the Recents thumbnail
+ * while this composable is shown.
+ */
+@Composable
+internal fun SecureWindowEffect() {
+  val activity = LocalContext.current.findActivity() ?: return
+  DisposableEffect(activity) {
+    SecureWindowFlag.acquire(activity)
+    onDispose { SecureWindowFlag.release(activity) }
+  }
+}
+
+/**
+ * Reference-counted FLAG_SECURE: during a navigation transition the gate and the unlocked grid are
+ * both composed, so the leaving screen must not clear the flag the arriving one still needs.
+ */
+private object SecureWindowFlag {
+  private val holders = java.util.WeakHashMap<Activity, Int>()
+
+  @Synchronized
+  fun acquire(activity: Activity) {
+    val count = holders[activity] ?: 0
+    if (count == 0) activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    holders[activity] = count + 1
+  }
+
+  @Synchronized
+  fun release(activity: Activity) {
+    val count = (holders[activity] ?: 1) - 1
+    if (count <= 0) {
+      holders.remove(activity)
+      activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    } else {
+      holders[activity] = count
+    }
+  }
+}
+
+private tailrec fun Context.findActivity(): Activity? =
+  when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+  }

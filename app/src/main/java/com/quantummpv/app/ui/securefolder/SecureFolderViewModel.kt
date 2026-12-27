@@ -9,6 +9,8 @@
 
 package com.quantummpv.app.ui.securefolder
 
+import com.quantummpv.app.preferences.SecureFolderCheck
+import androidx.annotation.StringRes
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -77,12 +79,37 @@ class SecureFolderViewModel(
   }
 
   /** Called from ENTER_PIN. On success the caller (Gate screen) navigates to the grid. */
-  fun verifyPin(pin: String): Boolean {
-    val ok = preferences.verifyPin(pin)
+  fun verifyPin(pin: String): Boolean = report(preferences.checkPin(pin), R.string.secure_folder_error_incorrect_pin)
+
+  /** Message for an active lockout, or null when PIN entry is allowed right now. */
+  fun lockoutMessage(): String? =
+    preferences.lockoutRemainingMillis().takeIf { it > 0L }?.let(::lockoutText)
+
+  private fun report(
+    result: SecureFolderCheck,
+    @StringRes incorrectMessage: Int,
+  ): Boolean {
+    val app = getApplication<Application>()
     _gateError.value =
-      if (ok) null else getApplication<Application>().getString(R.string.secure_folder_error_incorrect_pin)
-    return ok
+      when (result) {
+        SecureFolderCheck.Success -> null
+        is SecureFolderCheck.LockedOut -> lockoutText(result.remainingMillis)
+        is SecureFolderCheck.Incorrect ->
+          if (result.attemptsBeforeLockout in 1..2) {
+            app.getString(incorrectMessage) + "\n" +
+              app.resources.getQuantityString(
+                R.plurals.secure_folder_attempts_left,
+                result.attemptsBeforeLockout,
+                result.attemptsBeforeLockout,
+              )
+          } else {
+            app.getString(incorrectMessage)
+          }
+      }
+    return result == SecureFolderCheck.Success
   }
+
+  private fun lockoutText(remainingMillis: Long): String = getApplication<Application>().secureFolderLockoutText(remainingMillis)
 
   /**
    * First-time setup: PIN and security question/answer are validated and persisted together in
@@ -93,8 +120,8 @@ class SecureFolderViewModel(
     question: String,
     answer: String,
   ): Boolean {
-    if (pin.length !in SecureFolderPreferences.SUPPORTED_PIN_LENGTHS) {
-      _gateError.value = getApplication<Application>().getString(R.string.secure_folder_error_pin_incomplete)
+    if (pin.length != SecureFolderPreferences.PIN_LENGTH) {
+      _gateError.value = getApplication<Application>().getString(R.string.secure_folder_error_pin_min_digits)
       return false
     }
     if (question.isBlank() || answer.isBlank()) {
@@ -110,43 +137,80 @@ class SecureFolderViewModel(
     return true
   }
 
+  /** Set only after the device screen lock was proven in the recovery flow. */
+  private var recoveryScreenLockProven = false
+
+  /** Set after the security answer matched, pending the mandatory screen-lock proof. */
+  private var questionRecoveryVerified = false
+
   fun startForgotPinFlow() {
+    recoveryScreenLockProven = false
+    questionRecoveryVerified = false
     _gateError.value = null
     _gateStep.value = GateStep.FORGOT_PIN_QUESTION
   }
 
   fun cancelForgotPinFlow() {
+    recoveryScreenLockProven = false
+    questionRecoveryVerified = false
     _gateError.value = null
     _gateStep.value = GateStep.ENTER_PIN
   }
 
-  /** Forgot-PIN flow's last step: persists the new PIN directly, no security question re-ask needed. */
+  /** Forgot-PIN flow's last step: persists the new 6-digit PIN after screen-lock proof. */
   fun finishForgotPinFlow(pin: String): Boolean {
-    if (pin.length !in SecureFolderPreferences.SUPPORTED_PIN_LENGTHS) {
-      _gateError.value = getApplication<Application>().getString(R.string.secure_folder_error_pin_incomplete)
+    if (!recoveryScreenLockProven) {
+      _gateError.value = getApplication<Application>().getString(R.string.secure_folder_recovery_requires_screen_lock)
+      return false
+    }
+    if (pin.length != SecureFolderPreferences.PIN_LENGTH) {
+      _gateError.value = getApplication<Application>().getString(R.string.secure_folder_error_pin_min_digits)
       return false
     }
     preferences.setPin(pin)
+    recoveryScreenLockProven = false
+    questionRecoveryVerified = false
     _gateError.value = null
     _gateStep.value = GateStep.ENTER_PIN
     return true
   }
 
+  /**
+   * The owner confirmed their device screen lock. This proof is required both when using the
+   * screen lock directly and after a security question answer matched.
+   */
+  fun recoveredWithScreenLock() {
+    recoveryScreenLockProven = true
+    questionRecoveryVerified = false
+    preferences.clearFailedAttempts()
+    _gateError.value = null
+    _gateStep.value = GateStep.FORGOT_PIN_NEW_PIN
+  }
+
   fun verifySecurityAnswerForRecovery(answer: String): Boolean {
-    val ok = preferences.verifySecurityAnswer(answer)
+    val result = preferences.checkSecurityAnswer(answer)
+    val ok = result == SecureFolderCheck.Success
     if (ok) {
-      // Don't clear the old PIN here — it stays valid until finishForgotPinFlow() successfully
-      // persists the new one via preferences.setPin(), which overwrites the old hash/salt
-      // atomically. Clearing it up front would leave isPinSet() == false if the user backs out
-      // or the app is killed on the new-PIN screen, letting anyone set a fresh PIN and open the
-      // existing Secure Folder contents.
+      // On a device with a screen lock the UI must still prove it before the new-PIN screen.
+      questionRecoveryVerified = true
       _gateError.value = null
-      _gateStep.value = GateStep.FORGOT_PIN_NEW_PIN
     } else {
-      _gateError.value = getApplication<Application>().getString(R.string.secure_folder_error_recovery_no_match)
+      report(result, R.string.secure_folder_error_recovery_no_match)
     }
     return ok
   }
+
+  /** A device with no screen lock has no second proof to give; refusing would lock the owner out of their files. */
+  fun recoverWithoutScreenLock() {
+    if (questionRecoveryVerified) recoveredWithScreenLock()
+  }
+
+  fun hasVerifiedRecoveryAnswer(): Boolean = questionRecoveryVerified
+
+  /** 4 for legacy accounts, 6 for new PINs. */
+  fun requiredPinLength(): Int = preferences.requiredPinLength()
+
+  fun usesLegacyPinLength(): Boolean = preferences.usesLegacyPinLength()
 
   // ============================================================================
   // Grid state (hidden media)

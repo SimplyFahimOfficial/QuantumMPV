@@ -3986,4 +3986,5 @@
   </plurals>
   <string name="jellyfin_rejected_changes_retry">Retry</string>
   <string name="jellyfin_rejected_changes_discard">Discard</string>
+  <string name="secure_folder_error_pin_min_digits">PIN must be 6 digits</string>
 </resources>
