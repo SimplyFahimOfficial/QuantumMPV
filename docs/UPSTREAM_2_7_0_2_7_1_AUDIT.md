@@ -67,7 +67,7 @@ This is **not a cherry-pick/merge recommendation**. QuantumMPV has a package mig
 
 **Port candidates:** provider registry with per-provider timeouts and cancellation; provider-aware disk cache keyed by canonical track/query/options; synced-first ranking; RTL/LTR rendering; secondary subtitle ID/scale/position controls; deterministic disc/track ordering and fast scroll; tablet alignment and lifecycle fixes.
 
-**Compatibility boundary:** current `AudioEqualizerManager` applies Android effects, while upstream removes it for MPV `af` dynamic/manual filtering. Decide explicitly, preferably adding an opt-in MPV mode only when configuration does not own `af`, with Android-effects fallback. Test provider failures/stale generations, cache invalidation, subtitle persistence/font fallback, and all audio source classes.
+**Compatibility boundary:** decided in #268: `AudioEqualizerManager` and its Android effects are removed, as upstream did, and the equalizer is mpv `af` filtering only, off while configuration owns `af`. Test provider failures/stale generations, cache invalidation, subtitle persistence/font fallback, and all audio source classes.
 
 ### UP-05 — Appearance, wallpaper, Liquid Glass and fonts
 
