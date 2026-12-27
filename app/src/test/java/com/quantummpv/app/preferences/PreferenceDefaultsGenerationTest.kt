@@ -102,6 +102,17 @@ class PreferenceDefaultsGenerationTest {
   }
 
   @Test
+  fun motionAndImageChoicesMoveToTheirNewKeys() {
+    prefs.edit().putString("motion_style", "OFF").putBoolean("show_images_in_browser", true).commit()
+
+    PreferenceDefaultsGeneration.apply(prefs, hasOtherAppData = true)
+
+    assertTrue(prefs.getBoolean("reduce_motion", false))
+    assertTrue(prefs.getBoolean("include_images_in_browser", false))
+    assertFalse(prefs.contains("motion_style"))
+  }
+
+  @Test
   fun fiveBandEqualizerBecomesSevenBandsOnce() {
     prefs
       .edit()

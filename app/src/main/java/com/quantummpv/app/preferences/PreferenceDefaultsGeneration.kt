@@ -170,8 +170,18 @@ internal object PreferenceDefaultsGeneration {
         }
       if (placement != null && new !in stored) editor.putString(new, placement)
     }
+    // mpvRx has one Reduce motion switch and its own image-browsing key.
+    if (stored["motion_style"] in setOf("REDUCED", "OFF") && "reduce_motion" !in stored) {
+      editor.putBoolean("reduce_motion", true)
+    }
+    if (stored["show_images_in_browser"] == true && "include_images_in_browser" !in stored) {
+      editor.putBoolean("include_images_in_browser", true)
+    }
     convertEqualizer(stored, editor)
     listOf(
+      "motion_style",
+      "performance_mode",
+      "show_images_in_browser",
       "liquid_glass_player",
       "hide_player_buttons_background",
       "portrait_playback_controls_position",
