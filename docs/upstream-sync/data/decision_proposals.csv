@@ -1,11 +1,11 @@
 path,group,status,proposal,flags
 app/src/main/assets/shaders/hdr-toys/gamut-mapping/clip.glsl,WG-02-player-core,delete-candidate,keep,refs:120;
-app/src/main/assets/shaders/hdr-toys/gamut-mapping/false.glsl,WG-02-player-core,delete-candidate,keep,refs:582;
+app/src/main/assets/shaders/hdr-toys/gamut-mapping/false.glsl,WG-02-player-core,delete-candidate,keep,refs:581;
 app/src/main/assets/shaders/hdr-toys/gamut-mapping/jedypod.glsl,WG-02-player-core,delete-candidate,port,refs:0;
 app/src/main/assets/shaders/hdr-toys/tone-mapping/bt2390.glsl,WG-02-player-core,delete-candidate,port,refs:0;
 app/src/main/assets/shaders/hdr-toys/tone-mapping/bt2446a.glsl,WG-02-player-core,delete-candidate,port,refs:0;
 app/src/main/assets/shaders/hdr-toys/tone-mapping/bt2446c.glsl,WG-02-player-core,delete-candidate,port,refs:0;
-app/src/main/assets/shaders/hdr-toys/tone-mapping/false.glsl,WG-02-player-core,delete-candidate,keep,refs:582;
+app/src/main/assets/shaders/hdr-toys/tone-mapping/false.glsl,WG-02-player-core,delete-candidate,keep,refs:581;
 app/src/main/assets/shaders/hdr-toys/tone-mapping/linear.glsl,WG-02-player-core,delete-candidate,keep,refs:18;
 app/src/main/assets/shaders/hdr-toys/tone-mapping/reinhard.glsl,WG-02-player-core,delete-candidate,keep,refs:2;
 app/src/main/assets/shaders/hdr-toys/tone-mapping/st2094-10.glsl,WG-02-player-core,delete-candidate,keep,refs:2;
@@ -96,7 +96,6 @@ app/src/main/java/com/quantummpv/app/ui/preferences/YtdlpSettingsScreen.kt,WG-09
 app/src/main/java/com/quantummpv/app/ui/preferences/components/OptionsDialog.kt,WG-09-settings-prefs,keep-review,keep,refs:0;
 app/src/main/java/com/quantummpv/app/ui/preferences/components/SettingsComponents.kt,WG-09-settings-prefs,keep-review,keep,refs:0;
 app/src/main/java/com/quantummpv/app/ui/torrent/TorrentSelectionActivity.kt,WG-11-ytdlp-torrent-flavors,keep-review,keep,refs:3;
-app/src/main/java/com/quantummpv/app/utils/media/AudioEqualizerManager.kt,WG-02-player-core,delete-candidate,keep,refs:1;
 app/src/main/jniLibs/arm64-v8a/libpython.so,WG-01-native-mpvlib,delete-candidate,keep,refs:4;
 app/src/main/jniLibs/armeabi-v7a/libpython.so,WG-01-native-mpvlib,delete-candidate,keep,refs:4;
 app/src/main/jniLibs/x86/libpython.so,WG-01-native-mpvlib,delete-candidate,keep,refs:4;

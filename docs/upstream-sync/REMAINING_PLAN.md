@@ -20,9 +20,9 @@ Generated from `data/` by `tools/upstream_sync.py report`. Plan only: nothing he
 | adapt-large (conflict with at most 8 hunks and at most 400 changed lines) | 196 |
 | architectural (unresolved symbols or a large conflict; QuantumMPV's design differs) | 197 |
 | binary-review (binary (native library, archive); needs provenance review) | 5 |
-| decision (upstream deleted it or QuantumMPV removed it; no approved ledger decision yet) | 104 |
+| decision (upstream deleted it or QuantumMPV removed it; no approved ledger decision yet) | 103 |
 | decided-keep (approved ledger decision: keep QuantumMPV's version) | 6 |
-| done | 235 |
+| done | 236 |
 | excluded | 276 |
 | qmpv-only | 450 |
 
@@ -39,7 +39,7 @@ The first plan proposed 10 new PRs. This one puts work into the 10 existing draf
 | WG-05-visualizer | #266 | - | 33 | 2507 | 9 | PR-04 owns visualizer input, trackball rotation and decoded-audio capture |
 | WG-04-music-lyrics | #270 | - | 77 | 24615 | 1 | PR-08 owns lyrics timing, parsing and provider policy |
 | WG-13-media-tools | distributed | - | 224 | 12172 | - | split by audit scope: S22 clip export to #271, S35/S36 image previews and Media Info to #272, S55 editor to #275 |
-| WG-02-player-core | #265 | - | 185 | 62581 | 6 | PR-03 owns playback lifecycle, queue and native-event ordering |
+| WG-02-player-core | #265 | - | 184 | 62570 | 6 | PR-03 owns playback lifecycle, queue and native-event ordering |
 | WG-03-player-controls-ui | #271 | - | 96 | 36713 | 2 | the audit assigns 11 of its 12 checkpoints (gestures, layout, live settings, subtitles) to PR-09 |
 | WG-07-network-servers | #269 | - | 78 | 22979 | 2 | PR-07 owns SMB, LAN discovery and Xtream streaming |
 | WG-06-library-thumbnails | #267 | - | 143 | 36546 | 6 | PR-05 owns folder identity, metadata batching and file operations |
@@ -162,12 +162,12 @@ Master is at Room schema 28 (`MIGRATION_27_28`, `28.json`, from #263). #271 decl
 
 ## Decisions
 
-104 files have no approved ledger decision and count as pending. `data/decision_proposals.csv` lists a proposal for each (`keep` when the file is still referenced in master or QuantumMPV edited it; `port` = accept the upstream deletion when nothing references it). Proposals are evidence, not approvals; record yours with `python3 tools/upstream_sync.py decide --match <regex> --decision keep|port|exclude|adapt --status approved --by NAME --reason ... --source ...`.
+103 files have no approved ledger decision and count as pending. `data/decision_proposals.csv` lists a proposal for each (`keep` when the file is still referenced in master or QuantumMPV edited it; `port` = accept the upstream deletion when nothing references it). Proposals are evidence, not approvals; record yours with `python3 tools/upstream_sync.py decide --match <regex> --decision keep|port|exclude|adapt --status approved --by NAME --reason ... --source ...`.
 
 | Group | Unresolved decision files |
 |---|---|
 | WG-01-native-mpvlib | 4 |
-| WG-02-player-core | 70 |
+| WG-02-player-core | 69 |
 | WG-03-player-controls-ui | 8 |
 | WG-06-library-thumbnails | 6 |
 | WG-07-network-servers | 1 |
