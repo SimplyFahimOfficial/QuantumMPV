@@ -315,14 +315,18 @@ fun VideoCard(
       hasResolutionMetadataChip ||
       hasFramerateMetadataChip ||
       hasDateMetadataChip
+  // Display only: drops a downloader's trailing "[id]"; the file keeps its name.
   val displayName =
-    if (resolvedUiConfig.showExtensionField) {
-      video.displayName
-    } else if (video.isAudio && video.title.isNotBlank()) {
-      video.title
-    } else {
-      com.quantummpv.app.utils.storage.FileTypeUtils
-        .stripExtension(video.displayName)
+    remember(video.displayName, video.title, video.isAudio, resolvedUiConfig.showExtensionField) {
+      if (video.isAudio && video.title.isNotBlank() && !resolvedUiConfig.showExtensionField) {
+        video.title
+      } else {
+        val stem =
+          com.quantummpv.app.utils.storage.FileTypeUtils
+            .stripExtension(video.displayName)
+        val clean = com.quantummpv.app.utils.media.cleanTitle(stem).title
+        if (resolvedUiConfig.showExtensionField) clean + video.displayName.removePrefix(stem) else clean
+      }
     }
 
   val selectionContainerColor = animatedSelectionColor(isSelected)

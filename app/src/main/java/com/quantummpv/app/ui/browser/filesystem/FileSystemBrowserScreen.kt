@@ -657,7 +657,21 @@ fun FileSystemBrowserScreen(path: String? = null) {
                 { backstack.popSafely() }
               },
             onCancelSelection = { selectionManager.clear() },
-            onSortClick = { sortDialogOpen.value = true },
+            preSearchActions = {
+              if (!isInSelectionMode) {
+                val folderSortType by browserPreferences.folderSortType.collectAsState()
+                val folderSortOrder by browserPreferences.folderSortOrder.collectAsState()
+                com.quantummpv.app.ui.browser.components.FolderQuickSortButton(
+                  sortType = folderSortType,
+                  sortOrder = folderSortOrder,
+                  onSortChange = { type, order ->
+                    browserPreferences.folderSortType.set(type)
+                    browserPreferences.folderSortOrder.set(order)
+                  },
+                  onMoreOptions = { sortDialogOpen.value = true },
+                )
+              }
+            },
             onSearchClick = {
               isSearching = !isSearching
             },

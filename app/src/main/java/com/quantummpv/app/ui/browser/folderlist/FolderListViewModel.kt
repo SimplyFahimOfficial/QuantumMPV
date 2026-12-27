@@ -104,6 +104,11 @@ class FolderListViewModel(
   /*
    * TRACKING LOADING STATE
    */
+  private val _loadFailed = MutableStateFlow(false)
+
+  /** True when the last scan threw and there is nothing cached to show. */
+  val loadFailed: StateFlow<Boolean> = _loadFailed.asStateFlow()
+
   private val _scanStatus = MutableStateFlow<String?>(null)
   val scanStatus: StateFlow<String?> = _scanStatus.asStateFlow()
 
@@ -778,6 +783,7 @@ class FolderListViewModel(
 
     currentScanJob =
       viewModelScope.launch(Dispatchers.IO) {
+        _loadFailed.value = false
         try {
           val hasExistingData = allVideoFoldersState.value.isNotEmpty()
           if (!hasExistingData && !silent) {
@@ -949,6 +955,7 @@ class FolderListViewModel(
         } catch (e: Exception) {
           ensureActive()
           Log.e(TAG, "Error loading video folders", e)
+          _loadFailed.value = allVideoFoldersState.value.isEmpty()
           _hasCompletedInitialLoad.value = true
         } finally {
           listingReady.complete(Unit)
