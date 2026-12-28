@@ -1136,16 +1136,8 @@ object FolderListScreen : Screen {
                   }
                 }
               } else {
-                // Kept in the screen composition so lazy-item disposal does not reload the card.
-                val resumeCardModel = rememberResumeCardModel()
                 val loadFailed by viewModel.loadFailed.collectAsState()
                 FolderListContent(
-                  resumeCard =
-                    if (!embedded && !audioOnly && !selectionManager.isInSelectionMode) {
-                      { ResumeCard(model = resumeCardModel.value) }
-                    } else {
-                      null
-                    },
                   loadFailed = loadFailed,
                   folders = filteredFolders,
                   foldersWithNewCount = foldersWithNewCount,
@@ -1577,11 +1569,8 @@ object FolderListScreen : Screen {
   }
 }
 
-private const val RESUME_CARD_KEY = "resume_card"
-
 @Composable
 private fun FolderListContent(
-  resumeCard: (@Composable () -> Unit)?,
   loadFailed: Boolean,
   folders: List<VideoFolder>,
   foldersWithNewCount: List<com.quantummpv.app.ui.browser.folderlist.FolderWithNewCount>,
@@ -1673,7 +1662,6 @@ private fun FolderListContent(
     } else {
       if (isGridMode) {
         GridContent(
-          resumeCard = resumeCard,
           folders = folders,
           foldersWithNewCount = foldersWithNewCount,
           pinnedFolderPaths = pinnedFolderPaths,
@@ -1692,7 +1680,6 @@ private fun FolderListContent(
         )
       } else {
         ListContent(
-          resumeCard = resumeCard,
           onFolderSwipe = swipeActions.folder.takeUnless { selectionManager.isInSelectionMode },
           folders = folders,
           foldersWithNewCount = foldersWithNewCount,
@@ -1717,7 +1704,6 @@ private fun FolderListContent(
 
 @Composable
 private fun GridContent(
-  resumeCard: (@Composable () -> Unit)?,
   folders: List<VideoFolder>,
   foldersWithNewCount: List<com.quantummpv.app.ui.browser.folderlist.FolderWithNewCount>,
   pinnedFolderPaths: Set<String>,
@@ -1791,11 +1777,6 @@ private fun GridContent(
       horizontalArrangement = Arrangement.spacedBy(MediaSelectionGridGap),
       verticalArrangement = Arrangement.spacedBy(MediaSelectionGridGap),
     ) {
-      if (resumeCard != null) {
-        item(key = RESUME_CARD_KEY, contentType = RESUME_CARD_KEY, span = { GridItemSpan(maxLineSpan) }) {
-          resumeCard()
-        }
-      }
       items(
         count = folders.size,
         key = { index -> folders[index].bucketId },
@@ -1862,7 +1843,7 @@ private fun GridContent(
       ExpressiveScrollBar(
         gridState = gridState,
         dragLabelProvider = { index ->
-          fastScrollGlyph(folders.getOrNull(if (resumeCard != null) index - 1 else index)?.name)
+          fastScrollGlyph(folders.getOrNull(index)?.name)
         },
         modifier =
           Modifier
@@ -1876,7 +1857,6 @@ private fun GridContent(
 
 @Composable
 private fun ListContent(
-  resumeCard: (@Composable () -> Unit)?,
   folders: List<VideoFolder>,
   foldersWithNewCount: List<FolderWithNewCount>,
   pinnedFolderPaths: Set<String>,
@@ -1937,9 +1917,6 @@ private fun ListContent(
           bottom = navigationBarHeight,
         ),
     ) {
-      if (resumeCard != null) {
-        item(key = RESUME_CARD_KEY, contentType = RESUME_CARD_KEY) { resumeCard() }
-      }
       items(
         count = folders.size,
         key = { index -> folders[index].bucketId },
@@ -2017,7 +1994,7 @@ private fun ListContent(
       ExpressiveScrollBar(
         listState = listState,
         dragLabelProvider = { index ->
-          fastScrollGlyph(folders.getOrNull(if (resumeCard != null) index - 1 else index)?.name)
+          fastScrollGlyph(folders.getOrNull(index)?.name)
         },
         modifier =
           Modifier

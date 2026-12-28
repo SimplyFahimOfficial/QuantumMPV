@@ -456,6 +456,9 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
 
     val targetPage = pagerState.targetPage.coerceIn(0, (visibleTabs.size - 1).coerceAtLeast(0))
     val selectedTab = visibleTabs.getOrNull(targetPage) ?: visibleTabs.firstOrNull() ?: MainTab.HOME
+    val moreMenu = remember { MoreMenuState() }
+    // The menu belongs to the dock button: it goes when the tab changes or the dock hides.
+    LaunchedEffect(selectedTab, showBottomNavigation) { moreMenu.anchor = null }
     // Navigation bars highlight a tapped tab at once; layout still follows the pager.
     val navigationSelectedTab = pendingTab?.takeIf { it in visibleTabs } ?: selectedTab
 
@@ -1122,6 +1125,7 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
                           modifier = Modifier.weight(1f),
                         )
                         DockActions(
+                          moreMenu = moreMenu,
                           showMenu = showMenuButton,
                           onSearch = dockSearch,
                           searchTab = selectedTab,
@@ -1132,6 +1136,8 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
                   }
                 }
               }
+              // Over the whole screen, so a tap anywhere outside closes it.
+              GlassMoreMenu(moreMenu, Modifier.matchParentSize())
             }
           }
         }

@@ -40,7 +40,7 @@ master or release until the owner has tested the build on a phone.
 - [x] E Profile sections and More-menu settings
 - [x] F Support and donation screen (UPI)
 - [x] G Jellyfin offline sync
-- [x] Floating buttons, resume card, quick download, media widget, FTP listing, folder deletion
+- [x] Floating buttons, quick download, media widget, FTP listing, folder deletion
 
 ### Finish
 - [x] `master`-only files under `app/src` ported, replaced or listed as dropped in the pull request

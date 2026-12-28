@@ -4,6 +4,7 @@
 
 package com.quantummpv.app.ui.browser
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -16,12 +17,21 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -37,7 +47,19 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
@@ -228,6 +250,7 @@ internal fun DockActions(
   showMenu: Boolean,
   onSearch: (() -> Unit)?,
   searchTab: MainScreen.MainTab,
+  moreMenu: MoreMenuState,
   modifier: Modifier = Modifier,
   gap: Dp = DockActionGap,
 ) {
@@ -238,7 +261,7 @@ internal fun DockActions(
   if (onSearch != null) shownFor[0] = searchTab
   val morphTab = shownFor[0]
   Row(modifier, horizontalArrangement = Arrangement.spacedBy(gap)) {
-    if (showMenu) MoreMenuButton()
+    if (showMenu) MoreMenuButton(moreMenu)
     AnimatedVisibility(
       visible = onSearch != null,
       enter =
@@ -317,42 +340,57 @@ private class MoreMenuRow(
   val screen: Screen,
 )
 
+/** The open state of the glass More menu, which is drawn by [GlassMoreMenu] rather than in a popup. */
+internal class MoreMenuState {
+  /** Bounds of the More button in root coordinates while the menu is open, null while it is closed. */
+  var anchor by mutableStateOf<Rect?>(null)
+}
+
 @Composable
-private fun MoreMenuButton() {
+private fun rememberMoreMenuRows(): List<MoreMenuRow> {
   val preferences = koinInject<AppearancePreferences>()
-  val backStack = LocalBackStack.current
   val showSettings by preferences.showMoreMenuSettings.collectAsState()
   val showSupport by preferences.showMoreMenuSupport.collectAsState()
   val shortcuts by preferences.moreMenuShortcuts.collectAsState()
-  var expanded by remember { mutableStateOf(false) }
+  return buildList {
+    if (showSettings) {
+      add(
+        MoreMenuRow(
+          Icons.RoundedFilled.Settings,
+          stringResource(R.string.ui_settings),
+          com.quantummpv.app.ui.preferences.PreferencesScreen,
+        ),
+      )
+    }
+    if (showSupport) {
+      add(
+        MoreMenuRow(
+          Icons.RoundedFilled.HelpOutline,
+          stringResource(R.string.help_support_title),
+          com.quantummpv.app.ui.preferences.HelpSupportScreen,
+        ),
+      )
+    }
+    MoreMenuShortcut.resolve(shortcuts).forEach {
+      add(MoreMenuRow(moreMenuShortcutIcon(it), moreMenuShortcutLabel(it), moreMenuShortcutScreen(it)))
+    }
+  }
+}
 
-  Box {
-    DockButton(Icons.RoundedFilled.MoreVert, stringResource(R.string.ui_menu)) { expanded = true }
+@Composable
+private fun MoreMenuButton(glassMenu: MoreMenuState) {
+  val preferences = koinInject<AppearancePreferences>()
+  val glass by preferences.liquidGlassEnabled.collectAsState()
+  val backStack = LocalBackStack.current
+  var expanded by remember { mutableStateOf(false) }
+  var bounds by remember { mutableStateOf(Rect.Zero) }
+
+  Box(Modifier.onGloballyPositioned { bounds = it.boundsInRoot() }) {
+    DockButton(Icons.RoundedFilled.MoreVert, stringResource(R.string.ui_menu)) {
+      if (glass) glassMenu.anchor = bounds else expanded = true
+    }
     AppDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-      val rows =
-        buildList {
-          if (showSettings) {
-            add(
-              MoreMenuRow(
-                Icons.RoundedFilled.Settings,
-                stringResource(R.string.ui_settings),
-                com.quantummpv.app.ui.preferences.PreferencesScreen,
-              ),
-            )
-          }
-          if (showSupport) {
-            add(
-              MoreMenuRow(
-                Icons.RoundedFilled.HelpOutline,
-                stringResource(R.string.help_support_title),
-                com.quantummpv.app.ui.preferences.HelpSupportScreen,
-              ),
-            )
-          }
-          MoreMenuShortcut.resolve(shortcuts).forEach {
-            add(MoreMenuRow(moreMenuShortcutIcon(it), moreMenuShortcutLabel(it), moreMenuShortcutScreen(it)))
-          }
-        }
+      val rows = rememberMoreMenuRows()
       rows.forEachIndexed { index, row ->
         AppDropdownMenuItem(
           index = index,
@@ -368,6 +406,96 @@ private fun MoreMenuButton() {
     }
   }
 }
+
+/**
+ * The More menu on glass. A popup is a separate window and cannot sample the screen behind it, so this
+ * is drawn over the screen itself, just above the button. Tapping outside or going back closes it.
+ */
+@Composable
+internal fun GlassMoreMenu(
+  state: MoreMenuState,
+  modifier: Modifier = Modifier,
+) {
+  val anchor = state.anchor
+  // Kept through the exit animation.
+  var shownAnchor by remember { mutableStateOf(Rect.Zero) }
+  if (anchor != null) shownAnchor = anchor
+  var origin by remember { mutableStateOf(Offset.Zero) }
+  val reduceMotion = AppMotion.shouldReduceMotion()
+  val backStack = LocalBackStack.current
+  val menuLabel = stringResource(R.string.ui_menu)
+  val closeLabel = stringResource(R.string.generic_close)
+  val close = { state.anchor = null }
+
+  BackHandler(enabled = anchor != null, onBack = close)
+  Box(modifier.onGloballyPositioned { origin = it.positionInRoot() }) {
+    AnimatedVisibility(
+      visible = anchor != null,
+      enter = if (reduceMotion) EnterTransition.None else fadeIn(AppMotion.Effect.Alpha),
+      exit = if (reduceMotion) ExitTransition.None else fadeOut(AppMotion.Effect.Alpha),
+    ) {
+      Box(Modifier.fillMaxSize()) {
+        Box(
+          Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) { detectTapGestures { close() } }
+            .semantics {
+              contentDescription = closeLabel
+              onClick {
+                close()
+                true
+              }
+            },
+        )
+        LiquidGlassSurface(
+          shape = RoundedCornerShape(GlassMenuCorner),
+          cornerRadius = GlassMenuCorner,
+          glassColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f),
+          fallbackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+          modifier =
+            Modifier
+              .layout { measurable, constraints ->
+                val gap = 8.dp.roundToPx()
+                val bottom = (shownAnchor.top - origin.y).toInt() - gap
+                val placeable =
+                  measurable.measure(constraints.copy(minWidth = 0, minHeight = 0, maxHeight = bottom.coerceAtLeast(0)))
+                layout(constraints.maxWidth, constraints.maxHeight) {
+                  val start = (shownAnchor.right - origin.x).toInt() - placeable.width
+                  placeable.place(
+                    start.coerceIn(0, (constraints.maxWidth - placeable.width).coerceAtLeast(0)),
+                    (bottom - placeable.height).coerceAtLeast(0),
+                  )
+                }
+              }.semantics {
+                paneTitle = menuLabel
+                isTraversalGroup = true
+              },
+        ) {
+          Column(
+            Modifier
+              .width(IntrinsicSize.Max)
+              .widthIn(min = 200.dp, max = 320.dp)
+              .verticalScroll(rememberScrollState())
+              .padding(vertical = 8.dp),
+          ) {
+            rememberMoreMenuRows().forEach { row ->
+              DropdownMenuItem(
+                text = { Text(row.label) },
+                leadingIcon = { Icon(row.icon, contentDescription = null) },
+                onClick = {
+                  close()
+                  backStack.navigateTo(row.screen)
+                },
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+private val GlassMenuCorner = 24.dp
 
 @Composable
 internal fun moreMenuShortcutLabel(shortcut: MoreMenuShortcut): String =
