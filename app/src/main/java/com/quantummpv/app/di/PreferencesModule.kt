@@ -41,6 +41,15 @@ val PreferencesModule =
     singleOf(::PlayerPreferences)
     singleOf(::GesturePreferences)
     singleOf(::DecoderPreferences)
+    // Its own file, excluded from backups and from settings import/export.
+    single {
+      com.quantummpv.app.preferences.SettingsPromoPreferences(
+        androidContext().getSharedPreferences(
+          com.quantummpv.app.preferences.SettingsPromoPreferences.FILE_NAME,
+          android.content.Context.MODE_PRIVATE,
+        ),
+      )
+    }
     singleOf(::SubtitlesPreferences)
     singleOf(::AudioPreferences)
     singleOf(::AdvancedPreferences)

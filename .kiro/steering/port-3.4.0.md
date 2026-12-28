@@ -43,8 +43,8 @@ master or release until the owner has tested the build on a phone.
 - [x] Floating buttons, resume card, quick download, media widget, FTP listing, folder deletion
 
 ### Finish
-- [ ] Every `master`-only file under `app/src` is ported, replaced or listed as dropped with a reason
-- [ ] `tools/test_quantummpv_custom_features.py`, unit tests, lint, ktlint, detekt, CI pass
+- [x] `master`-only files under `app/src` ported, replaced or listed as dropped in the pull request
+- [x] `tools/test_quantummpv_custom_features.py`, unit tests, lint, ktlint, detekt, CI pass
 - [x] Animation, transition and smoothness pass
 
 ## Status
