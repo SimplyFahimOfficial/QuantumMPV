@@ -23,6 +23,7 @@ import com.quantummpv.app.domain.network.NetworkProtocol
 import com.quantummpv.app.preferences.preference.PreferenceKind
 import com.quantummpv.app.preferences.preference.PreferenceStore
 import com.quantummpv.app.preferences.preference.defaultSharedPreferences
+import com.quantummpv.app.repository.hasSameConnectionSettings
 import com.quantummpv.app.ui.theme.saveWallpaperCopy
 import com.quantummpv.app.utils.media.findChildIgnoreCase
 import kotlinx.coroutines.CancellationException
@@ -496,6 +497,7 @@ class SettingsManager(
       // Every valid entry is kept for good; invalid ones were skipped above and counted in stats.failed.
       val editor = context.defaultSharedPreferences().edit()
       imported.forEach { (key, value) -> putValue(editor, key, value) }
+      PreferenceDefaultsGeneration.convertImported(imported, stats.version, editor)
       check(editor.commit()) { "Failed to save imported preferences" }
       stats.imported += imported.size
     }
@@ -503,7 +505,19 @@ class SettingsManager(
     // Insert all database data
     try {
       if (networkConnections.isNotEmpty()) {
-        database.networkConnectionDao().insertAll(networkConnections)
+        val dao = database.networkConnectionDao()
+        val tombstones = dao.getDeletedConnections().toMutableList()
+        val added = mutableListOf<NetworkConnection>()
+        networkConnections.forEach { connection ->
+          val tombstone = tombstones.firstOrNull { it.hasSameConnectionSettings(connection) }
+          if (tombstone == null) {
+            added.add(connection)
+          } else {
+            tombstones.remove(tombstone)
+            dao.update(connection.copy(id = tombstone.id))
+          }
+        }
+        dao.insertAll(added)
         stats.imported += networkConnections.size
       }
     } catch (cancelled: CancellationException) {
@@ -604,7 +618,7 @@ class SettingsManager(
         is Float -> PreferenceKind.FLOAT
         is Boolean -> PreferenceKind.BOOLEAN
         is Set<*> -> PreferenceKind.STRING_SET
-        else -> null
+        else -> PreferenceDefaultsGeneration.retiredKinds[key]
       }
     requireNotNull(expected) { "unknown setting" }
     require(!(parsed is String && NetworkCredentialCipher.isEncryptedValue(parsed))) { "encrypted value" }

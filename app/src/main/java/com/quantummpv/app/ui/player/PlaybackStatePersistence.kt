@@ -107,16 +107,28 @@ internal object PlaybackStatePersistence {
         -1
       }
 
+    // With no pick in this snapshot, a stored pick keeps its id and key together: saving the
+    // automatic track's key beside the old manual number would make the pick unfindable later.
+    val keptAudio =
+      oldState?.takeIf {
+        snapshot.sessionManualAudioId == null && it.hasManualAudioSelection && it.manualAudioId == it.aid
+      }
+    val keptSubtitle =
+      oldState?.takeIf {
+        snapshot.sessionManualSid == null && it.hasManualSubtitleSelection && it.manualSid == it.sid
+      }
+    val keptSecondary = keptSubtitle?.takeIf { it.manualSecondarySid == it.secondarySid }
+
     return PlaybackStateEntity(
       mediaTitle = snapshot.mediaIdentifier,
       lastPosition = lastPosition,
       playbackSpeed = snapshot.playbackSpeed,
       videoZoom = snapshot.videoZoom,
-      sid = snapshot.sid,
-      secondarySid = snapshot.secondarySid,
+      sid = keptSubtitle?.sid ?: snapshot.sid,
+      secondarySid = keptSecondary?.secondarySid ?: snapshot.secondarySid,
       subDelay = snapshot.subDelayMs,
       subSpeed = snapshot.subSpeed,
-      aid = snapshot.aid,
+      aid = keptAudio?.aid ?: snapshot.aid,
       audioDelay = snapshot.audioDelayMs,
       timeRemaining = timeRemaining,
       externalSubtitles = snapshot.externalSubtitles,
@@ -127,10 +139,24 @@ internal object PlaybackStatePersistence {
       manualSecondarySid = manualSecondarySid,
       externalAudio = snapshot.externalAudio.ifBlank { oldState?.externalAudio.orEmpty() },
       subVisibility = snapshot.subVisibility ?: oldState?.subVisibility,
-      sidKey = snapshot.sidKey ?: oldState?.sidKey.takeIf { oldState?.sid == snapshot.sid },
+      sidKey =
+        if (keptSubtitle != null) {
+          keptSubtitle.sidKey
+        } else {
+          snapshot.sidKey ?: oldState?.sidKey.takeIf { oldState?.sid == snapshot.sid }
+        },
       secondarySidKey =
-        snapshot.secondarySidKey ?: oldState?.secondarySidKey.takeIf { oldState?.secondarySid == snapshot.secondarySid },
-      aidKey = snapshot.aidKey ?: oldState?.aidKey.takeIf { oldState?.aid == snapshot.aid },
+        if (keptSecondary != null) {
+          keptSecondary.secondarySidKey
+        } else {
+          snapshot.secondarySidKey ?: oldState?.secondarySidKey.takeIf { oldState?.secondarySid == snapshot.secondarySid }
+        },
+      aidKey =
+        if (keptAudio != null) {
+          keptAudio.aidKey
+        } else {
+          snapshot.aidKey ?: oldState?.aidKey.takeIf { oldState?.aid == snapshot.aid }
+        },
       mediaLocation = oldState?.mediaLocation,
       hasBeenWatched =
         !snapshot.isAudio &&

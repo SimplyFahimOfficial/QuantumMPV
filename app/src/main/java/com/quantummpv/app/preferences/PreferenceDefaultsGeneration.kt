@@ -10,6 +10,7 @@
 package com.quantummpv.app.preferences
 
 import android.content.SharedPreferences
+import com.quantummpv.app.preferences.preference.PreferenceKind
 import kotlin.math.ln
 import kotlin.math.roundToInt
 
@@ -96,6 +97,53 @@ internal object PreferenceDefaultsGeneration {
         "LOCK_CONTROLS,SUBTITLES,AUDIO_TRACK,PLAYBACK_SPEED,SCREEN_ROTATION,MORE_OPTIONS",
     )
 
+  /** Keys QuantumMPV 2.x backups carry that nothing declares any more, so import can still accept them. */
+  val retiredKinds: Map<String, PreferenceKind> =
+    buildMap {
+      listOf("motion_style", "audio_eq5_preset", "audio_eq5_bands", "profile_layout")
+        .forEach { put(it, PreferenceKind.STRING) }
+      listOf(
+        "portrait_playback_controls_position",
+        "landscape_playback_controls_position",
+      ).forEach { put(it, PreferenceKind.STRING) }
+      listOf(
+        "online_cover_art",
+        "performance_mode",
+        "show_images_in_browser",
+        "liquid_glass_player",
+        "hide_player_buttons_background",
+        "show_recently_added_shelf",
+        "audio_eq5_enabled",
+      ).forEach { put(it, PreferenceKind.BOOLEAN) }
+      put("audio_eq5_volume_boost", PreferenceKind.INT)
+    }
+
+  /**
+   * Converts the retired settings of one imported backup into [editor], which already holds [imported].
+   * Only the backup is consulted, so its choices win over whatever this install had.
+   */
+  fun convertImported(
+    imported: Map<String, Any>,
+    backupVersion: String,
+    editor: SharedPreferences.Editor,
+  ) {
+    convertRetiredSettings(imported, editor)
+    convertProfileLayout(imported, editor)
+    val major = backupVersion.substringBefore('.').toIntOrNull()
+    if (major != null && major < 3) remapStatsPage(imported, editor)
+  }
+
+  /** mpvRx's stats.lua pages: QuantumMPV's time and network readout (6) is page 7, its console (7) is off. */
+  private fun remapStatsPage(
+    stored: Map<String, *>,
+    editor: SharedPreferences.Editor,
+  ) {
+    when (stored["enabled_stats_page"]) {
+      6 -> editor.putInt("enabled_stats_page", 7)
+      7 -> editor.putInt("enabled_stats_page", 0)
+    }
+  }
+
   /** Old defaults an existing install keeps, in case a caller needs to show or test them. */
   fun legacyDefault(key: String): Any? =
     replacedDefaults.entries
@@ -136,11 +184,7 @@ internal object PreferenceDefaultsGeneration {
         if (key !in stored || key in dropped) editor.put(key, value)
       }
       buttonMigrationFlags.forEach { editor.putBoolean(it, true) }
-      // mpvRx's stats.lua pages: QuantumMPV's time and network readout (6) is page 7, its console (7) is off.
-      when (stored["enabled_stats_page"]) {
-        6 -> editor.putInt("enabled_stats_page", 7)
-        7 -> editor.putInt("enabled_stats_page", 0)
-      }
+      remapStatsPage(stored, editor)
     }
     // After the defaults, so a saved QuantumMPV profile layout wins over them.
     convertProfileLayout(stored, editor)

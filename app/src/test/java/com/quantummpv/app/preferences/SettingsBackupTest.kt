@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.preference.PreferenceManager
 import androidx.room.Room
 import com.quantummpv.app.database.MpvRxDatabase
+import com.quantummpv.app.domain.network.NetworkConnection
+import com.quantummpv.app.domain.network.NetworkProtocol
 import com.quantummpv.app.preferences.preference.AndroidPreferenceStore
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -44,6 +46,7 @@ class SettingsBackupTest {
       SettingsManager(context, store, database) {
         AiPreferences(store)
         SubtitlesPreferences(store)
+        AdvancedPreferences(store)
       }
   }
 
@@ -133,4 +136,40 @@ class SettingsBackupTest {
     assertTrue(SettingsBackupPolicy.isProtectedKey("spotify_sp_dc_cookie"))
     assertFalse(SettingsBackupPolicy.isProtectedKey("pinned_folders"))
   }
+
+  @Test
+  fun aQuantumMpv2BackupKeepsItsRetiredSettings() {
+    val xml =
+      settingsFile(
+        """<preference key="audio_eq5_enabled" type="boolean" value="true"/>""",
+        """<preference key="audio_eq5_preset" type="string" value="ROCK"/>""",
+        """<preference key="profile_layout" type="string" value="RECENTS,-PLAYLISTS"/>""",
+        """<preference key="enabled_stats_page" type="int" value="6"/>""",
+      ).replace("""version="1.4.5"""", """version="2.0.0"""")
+
+    val stats = import(xml)
+
+    assertEquals(stats.errors.toString(), 0, stats.failed)
+    val saved = PreferenceManager.getDefaultSharedPreferences(context)
+    assertTrue(saved.getBoolean("audio_equalizer_enabled", false))
+    assertEquals("RECENTS,PLAYLISTS", saved.getString("profile_section_order", null))
+    assertEquals(7, saved.getInt("enabled_stats_page", -1))
+    assertFalse(saved.contains("audio_eq5_enabled"))
+    assertFalse(saved.contains("profile_layout"))
+  }
+
+  @Test
+  fun restoringADeletedShareRevivesItsRow() =
+    runBlocking {
+      val dao = database.networkConnectionDao()
+      val share = NetworkConnection(name = "nas", protocol = NetworkProtocol.SMB, host = "nas", port = 445, username = "me", password = "secret")
+      val id = dao.insert(share)
+      val backup = ByteArrayOutputStream().also { manager.writeSettingsToXml(it) }.toByteArray()
+      dao.markDeleted(id)
+      assertEquals("", dao.getDeletedConnections().single().password)
+
+      manager.readSettingsFromXml(backup.inputStream())
+
+      assertEquals(listOf(id), dao.getAllConnectionsList().map { it.id })
+    }
 }

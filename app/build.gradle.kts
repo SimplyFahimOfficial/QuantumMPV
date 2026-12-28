@@ -331,8 +331,11 @@ android {
   }
 
   lint {
-    checkReleaseBuilds = false
-    abortOnError = false
+    checkReleaseBuilds = true
+    abortOnError = true
+    disable += "MissingTranslation"
+    // Findings that came with mpvRx. New errors still fail the build.
+    baseline = file("lint-baseline.xml")
   }
 }
 

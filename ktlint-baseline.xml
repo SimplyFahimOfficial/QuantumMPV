@@ -409,61 +409,61 @@
         <error line="12" column="1" source="standard:import-ordering" />
     </file>
     <file name="src/main/java/com/quantummpv/app/preferences/SettingsManager.kt">
-        <error line="360" column="1" source="standard:blank-line-between-when-conditions" />
-        <error line="364" column="1" source="standard:blank-line-between-when-conditions" />
-        <error line="368" column="1" source="standard:blank-line-between-when-conditions" />
-        <error line="372" column="1" source="standard:blank-line-between-when-conditions" />
-        <error line="376" column="1" source="standard:blank-line-between-when-conditions" />
-        <error line="389" column="1" source="standard:blank-line-between-when-conditions" />
-        <error line="389" column="15" source="standard:when-entry-bracing" />
-        <error line="447" column="27" source="standard:when-entry-bracing" />
-        <error line="448" column="1" source="standard:blank-line-between-when-conditions" />
-        <error line="467" column="1" source="standard:blank-line-between-when-conditions" />
-        <error line="478" column="1" source="standard:blank-line-between-when-conditions" />
-        <error line="478" column="36" source="standard:when-entry-bracing" />
-        <error line="571" column="11" source="standard:when-entry-bracing" />
-        <error line="576" column="1" source="standard:blank-line-between-when-conditions" />
-        <error line="576" column="21" source="standard:when-entry-bracing" />
-        <error line="577" column="1" source="standard:blank-line-between-when-conditions" />
-        <error line="577" column="22" source="standard:when-entry-bracing" />
-        <error line="578" column="1" source="standard:blank-line-between-when-conditions" />
-        <error line="578" column="23" source="standard:when-entry-bracing" />
-        <error line="579" column="1" source="standard:blank-line-between-when-conditions" />
-        <error line="579" column="25" source="standard:when-entry-bracing" />
-        <error line="580" column="1" source="standard:blank-line-between-when-conditions" />
-        <error line="581" column="11" source="standard:when-entry-bracing" />
+        <error line="361" column="1" source="standard:blank-line-between-when-conditions" />
+        <error line="365" column="1" source="standard:blank-line-between-when-conditions" />
+        <error line="369" column="1" source="standard:blank-line-between-when-conditions" />
+        <error line="373" column="1" source="standard:blank-line-between-when-conditions" />
+        <error line="377" column="1" source="standard:blank-line-between-when-conditions" />
+        <error line="390" column="1" source="standard:blank-line-between-when-conditions" />
+        <error line="390" column="15" source="standard:when-entry-bracing" />
+        <error line="448" column="27" source="standard:when-entry-bracing" />
+        <error line="449" column="1" source="standard:blank-line-between-when-conditions" />
+        <error line="468" column="1" source="standard:blank-line-between-when-conditions" />
+        <error line="479" column="1" source="standard:blank-line-between-when-conditions" />
+        <error line="479" column="36" source="standard:when-entry-bracing" />
+        <error line="585" column="11" source="standard:when-entry-bracing" />
+        <error line="590" column="1" source="standard:blank-line-between-when-conditions" />
+        <error line="590" column="21" source="standard:when-entry-bracing" />
         <error line="591" column="1" source="standard:blank-line-between-when-conditions" />
-        <error line="591" column="21" source="standard:when-entry-bracing" />
+        <error line="591" column="22" source="standard:when-entry-bracing" />
         <error line="592" column="1" source="standard:blank-line-between-when-conditions" />
-        <error line="592" column="21" source="standard:when-entry-bracing" />
+        <error line="592" column="23" source="standard:when-entry-bracing" />
+        <error line="593" column="1" source="standard:blank-line-between-when-conditions" />
+        <error line="593" column="25" source="standard:when-entry-bracing" />
         <error line="594" column="1" source="standard:blank-line-between-when-conditions" />
-        <error line="594" column="17" source="standard:when-entry-bracing" />
-        <error line="624" column="1" source="standard:blank-line-between-when-conditions" />
-        <error line="624" column="21" source="standard:when-entry-bracing" />
-        <error line="625" column="1" source="standard:blank-line-between-when-conditions" />
-        <error line="626" column="11" source="standard:when-entry-bracing" />
-        <error line="631" column="1" source="standard:blank-line-between-when-conditions" />
-        <error line="631" column="17" source="standard:when-entry-bracing" />
-        <error line="641" column="9" source="standard:when-entry-bracing" />
-        <error line="646" column="1" source="standard:blank-line-between-when-conditions" />
-        <error line="647" column="9" source="standard:when-entry-bracing" />
-        <error line="648" column="21" source="standard:when-entry-bracing" />
-        <error line="649" column="1" source="standard:blank-line-between-when-conditions" />
-        <error line="649" column="22" source="standard:when-entry-bracing" />
-        <error line="650" column="1" source="standard:blank-line-between-when-conditions" />
-        <error line="651" column="13" source="standard:when-entry-bracing" />
-        <error line="657" column="1" source="standard:blank-line-between-when-conditions" />
-        <error line="657" column="24" source="standard:when-entry-bracing" />
-        <error line="658" column="1" source="standard:blank-line-between-when-conditions" />
-        <error line="658" column="19" source="standard:when-entry-bracing" />
+        <error line="595" column="11" source="standard:when-entry-bracing" />
+        <error line="605" column="1" source="standard:blank-line-between-when-conditions" />
+        <error line="605" column="21" source="standard:when-entry-bracing" />
+        <error line="606" column="1" source="standard:blank-line-between-when-conditions" />
+        <error line="606" column="21" source="standard:when-entry-bracing" />
+        <error line="608" column="1" source="standard:blank-line-between-when-conditions" />
+        <error line="608" column="17" source="standard:when-entry-bracing" />
+        <error line="638" column="1" source="standard:blank-line-between-when-conditions" />
+        <error line="638" column="21" source="standard:when-entry-bracing" />
+        <error line="639" column="1" source="standard:blank-line-between-when-conditions" />
+        <error line="640" column="11" source="standard:when-entry-bracing" />
+        <error line="645" column="1" source="standard:blank-line-between-when-conditions" />
+        <error line="645" column="17" source="standard:when-entry-bracing" />
+        <error line="655" column="9" source="standard:when-entry-bracing" />
         <error line="660" column="1" source="standard:blank-line-between-when-conditions" />
         <error line="661" column="9" source="standard:when-entry-bracing" />
-        <error line="667" column="1" source="standard:blank-line-between-when-conditions" />
-        <error line="668" column="9" source="standard:when-entry-bracing" />
-        <error line="675" column="1" source="standard:blank-line-between-when-conditions" />
-        <error line="676" column="9" source="standard:when-entry-bracing" />
+        <error line="662" column="21" source="standard:when-entry-bracing" />
+        <error line="663" column="1" source="standard:blank-line-between-when-conditions" />
+        <error line="663" column="22" source="standard:when-entry-bracing" />
+        <error line="664" column="1" source="standard:blank-line-between-when-conditions" />
+        <error line="665" column="13" source="standard:when-entry-bracing" />
+        <error line="671" column="1" source="standard:blank-line-between-when-conditions" />
+        <error line="671" column="24" source="standard:when-entry-bracing" />
+        <error line="672" column="1" source="standard:blank-line-between-when-conditions" />
+        <error line="672" column="19" source="standard:when-entry-bracing" />
+        <error line="674" column="1" source="standard:blank-line-between-when-conditions" />
+        <error line="675" column="9" source="standard:when-entry-bracing" />
         <error line="681" column="1" source="standard:blank-line-between-when-conditions" />
-        <error line="681" column="36" source="standard:when-entry-bracing" />
+        <error line="682" column="9" source="standard:when-entry-bracing" />
+        <error line="689" column="1" source="standard:blank-line-between-when-conditions" />
+        <error line="690" column="9" source="standard:when-entry-bracing" />
+        <error line="695" column="1" source="standard:blank-line-between-when-conditions" />
+        <error line="695" column="36" source="standard:when-entry-bracing" />
     </file>
     <file name="src/main/java/com/quantummpv/app/preferences/SubtitlesPreferences.kt">
         <error line="12" column="1" source="standard:import-ordering" />
@@ -702,16 +702,16 @@
     </file>
     <file name="src/main/java/com/quantummpv/app/ui/browser/MainScreen.kt">
         <error line="12" column="1" source="standard:import-ordering" />
-        <error line="649" column="1" source="standard:blank-line-between-when-conditions" />
-        <error line="650" column="1" source="standard:blank-line-between-when-conditions" />
-        <error line="760" column="37" source="standard:when-entry-bracing" />
-        <error line="761" column="1" source="standard:blank-line-between-when-conditions" />
-        <error line="948" column="1" source="standard:blank-line-between-when-conditions" />
-        <error line="948" column="40" source="standard:when-entry-bracing" />
-        <error line="949" column="1" source="standard:blank-line-between-when-conditions" />
-        <error line="950" column="23" source="standard:when-entry-bracing" />
+        <error line="652" column="1" source="standard:blank-line-between-when-conditions" />
+        <error line="653" column="1" source="standard:blank-line-between-when-conditions" />
+        <error line="763" column="37" source="standard:when-entry-bracing" />
+        <error line="764" column="1" source="standard:blank-line-between-when-conditions" />
+        <error line="951" column="1" source="standard:blank-line-between-when-conditions" />
+        <error line="951" column="40" source="standard:when-entry-bracing" />
         <error line="952" column="1" source="standard:blank-line-between-when-conditions" />
         <error line="953" column="23" source="standard:when-entry-bracing" />
+        <error line="955" column="1" source="standard:blank-line-between-when-conditions" />
+        <error line="956" column="23" source="standard:when-entry-bracing" />
     </file>
     <file name="src/main/java/com/quantummpv/app/ui/browser/NavigationBarState.kt">
         <error line="12" column="1" source="standard:import-ordering" />
@@ -1014,15 +1014,12 @@
         <error line="754" column="47" source="standard:when-entry-bracing" />
         <error line="755" column="1" source="standard:blank-line-between-when-conditions" />
         <error line="759" column="1" source="standard:blank-line-between-when-conditions" />
-        <error line="1423" column="1" source="standard:blank-line-between-when-conditions" />
-        <error line="2315" column="1" source="standard:blank-line-between-when-conditions" />
+        <error line="1415" column="1" source="standard:blank-line-between-when-conditions" />
+        <error line="2292" column="1" source="standard:blank-line-between-when-conditions" />
     </file>
     <file name="src/main/java/com/quantummpv/app/ui/browser/folderlist/FolderListViewModel.kt">
         <error line="115" column="1" source="standard:no-consecutive-blank-lines" />
         <error line="681" column="9" source="standard:mixed-condition-operators" />
-    </file>
-    <file name="src/main/java/com/quantummpv/app/ui/browser/folderlist/ResumeCard.kt">
-        <error line="7" column="1" source="standard:import-ordering" />
     </file>
     <file name="src/main/java/com/quantummpv/app/ui/browser/insights/LibraryInsightsScreen.kt">
         <error line="95" column="13" source="standard:when-entry-bracing" />
@@ -3721,9 +3718,15 @@
         <error line="471" column="61" source="standard:when-entry-bracing" />
         <error line="472" column="1" source="standard:blank-line-between-when-conditions" />
     </file>
+    <file name="src/test/java/com/quantummpv/app/LaunchSmokeTest.kt">
+        <error line="3" column="1" source="standard:import-ordering" />
+    </file>
     <file name="src/test/java/com/quantummpv/app/domain/download/HttpDownloadResumeTest.kt">
         <error line="489" column="1" source="standard:blank-line-between-when-conditions" />
         <error line="585" column="1" source="standard:no-blank-line-before-rbrace" />
+    </file>
+    <file name="src/test/java/com/quantummpv/app/ui/browser/GlassMoreMenuTest.kt">
+        <error line="3" column="1" source="standard:import-ordering" />
     </file>
     <file name="src/test/java/com/quantummpv/app/utils/media/TitleCleanerTest.kt">
         <error line="41" column="1" source="standard:no-blank-line-before-rbrace" />

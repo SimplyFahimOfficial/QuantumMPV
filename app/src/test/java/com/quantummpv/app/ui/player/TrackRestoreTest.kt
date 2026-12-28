@@ -139,6 +139,23 @@ class TrackRestoreTest {
   }
 
   @Test
+  fun anAutomaticTrackDoesNotTakeOverAManualPicksKey() {
+    val picked =
+      PlaybackStatePersistence.buildEntity(
+        null,
+        snapshot(2, "ext:/a.srt", visibility = null).copy(aid = 3, aidKey = "int:picked", sessionManualAudioId = 3, sessionManualSid = 2),
+        true,
+        90,
+      )
+
+    // The picked tracks were missing on a later open, so mpv chose others.
+    val later = PlaybackStatePersistence.buildEntity(picked, snapshot(1, "int:auto", null).copy(aid = 1, aidKey = "int:auto"), true, 90)
+
+    assertEquals(listOf(3, 2), listOf(later.aid, later.sid))
+    assertEquals(listOf("int:picked", "ext:/a.srt"), listOf(later.aidKey, later.sidKey))
+  }
+
+  @Test
   fun legacyRowsWithoutKeysStillRestore() {
     val legacy =
       PlaybackStateEntity(

@@ -9,6 +9,7 @@
 
 package com.quantummpv.app.presentation.crash
 
+import com.quantummpv.app.BuildConfig
 import com.quantummpv.app.utils.CredentialRedaction
 import android.content.Context
 import android.os.Process
@@ -397,7 +398,16 @@ internal object AppLogging {
       // BufferTree keeps the in-app copy and runs first, so a line's tag is known as the app's
       // before its logcat copy exists. DebugTree writes logcat and splits lines longer than its
       // 4 KB limit instead of truncating them.
-      Timber.plant(BufferTree, Timber.DebugTree())
+      // Release logcat gets INFO and up: debug lines can carry stream links and file paths, and R8 cannot
+      // strip them because they pass through this app's own Log facade. The in-app copy keeps them.
+      val logcat =
+        object : Timber.DebugTree() {
+          override fun isLoggable(
+            tag: String?,
+            priority: Int,
+          ) = BuildConfig.DEBUG || priority >= android.util.Log.INFO
+        }
+      Timber.plant(BufferTree, logcat)
       // printStackTrace() and println() bypass Log; keep their lines too. No autoflush: flushing
       // Android's original streams would log partial lines and, on older versions, blank ones.
       val _ =

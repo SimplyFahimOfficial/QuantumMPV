@@ -470,15 +470,6 @@ class NetworkRepository(
 
   private fun hasConnectedClient(connectionId: Long): Boolean = activeClients[connectionId]?.isConnected() == true
 
-  private fun NetworkConnection.hasSameConnectionSettings(other: NetworkConnection): Boolean =
-    protocol == other.protocol &&
-      host == other.host &&
-      port == other.port &&
-      username == other.username &&
-      path == other.path &&
-      isAnonymous == other.isAnonymous &&
-      useHttps == other.useHttps
-
   /**
    * SMB and WebDAV classify credential rejections; the other clients surface them as
    * generic failures, which read as "unreachable" — the safer of the two to be wrong about.
@@ -503,3 +494,13 @@ class NetworkRepository(
 
 /** Outcome of [NetworkRepository.probe]. */
 enum class NetworkProbeResult { REACHABLE, AUTHENTICATION_FAILED, UNREACHABLE }
+
+/** Whether two rows describe the same share. The password is deliberately not part of it. */
+internal fun NetworkConnection.hasSameConnectionSettings(other: NetworkConnection): Boolean =
+  protocol == other.protocol &&
+    host == other.host &&
+    port == other.port &&
+    username == other.username &&
+    path == other.path &&
+    isAnonymous == other.isAnonymous &&
+    useHttps == other.useHttps

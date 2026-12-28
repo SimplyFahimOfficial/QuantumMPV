@@ -5,6 +5,7 @@ import android.os.Looper
 import android.os.Process
 import android.view.View
 import org.junit.After
+import org.junit.ClassRule
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -21,6 +22,13 @@ import java.util.concurrent.TimeUnit
 // An SDK no other test uses gives this one its own class loader, so the app's global state cannot leak into them.
 @Config(application = App::class, sdk = [35])
 class LaunchSmokeTest {
+  companion object {
+    // A class rule runs before the Application is created, so it captures the handler the app replaces.
+    @get:ClassRule
+    @JvmStatic
+    val crashHandler = RestoreCrashHandler()
+  }
+
   @After
   fun tearDown() = org.koin.core.context.stopKoin()
 

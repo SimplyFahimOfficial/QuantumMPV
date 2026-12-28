@@ -11,6 +11,8 @@ import androidx.preference.PreferenceManager
 import com.quantummpv.app.App
 import com.quantummpv.app.MainActivity
 import com.quantummpv.app.R
+import com.quantummpv.app.RestoreCrashHandler
+import org.junit.ClassRule
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -28,6 +30,13 @@ import java.util.concurrent.atomic.AtomicBoolean
 // Own SDK, so the real app's global state stays in its own class loader (see LaunchSmokeTest).
 @Config(application = App::class, sdk = [33], qualifiers = "w411dp-h891dp")
 class GlassMoreMenuTest {
+  companion object {
+    // A class rule runs before the Application is created, so it captures the handler the app replaces.
+    @get:ClassRule
+    @JvmStatic
+    val crashHandler = RestoreCrashHandler()
+  }
+
   private val compose = createAndroidComposeRule<MainActivity>()
   private val context: Context = RuntimeEnvironment.getApplication()
 

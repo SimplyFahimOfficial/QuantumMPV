@@ -57,8 +57,8 @@ interface NetworkConnectionDao {
     encryptedPassword: String,
   )
 
-  /** Tombstones the row so its id survives for re-creation to revive. */
-  @Query("UPDATE network_connections SET isDeleted = 1 WHERE id = :id")
+  /** Tombstones the row so its id survives for re-creation to revive. The password goes with the delete. */
+  @Query("UPDATE network_connections SET isDeleted = 1, password = '' WHERE id = :id")
   suspend fun markDeleted(id: Long)
 
   /** Rows available for revival; matched against new connections by their settings. */
