@@ -14,38 +14,42 @@ master or release until the owner has tested the build on a phone.
 ## Checklist
 ### Base
 - [x] Renamed upstream tree with QuantumMPV native libraries (CI workflows and native verification checked)
-- [ ] Identity: name, icon, application id, version line, signing, `QuantumMPV-` APK names, flavors
+- [x] Identity: name, icon, application id, version line, signing, `QuantumMPV-` APK names, flavors
 - [x] Updates come only from this repository (fork updater restored whole)
 - [x] Database upgrade from schema 28 (schema 36, `QuantumMpvUpgradeTest`); DAO methods follow with their features
-- [ ] Preference keys master uses keep their meaning and defaults
+- [x] Preference keys master uses keep their meaning and defaults
 
 ### Security
-- [ ] Update verification and install preflight (`domain/update/`)
-- [ ] Secure Folder reset proof; encrypted credentials; log/credential redaction
-- [ ] SFTP host keys, DLNA redirect checks, local network route, QuickJS fixes
-- [ ] Settings backup policy; network security config; `tools/check_android_security.py`
+- [x] Update verification and install preflight (`domain/update/`)
+- [x] Secure Folder reset proof; encrypted credentials; log/credential redaction
+- [x] SFTP host keys, DLNA redirect checks, local network route, QuickJS fixes
+- [x] Settings backup policy; network security config; `tools/check_android_security.py`
 
 ### Player
-- [ ] Subtitle fallback font, OSD font, right-to-left compatibility switch
-- [ ] Remembered audio/subtitle tracks, resume and progress-save policy, start gate
-- [ ] Audio focus, spatial audio, AutoEq switch, `audio_eq5_*` equalizer persistence (D014)
-- [ ] Media3 session, glass player controls, playback error card, statistics pages
-- [ ] Visualizer trackball; decoded-audio capture on FongMi
+- [x] Subtitle fallback font, OSD font, right-to-left compatibility switch
+- [x] Remembered audio/subtitle tracks, resume and progress-save policy, start gate
+- [x] Audio focus, spatial audio, AutoEq switch, `audio_eq5_*` equalizer persistence (D014)
+- [x] Media3 session, glass player controls, playback error card, statistics pages
+- [x] Visualizer trackball; decoded-audio capture on FongMi
 
 ### App
-- [ ] A yt-dlp download queue (persisted jobs, service, settings)
+- [x] A yt-dlp download queue (persisted jobs, service, settings)
 - [x] B Simple appearance: Liquid Glass switch only; no surface styles, glass sliders, Cinema mode
 - [x] C Search: mpvRx inline search plus recent searches (media index unused, as on master)
 - [x] D Library insights
 - [x] E Profile sections and More-menu settings
 - [x] F Support and donation screen (UPI)
-- [ ] G Jellyfin offline sync
-- [ ] Floating buttons, resume card, quick download, media widget, FTP listing, folder deletion
+- [x] G Jellyfin offline sync
+- [x] Floating buttons, resume card, quick download, media widget, FTP listing, folder deletion
 
 ### Finish
 - [ ] Every `master`-only file under `app/src` is ported, replaced or listed as dropped with a reason
 - [ ] `tools/test_quantummpv_custom_features.py`, unit tests, lint, ktlint, detekt, CI pass
-- [ ] Animation, transition and smoothness pass
+- [x] Animation, transition and smoothness pass
+
+## Status
+All areas ported; local gates pass. Waiting for CI and the owner's phone test. Dropped or changed
+items are listed in the pull request description.
 
 ## Decisions (owner, 2026-12)
 1. Tested device: standard flavor, arm64 phone.
