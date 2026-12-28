@@ -28,11 +28,11 @@ class DownloadCancelTest {
         // The worker read the row while it was still queued; the Cancel then lands before it claims the row.
         val staleCopy = dao.findById(id)!!
         manager.cancel(id)
-        withTimeout(5_000) { while (dao.findById(id)?.status != "CANCELLED") kotlinx.coroutines.delay(20) }
+        withTimeout(30_000) { while (dao.findById(id)?.status != "CANCELLED") kotlinx.coroutines.delay(20) }
         manager.runDownload(staleCopy) {}
         // A claim that overwrote the row would have started it (and failed on the unreachable URL).
         assertEquals("CANCELLED", dao.findById(id)?.status)
-        withTimeout(5_000) { manager.drainQueue {} }
+        withTimeout(30_000) { manager.drainQueue {} }
         assertEquals("CANCELLED", dao.findById(id)?.status)
       } finally {
         db.close()

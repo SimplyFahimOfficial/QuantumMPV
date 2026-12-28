@@ -129,6 +129,18 @@ internal object PreferenceDefaultsGeneration {
     editor: SharedPreferences.Editor,
   ) {
     convertRetiredSettings(imported, editor)
+    // At startup only an old "on" carries over; a backup's "off" is a choice too and must apply.
+    mapOf(
+      "online_cover_art" to "audio_high_quality_artwork",
+      "show_images_in_browser" to "include_images_in_browser",
+    ).forEach { (old, new) ->
+      val value = imported[old] as? Boolean
+      if (value != null && new !in imported) editor.putBoolean(new, value)
+    }
+    val motion = imported["motion_style"]
+    if (motion != null && "reduce_motion" !in imported) {
+      editor.putBoolean("reduce_motion", motion in setOf("REDUCED", "OFF"))
+    }
     convertProfileLayout(imported, editor)
     val major = backupVersion.substringBefore('.').toIntOrNull()
     if (major != null && major < 3) remapStatsPage(imported, editor)

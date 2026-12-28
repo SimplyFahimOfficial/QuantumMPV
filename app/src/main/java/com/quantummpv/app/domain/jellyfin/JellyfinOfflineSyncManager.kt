@@ -51,7 +51,7 @@ class JellyfinOfflineSyncManager(
     private const val TAG = "JellyfinOfflineSync"
     private const val LEDGER_PREFS = "jellyfin_offline_sync_ledger"
     private const val TICKS_PER_SECOND = 10_000_000L
-    private const val ADOPTED_KEY = "adopted_existing_progress"
+    private const val PENDING_ADOPTION_KEY = "downloads_pending_adoption"
   }
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -222,14 +222,23 @@ class JellyfinOfflineSyncManager(
     }
 
   /**
-   * Once, before anything is sent: progress that predates this ledger may be older than the server's,
-   * so it is recorded as already synced. Progress 2.x saved under its Jellyfin key moves to the file's
-   * key, which is where playback looks now.
+   * Before anything is sent: progress that predates this ledger may be older than the server's, so it
+   * is recorded as already synced. Progress 2.x saved under its Jellyfin key moves to the file's key,
+   * which is where playback looks now. The downloads that existed at first run are remembered, so one
+   * on storage that is not mounted yet is handled when it returns, and later downloads never are.
    */
   private suspend fun adoptExistingProgress() {
-    if (ledger.getBoolean(ADOPTED_KEY, false)) return
+    val pending =
+      ledger.getStringSet(PENDING_ADOPTION_KEY, null)
+        ?: downloadItemDao
+          .getAll()
+          .filter { !it.jellyfinItemId.isNullOrBlank() && it.status == AppDownloadStatus.SUCCESS.name }
+          .map { it.id.toString() }
+          .toSet()
+    val adopted = mutableSetOf<String>()
     val editor = ledger.edit()
-    completedJellyfinDownloads().forEach { download ->
+    completedJellyfinDownloads().filter { it.id.toString() in pending }.forEach { download ->
+      adopted += download.id.toString()
       val itemId = download.jellyfinItemId ?: return@forEach
       val serverId = download.jellyfinServerId?.toLongOrNull() ?: return@forEach
       val accountId = download.jellyfinAccountId
@@ -243,7 +252,7 @@ class JellyfinOfflineSyncManager(
       editor.putBoolean("watched:$serverId:$itemId", state.hasBeenWatched)
       editor.putInt("pos:$serverId:$itemId", if (state.hasBeenWatched) 0 else state.lastPosition)
     }
-    editor.putBoolean(ADOPTED_KEY, true).apply()
+    editor.putStringSet(PENDING_ADOPTION_KEY, pending - adopted).apply()
   }
 
   private suspend fun completedJellyfinDownloads(): List<DownloadItemEntity> =

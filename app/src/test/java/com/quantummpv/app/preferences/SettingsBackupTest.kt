@@ -140,6 +140,7 @@ class SettingsBackupTest {
 
   @Test
   fun aQuantumMpv2BackupKeepsItsRetiredSettings() {
+    PreferenceManager.getDefaultSharedPreferences(context).edit().putBoolean("audio_high_quality_artwork", true).commit()
     val xml =
       settingsFile(
         """<preference key="audio_eq5_enabled" type="boolean" value="true"/>""",
@@ -147,6 +148,7 @@ class SettingsBackupTest {
         """<preference key="profile_layout" type="string" value="RECENTS,-PLAYLISTS"/>""",
         """<preference key="enabled_stats_page" type="int" value="6"/>""",
         """<preference key="ytdl_prefer_h264" type="boolean" value="true"/>""",
+        """<preference key="online_cover_art" type="boolean" value="false"/>""",
       ).replace("""version="1.4.5"""", """version="2.0.0"""")
 
     val stats = import(xml)
@@ -159,6 +161,7 @@ class SettingsBackupTest {
     assertFalse(saved.contains("audio_eq5_enabled"))
     assertFalse(saved.contains("profile_layout"))
     assertEquals("H264", saved.getString("ytdl_codec_preference", null))
+    assertFalse(saved.getBoolean("audio_high_quality_artwork", true))
   }
 
   @Test

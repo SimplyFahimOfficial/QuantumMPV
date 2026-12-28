@@ -17,6 +17,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -49,6 +51,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.pointerInput
@@ -346,6 +351,9 @@ private class MoreMenuRow(
 internal class MoreMenuState {
   /** Bounds of the More button in root coordinates while the menu is open, null while it is closed. */
   var anchor by mutableStateOf<Rect?>(null)
+
+  /** The More button, which gets keyboard focus back when the menu closes. */
+  val buttonFocus = FocusRequester()
 }
 
 @Composable
@@ -387,7 +395,7 @@ private fun MoreMenuButton(glassMenu: MoreMenuState) {
   var expanded by remember { mutableStateOf(false) }
   var bounds by remember { mutableStateOf(Rect.Zero) }
 
-  Box(Modifier.onGloballyPositioned { bounds = it.boundsInRoot() }) {
+  Box(Modifier.onGloballyPositioned { bounds = it.boundsInRoot() }.focusRequester(glassMenu.buttonFocus).focusGroup()) {
     DockButton(Icons.RoundedFilled.MoreVert, stringResource(R.string.ui_menu)) {
       if (glass) glassMenu.anchor = bounds else expanded = true
     }
@@ -427,7 +435,10 @@ internal fun GlassMoreMenu(
   val backStack = LocalBackStack.current
   val menuLabel = stringResource(R.string.ui_menu)
   val closeLabel = stringResource(R.string.generic_close)
-  val close = { state.anchor = null }
+  val close = {
+    state.anchor = null
+    val _ = state.buttonFocus.requestFocus()
+  }
 
   // Registered only while open, so it sits above the back handlers of the pages underneath.
   if (anchor != null) BackHandler(onBack = close)
@@ -483,8 +494,14 @@ internal fun GlassMoreMenu(
                 isTraversalGroup = true
               },
         ) {
+          val menuFocus = remember { FocusRequester() }
+          LaunchedEffect(Unit) { val _ = menuFocus.requestFocus() }
           Column(
             Modifier
+              .focusRequester(menuFocus)
+              // A popup would trap keyboard focus; this has to do it itself while open.
+              .focusProperties { onExit = { if (state.anchor != null) cancelFocusChange() } }
+              .focusGroup()
               .width(IntrinsicSize.Max)
               .widthIn(min = 200.dp, max = 320.dp)
               .verticalScroll(rememberScrollState())

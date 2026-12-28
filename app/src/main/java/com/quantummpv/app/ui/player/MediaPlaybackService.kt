@@ -2663,11 +2663,14 @@ class MediaPlaybackService :
     val state = runCatching { playbackStateRepository.getVideoDataByTitle(identifier) }.getOrNull()
     if (!PlaybackSession.isCurrentGeneration(generation) || !canHandleDetachedTransport()) return
 
+    // Keys name the saved URI, while mpv may be handed a one-shot fd:// path for it.
+    val externalSources = mutableMapOf<String, String>()
     if (state != null && state.externalAudio.isNotBlank()) {
       for (audioUri in state.externalAudio.split("|").filter { it.isNotBlank() }) {
         if (!PlaybackSession.isCurrentGeneration(generation)) return
         val uri = Uri.parse(audioUri)
         val path = runCatching { uri.resolveUri(this@MediaPlaybackService) }.getOrNull() ?: audioUri
+        externalSources[path] = audioUri
         // "auto": present but not force-selected; the manual restore below decides.
         ExternalAudioDiscovery.addIfAbsent(path, generation)
       }
@@ -2675,7 +2678,7 @@ class MediaPlaybackService :
     if (!PlaybackSession.isCurrentGeneration(generation)) return
 
     // Saved ids are positional; follow the track by its key once the track list is there.
-    val audioTracks = TrackKeys.tracks("audio")
+    val audioTracks = TrackKeys.tracks("audio") { externalSources[it] }
     val picked = if (state == null || audioTracks.isEmpty()) state else TrackKeys.remapManualPicks(state, emptyList(), audioTracks)
     if (picked != null && detachedTrackSelector.applySavedAudioSelection(picked, generation)) return
     detachedTrackSelector.applyAutomaticAudioSelection(generation)

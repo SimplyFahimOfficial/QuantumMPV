@@ -2,12 +2,14 @@ package com.quantummpv.app.ui.browser
 
 import android.content.Context
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.preference.PreferenceManager
+import androidx.test.platform.app.InstrumentationRegistry
 import com.quantummpv.app.App
 import com.quantummpv.app.MainActivity
 import com.quantummpv.app.R
@@ -69,12 +71,15 @@ class GlassMoreMenuTest {
   fun opensInTheSameWindowAndClosesOnOutsideTap() {
     val settings = context.getString(R.string.ui_settings)
     val button = compose.onNodeWithContentDescription(context.getString(R.string.ui_menu))
+    InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
     button.performClick()
     compose.onAllNodesWithText(settings).assertCountEquals(1)
     val anchor = button.fetchSemanticsNode().boundsInRoot
     val row = compose.onAllNodesWithText(settings)[0].fetchSemanticsNode().boundsInRoot
     assertTrue("menu hangs above the button: $row vs $anchor", row.bottom <= anchor.top && row.right <= anchor.right)
     compose.onAllNodes(isPopup()).assertCountEquals(0)
+    // With a keyboard, focus moves into the menu.
+    compose.onAllNodesWithText(settings)[0].assertIsFocused()
 
     compose.onNodeWithContentDescription(context.getString(R.string.generic_close)).performClick()
     compose.onAllNodesWithText(settings).assertCountEquals(0)
