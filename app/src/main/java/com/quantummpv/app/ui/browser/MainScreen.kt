@@ -1039,14 +1039,16 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
                         } else {
                           null
                         }
-                      val actionsWidth = dockActionsWidth(showMenuButton, dockSearch != null)
+                      val spacing =
+                        dockSpacing(maxWidth, navigationTabs.size, if (showMenuButton) 2 else 1)
+                      val actionsWidth = dockActionsWidth(showMenuButton, dockSearch != null, spacing.gap)
                       SideEffect { NavigationBarState.dockActionsWidth = actionsWidth }
                       val horizontalMargin by animateDpAsState(
                         targetValue =
                           if (NavigationBarState.isMiniPlayerDocked || canPlaceMiniPlayerBeside ||
                             actionsWidth > 0.dp
                           ) {
-                            NavigationBarState.floatingBarSpacing
+                            spacing.margin
                           } else {
                             NavigationBarState.navigationPillMaxMargin - 30.dp * NavigationBarState.navLabelVisibility
                           },
@@ -1106,7 +1108,7 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
                             NavigationBarState.navbarLeftOffset =
                               with(density) { coordinates.positionInRoot().x.toDp() }
                           },
-                        horizontalArrangement = Arrangement.spacedBy(DockActionGap),
+                        horizontalArrangement = Arrangement.spacedBy(spacing.gap),
                         verticalAlignment = Alignment.CenterVertically,
                       ) {
                         ExpressivePillNavigationBar(
@@ -1119,7 +1121,12 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
                           publishBounds = false,
                           modifier = Modifier.weight(1f),
                         )
-                        DockActions(showMenu = showMenuButton, onSearch = dockSearch, searchTab = selectedTab)
+                        DockActions(
+                          showMenu = showMenuButton,
+                          onSearch = dockSearch,
+                          searchTab = selectedTab,
+                          gap = spacing.gap,
+                        )
                       }
                     }
                   }
@@ -1442,7 +1449,8 @@ internal fun ExpressivePillNavigationBar(
             }
           },
         ) { tabRow(true) }
-        Row(Modifier.matchParentSize().padding(horizontal = 4.dp).selectableGroup()) {
+        // Touch targets use the pill's full width; the drawn tabs are inset by 4dp.
+        Row(Modifier.matchParentSize().selectableGroup()) {
           visibleTabs.forEachIndexed { index, tab ->
             Box(
               Modifier
@@ -1470,7 +1478,7 @@ internal fun ExpressivePillNavigationBar(
 }
 
 /** An exact height that may change every frame: [height] is read while measuring, not composing. */
-private fun Modifier.animatedHeight(height: () -> Dp): Modifier =
+internal fun Modifier.animatedHeight(height: () -> Dp): Modifier =
   layout { measurable, constraints ->
     val heightPx = constraints.constrainHeight(height().roundToPx())
     val placeable = measurable.measure(constraints.copy(minHeight = heightPx, maxHeight = heightPx))

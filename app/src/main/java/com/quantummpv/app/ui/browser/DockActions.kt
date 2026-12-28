@@ -19,8 +19,9 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -39,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import com.quantummpv.app.R
 import com.quantummpv.app.preferences.AppearancePreferences
 import com.quantummpv.app.preferences.MoreMenuShortcut
@@ -189,11 +191,36 @@ internal fun DockSearchTopBarSwitcher(
 internal val DockActionSize = 48.dp
 internal val DockActionGap = 8.dp
 
+/** Outer margin of the dock and the gap between the pill and its buttons. */
+internal data class DockSpacing(
+  val margin: Dp,
+  val gap: Dp,
+)
+
+/**
+ * Tightens the margin and gap on narrow phones so every tab keeps a 48dp touch target. Pass the most
+ * buttons the dock can show, so the spacing does not change when Search comes and goes.
+ */
+internal fun dockSpacing(
+  availableWidth: Dp,
+  tabCount: Int,
+  buttonCount: Int,
+): DockSpacing {
+  val margin = NavigationBarState.floatingBarSpacing
+  val pillWidth = availableWidth - margin * 2 - (DockActionSize + DockActionGap) * buttonCount
+  return if (pillWidth >= DockActionSize * tabCount) {
+    DockSpacing(margin, DockActionGap)
+  } else {
+    DockSpacing(8.dp, 4.dp)
+  }
+}
+
 /** Width the dock's extra buttons take beside the navigation pill, including the gaps before them. */
 internal fun dockActionsWidth(
   menu: Boolean,
   search: Boolean,
-): Dp = (DockActionSize + DockActionGap) * listOf(menu, search).count { it }
+  gap: Dp = DockActionGap,
+): Dp = (DockActionSize + gap) * listOf(menu, search).count { it }
 
 /** The More menu and Search buttons beside the navigation pill, on the same glass or solid surface. */
 @Composable
@@ -202,10 +229,15 @@ internal fun DockActions(
   onSearch: (() -> Unit)?,
   searchTab: MainScreen.MainTab,
   modifier: Modifier = Modifier,
+  gap: Dp = DockActionGap,
 ) {
   val sharedScope = LocalSharedTransitionScope.current
   val reduceMotion = AppMotion.shouldReduceMotion()
-  Row(modifier, horizontalArrangement = Arrangement.spacedBy(DockActionGap)) {
+  // A leaving button keeps the tab it was shown for, so it never flies to another tab's open search bar.
+  val shownFor = remember { arrayOf(searchTab) }
+  if (onSearch != null) shownFor[0] = searchTab
+  val morphTab = shownFor[0]
+  Row(modifier, horizontalArrangement = Arrangement.spacedBy(gap)) {
     if (showMenu) MoreMenuButton()
     AnimatedVisibility(
       visible = onSearch != null,
@@ -228,7 +260,7 @@ internal fun DockActions(
         if (sharedScope == null || reduceMotion) {
           Modifier
         } else {
-          sharedScope.rememberSearchMorphModifier(this, inlineSearchMorphKey(searchTab.name))
+          sharedScope.rememberSearchMorphModifier(this, inlineSearchMorphKey(morphTab.name))
         }
       DockButton(
         icon = Icons.RoundedFilled.Search,
@@ -248,13 +280,32 @@ private fun DockButton(
   onClick: () -> Unit,
 ) {
   val container = MaterialTheme.colorScheme.surfaceContainerHigh
+  // While the mini player is docked the button grows to the pill's height and takes its corners, so
+  // both sit the same distance below the player.
+  val dock = NavigationBarState.dockProgress
+  val shape =
+    if (dock <= 0f) {
+      CircleShape
+    } else {
+      val round = DockActionSize / 2
+      val top = lerp(round, NavigationBarState.connectedDockCorner, dock)
+      val bottom = lerp(round, 20.dp, dock)
+      RoundedCornerShape(topStart = top, topEnd = top, bottomEnd = bottom, bottomStart = bottom)
+    }
   LiquidGlassSurface(
     modifier = modifier,
-    shape = CircleShape,
+    shape = shape,
     glassColor = container.copy(alpha = 0.34f),
     fallbackColor = container,
   ) {
-    IconButton(onClick = onClick, modifier = Modifier.size(DockActionSize)) {
+    IconButton(
+      onClick = onClick,
+      shape = shape,
+      modifier =
+        Modifier.width(DockActionSize).animatedHeight {
+          lerp(DockActionSize, NavigationBarState.navigationPillHeight, NavigationBarState.dockProgress)
+        },
+    ) {
       Icon(icon, contentDescription = label)
     }
   }
