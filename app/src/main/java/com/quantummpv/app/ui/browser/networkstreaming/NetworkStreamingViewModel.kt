@@ -492,6 +492,8 @@ class NetworkStreamingViewModel(
     connection: NetworkConnection,
     challenge: SftpHostKeyChallenge,
   ) {
+    // Closes the prompt at once, so a second tap cannot start a second connection.
+    repository.dismissSftpHostKey(connection.id)
     viewModelScope.launch {
       repository.trustSftpHostKey(connection, challenge)
     }

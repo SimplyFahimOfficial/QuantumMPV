@@ -9,7 +9,8 @@
 
 package com.quantummpv.app.ui.browser.networkstreaming
 
-import androidx.compose.material3.TextButton
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.text.font.FontFamily
 import com.quantummpv.app.domain.network.SftpHostKeyChallenge
 import android.content.Context
@@ -718,7 +719,7 @@ private fun SftpHostKeyDialog(
   onTrust: () -> Unit,
   onCancel: () -> Unit,
 ) {
-  androidx.compose.material3.AlertDialog(
+  com.quantummpv.app.presentation.components.AppAlertDialog(
     onDismissRequest = onCancel,
     icon = {
       Icon(
@@ -735,7 +736,10 @@ private fun SftpHostKeyDialog(
       )
     },
     text = {
-      Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+      Column(
+        modifier = Modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
         Text(
           stringResource(
             if (challenge.isChanged) R.string.sftp_host_key_changed_message else R.string.sftp_host_key_new_message,
@@ -752,7 +756,7 @@ private fun SftpHostKeyDialog(
       }
     },
     confirmButton = {
-      TextButton(onClick = onTrust) {
+      com.quantummpv.app.presentation.components.AppDialogTextButton(onClick = onTrust) {
         Text(
           stringResource(if (challenge.isChanged) R.string.sftp_host_key_replace else R.string.sftp_host_key_trust),
           color = if (challenge.isChanged) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
@@ -760,7 +764,9 @@ private fun SftpHostKeyDialog(
       }
     },
     dismissButton = {
-      TextButton(onClick = onCancel) { Text(stringResource(R.string.generic_cancel)) }
+      com.quantummpv.app.presentation.components.AppDialogTextButton(onClick = onCancel) {
+        Text(stringResource(R.string.generic_cancel))
+      }
     },
   )
 }

@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -77,7 +79,12 @@ fun PlaybackErrorCard(
         modifier = Modifier.widthIn(max = 420.dp).padding(24.dp),
       ) {
         Column(
-          modifier = Modifier.padding(24.dp).semantics { liveRegion = LiveRegionMode.Polite },
+          // Scrolls so the actions stay reachable on a short landscape screen or with the details open.
+          modifier =
+            Modifier
+              .verticalScroll(rememberScrollState())
+              .padding(24.dp)
+              .semantics { liveRegion = LiveRegionMode.Polite },
           verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
           Icon(

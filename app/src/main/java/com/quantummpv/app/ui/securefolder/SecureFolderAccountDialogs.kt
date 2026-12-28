@@ -10,6 +10,8 @@
 package com.quantummpv.app.ui.securefolder
 
 import com.quantummpv.app.ui.components.AppToast as Toast
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import com.quantummpv.app.preferences.SecureFolderCheck
 import androidx.compose.ui.platform.LocalContext
 import android.content.Context
@@ -102,7 +104,7 @@ fun ChangePinDialog(
       )
     },
     text = {
-      Column {
+      Column(Modifier.verticalScroll(rememberScrollState())) {
         when (step) {
           AccountDialogStep.VERIFY_CURRENT_PIN ->
             PinField(
@@ -222,7 +224,7 @@ fun ChangeSecurityQuestionDialog(
       )
     },
     text = {
-      Column {
+      Column(Modifier.verticalScroll(rememberScrollState())) {
         when (step) {
           AccountDialogStep.VERIFY_CURRENT_PIN ->
             PinField(
@@ -349,7 +351,7 @@ fun ForgotPinDialog(
       )
     },
     text = {
-      Column {
+      Column(Modifier.verticalScroll(rememberScrollState())) {
         when (step) {
           ForgotPinStep.ANSWER_QUESTION -> {
             Text(
@@ -452,7 +454,7 @@ fun VerifyPinDialog(
     icon = { Icon(Icons.RoundedFilled.Lock, contentDescription = null) },
     title = { Text(title) },
     text = {
-      Column {
+      Column(Modifier.verticalScroll(rememberScrollState())) {
         PinField(
           value = pin,
           onValueChange = {
