@@ -376,6 +376,8 @@ androidComponents {
 kotlin {
   compilerOptions {
     freeCompilerArgs.addAll(
+      // mpvRx discards results with `val _`, stable only from Kotlin 2.5, which CodeQL cannot analyse yet.
+      "-XXLanguage:+UnnamedLocalVariables",
       "-opt-in=com.google.accompanist.permissions.ExperimentalPermissionsApi",
       "-opt-in=androidx.compose.material3.ExperimentalMaterial3Api",
       "-opt-in=androidx.compose.material3.ExperimentalMaterial3ExpressiveApi",
@@ -496,7 +498,6 @@ dependencies {
   androidTestImplementation("androidx.test.ext:junit:1.2.1")
   androidTestImplementation("androidx.test:runner:1.6.2")
   androidTestImplementation("androidx.room:room-testing:2.8.5")
-
 
   "standardImplementation"(files("libs/mpvlib.aar"))
   "noVulkanImplementation"(files("libs/mpvlib-no-vulkan.aar"))
