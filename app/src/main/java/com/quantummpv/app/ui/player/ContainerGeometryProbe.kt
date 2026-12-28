@@ -13,6 +13,7 @@ import android.content.ContentResolver
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
+import java.io.File
 import java.io.FileInputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
@@ -102,14 +103,24 @@ internal object ContainerGeometryProbe {
         ?: executor.submit(Callable { task() }).also { probes[key] = it }
     }
 
+  /** Where media lives: storage volumes and app data. The launch path can come from another app. */
+  internal val mediaRoots = Regex("/(storage|mnt|data)/.*")
+
   private fun readFile(path: String): ContainerGeometry? =
-    runCatching { RandomAccessFile(path, "r").use { file -> read(file.channel) } }.getOrNull()
+    runCatching {
+      val canonical = File(path).canonicalPath
+      if (!canonical.matches(mediaRoots)) return null
+      RandomAccessFile(canonical, "r").use { file -> read(file.channel) }
+    }.getOrNull()
 
   private fun readContent(
     contentResolver: ContentResolver,
     uri: Uri,
   ): ContainerGeometry? =
     runCatching {
+      // A best-effort probe: anything unusual is left for the player to measure from playback.
+      val address = uri.toString()
+      if (!address.startsWith("content://") || address.contains("..")) return null
       contentResolver.openFileDescriptor(uri, "r")?.use { descriptor ->
         FileInputStream(descriptor.fileDescriptor).use { stream -> read(stream.channel) }
       }
