@@ -55,6 +55,14 @@ class DlnaClientRedirectTest {
     DlnaClient(NetworkConnection(name = "t", protocol = NetworkProtocol.DLNA, host = "127.0.0.1", port = port, path = "/desc.xml"))
 
   @Test
+  fun aSavedDescriptionPathKeepsItsQueryAndEscapes() {
+    val path = "/upnphost/a%2Fb/udhisapi.dll?content=uuid:1"
+    val url = DlnaClient(NetworkConnection(name = "t", protocol = NetworkProtocol.DLNA, host = "nas", port = 2869, path = path))
+
+    assertEquals("http://nas:2869$path", url.descriptionUrl().toString())
+  }
+
+  @Test
   fun aRedirectToAnotherHostIsNeverRequested() {
     TinyServer("127.0.0.2") { ok(description) }.use { target ->
       TinyServer("127.0.0.1") { redirect("http://127.0.0.2:${target.socket.localPort}/x.xml") }.use { origin ->

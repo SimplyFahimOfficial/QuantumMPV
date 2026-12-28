@@ -7,7 +7,7 @@ package com.quantummpv.app.utils
 /** Removes tokens and credentials from strings that may be logged or persisted. */
 object CredentialRedaction {
   private val sensitiveQueryKeys =
-    setOf("api_key", "apikey", "token", "access_token", "accesstoken", "x-emby-token", "authorization", "password")
+    setOf("api_key", "apikey", "token", "access_token", "accesstoken", "x-emby-token", "authorization", "password", "t", "s", "key")
 
   private val userInfoPattern = Regex("""(?i)\b([a-z][a-z0-9+.-]*://)[^/\s"'?#]*@""")
   private val cookiePattern = Regex("""(?i)\b(cookie|set-cookie)\s*:\s*[^\r\n"']+""")

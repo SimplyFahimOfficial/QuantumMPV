@@ -195,6 +195,7 @@ class App :
     }
 
     // Before anything reads a preference: existing installs keep the defaults and settings they had.
+    adoptImportedCookies()
     com.quantummpv.app.preferences.PreferenceDefaultsGeneration.apply(
       defaultSharedPreferences(),
       hasOtherAppData = getDatabasePath("mpvrx.db").exists(),
@@ -592,6 +593,16 @@ class App :
         .penaltyLog()
         .build(),
     )
+  }
+
+  /** QuantumMPV 2.x found imported YouTube cookies by the file's name; point the setting at it. */
+  private fun adoptImportedCookies() {
+    val file = com.quantummpv.app.ui.player.ytdlp.YtdlpCookies.managedFile(this)
+    if (!file.isFile) return
+    val preferences = androidx.preference.PreferenceManager.getDefaultSharedPreferences(this)
+    if (preferences.getString("ytdl_cookies_file", "").isNullOrBlank()) {
+      preferences.edit().putString("ytdl_cookies_file", file.absolutePath).apply()
+    }
   }
 
   private fun scheduleFastThumbnailWarmupOnce() {

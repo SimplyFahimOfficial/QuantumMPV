@@ -42,6 +42,13 @@ interface DownloadItemDao {
     to: String,
   ): Int
 
+  @Query("UPDATE download_items SET url = :url, sourceUrl = :sourceUrl WHERE id = :id")
+  suspend fun updateSource(
+    id: Long,
+    url: String,
+    sourceUrl: String?,
+  )
+
   @Query("DELETE FROM download_items WHERE id = :id")
   suspend fun delete(id: Long)
 }

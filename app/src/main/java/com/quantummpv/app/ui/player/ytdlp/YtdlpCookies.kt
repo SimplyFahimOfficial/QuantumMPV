@@ -81,7 +81,7 @@ internal object YtdlpCookies {
     }
   }
 
-  private fun managedFile(context: Context): File = File(context.noBackupFilesDir, COOKIE_FILE)
+  internal fun managedFile(context: Context): File = File(context.noBackupFilesDir, COOKIE_FILE)
 
   private fun validatedYouTubeCookies(content: String): String {
     val lines = content.removePrefix("\uFEFF").lineSequence().toList()

@@ -124,7 +124,7 @@ class PlaylistViewModel(
           }
       }
     // Reconcile changes missed while stopped, without reparsing every unchanged M3U file.
-    refresh(scanLocalFiles = true, forceLocalFiles = false)
+    val _ = refresh(scanLocalFiles = true)
   }
 
   fun stopMonitoring() {
@@ -217,29 +217,21 @@ class PlaylistViewModel(
   private fun visiblePlaylists(playlists: List<PlaylistEntity>): List<PlaylistEntity> =
     repository.prioritizeUserPlaylists(playlists)
 
-  fun refresh(scanLocalFiles: Boolean = false): Job = refresh(scanLocalFiles, forceLocalFiles = scanLocalFiles)
-
-  private fun refresh(
-    scanLocalFiles: Boolean,
-    forceLocalFiles: Boolean,
-  ): Job {
+  fun refresh(scanLocalFiles: Boolean = false): Job {
     refreshJob?.cancel()
     return viewModelScope
       .launch(Dispatchers.IO) {
         // Permission callbacks can arrive after the screen has paused. The next resume reconciles
         // them; do not let such a callback restart a storage walk in the cached process.
-        if (monitoringJob?.isActive == true) refreshPlaylists(scanLocalFiles, forceLocalFiles)
+        if (monitoringJob?.isActive == true) refreshPlaylists(scanLocalFiles)
       }.also { refreshJob = it }
   }
 
-  private suspend fun refreshPlaylists(
-    scanLocalFiles: Boolean,
-    forceLocalFiles: Boolean = false,
-  ) = refreshMutex.withLock {
+  private suspend fun refreshPlaylists(scanLocalFiles: Boolean) = refreshMutex.withLock {
     try {
       _isLoading.value = true
       repository.removeDeletedZipPlaylists()
-      if (scanLocalFiles) repository.discoverLocalPlaylists(force = forceLocalFiles)
+      if (scanLocalFiles) repository.discoverLocalPlaylists()
       repository.getOrCreateFavoritesPlaylist(isAudio = false)
       repository.getOrCreateFavoritesPlaylist(isAudio = true)
       repository.reclassifyAudioPlaylists()

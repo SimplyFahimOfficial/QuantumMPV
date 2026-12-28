@@ -483,14 +483,37 @@ fun FileSystemBrowserScreen(path: String? = null) {
         progressDialogOpen.value = true
         selectionManager.clear()
         try {
-          when (op) {
-            is CopyPasteOps.OperationType.Copy -> CopyPasteOps.copyFilesToTreeUri(context, targets, uri)
-            is CopyPasteOps.OperationType.Move ->
-              CopyPasteOps.moveFilesToTreeUri(context, targets, uri) {
-                movedPaths += it.path
-                viewModel.confirmItemChanges(request, listOf(it.path))
+          // Loose files land in the picked folder; a selected folder is rebuilt below it.
+          val groups =
+            targets.groupBy { video ->
+              val folder = foldersToTransfer.firstOrNull { video.path.startsWith(it.path.trimEnd('/') + "/") }
+              if (folder == null) {
+                emptyList()
+              } else {
+                val parent = video.path.substringBeforeLast('/')
+                transferFolderNames(folder.name, parent.removePrefix(folder.path.trimEnd('/')))
               }
-            else -> {}
+            }
+          for ((names, files) in groups) {
+            val target =
+              if (names.isEmpty()) {
+                uri
+              } else {
+                withContext(Dispatchers.IO) { CopyPasteOps.treeSubfolder(context, uri, names) }
+              }
+            val result =
+              if (target == null) {
+                // treeSubfolder already put the reason in the progress dialog.
+                Result.failure(java.io.IOException("Folder not created"))
+              } else if (op is CopyPasteOps.OperationType.Move) {
+                CopyPasteOps.moveFilesToTreeUri(context, files, target) {
+                  movedPaths += it.path
+                  viewModel.confirmItemChanges(request, listOf(it.path))
+                }
+              } else {
+                CopyPasteOps.copyFilesToTreeUri(context, files, target)
+              }
+            if (result.isFailure) break
           }
         } finally {
           transferRunning = false
@@ -1189,7 +1212,9 @@ fun FileSystemBrowserScreen(path: String? = null) {
       onFolderSelected = { destinationPath ->
         folderPickerOpen.value = false
         val op = operationType.value
-        if (op != null) {
+        if (op != null && selectedFolders.any { isTransferIntoItself(File(destinationPath), File(it.path)) }) {
+          android.widget.Toast.makeText(context, R.string.file_op_into_itself, android.widget.Toast.LENGTH_SHORT).show()
+        } else if (op != null) {
           coroutineScope.launch {
             val request =
               if (op is CopyPasteOps.OperationType.Move) {
@@ -1222,11 +1247,7 @@ fun FileSystemBrowserScreen(path: String? = null) {
                   val needFallback = mutableListOf<FileSystemItem.Folder>()
                   for (folder in foldersToTransfer) {
                     val dst = File(destinationPath, folder.name)
-                    if (dst.absolutePath == folder.path ||
-                      destinationPath.startsWith(folder.path.trimEnd('/') + "/")
-                    ) {
-                      continue
-                    }
+                    if (dst.absolutePath == folder.path) continue
                     withContext(Dispatchers.IO) {
                       if (File(folder.path).renameTo(dst)) {
                         viewModel.confirmItemChanges(request, listOf(folder.path))
@@ -1247,15 +1268,15 @@ fun FileSystemBrowserScreen(path: String? = null) {
                   if (needFallback.isNotEmpty()) {
                     progressDialogOpen.value = true
                     for (folder in needFallback) {
-                      val videos = collectVideosRecursively(context, folder.path)
-                      if (videos.isNotEmpty()) {
+                      val contents = withContext(Dispatchers.IO) { transferContents(File(folder.path)) }
+                      for ((relative, files) in contents) {
                         val subDest =
                           withContext(Dispatchers.IO) {
-                            File(destinationPath, folder.name).also { it.mkdirs() }.absolutePath
+                            File(File(destinationPath, folder.name), relative).also { it.mkdirs() }.absolutePath
                           }
-                        CopyPasteOps.moveFiles(context, videos, subDest).getOrThrow()
-                        viewModel.confirmItemChanges(request, listOf(folder.path))
+                        CopyPasteOps.moveFiles(context, files, subDest).getOrThrow()
                       }
+                      if (contents.isNotEmpty()) viewModel.confirmItemChanges(request, listOf(folder.path))
                     }
                   }
 
@@ -1275,18 +1296,13 @@ fun FileSystemBrowserScreen(path: String? = null) {
                   if (foldersToTransfer.isNotEmpty()) {
                     progressDialogOpen.value = true
                     for (folder in foldersToTransfer) {
-                      if (destinationPath == folder.path ||
-                        destinationPath.startsWith(folder.path.trimEnd('/') + "/")
-                      ) {
-                        continue
-                      }
-                      val videos = collectVideosRecursively(context, folder.path)
-                      if (videos.isNotEmpty()) {
+                      val contents = withContext(Dispatchers.IO) { transferContents(File(folder.path)) }
+                      for ((relative, files) in contents) {
                         val subDest =
                           withContext(Dispatchers.IO) {
-                            File(destinationPath, folder.name).also { it.mkdirs() }.absolutePath
+                            File(File(destinationPath, folder.name), relative).also { it.mkdirs() }.absolutePath
                           }
-                        CopyPasteOps.copyFiles(context, videos, subDest).getOrThrow()
+                        CopyPasteOps.copyFiles(context, files, subDest).getOrThrow()
                       }
                     }
                   }
@@ -1480,6 +1496,69 @@ private suspend fun collectVideosRecursively(
 
   return videos
 }
+
+/**
+ * Everything a folder copy or move carries, grouped by sub-folder ("" is the folder itself): video,
+ * audio, pictures and ZIPs, whatever the browser is set to show. Hidden files and links are left.
+ */
+internal fun transferContents(root: File): Map<String, List<com.quantummpv.app.domain.media.model.Video>> {
+  val isLink = com.quantummpv.app.utils.storage.FolderDeletion::isLink
+  if (!root.isDirectory || isLink(root)) return emptyMap()
+  val base = runCatching { root.canonicalFile }.getOrNull() ?: return emptyMap()
+  val types = com.quantummpv.app.utils.storage.FileTypeUtils
+  val carriedExtensions = types.VIDEO_EXTENSIONS + types.AUDIO_EXTENSIONS + types.IMAGE_EXTENSIONS + "zip"
+  return root
+    .walkTopDown()
+    .onEnter { it == root || (!it.isHidden && !isLink(it)) }
+    .filter { file ->
+      file.isFile && !file.isHidden && !isLink(file) &&
+        file.extension.lowercase(java.util.Locale.ROOT) in carriedExtensions &&
+        // Paths stay as the browser shows them (history keys on them); only this check uses real paths.
+        runCatching { isWithin(file.canonicalFile.parentFile!!, base) }.getOrDefault(false)
+    }.groupBy({ it.parentFile!!.relativeTo(root).path }, ::plainFileVideo)
+}
+
+private fun plainFileVideo(file: File): com.quantummpv.app.domain.media.model.Video {
+  val extension = file.extension.lowercase(java.util.Locale.ROOT)
+  return com.quantummpv.app.domain.media.model.Video(
+    id = file.absolutePath.hashCode().toLong(),
+    title = file.nameWithoutExtension,
+    displayName = file.name,
+    path = file.absolutePath,
+    uri = android.net.Uri.fromFile(file),
+    duration = 0L,
+    durationFormatted = "",
+    size = file.length(),
+    sizeFormatted = "",
+    dateModified = file.lastModified() / 1000,
+    dateAdded = file.lastModified() / 1000,
+    mimeType =
+      android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: "application/octet-stream",
+    bucketId = file.parentFile?.absolutePath.orEmpty(),
+    bucketDisplayName = file.parentFile?.name.orEmpty(),
+    width = 0,
+    height = 0,
+    fps = 0f,
+    resolution = "",
+  )
+}
+
+private fun isWithin(
+  file: File,
+  folder: File,
+): Boolean = generateSequence(file) { it.parentFile }.any { it == folder }
+
+/** True when [destination] is [source] or inside it, where a folder copy or move would write into what it reads. */
+internal fun isTransferIntoItself(
+  destination: File,
+  source: File,
+): Boolean = runCatching { isWithin(destination.canonicalFile, source.canonicalFile) }.getOrDefault(true)
+
+/** The folders to create below a destination for one group: the selected folder, then the group path. */
+internal fun transferFolderNames(
+  folderName: String,
+  relative: String,
+): List<String> = listOf(folderName) + relative.split('/').filter { it.isNotEmpty() }
 
 /**
  * Plays a list of videos as a playlist

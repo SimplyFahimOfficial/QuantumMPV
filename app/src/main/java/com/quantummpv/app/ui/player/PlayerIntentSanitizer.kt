@@ -79,7 +79,7 @@ class PrivateStoragePolicy(
     when (val scheme = uri.scheme?.lowercase()) {
       null, "" -> uri.path?.let(::isPrivatePath) == true
       "file" -> uri.path?.let(::isPrivatePath) == true
-      "content" -> uri.authority?.let { it == packageName || it.startsWith("$packageName.") } == true
+      "content" -> uri.authority?.substringAfterLast('@')?.let { it == packageName || it.startsWith("$packageName.") } == true
       // mpv/ffmpeg pseudo-protocols (edl://, av://file:, lavf://, slice://, fd://, archive://…)
       // can wrap a local path, and the app's own schemes resolve saved server credentials. Other
       // apps only get the plain network and file schemes a player is expected to open.

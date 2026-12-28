@@ -73,7 +73,6 @@ class PlaylistRepository(
   private val zipPlaylistMutex = Mutex()
   private val remotePlaylistWriteMutex = Mutex()
   private val localPlaylistScanMutex = Mutex()
-  private val localPlaylistRevisions = mutableMapOf<String, Triple<String, Long, Long>>()
   private val localPlaylistPreferences =
     applicationContext.getSharedPreferences(
       "local_playlist_discovery",
@@ -607,31 +606,20 @@ class PlaylistRepository(
       Result.failure(error)
     }
 
-  suspend fun discoverLocalPlaylists(force: Boolean = false): Unit =
+  suspend fun discoverLocalPlaylists(): Unit =
     withContext(Dispatchers.IO) {
       localPlaylistScanMutex.withLock {
-        val seenSources = mutableSetOf<String>()
         val storedSources = playlistDao.getAllPlaylists().mapNotNull { localPlaylistSourceKey(it.m3uSourceUrl) }.toSet()
         LocalPlaylistScanner.scan(applicationContext) { file ->
           val key = LocalPlaylistScanner.sourceKey(applicationContext, file.uri)
-          seenSources.add(key)
-          if (key in ignoredLocalPlaylistSources()) return@scan true
-          val revision = Triple(file.uri.toString(), file.modifiedAt, file.size)
-          if (!force &&
-            file.modifiedAt > 0L &&
-            file.size > 0L &&
-            key in storedSources &&
-            localPlaylistRevisions[key] == revision
-          ) {
-            return@scan true
-          }
+          // A playlist already in the library may have been edited here; only its own Refresh re-reads the file.
+          if (key in storedSources || key in ignoredLocalPlaylistSources()) return@scan true
           when (val parsed = M3UParser.parseFromUri(applicationContext, file.uri)) {
             is M3UParseResult.Success -> {
               currentCoroutineContext().ensureActive()
               remotePlaylistWriteMutex.withLock {
                 if (key !in ignoredLocalPlaylistSources()) {
                   persistM3UPlaylistLocked(parsed, parsed.playlistName, file.uri.toString(), null)
-                  localPlaylistRevisions[key] = revision
                 }
               }
               true
@@ -639,7 +627,6 @@ class PlaylistRepository(
             is M3UParseResult.Error -> M3UParser.shouldPlayHlsDirectly(parsed)
           }
         }
-        localPlaylistRevisions.keys.retainAll(seenSources)
       }
     }
 

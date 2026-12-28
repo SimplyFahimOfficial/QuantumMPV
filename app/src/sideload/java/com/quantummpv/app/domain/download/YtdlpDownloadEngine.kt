@@ -154,7 +154,11 @@ class YtdlpDownloadEngine(
 
   private fun YtdlpDownloadJobEntity.toJob(): Job {
     // Selectors with "+" come from the previous QuantumMPV engine and need ffmpeg, which is not bundled.
-    val selector = formatSelector.takeUnless { it.isBlank() || '+' in it }
+    val selector =
+      formatSelector.takeUnless { it.isBlank() || '+' in it }
+        ?: LinkDownloadCoordinator.YOUTUBE_DOWNLOAD_FORMAT.takeIf {
+          runCatching { HttpUtils.isYouTubeUrl(Uri.parse(url)) }.getOrDefault(false)
+        }
     val saved = JobState.entries.firstOrNull { it.name == state } ?: JobState.FAILED
     return Job(
       id = id,

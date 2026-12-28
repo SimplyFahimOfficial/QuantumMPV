@@ -127,8 +127,10 @@ class AppDownloadManager(
   init {
     // Rows left QUEUED/RUNNING by a killed process resume from their .part files.
     scope.launch {
+      val rows = dao.getAll()
+      rows.mapNotNull(::upgradedTorrentRow).forEach { dao.updateSource(it.id, it.url, it.sourceUrl) }
       val unfinished =
-        dao.getAll().filter {
+        rows.filter {
           AppDownloadStatus.from(it.status).let { s -> s == AppDownloadStatus.QUEUED || s == AppDownloadStatus.RUNNING }
         }
       if (unfinished.isNotEmpty()) {
@@ -632,7 +634,11 @@ class AppDownloadManager(
   private fun ownedSidecars(download: AppDownload): List<File> {
     val directory = download.file.parentFile ?: return emptyList()
     val owner = "${download.id}:${download.entity.timeQueued}"
-    return sidecarOwnership.getStringSet(owner, emptySet()).orEmpty().mapNotNull { name ->
+    // 2.x listed a video's subtitles in a hidden file beside it.
+    val manifest = legacySidecarManifest(directory, download.entity.fileName)
+    val baseName = download.entity.fileName.substringBeforeLast('.')
+    val legacy = if (manifest.isFile) manifest.readLines().filter { it.startsWith("$baseName.") } else emptyList()
+    return (sidecarOwnership.getStringSet(owner, emptySet()).orEmpty() + legacy).mapNotNull { name ->
       if (File(name).name != name) {
         Log.w(TAG, "Ignoring invalid subtitle ownership record for download ${download.id}")
         null
@@ -686,7 +692,10 @@ class AppDownloadManager(
             if (it.exists() && !it.delete()) Log.w(TAG, "Could not delete owned subtitle ${it.name}")
           }.onFailure { error -> Log.w(TAG, "Could not delete owned subtitle ${it.name}", error) }
         }
-        if (published) runCatching { download.file.delete() }
+        if (published) {
+          runCatching { download.file.delete() }
+          download.file.parentFile?.let { legacySidecarManifest(it, entity.fileName).delete() }
+        }
       }
       sidecarOwnership.edit().remove("${download.id}:${entity.timeQueued}").apply()
     }
@@ -729,6 +738,34 @@ class AppDownloadManager(
 
   companion object {
     private const val TAG = "AppDownloadManager"
+
+    /**
+     * QuantumMPV 2.x kept the magnet as given and `torrent:<hash>:<index>` beside it. This engine reads
+     * the file index from the magnet and finds rows by [torrentDownloadKey]. Null for any other row.
+     */
+    internal fun upgradedTorrentRow(entity: DownloadItemEntity): DownloadItemEntity? {
+      val key = entity.sourceUrl?.takeIf { entity.source == DownloadSources.TORRENT && it.startsWith("torrent:") }
+      val hash = key?.removePrefix("torrent:")?.substringBefore(':') ?: return null
+      val index = key.substringAfterLast(':').toIntOrNull()?.takeIf { it >= 0 } ?: return null
+      val magnet = parseMagnet(entity.url)?.cleanMagnetUri ?: "magnet:?xt=urn:btih:$hash"
+      return entity.copy(
+        url = "${magnetWithoutFileSelection(magnet)}&so=$index",
+        sourceUrl = torrentDownloadKey(hash, index),
+      )
+    }
+
+    private fun legacySidecarManifest(
+      directory: File,
+      videoFileName: String,
+    ): File {
+      val digest =
+        java.security.MessageDigest
+          .getInstance("SHA-256")
+          .digest(videoFileName.substringBeforeLast('.').toByteArray(Charsets.UTF_8))
+          .joinToString("") { "%02x".format(it) }
+          .take(16)
+      return File(directory, ".quantummpv-sidecars-$digest.txt")
+    }
 
     internal fun torrentDownloadKey(
       infoHash: String,

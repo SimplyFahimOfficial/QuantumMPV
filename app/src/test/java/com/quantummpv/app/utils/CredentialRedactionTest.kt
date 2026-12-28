@@ -15,4 +15,11 @@ class CredentialRedactionTest {
       "X-Emby-Token: hunter2",
     ).forEach { assertFalse(it, "hunter2" in CredentialRedaction.redactMessage(it).orEmpty()) }
   }
+
+  @Test
+  fun aSubsonicTokenAndSaltNeverReachALog() {
+    val line = CredentialRedaction.redactMessage("Request failed: http://nas/rest/ping?u=me&t=abc123&s=salt9").orEmpty()
+
+    assertFalse(line, "abc123" in line || "salt9" in line)
+  }
 }

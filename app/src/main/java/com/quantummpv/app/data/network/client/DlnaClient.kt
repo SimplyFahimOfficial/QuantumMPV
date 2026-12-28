@@ -67,7 +67,7 @@ class DlnaClient(
         } ?: sharedHttp
       ).also { routedHttp = it }
 
-  private fun descriptionUrl(): HttpUrl {
+  internal fun descriptionUrl(): HttpUrl {
     val builder =
       HttpUrl
         .Builder()
@@ -78,7 +78,13 @@ class DlnaClient(
             .removePrefix("[")
             .removeSuffix("]"),
         ).port(connection.port)
-    NetworkPath.from(connection.path).segments.forEach(builder::addPathSegment)
+    // Keeps a trailing slash: /description/ and /description are different documents.
+    // Taken as already encoded, so a discovered "%2F" stays inside its segment. A typed "%" that starts
+    // no escape is encoded here. A saved "?query" is the description's query, not part of the last segment.
+    val (path, query) = connection.path.trim().trimStart('/').split('?', limit = 2).let { it[0] to it.getOrNull(1) }
+    val strayPercent = Regex("%(?![0-9A-Fa-f]{2})")
+    builder.addEncodedPathSegments(path.replace(strayPercent, "%25"))
+    query?.takeIf { it.isNotEmpty() }?.let { builder.encodedQuery(it.replace(strayPercent, "%25")) }
     return builder.build()
   }
 

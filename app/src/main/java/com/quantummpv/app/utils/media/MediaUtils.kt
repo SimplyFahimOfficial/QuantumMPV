@@ -9,7 +9,7 @@
 
 package com.quantummpv.app.utils.media
 
-import com.quantummpv.app.ui.player.InternalPlayerLaunch
+import `is`.xyz.mpv.Utils
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
@@ -17,10 +17,12 @@ import android.net.Uri
 import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
+import com.quantummpv.app.R
 import com.quantummpv.app.domain.media.model.Video
 import com.quantummpv.app.domain.torrent.isTorrentSource
 import com.quantummpv.app.ui.browser.NavigationBarState
 import com.quantummpv.app.ui.player.ContainerGeometryProbe
+import com.quantummpv.app.ui.player.InternalPlayerLaunch
 import com.quantummpv.app.ui.player.MediaPlaybackService
 import com.quantummpv.app.ui.player.PlaybackIdentity
 import com.quantummpv.app.ui.player.PlaybackItem
@@ -32,7 +34,6 @@ import com.quantummpv.app.ui.player.PlayerLookupHints
 import com.quantummpv.app.ui.player.PreparedPlaybackLaunchStore
 import com.quantummpv.app.ui.torrent.torrentSelectionActivityClass
 import com.quantummpv.app.utils.storage.FileTypeUtils
-import `is`.xyz.mpv.Utils
 import java.io.File
 import kotlin.math.pow
 
@@ -675,32 +676,39 @@ object MediaUtils {
       return
     }
 
-    fun toSharableUri(v: Video): android.net.Uri? =
-      v.uri.takeIf { it.scheme.equals("content", true) } ?: run {
-        try {
-          FileProvider.getUriForFile(context, "${context.packageName}.provider", File(v.path))
-        } catch (e: IllegalArgumentException) {
-          com.quantummpv.app.utils.logging.Log
-            .e("MediaUtils", "FileProvider failed for ${v.path}: ${e.message}")
-          null
-        } catch (e: Exception) {
-          com.quantummpv.app.utils.logging.Log
-            .e("MediaUtils", "Failed to generate URI for ${v.path}", e)
-          null
-        }
-      }
-
-    val uris = videos.mapNotNull { toSharableUri(it) }
-
-    if (uris.isEmpty()) {
-      com.quantummpv.app.utils.logging.Log
-        .w("MediaUtils", "Cannot share: no valid URIs generated for any videos")
+    // Only content URIs can be handed to another app. A file MediaStore has not indexed (a .nomedia
+    // folder, say) is scanned to get one; the app's FileProvider deliberately covers no shared storage.
+    val unindexed = videos.filterNot { it.uri.scheme.equals("content", true) }.map { it.path }
+    if (unindexed.isEmpty()) {
+      startShare(context, videos, videos.map { it.uri })
       return
     }
+    val scanned = java.util.concurrent.ConcurrentHashMap<String, android.net.Uri>()
+    val remaining = java.util.concurrent.atomic.AtomicInteger(unindexed.size)
+    android.media.MediaScannerConnection.scanFile(context.applicationContext, unindexed.toTypedArray(), null) { path, uri ->
+      if (uri != null) scanned[path] = uri
+      if (remaining.decrementAndGet() == 0) {
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+          val shareable =
+            videos.mapNotNull { video ->
+              (video.uri.takeIf { it.scheme.equals("content", true) } ?: scanned[video.path])?.let { video to it }
+            }
+          startShare(context, shareable.map { it.first }, shareable.map { it.second })
+        }
+      }
+    }
+  }
 
-    if (uris.size < videos.size) {
-      com.quantummpv.app.utils.logging.Log
-        .w("MediaUtils", "Only ${uris.size}/${videos.size} videos could be shared")
+  private fun startShare(
+    context: Context,
+    videos: List<Video>,
+    uris: List<android.net.Uri>,
+  ) {
+    if (uris.isEmpty()) {
+      com.quantummpv.app.ui.components.AppToast
+        .makeText(context, R.string.generic_unknown_error, com.quantummpv.app.ui.components.AppToast.LENGTH_SHORT)
+        .show()
+      return
     }
 
     val intent =

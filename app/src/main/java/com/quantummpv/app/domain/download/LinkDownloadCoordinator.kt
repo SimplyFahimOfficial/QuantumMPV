@@ -85,7 +85,7 @@ class LinkDownloadCoordinator(
   }
 
   companion object {
-    private const val YOUTUBE_DOWNLOAD_FORMAT =
+    internal const val YOUTUBE_DOWNLOAD_FORMAT =
       "bestvideo[vcodec^=avc1]/bestvideo,bestaudio[ext=m4a]/bestaudio"
     private val MEDIA_EXTENSION_REGEX = Regex("""\.[a-z0-9]{2,5}$""", RegexOption.IGNORE_CASE)
 

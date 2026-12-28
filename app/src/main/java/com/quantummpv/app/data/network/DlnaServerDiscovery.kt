@@ -15,7 +15,6 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import com.quantummpv.app.data.network.client.DlnaRedirects
 import com.quantummpv.app.data.network.client.DlnaXml
-import com.quantummpv.app.domain.network.NetworkPath
 import com.quantummpv.app.domain.network.NetworkProtocol
 import com.quantummpv.app.network.SharedHttpClient
 import kotlinx.coroutines.Dispatchers
@@ -149,7 +148,6 @@ internal class DlnaServerDiscovery(
               ?.toHttpUrlOrNull() ?: continue
           if (location.username.isNotEmpty() ||
             location.password.isNotEmpty() ||
-            location.query != null ||
             location.fragment != null ||
             seen.contains(location.toString()) ||
             (failures[location.toString()] ?: 0) >= MAX_DESCRIPTION_ATTEMPTS
@@ -161,8 +159,8 @@ internal class DlnaServerDiscovery(
             (network?.getAllByName(host) ?: InetAddress.getAllByName(host)).toList()
           }
           if (!namesSender(location.host, sender, resolve)) continue
-          val path =
-            runCatching { NetworkPath.from(location.pathSegments.joinToString("/")).value }.getOrNull() ?: continue
+          // Exactly as advertised: some servers serve several devices from one path by its query.
+          val path = location.encodedPath + location.encodedQuery?.let { "?$it" }.orEmpty()
           val suggestion =
             runCatching {
               val request =
