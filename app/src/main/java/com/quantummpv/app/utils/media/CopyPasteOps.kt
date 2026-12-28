@@ -89,15 +89,22 @@ object CopyPasteOps {
 
   private val isCancelled = AtomicBoolean(false)
 
-  // A folder transfer runs one batch per sub-folder and each batch clears [isCancelled].
+  // A folder transfer runs one batch per sub-folder. A Cancel during it has to outlive every batch's reset.
+  private val inTransfer = AtomicBoolean(false)
   private val transferCancelled = AtomicBoolean(false)
 
   val isTransferCancelled: Boolean get() = transferCancelled.get()
 
-  /** Call once before a transfer of several batches, then check [isTransferCancelled] between them. */
+  /** Brackets a transfer of several batches with [endTransfer]. */
   fun beginTransfer() {
+    inTransfer.set(true)
     transferCancelled.set(false)
     resetOperation()
+  }
+
+  fun endTransfer() {
+    inTransfer.set(false)
+    transferCancelled.set(false)
   }
 
   fun ensureTransferNotCancelled() {
@@ -134,7 +141,7 @@ object CopyPasteOps {
    * Cancel the current operation
    */
   fun cancelOperation() {
-    transferCancelled.set(true)
+    if (inTransfer.get()) transferCancelled.set(true)
     isCancelled.set(true)
   }
 
@@ -142,7 +149,7 @@ object CopyPasteOps {
    * Reset the cancellation flag and progress
    */
   fun resetOperation() {
-    isCancelled.set(false)
+    isCancelled.set(transferCancelled.get())
     _operationProgress.value = FileOperationProgress()
   }
 

@@ -470,7 +470,13 @@ fun FileSystemBrowserScreen(path: String? = null) {
           if (op is CopyPasteOps.OperationType.Move && com.quantummpv.app.BuildConfig.SCOPED_STORAGE_ONLY) {
             emptyList()
           } else {
-            withContext(Dispatchers.IO) { foldersToTransfer.flatMap { transferContents(File(it.path)).values.flatten() } }
+            // Only video and audio: the folder grant does not cover reading other source files.
+            withContext(Dispatchers.IO) {
+              foldersToTransfer
+                .flatMap { transferContents(File(it.path)).values.flatten() }
+                .filter { it.mimeType.startsWith("video/") || it.mimeType.startsWith("audio/") }
+                .filter { File(it.path).canRead() }
+            }
           }
         val targets =
           (videosToTransfer + onDisk).distinctBy { it.path }.filter { video ->
@@ -525,6 +531,7 @@ fun FileSystemBrowserScreen(path: String? = null) {
             if (result.isFailure) break
           }
         } finally {
+          CopyPasteOps.endTransfer()
           transferRunning = false
           foldersToTransfer.forEach { folder ->
             val children = targets.filter { it.path.startsWith(folder.path.trimEnd('/') + "/") }
@@ -1325,6 +1332,7 @@ fun FileSystemBrowserScreen(path: String? = null) {
               transferError = error.message ?: context.getString(R.string.generic_unknown_error)
               Log.w("FileSystemBrowser", "File transfer did not finish", error)
             } finally {
+              CopyPasteOps.endTransfer()
               transferRunning = false
               viewModel.finishItemChanges(request)
               viewModel.refreshAfterOperation()
