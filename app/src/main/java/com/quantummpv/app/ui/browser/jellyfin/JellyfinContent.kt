@@ -112,6 +112,7 @@ import com.quantummpv.app.preferences.MediaLayoutMode
 import com.quantummpv.app.preferences.MediaServerPreferences
 import com.quantummpv.app.preferences.preference.collectAsState
 import com.quantummpv.app.presentation.components.pullrefresh.PullRefreshBox
+import com.quantummpv.app.ui.browser.DockSearchTopBarSwitcher
 import com.quantummpv.app.ui.browser.LocalNavigationBarHeight
 import com.quantummpv.app.ui.browser.cards.MediaSelectionGridGap
 import com.quantummpv.app.ui.browser.cards.mediaSelectionNeighbors
@@ -1171,151 +1172,155 @@ fun JellyfinContent(
             topBarHeight = with(density) { coordinates.size.height.toDp() }
           },
     ) {
-      if (isSearching) {
-        Column(
-          modifier =
-            Modifier
-              .fillMaxWidth()
-              .statusBarsPadding()
-              .padding(vertical = 6.dp),
-          verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          InlineSearchBar(
-            query = uiState.searchQuery,
-            onQueryChange = viewModel::onSearchQueryChanged,
-            onSearch = { query -> viewModel.performSearch(query, debounceMs = 0L) },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = gutter),
-            inputFieldModifier = Modifier.focusRequester(searchFocusRequester),
-            placeholder = { Text(stringResource(R.string.jellyfin_search_hint)) },
-            leadingIcon = {
-              Icon(
-                imageVector = Icons.RoundedFilled.Search,
-                contentDescription = stringResource(R.string.settings_search_title),
-              )
-            },
-            trailingIcon = {
-              IconButton(
-                modifier = Modifier.tvFocusHighlight(CircleShape, clipToShape = false),
-                onClick = {
-                  if (uiState.searchQuery.isNotEmpty()) {
-                    viewModel.onSearchQueryChanged("")
-                    viewModel.refresh()
-                  } else {
-                    isSearching = false
-                  }
-                },
+      DockSearchTopBarSwitcher(
+        searchActive = isSearching,
+        topBar = {
+          BrowserTopBar(
+            title = pageTitle,
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+            isInSelectionMode = selectionManager.isInSelectionMode,
+            selectedCount = selectionManager.selectedCount,
+            totalCount = uiState.currentItems.size,
+            onCancelSelection = { selectionManager.clear() },
+            onSelectAll = { selectionManager.selectAll() },
+            onInvertSelection = { selectionManager.invertSelection() },
+            onDeselectAll = { selectionManager.clear() },
+            onPlayClick = { viewModel.playSelected(context, selectionManager.getSelectedItems()) },
+            isSingleSelection = selectionManager.isSingleSelection,
+            onBackClick =
+              if (!isMusicOnlyMode && uiState.openLibrary != null) {
+                { viewModel.navigateBack() }
+              } else {
+                null
+              },
+            onSortClick =
+              if (if (isMusicMode) {
+                  uiState.musicActiveTab != JellyfinMusicTab.HOME
+                } else {
+                  uiState.openLibrary !=
+                    null
+                }
               ) {
-                Icon(
-                  imageVector = Icons.RoundedFilled.Close,
-                  contentDescription = stringResource(R.string.generic_cancel),
-                )
+                { isSortDialogOpen = true }
+              } else {
+                null
+              },
+            onSearchClick =
+              com.quantummpv.app.ui.browser.mainTabSearchAction(isSearching) { isSearching = true },
+            // Seerr requests only surface on the untouched Jellyfin home page.
+            onRequestClick =
+              if (!isMusicOnlyMode && uiState.openLibrary == null && uiState.selectedLibraryId == null) {
+                { isSeerrRequestsOpen = true }
+              } else {
+                null
+              },
+            onSettingsClick = {
+              backstack.navigateTo(com.quantummpv.app.ui.preferences.PreferencesScreen)
+            },
+            titleTrailing =
+              if (isMusicOnlyMode) {
+                {
+                  com.quantummpv.app.ui.browser.music
+                    .MusicSourceDropdown()
+                }
+              } else {
+                null
+              },
+            postSearchActions = {
+              if (!selectionManager.isInSelectionMode && !isMusicOnlyMode) {
+                IconButton(
+                  onClick = { backstack.navigateTo(com.quantummpv.app.ui.downloads.DownloadsScreen) },
+                  modifier = Modifier.padding(horizontal = 2.dp).tvFocusHighlight(CircleShape, clipToShape = false),
+                ) {
+                  Icon(
+                    imageVector = Icons.RoundedFilled.Download,
+                    contentDescription = stringResource(R.string.downloads_open_downloads),
+                    modifier = Modifier.size(24.dp),
+                    tint = MaterialTheme.colorScheme.secondary,
+                  )
+                }
               }
             },
-            shape = RoundedCornerShape(28.dp),
-            tonalElevation = 6.dp,
           )
-
-          // Category Filter Chips, scrolling edge to edge from the gutter
-          Row(
+        },
+        searchBar = {
+          Column(
             modifier =
               Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = gutter),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .statusBarsPadding()
+                .padding(vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            JellyfinSearchCategory.entries.forEach { category ->
-              val isSelected = uiState.searchCategory == category
-              FilterChip(
-                selected = isSelected,
-                onClick = { viewModel.setSearchCategory(category) },
-                label = {
-                  Text(
-                    category.displayName,
-                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                  )
-                },
-                modifier = Modifier.tvFocusHighlight(CircleShape),
-                shape = CircleShape,
-                colors =
-                  FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                  ),
-              )
-            }
-          }
-        }
-      } else {
-        BrowserTopBar(
-          title = pageTitle,
-          colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
-          isInSelectionMode = selectionManager.isInSelectionMode,
-          selectedCount = selectionManager.selectedCount,
-          totalCount = uiState.currentItems.size,
-          onCancelSelection = { selectionManager.clear() },
-          onSelectAll = { selectionManager.selectAll() },
-          onInvertSelection = { selectionManager.invertSelection() },
-          onDeselectAll = { selectionManager.clear() },
-          onPlayClick = { viewModel.playSelected(context, selectionManager.getSelectedItems()) },
-          isSingleSelection = selectionManager.isSingleSelection,
-          onBackClick =
-            if (!isMusicOnlyMode && uiState.openLibrary != null) {
-              { viewModel.navigateBack() }
-            } else {
-              null
-            },
-          onSortClick =
-            if (if (isMusicMode) {
-                uiState.musicActiveTab != JellyfinMusicTab.HOME
-              } else {
-                uiState.openLibrary !=
-                  null
-              }
-            ) {
-              { isSortDialogOpen = true }
-            } else {
-              null
-            },
-          onSearchClick =
-            com.quantummpv.app.ui.browser.mainTabSearchAction(isSearching) { isSearching = true },
-          // Seerr requests only surface on the untouched Jellyfin home page.
-          onRequestClick =
-            if (!isMusicOnlyMode && uiState.openLibrary == null && uiState.selectedLibraryId == null) {
-              { isSeerrRequestsOpen = true }
-            } else {
-              null
-            },
-          onSettingsClick = {
-            backstack.navigateTo(com.quantummpv.app.ui.preferences.PreferencesScreen)
-          },
-          titleTrailing =
-            if (isMusicOnlyMode) {
-              {
-                com.quantummpv.app.ui.browser.music
-                  .MusicSourceDropdown()
-              }
-            } else {
-              null
-            },
-          postSearchActions = {
-            if (!selectionManager.isInSelectionMode && !isMusicOnlyMode) {
-              IconButton(
-                onClick = { backstack.navigateTo(com.quantummpv.app.ui.downloads.DownloadsScreen) },
-                modifier = Modifier.padding(horizontal = 2.dp).tvFocusHighlight(CircleShape, clipToShape = false),
-              ) {
+            InlineSearchBar(
+              query = uiState.searchQuery,
+              onQueryChange = viewModel::onSearchQueryChanged,
+              onSearch = { query -> viewModel.performSearch(query, debounceMs = 0L) },
+              modifier = Modifier.fillMaxWidth().padding(horizontal = gutter),
+              inputFieldModifier = Modifier.focusRequester(searchFocusRequester),
+              placeholder = { Text(stringResource(R.string.jellyfin_search_hint)) },
+              leadingIcon = {
                 Icon(
-                  imageVector = Icons.RoundedFilled.Download,
-                  contentDescription = stringResource(R.string.downloads_open_downloads),
-                  modifier = Modifier.size(24.dp),
-                  tint = MaterialTheme.colorScheme.secondary,
+                  imageVector = Icons.RoundedFilled.Search,
+                  contentDescription = stringResource(R.string.settings_search_title),
+                )
+              },
+              trailingIcon = {
+                IconButton(
+                  modifier = Modifier.tvFocusHighlight(CircleShape, clipToShape = false),
+                  onClick = {
+                    if (uiState.searchQuery.isNotEmpty()) {
+                      viewModel.onSearchQueryChanged("")
+                      viewModel.refresh()
+                    } else {
+                      isSearching = false
+                    }
+                  },
+                ) {
+                  Icon(
+                    imageVector = Icons.RoundedFilled.Close,
+                    contentDescription = stringResource(R.string.generic_cancel),
+                  )
+                }
+              },
+              shape = RoundedCornerShape(28.dp),
+              tonalElevation = 6.dp,
+            )
+
+            // Category Filter Chips, scrolling edge to edge from the gutter
+            Row(
+              modifier =
+                Modifier
+                  .fillMaxWidth()
+                  .horizontalScroll(rememberScrollState())
+                  .padding(horizontal = gutter),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              JellyfinSearchCategory.entries.forEach { category ->
+                val isSelected = uiState.searchCategory == category
+                FilterChip(
+                  selected = isSelected,
+                  onClick = { viewModel.setSearchCategory(category) },
+                  label = {
+                    Text(
+                      category.displayName,
+                      fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                    )
+                  },
+                  modifier = Modifier.tvFocusHighlight(CircleShape),
+                  shape = CircleShape,
+                  colors =
+                    FilterChipDefaults.filterChipColors(
+                      selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                      selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    ),
                 )
               }
             }
-          },
-        )
-      }
+          }
+        },
+      )
 
       if (uiState.openLibrary != null && !isMusicMode && !isSearching) {
         JellyfinGenreChipRow(

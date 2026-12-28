@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.Dp
+import com.quantummpv.app.ui.utils.LocalInlineSearchMorphModifier
 
 /**
  * Material 3 Expressive search field used inline at the top of list screens.
@@ -87,7 +88,7 @@ fun InlineSearchBar(
   }
 
   Surface(
-    modifier = Modifier.windowInsetsPadding(windowInsets).then(modifier),
+    modifier = Modifier.windowInsetsPadding(windowInsets).then(modifier).then(LocalInlineSearchMorphModifier.current),
     shape = shape,
     color = containerColor ?: SearchBarDefaults.colors().containerColor,
     tonalElevation = tonalElevation,

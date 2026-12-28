@@ -65,7 +65,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.quantummpv.app.ui.browser.states.LoadingState
 import com.quantummpv.app.R
 import com.quantummpv.app.domain.media.model.Video
 import com.quantummpv.app.domain.media.model.VideoFolder
@@ -82,7 +81,6 @@ import com.quantummpv.app.preferences.preference.collectAsState
 import com.quantummpv.app.presentation.Screen
 import com.quantummpv.app.presentation.components.ConfirmDialog
 import com.quantummpv.app.presentation.components.pullrefresh.PullRefreshBox
-import com.quantummpv.app.ui.browser.components.mediaItemMotion
 import com.quantummpv.app.ui.browser.cards.FolderCard
 import com.quantummpv.app.ui.browser.cards.MediaSelectionGridGap
 import com.quantummpv.app.ui.browser.cards.MediaSelectionListGap
@@ -92,6 +90,7 @@ import com.quantummpv.app.ui.browser.cards.mediaSelectionNeighbors
 import com.quantummpv.app.ui.browser.components.BrowserTopBar
 import com.quantummpv.app.ui.browser.components.ExpressiveScrollBar
 import com.quantummpv.app.ui.browser.components.fastScrollGlyph
+import com.quantummpv.app.ui.browser.components.mediaItemMotion
 import com.quantummpv.app.ui.browser.components.rememberSwipePlaybackInfo
 import com.quantummpv.app.ui.browser.components.rememberVideoSwipeActions
 import com.quantummpv.app.ui.browser.dialogs.RecentSortDialog
@@ -101,6 +100,7 @@ import com.quantummpv.app.ui.browser.playlist.PlaylistDetailScreen
 import com.quantummpv.app.ui.browser.selection.rememberSelectionManager
 import com.quantummpv.app.ui.browser.sheets.PlayLinkSheet
 import com.quantummpv.app.ui.browser.states.EmptyState
+import com.quantummpv.app.ui.browser.states.LoadingState
 import com.quantummpv.app.ui.components.themedSegmentedButtonColors
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons

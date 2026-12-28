@@ -4,6 +4,18 @@
 
 package com.quantummpv.app.ui.browser
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -13,6 +25,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -37,8 +50,13 @@ import com.quantummpv.app.presentation.components.LiquidGlassSurface
 import com.quantummpv.app.ui.icons.AppIcon
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
+import com.quantummpv.app.ui.theme.AppMotion
 import com.quantummpv.app.ui.utils.LocalBackStack
+import com.quantummpv.app.ui.utils.LocalInlineSearchMorphModifier
+import com.quantummpv.app.ui.utils.LocalSharedTransitionScope
+import com.quantummpv.app.ui.utils.inlineSearchMorphKey
 import com.quantummpv.app.ui.utils.navigateTo
+import com.quantummpv.app.ui.utils.rememberSearchMorphModifier
 import org.koin.compose.koinInject
 
 /**
@@ -55,12 +73,17 @@ internal class MainSearchActionController {
 
   private val registrations = mutableStateMapOf<MainScreen.MainTab, Registration>()
 
+  // Hides the dock button in the same frame the search bar appears, so the morph sees one end each.
+  private val opening = mutableStateMapOf<MainScreen.MainTab, Boolean>()
+
   fun isAvailable(tab: MainScreen.MainTab): Boolean = registrations.containsKey(tab)
 
-  fun isSearchActive(tab: MainScreen.MainTab): Boolean = registrations[tab]?.isSearchActive == true
+  fun isSearchActive(tab: MainScreen.MainTab): Boolean =
+    registrations[tab]?.isSearchActive == true || opening[tab] == true
 
   fun request(tab: MainScreen.MainTab): Boolean {
     val registration = registrations[tab] ?: return false
+    opening[tab] = true
     registration.action()
     return true
   }
@@ -73,13 +96,17 @@ internal class MainSearchActionController {
     action: () -> Unit,
   ) {
     registrations[tab] = Registration(owner, isSearchActive, action)
+    opening.remove(tab)
   }
 
   fun unregister(
     tab: MainScreen.MainTab,
     owner: Any,
   ) {
-    if (registrations[tab]?.owner === owner) registrations.remove(tab)
+    if (registrations[tab]?.owner === owner) {
+      registrations.remove(tab)
+      opening.remove(tab)
+    }
   }
 }
 
@@ -115,6 +142,48 @@ internal fun mainTabSearchAction(
   return if (dockOwnsSearch) null else onSearch
 }
 
+/**
+ * Swaps a main tab's top bar for its inline search bar. While the dock owns Search the bar grows out
+ * of the dock button and shrinks back into it; otherwise the two cross-fade. Outside the main tabs,
+ * and under reduced motion, it is a plain swap.
+ */
+@Composable
+internal fun DockSearchTopBarSwitcher(
+  searchActive: Boolean,
+  topBar: @Composable () -> Unit,
+  searchBar: @Composable () -> Unit,
+) {
+  val tab = LocalMainSearchTab.current
+  val sharedScope = LocalSharedTransitionScope.current
+  if (tab == null || sharedScope == null || AppMotion.shouldReduceMotion()) {
+    if (searchActive) searchBar() else topBar()
+    return
+  }
+  val morphs = LocalMainSearchDockVisible.current
+  AnimatedContent(
+    targetState = searchActive,
+    transitionSpec = {
+      val transform =
+        when {
+          !morphs -> fadeIn(AppMotion.Effect.Alpha) togetherWith fadeOut(AppMotion.Effect.Alpha)
+          // The bar arrives through the morph; only the outgoing title fades.
+          targetState -> EnterTransition.None togetherWith fadeOut(AppMotion.Effect.Alpha)
+          // The bar stays composed while it shrinks back into the button.
+          else -> fadeIn(AppMotion.Effect.Alpha) togetherWith ExitTransition.KeepUntilTransitionsFinished
+        }
+      transform using SizeTransform(clip = false)
+    },
+    label = "dock_search_top_bar",
+  ) { active ->
+    if (active) {
+      val morph = sharedScope.rememberSearchMorphModifier(this, inlineSearchMorphKey(tab.name))
+      CompositionLocalProvider(LocalInlineSearchMorphModifier provides morph, content = searchBar)
+    } else {
+      topBar()
+    }
+  }
+}
+
 internal val DockActionSize = 48.dp
 internal val DockActionGap = 8.dp
 
@@ -129,12 +198,42 @@ internal fun dockActionsWidth(
 internal fun DockActions(
   showMenu: Boolean,
   onSearch: (() -> Unit)?,
+  searchTab: MainScreen.MainTab,
   modifier: Modifier = Modifier,
 ) {
+  val sharedScope = LocalSharedTransitionScope.current
+  val reduceMotion = AppMotion.shouldReduceMotion()
   Row(modifier, horizontalArrangement = Arrangement.spacedBy(DockActionGap)) {
     if (showMenu) MoreMenuButton()
-    if (onSearch != null) {
-      DockButton(Icons.RoundedFilled.Search, stringResource(R.string.settings_search_title), onSearch)
+    AnimatedVisibility(
+      visible = onSearch != null,
+      enter =
+        if (reduceMotion) {
+          EnterTransition.None
+        } else {
+          fadeIn(AppMotion.Effect.Alpha) + scaleIn(AppMotion.Spatial.Snappy, initialScale = 0.9f) +
+            expandHorizontally(clip = false)
+        },
+      exit =
+        if (reduceMotion) {
+          ExitTransition.None
+        } else {
+          fadeOut(AppMotion.Effect.Alpha) + scaleOut(AppMotion.Spatial.Snappy, targetScale = 0.9f) +
+            shrinkHorizontally(clip = false)
+        },
+    ) {
+      val morph =
+        if (sharedScope == null || reduceMotion) {
+          Modifier
+        } else {
+          sharedScope.rememberSearchMorphModifier(this, inlineSearchMorphKey(searchTab.name))
+        }
+      DockButton(
+        icon = Icons.RoundedFilled.Search,
+        label = stringResource(R.string.settings_search_title),
+        onClick = { onSearch?.invoke() },
+        modifier = morph,
+      )
     }
   }
 }
@@ -143,10 +242,16 @@ internal fun DockActions(
 private fun DockButton(
   icon: AppIcon,
   label: String,
+  modifier: Modifier = Modifier,
   onClick: () -> Unit,
 ) {
   val container = MaterialTheme.colorScheme.surfaceContainerHigh
-  LiquidGlassSurface(shape = CircleShape, glassColor = container.copy(alpha = 0.34f), fallbackColor = container) {
+  LiquidGlassSurface(
+    modifier = modifier,
+    shape = CircleShape,
+    glassColor = container.copy(alpha = 0.34f),
+    fallbackColor = container,
+  ) {
     IconButton(onClick = onClick, modifier = Modifier.size(DockActionSize)) {
       Icon(icon, contentDescription = label)
     }

@@ -11,6 +11,9 @@ package com.quantummpv.app.ui.browser
 
 import android.annotation.SuppressLint
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -154,6 +157,7 @@ import com.quantummpv.app.ui.tv.TvFocusMemory
 import com.quantummpv.app.ui.tv.TvSafeArea
 import com.quantummpv.app.ui.tv.tryRequestFocus
 import com.quantummpv.app.ui.utils.LocalBackStack
+import com.quantummpv.app.ui.utils.LocalSharedTransitionScope
 import com.quantummpv.app.ui.utils.NavigationPageRetention
 import com.quantummpv.app.ui.utils.NavigationPager
 import com.quantummpv.app.ui.utils.NavigationPredictiveBackHandler
@@ -679,433 +683,445 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
       modifier = Modifier.fillMaxSize(),
       containerColor = wallpaperAwareBackgroundColor(),
     ) { paddingValues ->
-      Box(
-        modifier =
-          Modifier
-            .fillMaxSize()
-            .onFocusChanged { isTvScreenFocused = it.hasFocus },
-      ) {
-        if (visibleTabs.isEmpty()) {
+      SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
+        CompositionLocalProvider(LocalSharedTransitionScope provides this) {
           Box(
             modifier =
               Modifier
                 .fillMaxSize()
-                .padding(tvContentPadding)
-                .then(if (liquidGlassEnabled) Modifier.layerBackdrop(liquidLayerBackdrop) else Modifier),
+                .onFocusChanged { isTvScreenFocused = it.hasFocus },
           ) {
-            CompositionLocalProvider(
-              LocalNavigationBarHeight provides contentBottomPadding,
-              LocalFabTrailingInset provides fabTrailingInset,
-              LocalMainNavigationBar provides mainNavBar,
-              LocalIsMainTabPage provides true,
-            ) {
-              FolderListScreen.Content()
-            }
-          }
-        } else {
-          CompositionLocalProvider(
-            LocalNavigationBarHeight provides contentBottomPadding,
-            LocalFabTrailingInset provides fabTrailingInset,
-            LocalMainNavigationBar provides mainNavBar,
-            LocalIsMainTabPage provides true,
-            LocalMainSearchActionController provides mainSearchController,
-            LocalMainSearchDockVisible provides showDockActions,
-          ) {
-            NavigationPager(
-              state = pagerState,
-              modifier =
-                Modifier
-                  .fillMaxSize()
-                  .padding(tvContentPadding)
-                  .clipToBounds()
-                  .onGloballyPositioned { tabPagerBounds.rect = it.boundsInWindow() }
-                  .graphicsLayer {
-                    alpha = tabContentAlpha.value
-                    val backPreview = tabBackPreview.value
-                    if (!reduceMotion) {
-                      if (navStyle == BackAnimationStyle.Peek) {
-                        if (backPreview > 0f) {
-                          applyTabRevealMotion(backPreview, tabBackDirection)
-                          clipToDisplayCorners(view, tabPagerBounds.rect)
-                        } else if (alpha < 1f) {
-                          applyTabRevealMotion(1f - alpha, tabJumpDirection)
-                        }
-                      } else if (backPreview > 0f) {
-                        val scale = 1f - 0.08f * backPreview
-                        scaleX = scale
-                        scaleY = scale
-                        transformOrigin = TransformOrigin(if (tabBackDirection > 0) 0.9f else 0.1f, 0.5f)
-                        shape = RoundedCornerShape(24.dp.toPx() * backPreview)
-                        clip = true
-                      }
-                    }
-                  }.nestedScroll(NavigationBarState.navScrollConnection)
-                  .then(if (liquidGlassEnabled) Modifier.layerBackdrop(liquidLayerBackdrop) else Modifier),
-              key = { page -> visibleTabs.getOrNull(page)?.name ?: "removed-tab-$page" },
-              beyondViewportPageCount = if (composeNeighbourTabs) 1 else 0,
-              userScrollEnabled = !isTelevision && !isPermissionDenied && !isDirectTabJumpInProgress,
-              isMainNavigation = true,
-              activePageFocusRequester = tvContentFocusRequester.takeIf { isTelevision },
-              retention = pageRetention,
-            ) { page ->
-              val tab = visibleTabs.getOrNull(page) ?: return@NavigationPager
-              CompositionLocalProvider(LocalMainSearchTab provides tab) {
-              when (tab) {
-                MainTab.HOME -> FolderListScreen.Content()
-                MainTab.MUSIC -> {
-                  if (musicSourceProvider == MusicSourceProvider.JELLYFIN) {
-                    val jellyfinUiState by jellyfinViewModel.uiState.collectAsStateWithLifecycle()
-                    if (jellyfinUiState.activeServer == null) {
-                      Box(
-                        modifier = Modifier.fillMaxSize().padding(24.dp),
-                        contentAlignment = Alignment.Center,
-                      ) {
-                        androidx.compose.material3.Card(
-                          shape = MaterialTheme.shapes.extraLarge,
-                          colors =
-                            androidx.compose.material3.CardDefaults.cardColors(
-                              containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                            ),
-                        ) {
-                          Column(
-                            modifier = Modifier.padding(24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(16.dp),
-                          ) {
-                            androidx.compose.material3.Icon(
-                              painter = painterResource(R.drawable.ic_jellyfin),
-                              contentDescription = null,
-                              modifier = Modifier.size(56.dp),
-                              tint = MaterialTheme.colorScheme.primary,
-                            )
-                            Text(
-                              text = stringResource(R.string.music_source_jellyfin),
-                              style = MaterialTheme.typography.titleLarge,
-                              fontWeight = FontWeight.Bold,
-                            )
-                            Text(
-                              text = stringResource(R.string.pref_jellyfin_no_server),
-                              style = MaterialTheme.typography.bodyMedium,
-                              color = MaterialTheme.colorScheme.onSurfaceVariant,
-                              textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                            )
-                            androidx.compose.material3.FilledTonalButton(
-                              onClick = {
-                                backStack.navigateTo(com.quantummpv.app.ui.preferences.MediaServersPreferencesScreen)
-                              },
-                            ) {
-                              Text(stringResource(R.string.generic_configure))
+            if (visibleTabs.isEmpty()) {
+              Box(
+                modifier =
+                  Modifier
+                    .fillMaxSize()
+                    .padding(tvContentPadding)
+                    .then(if (liquidGlassEnabled) Modifier.layerBackdrop(liquidLayerBackdrop) else Modifier),
+              ) {
+                CompositionLocalProvider(
+                  LocalNavigationBarHeight provides contentBottomPadding,
+                  LocalFabTrailingInset provides fabTrailingInset,
+                  LocalMainNavigationBar provides mainNavBar,
+                  LocalIsMainTabPage provides true,
+                ) {
+                  FolderListScreen.Content()
+                }
+              }
+            } else {
+              CompositionLocalProvider(
+                LocalNavigationBarHeight provides contentBottomPadding,
+                LocalFabTrailingInset provides fabTrailingInset,
+                LocalMainNavigationBar provides mainNavBar,
+                LocalIsMainTabPage provides true,
+                LocalMainSearchActionController provides mainSearchController,
+                LocalMainSearchDockVisible provides showDockActions,
+              ) {
+                NavigationPager(
+                  state = pagerState,
+                  modifier =
+                    Modifier
+                      .fillMaxSize()
+                      .padding(tvContentPadding)
+                      .clipToBounds()
+                      .onGloballyPositioned { tabPagerBounds.rect = it.boundsInWindow() }
+                      .graphicsLayer {
+                        alpha = tabContentAlpha.value
+                        val backPreview = tabBackPreview.value
+                        if (!reduceMotion) {
+                          if (navStyle == BackAnimationStyle.Peek) {
+                            if (backPreview > 0f) {
+                              applyTabRevealMotion(backPreview, tabBackDirection)
+                              clipToDisplayCorners(view, tabPagerBounds.rect)
+                            } else if (alpha < 1f) {
+                              applyTabRevealMotion(1f - alpha, tabJumpDirection)
                             }
-                            androidx.compose.material3.TextButton(
-                              onClick = {
-                                mediaServerPreferences.musicSourceProvider.set(MusicSourceProvider.LOCAL)
-                              },
-                            ) {
-                              Text(stringResource(R.string.music_source_local))
-                            }
+                          } else if (backPreview > 0f) {
+                            val scale = 1f - 0.08f * backPreview
+                            scaleX = scale
+                            scaleY = scale
+                            transformOrigin = TransformOrigin(if (tabBackDirection > 0) 0.9f else 0.1f, 0.5f)
+                            shape = RoundedCornerShape(24.dp.toPx() * backPreview)
+                            clip = true
                           }
                         }
-                      }
-                    } else if (!jellyfinUiState.isLoading &&
-                      !jellyfinUiState.hasMusicLibrary &&
-                      jellyfinUiState.libraries.isNotEmpty()
-                    ) {
-                      Box(
-                        modifier = Modifier.fillMaxSize().padding(24.dp),
-                        contentAlignment = Alignment.Center,
-                      ) {
-                        androidx.compose.material3.Card(
-                          shape = MaterialTheme.shapes.extraLarge,
-                          colors =
-                            androidx.compose.material3.CardDefaults.cardColors(
-                              containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                            ),
-                        ) {
-                          Column(
-                            modifier = Modifier.padding(24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                      }.nestedScroll(NavigationBarState.navScrollConnection)
+                      .then(if (liquidGlassEnabled) Modifier.layerBackdrop(liquidLayerBackdrop) else Modifier),
+                  key = { page -> visibleTabs.getOrNull(page)?.name ?: "removed-tab-$page" },
+                  beyondViewportPageCount = if (composeNeighbourTabs) 1 else 0,
+                  userScrollEnabled = !isTelevision && !isPermissionDenied && !isDirectTabJumpInProgress,
+                  isMainNavigation = true,
+                  activePageFocusRequester = tvContentFocusRequester.takeIf { isTelevision },
+                  retention = pageRetention,
+                ) { page ->
+                  val tab = visibleTabs.getOrNull(page) ?: return@NavigationPager
+                  CompositionLocalProvider(LocalMainSearchTab provides tab) {
+                  when (tab) {
+                    MainTab.HOME -> FolderListScreen.Content()
+                    MainTab.MUSIC -> {
+                      if (musicSourceProvider == MusicSourceProvider.JELLYFIN) {
+                        val jellyfinUiState by jellyfinViewModel.uiState.collectAsStateWithLifecycle()
+                        if (jellyfinUiState.activeServer == null) {
+                          Box(
+                            modifier = Modifier.fillMaxSize().padding(24.dp),
+                            contentAlignment = Alignment.Center,
                           ) {
-                            androidx.compose.material3.Icon(
-                              painter = painterResource(R.drawable.ic_jellyfin),
-                              contentDescription = null,
-                              modifier = Modifier.size(56.dp),
-                              tint = MaterialTheme.colorScheme.primary,
-                            )
-                            Text(
-                              text = stringResource(R.string.music_source_jellyfin),
-                              style = MaterialTheme.typography.titleLarge,
-                              fontWeight = FontWeight.Bold,
-                            )
-                            Text(
-                              text = stringResource(R.string.jellyfin_no_music_library),
-                              style = MaterialTheme.typography.bodyMedium,
-                              color = MaterialTheme.colorScheme.onSurfaceVariant,
-                              textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                            )
-                            androidx.compose.material3.FilledTonalButton(
-                              onClick = {
-                                mediaServerPreferences.musicSourceProvider.set(MusicSourceProvider.LOCAL)
-                              },
+                            androidx.compose.material3.Card(
+                              shape = MaterialTheme.shapes.extraLarge,
+                              colors =
+                                androidx.compose.material3.CardDefaults.cardColors(
+                                  containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                ),
                             ) {
-                              Text(stringResource(R.string.music_source_local))
-                            }
-                            androidx.compose.material3.TextButton(
-                              onClick = {
-                                backStack.navigateTo(com.quantummpv.app.ui.preferences.MediaServersPreferencesScreen)
-                              },
-                            ) {
-                              Text(stringResource(R.string.generic_configure))
+                              Column(
+                                modifier = Modifier.padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(16.dp),
+                              ) {
+                                androidx.compose.material3.Icon(
+                                  painter = painterResource(R.drawable.ic_jellyfin),
+                                  contentDescription = null,
+                                  modifier = Modifier.size(56.dp),
+                                  tint = MaterialTheme.colorScheme.primary,
+                                )
+                                Text(
+                                  text = stringResource(R.string.music_source_jellyfin),
+                                  style = MaterialTheme.typography.titleLarge,
+                                  fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                  text = stringResource(R.string.pref_jellyfin_no_server),
+                                  style = MaterialTheme.typography.bodyMedium,
+                                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                  textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                )
+                                androidx.compose.material3.FilledTonalButton(
+                                  onClick = {
+                                    backStack.navigateTo(com.quantummpv.app.ui.preferences.MediaServersPreferencesScreen)
+                                  },
+                                ) {
+                                  Text(stringResource(R.string.generic_configure))
+                                }
+                                androidx.compose.material3.TextButton(
+                                  onClick = {
+                                    mediaServerPreferences.musicSourceProvider.set(MusicSourceProvider.LOCAL)
+                                  },
+                                ) {
+                                  Text(stringResource(R.string.music_source_local))
+                                }
+                              }
                             }
                           }
-                        }
-                      }
-                    } else {
-                      LaunchedEffect(jellyfinUiState.libraries) {
-                        jellyfinViewModel.ensureMusicDataLoaded()
-                      }
-                      com.quantummpv.app.ui.browser.jellyfin.JellyfinContent(
-                        viewModel = jellyfinViewModel,
-                        isMusicOnlyMode = true,
-                      )
-                    }
-                  } else if (musicSourceProvider == MusicSourceProvider.NAVIDROME) {
-                    val navidromeUiState by navidromeViewModel.uiState.collectAsStateWithLifecycle()
-                    if (navidromeUiState.activeServer == null) {
-                      Box(
-                        modifier = Modifier.fillMaxSize().padding(24.dp),
-                        contentAlignment = Alignment.Center,
-                      ) {
-                        androidx.compose.material3.Card(
-                          shape = MaterialTheme.shapes.extraLarge,
-                          colors =
-                            androidx.compose.material3.CardDefaults.cardColors(
-                              containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                            ),
+                        } else if (!jellyfinUiState.isLoading &&
+                          !jellyfinUiState.hasMusicLibrary &&
+                          jellyfinUiState.libraries.isNotEmpty()
                         ) {
-                          Column(
-                            modifier = Modifier.padding(24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                          Box(
+                            modifier = Modifier.fillMaxSize().padding(24.dp),
+                            contentAlignment = Alignment.Center,
                           ) {
-                            androidx.compose.material3.Icon(
-                              painter = painterResource(R.drawable.ic_navidrome),
-                              contentDescription = null,
-                              modifier = Modifier.size(56.dp),
-                              tint = MaterialTheme.colorScheme.primary,
-                            )
-                            Text(
-                              text = stringResource(R.string.music_source_navidrome),
-                              style = MaterialTheme.typography.titleLarge,
-                              fontWeight = FontWeight.Bold,
-                            )
-                            Text(
-                              text = stringResource(R.string.pref_navidrome_no_server),
-                              style = MaterialTheme.typography.bodyMedium,
-                              color = MaterialTheme.colorScheme.onSurfaceVariant,
-                              textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                            )
-                            androidx.compose.material3.FilledTonalButton(
-                              onClick = {
-                                backStack.navigateTo(com.quantummpv.app.ui.preferences.MediaServersPreferencesScreen)
-                              },
+                            androidx.compose.material3.Card(
+                              shape = MaterialTheme.shapes.extraLarge,
+                              colors =
+                                androidx.compose.material3.CardDefaults.cardColors(
+                                  containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                ),
                             ) {
-                              Text(stringResource(R.string.generic_configure))
-                            }
-                            androidx.compose.material3.TextButton(
-                              onClick = {
-                                mediaServerPreferences.musicSourceProvider.set(MusicSourceProvider.LOCAL)
-                              },
-                            ) {
-                              Text(stringResource(R.string.music_source_local))
+                              Column(
+                                modifier = Modifier.padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(16.dp),
+                              ) {
+                                androidx.compose.material3.Icon(
+                                  painter = painterResource(R.drawable.ic_jellyfin),
+                                  contentDescription = null,
+                                  modifier = Modifier.size(56.dp),
+                                  tint = MaterialTheme.colorScheme.primary,
+                                )
+                                Text(
+                                  text = stringResource(R.string.music_source_jellyfin),
+                                  style = MaterialTheme.typography.titleLarge,
+                                  fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                  text = stringResource(R.string.jellyfin_no_music_library),
+                                  style = MaterialTheme.typography.bodyMedium,
+                                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                  textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                )
+                                androidx.compose.material3.FilledTonalButton(
+                                  onClick = {
+                                    mediaServerPreferences.musicSourceProvider.set(MusicSourceProvider.LOCAL)
+                                  },
+                                ) {
+                                  Text(stringResource(R.string.music_source_local))
+                                }
+                                androidx.compose.material3.TextButton(
+                                  onClick = {
+                                    backStack.navigateTo(com.quantummpv.app.ui.preferences.MediaServersPreferencesScreen)
+                                  },
+                                ) {
+                                  Text(stringResource(R.string.generic_configure))
+                                }
+                              }
                             }
                           }
+                        } else {
+                          LaunchedEffect(jellyfinUiState.libraries) {
+                            jellyfinViewModel.ensureMusicDataLoaded()
+                          }
+                          com.quantummpv.app.ui.browser.jellyfin.JellyfinContent(
+                            viewModel = jellyfinViewModel,
+                            isMusicOnlyMode = true,
+                          )
                         }
+                      } else if (musicSourceProvider == MusicSourceProvider.NAVIDROME) {
+                        val navidromeUiState by navidromeViewModel.uiState.collectAsStateWithLifecycle()
+                        if (navidromeUiState.activeServer == null) {
+                          Box(
+                            modifier = Modifier.fillMaxSize().padding(24.dp),
+                            contentAlignment = Alignment.Center,
+                          ) {
+                            androidx.compose.material3.Card(
+                              shape = MaterialTheme.shapes.extraLarge,
+                              colors =
+                                androidx.compose.material3.CardDefaults.cardColors(
+                                  containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                ),
+                            ) {
+                              Column(
+                                modifier = Modifier.padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(16.dp),
+                              ) {
+                                androidx.compose.material3.Icon(
+                                  painter = painterResource(R.drawable.ic_navidrome),
+                                  contentDescription = null,
+                                  modifier = Modifier.size(56.dp),
+                                  tint = MaterialTheme.colorScheme.primary,
+                                )
+                                Text(
+                                  text = stringResource(R.string.music_source_navidrome),
+                                  style = MaterialTheme.typography.titleLarge,
+                                  fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                  text = stringResource(R.string.pref_navidrome_no_server),
+                                  style = MaterialTheme.typography.bodyMedium,
+                                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                  textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                )
+                                androidx.compose.material3.FilledTonalButton(
+                                  onClick = {
+                                    backStack.navigateTo(com.quantummpv.app.ui.preferences.MediaServersPreferencesScreen)
+                                  },
+                                ) {
+                                  Text(stringResource(R.string.generic_configure))
+                                }
+                                androidx.compose.material3.TextButton(
+                                  onClick = {
+                                    mediaServerPreferences.musicSourceProvider.set(MusicSourceProvider.LOCAL)
+                                  },
+                                ) {
+                                  Text(stringResource(R.string.music_source_local))
+                                }
+                              }
+                            }
+                          }
+                        } else {
+                          com.quantummpv.app.ui.browser.navidrome.NavidromeContent(
+                            viewModel = navidromeViewModel,
+                            isMusicOnlyMode = true,
+                          )
+                        }
+                      } else if (musicSourceProvider == MusicSourceProvider.AUDIOBOOKS) {
+                        com.quantummpv.app.ui.browser.audiobooks.AudiobookLibraryContent(
+                          isMusicTabMode = true,
+                        )
+                      } else {
+                        MusicLibraryContent(
+                          musicViewModel = musicLibraryViewModel,
+                          navidromeViewModel = navidromeViewModel,
+                        )
                       }
-                    } else {
-                      com.quantummpv.app.ui.browser.navidrome.NavidromeContent(
-                        viewModel = navidromeViewModel,
-                        isMusicOnlyMode = true,
-                      )
                     }
-                  } else if (musicSourceProvider == MusicSourceProvider.AUDIOBOOKS) {
-                    com.quantummpv.app.ui.browser.audiobooks.AudiobookLibraryContent(
-                      isMusicTabMode = true,
-                    )
-                  } else {
-                    MusicLibraryContent(
-                      musicViewModel = musicLibraryViewModel,
-                      navidromeViewModel = navidromeViewModel,
-                    )
+                    MainTab.NETWORK -> NetworkStreamingScreen.Content()
+                    MainTab.JELLYFIN ->
+                      com.quantummpv.app.ui.browser.jellyfin
+                        .JellyfinContent(viewModel = jellyfinViewModel)
+                    MainTab.PROFILE ->
+                      com.quantummpv.app.ui.browser.profile.ProfileScreen
+                        .Content()
+                  }
                   }
                 }
-                MainTab.NETWORK -> NetworkStreamingScreen.Content()
-                MainTab.JELLYFIN ->
-                  com.quantummpv.app.ui.browser.jellyfin
-                    .JellyfinContent(viewModel = jellyfinViewModel)
-                MainTab.PROFILE ->
-                  com.quantummpv.app.ui.browser.profile.ProfileScreen
-                    .Content()
-              }
               }
             }
-          }
-        }
 
-        if (showTvRail) {
-          TvSideNavigation(
-            tabs = visibleTabs,
-            selectedTab = navigationSelectedTab,
-            onTabSelected = onTvTabSelected,
-            onOpenSettings = { backStack.navigateTo(com.quantummpv.app.ui.preferences.PreferencesScreen) },
-            selectedItemFocusRequester = tvRailFocusRequester,
-            onRailFocusChanged = { isTvRailFocused = it },
-            onFocusContent = focusTvContent,
-            modifier = Modifier.align(Alignment.CenterStart),
-          )
-        }
+            if (showTvRail) {
+              TvSideNavigation(
+                tabs = visibleTabs,
+                selectedTab = navigationSelectedTab,
+                onTabSelected = onTvTabSelected,
+                onOpenSettings = { backStack.navigateTo(com.quantummpv.app.ui.preferences.PreferencesScreen) },
+                selectedItemFocusRequester = tvRailFocusRequester,
+                onRailFocusChanged = { isTvRailFocused = it },
+                onFocusContent = focusTvContent,
+                modifier = Modifier.align(Alignment.CenterStart),
+              )
+            }
 
-        // Animated bottom navigation bar with slide animations
-        ProvideLiquidGlassBackdrop(
-          backdrop = liquidLayerBackdrop,
-          enabled = liquidGlassEnabled,
-        ) {
-          AnimatedVisibility(
-            visible = showBottomNavigation,
-            enter =
-              slideInVertically(
-                animationSpec = tween(duration, easing = FastOutSlowInEasing),
-                initialOffsetY = { fullHeight -> fullHeight / 2 },
-              ) + fadeIn(tween((duration * 0.82f).roundToInt())),
-            exit =
-              slideOutVertically(
-                animationSpec = tween((duration * 0.78f).roundToInt(), easing = FastOutSlowInEasing),
-                targetOffsetY = { fullHeight -> fullHeight / 2 },
-              ) + fadeOut(tween((duration * 0.62f).roundToInt())),
-            modifier =
-              Modifier
-                .fillMaxWidth()
-                .align(Alignment.BottomStart),
-          ) {
-            Box(Modifier.fillMaxWidth()) {
-              BoxWithConstraints(
+            // Animated bottom navigation bar with slide animations
+            ProvideLiquidGlassBackdrop(
+              backdrop = liquidLayerBackdrop,
+              enabled = liquidGlassEnabled,
+            ) {
+              AnimatedVisibility(
+                visible = showBottomNavigation,
+                enter =
+                  if (reduceMotion) {
+                    EnterTransition.None
+                  } else {
+                    slideInVertically(
+                      animationSpec = tween(duration, easing = FastOutSlowInEasing),
+                      initialOffsetY = { fullHeight -> fullHeight / 2 },
+                    ) + fadeIn(tween((duration * 0.82f).roundToInt()))
+                  },
+                exit =
+                  if (reduceMotion) {
+                    ExitTransition.None
+                  } else {
+                    slideOutVertically(
+                      animationSpec = tween((duration * 0.78f).roundToInt(), easing = FastOutSlowInEasing),
+                      targetOffsetY = { fullHeight -> fullHeight / 2 },
+                    ) + fadeOut(tween((duration * 0.62f).roundToInt()))
+                  },
                 modifier =
                   Modifier
                     .fillMaxWidth()
-                    .windowInsetsPadding(
-                      if (legacyNavigationBar) {
-                        WindowInsets(0)
-                      } else {
-                        WindowInsets.systemBars
-                          .union(WindowInsets.displayCutout)
-                          .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
-                      },
-                    ).padding(
-                      top = 24.dp,
-                      bottom = if (legacyNavigationBar) 0.dp else NavigationBarState.floatingBarSpacing,
-                    ),
+                    .align(Alignment.BottomStart),
               ) {
-                if (legacyNavigationBar) {
-                  LegacyMaterialNavigationBar(
-                    visibleTabs = navigationTabs,
-                    selectedTab = navigationSelectedTab,
-                    onTabSelected = onTabSelected,
-                    modifier = Modifier.fillMaxWidth(),
-                  )
-                } else {
-                  val canPlaceMiniPlayerBeside =
-                    isMiniPlayerVisible &&
-                      !(isDualPaneFolderSelected && selectedTab == MainTab.HOME) &&
-                      NavigationBarState.canPlaceMiniPlayerBesideNavigation(maxWidth)
-                  val dockSearch: (() -> Unit)? =
-                    if (mainSearchController.isAvailable(selectedTab) &&
-                      !mainSearchController.isSearchActive(selectedTab)
-                    ) {
-                      { val _ = mainSearchController.request(selectedTab) }
-                    } else {
-                      null
-                    }
-                  val actionsWidth = dockActionsWidth(showMenuButton, dockSearch != null)
-                  SideEffect { NavigationBarState.dockActionsWidth = actionsWidth }
-                  val horizontalMargin by animateDpAsState(
-                    targetValue =
-                      if (NavigationBarState.isMiniPlayerDocked || canPlaceMiniPlayerBeside ||
-                        actionsWidth > 0.dp
-                      ) {
-                        NavigationBarState.floatingBarSpacing
-                      } else {
-                        NavigationBarState.navigationPillMaxMargin - 30.dp * NavigationBarState.navLabelVisibility
-                      },
-                    animationSpec = if (reduceMotion) snap() else tween(300, easing = NavigationBarEasing),
-                    label = "navigation_margin",
-                  )
-                  val centerFraction =
-                    animateFloatAsState(
-                      targetValue =
-                        when {
-                          isDualPaneFolderSelected && selectedTab == MainTab.HOME -> 0.2f
-                          NavigationBarState.isMiniPlayerDocked -> 0.5f
-                          canPlaceMiniPlayerBeside -> 0f
-                          else -> 0.5f
-                        },
-                      animationSpec =
-                        if (reduceMotion) {
-                          snap()
-                        } else {
-                          tween(navigationDurationMillis(animSpeed, 320), easing = NavigationBarEasing)
-                        },
-                      label = "pill_alignment",
-                    )
-
-                  val navModifier =
-                    Modifier
-                      .layout { measurable, constraints ->
-                        val margin = horizontalMargin.roundToPx()
-                        val paneWidth =
-                          if (isDualPaneFolderSelected && selectedTab == MainTab.HOME) {
-                            (constraints.maxWidth * 0.4f).roundToInt()
-                          } else {
-                            constraints.maxWidth
-                          }
-                        val availableWidth = (paneWidth - margin * 2).coerceAtLeast(0)
-                        val maxNuvioWidth =
-                          minOf((NavigationBarState.navigationPillMaxWidth + actionsWidth).roundToPx(), availableWidth)
-                        val placeable =
-                          measurable.measure(
-                            constraints.copy(minWidth = 0, maxWidth = maxNuvioWidth),
-                          )
-                        layout(constraints.maxWidth, placeable.height) {
-                          val desired =
-                            (constraints.maxWidth * centerFraction.value - placeable.width / 2f)
-                              .roundToInt()
-                          val maxStart = (paneWidth - margin - placeable.width).coerceAtLeast(margin)
-                          val start = desired.coerceIn(margin, maxStart)
-                          placeable.placeRelative(start, 0)
-                        }
-                      }
-
-                  Row(
+                Box(Modifier.fillMaxWidth()) {
+                  BoxWithConstraints(
                     modifier =
-                      navModifier.onGloballyPositioned { coordinates ->
-                        // The mini player sits beside or above the whole dock, buttons included.
-                        NavigationBarState.navbarWidth = with(density) { coordinates.size.width.toDp() }
-                        NavigationBarState.navbarLeftOffset =
-                          with(density) { coordinates.positionInRoot().x.toDp() }
-                      },
-                    horizontalArrangement = Arrangement.spacedBy(DockActionGap),
-                    verticalAlignment = Alignment.CenterVertically,
+                      Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(
+                          if (legacyNavigationBar) {
+                            WindowInsets(0)
+                          } else {
+                            WindowInsets.systemBars
+                              .union(WindowInsets.displayCutout)
+                              .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+                          },
+                        ).padding(
+                          top = 24.dp,
+                          bottom = if (legacyNavigationBar) 0.dp else NavigationBarState.floatingBarSpacing,
+                        ),
                   ) {
-                    ExpressivePillNavigationBar(
-                      visibleTabs = navigationTabs,
-                      selectedTab = navigationSelectedTab,
-                      onTabSelected = onTabSelected,
-                      pagerState = pagerState,
-                      kyantBackdrop = liquidNavigationBackdrop,
-                      liquidGlassEnabled = liquidGlassEnabled,
-                      publishBounds = false,
-                      modifier = Modifier.weight(1f),
-                    )
-                    DockActions(showMenu = showMenuButton, onSearch = dockSearch)
+                    if (legacyNavigationBar) {
+                      LegacyMaterialNavigationBar(
+                        visibleTabs = navigationTabs,
+                        selectedTab = navigationSelectedTab,
+                        onTabSelected = onTabSelected,
+                        modifier = Modifier.fillMaxWidth(),
+                      )
+                    } else {
+                      val canPlaceMiniPlayerBeside =
+                        isMiniPlayerVisible &&
+                          !(isDualPaneFolderSelected && selectedTab == MainTab.HOME) &&
+                          NavigationBarState.canPlaceMiniPlayerBesideNavigation(maxWidth)
+                      val dockSearch: (() -> Unit)? =
+                        if (mainSearchController.isAvailable(selectedTab) &&
+                          !mainSearchController.isSearchActive(selectedTab)
+                        ) {
+                          { val _ = mainSearchController.request(selectedTab) }
+                        } else {
+                          null
+                        }
+                      val actionsWidth = dockActionsWidth(showMenuButton, dockSearch != null)
+                      SideEffect { NavigationBarState.dockActionsWidth = actionsWidth }
+                      val horizontalMargin by animateDpAsState(
+                        targetValue =
+                          if (NavigationBarState.isMiniPlayerDocked || canPlaceMiniPlayerBeside ||
+                            actionsWidth > 0.dp
+                          ) {
+                            NavigationBarState.floatingBarSpacing
+                          } else {
+                            NavigationBarState.navigationPillMaxMargin - 30.dp * NavigationBarState.navLabelVisibility
+                          },
+                        animationSpec = if (reduceMotion) snap() else tween(300, easing = NavigationBarEasing),
+                        label = "navigation_margin",
+                      )
+                      val centerFraction =
+                        animateFloatAsState(
+                          targetValue =
+                            when {
+                              isDualPaneFolderSelected && selectedTab == MainTab.HOME -> 0.2f
+                              NavigationBarState.isMiniPlayerDocked -> 0.5f
+                              canPlaceMiniPlayerBeside -> 0f
+                              else -> 0.5f
+                            },
+                          animationSpec =
+                            if (reduceMotion) {
+                              snap()
+                            } else {
+                              tween(navigationDurationMillis(animSpeed, 320), easing = NavigationBarEasing)
+                            },
+                          label = "pill_alignment",
+                        )
+
+                      val navModifier =
+                        Modifier
+                          .layout { measurable, constraints ->
+                            val margin = horizontalMargin.roundToPx()
+                            val paneWidth =
+                              if (isDualPaneFolderSelected && selectedTab == MainTab.HOME) {
+                                (constraints.maxWidth * 0.4f).roundToInt()
+                              } else {
+                                constraints.maxWidth
+                              }
+                            val availableWidth = (paneWidth - margin * 2).coerceAtLeast(0)
+                            val maxNuvioWidth =
+                              minOf((NavigationBarState.navigationPillMaxWidth + actionsWidth).roundToPx(), availableWidth)
+                            val placeable =
+                              measurable.measure(
+                                constraints.copy(minWidth = 0, maxWidth = maxNuvioWidth),
+                              )
+                            layout(constraints.maxWidth, placeable.height) {
+                              val desired =
+                                (constraints.maxWidth * centerFraction.value - placeable.width / 2f)
+                                  .roundToInt()
+                              val maxStart = (paneWidth - margin - placeable.width).coerceAtLeast(margin)
+                              val start = desired.coerceIn(margin, maxStart)
+                              placeable.placeRelative(start, 0)
+                            }
+                          }
+
+                      Row(
+                        modifier =
+                          navModifier.onGloballyPositioned { coordinates ->
+                            // The mini player sits beside or above the whole dock, buttons included.
+                            NavigationBarState.navbarWidth = with(density) { coordinates.size.width.toDp() }
+                            NavigationBarState.navbarLeftOffset =
+                              with(density) { coordinates.positionInRoot().x.toDp() }
+                          },
+                        horizontalArrangement = Arrangement.spacedBy(DockActionGap),
+                        verticalAlignment = Alignment.CenterVertically,
+                      ) {
+                        ExpressivePillNavigationBar(
+                          visibleTabs = navigationTabs,
+                          selectedTab = navigationSelectedTab,
+                          onTabSelected = onTabSelected,
+                          pagerState = pagerState,
+                          kyantBackdrop = liquidNavigationBackdrop,
+                          liquidGlassEnabled = liquidGlassEnabled,
+                          publishBounds = false,
+                          modifier = Modifier.weight(1f),
+                        )
+                        DockActions(showMenu = showMenuButton, onSearch = dockSearch, searchTab = selectedTab)
+                      }
+                    }
                   }
                 }
               }

@@ -60,6 +60,7 @@ import com.quantummpv.app.preferences.MediaServerPreferences
 import com.quantummpv.app.preferences.preference.collectAsState
 import com.quantummpv.app.repository.JellyfinRepository
 import com.quantummpv.app.repository.NavidromeRepository
+import com.quantummpv.app.ui.browser.DockSearchTopBarSwitcher
 import com.quantummpv.app.ui.browser.LocalNavigationBarHeight
 import com.quantummpv.app.ui.browser.components.BrowserHeaderCornerRadius
 import com.quantummpv.app.ui.browser.components.BrowserHeaderShape
@@ -166,84 +167,88 @@ fun NavidromeContent(
     Column(
       modifier = Modifier.fillMaxWidth().background(browserHeaderColor(), BrowserHeaderShape),
     ) {
-      if (isSearching) {
-        Column(
-          modifier =
-            Modifier
-              .fillMaxWidth()
-              .padding(horizontal = 16.dp, vertical = 6.dp),
-          verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          InlineSearchBar(
-            query = uiState.searchQuery,
-            onQueryChange = viewModel::onSearchQueryChanged,
-            onSearch = { },
-            placeholder = { Text(stringResource(R.string.settings_search_title)) },
-            leadingIcon = {
-              IconButton(onClick = {
-                isSearching = false
-                viewModel.onSearchQueryChanged("")
-              }) {
-                Icon(
-                  Icons.RoundedFilled.ArrowBack,
-                  contentDescription = stringResource(R.string.back),
-                  tint = MaterialTheme.colorScheme.secondary,
+      DockSearchTopBarSwitcher(
+        searchActive = isSearching,
+        topBar = {
+          BrowserTopBar(
+            colors = browserTopBarColors(containerColor = Color.Transparent),
+            title =
+              if (isMusicOnlyMode) {
+                stringResource(R.string.ui_music)
+              } else {
+                (
+                  uiState.activeServer?.name
+                    ?: stringResource(R.string.pref_navidrome_title)
                 )
-              }
+              },
+            isInSelectionMode = false,
+            selectedCount = 0,
+            totalCount = 0,
+            onCancelSelection = { },
+            onSortClick =
+              if (uiState.activeTab != NavidromeMusicTab.HOME) {
+                { isSortDialogOpen = true }
+              } else {
+                null
+              },
+            onSearchClick =
+              com.quantummpv.app.ui.browser.mainTabSearchAction(isSearching) { isSearching = true },
+            onSettingsClick = {
+              backstack.navigateTo(com.quantummpv.app.ui.preferences.PreferencesScreen)
             },
-            trailingIcon = {
-              if (uiState.searchQuery.isNotEmpty()) {
-                IconButton(onClick = { viewModel.onSearchQueryChanged("") }) {
+            titleTrailing =
+              if (isMusicOnlyMode) {
+                {
+                  com.quantummpv.app.ui.browser.music
+                    .MusicSourceDropdown()
+                }
+              } else {
+                null
+              },
+          )
+        },
+        searchBar = {
+          Column(
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            InlineSearchBar(
+              query = uiState.searchQuery,
+              onQueryChange = viewModel::onSearchQueryChanged,
+              onSearch = { },
+              placeholder = { Text(stringResource(R.string.settings_search_title)) },
+              leadingIcon = {
+                IconButton(onClick = {
+                  isSearching = false
+                  viewModel.onSearchQueryChanged("")
+                }) {
                   Icon(
-                    Icons.RoundedFilled.Close,
-                    contentDescription = stringResource(R.string.pref_clear_content_desc),
+                    Icons.RoundedFilled.ArrowBack,
+                    contentDescription = stringResource(R.string.back),
                     tint = MaterialTheme.colorScheme.secondary,
                   )
                 }
-              }
-            },
-            modifier = Modifier.fillMaxWidth(),
-            inputFieldModifier = Modifier.focusRequester(searchFocusRequester),
-          )
-        }
-      } else {
-        BrowserTopBar(
-          colors = browserTopBarColors(containerColor = Color.Transparent),
-          title =
-            if (isMusicOnlyMode) {
-              stringResource(R.string.ui_music)
-            } else {
-              (
-                uiState.activeServer?.name
-                  ?: stringResource(R.string.pref_navidrome_title)
-              )
-            },
-          isInSelectionMode = false,
-          selectedCount = 0,
-          totalCount = 0,
-          onCancelSelection = { },
-          onSortClick =
-            if (uiState.activeTab != NavidromeMusicTab.HOME) {
-              { isSortDialogOpen = true }
-            } else {
-              null
-            },
-          onSearchClick =
-            com.quantummpv.app.ui.browser.mainTabSearchAction(isSearching) { isSearching = true },
-          onSettingsClick = {
-            backstack.navigateTo(com.quantummpv.app.ui.preferences.PreferencesScreen)
-          },
-          titleTrailing =
-            if (isMusicOnlyMode) {
-              {
-                com.quantummpv.app.ui.browser.music
-                  .MusicSourceDropdown()
-              }
-            } else {
-              null
-            },
-        )
-      }
+              },
+              trailingIcon = {
+                if (uiState.searchQuery.isNotEmpty()) {
+                  IconButton(onClick = { viewModel.onSearchQueryChanged("") }) {
+                    Icon(
+                      Icons.RoundedFilled.Close,
+                      contentDescription = stringResource(R.string.pref_clear_content_desc),
+                      tint = MaterialTheme.colorScheme.secondary,
+                    )
+                  }
+                }
+              },
+              modifier = Modifier.fillMaxWidth(),
+              inputFieldModifier = Modifier.focusRequester(searchFocusRequester),
+            )
+          }
+        },
+      )
 
       if (!isSearching) {
         val selectedTabIndex = musicPagerState.currentPage.coerceIn(0, (musicTabs.size - 1).coerceAtLeast(0))

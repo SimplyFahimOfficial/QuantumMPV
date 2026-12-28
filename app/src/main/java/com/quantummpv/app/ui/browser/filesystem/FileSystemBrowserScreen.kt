@@ -86,7 +86,7 @@ import com.quantummpv.app.preferences.MediaLayoutMode
 import com.quantummpv.app.preferences.preference.collectAsState
 import com.quantummpv.app.presentation.components.captureLiquidGlassBackdrop
 import com.quantummpv.app.presentation.components.pullrefresh.PullRefreshBox
-import com.quantummpv.app.ui.browser.components.mediaItemMotion
+import com.quantummpv.app.ui.browser.DockSearchTopBarSwitcher
 import com.quantummpv.app.ui.browser.cards.FolderCard
 import com.quantummpv.app.ui.browser.cards.MediaSelectionGridGap
 import com.quantummpv.app.ui.browser.cards.MediaSelectionListGap
@@ -98,6 +98,7 @@ import com.quantummpv.app.ui.browser.components.BrowserBottomBar
 import com.quantummpv.app.ui.browser.components.BrowserTopBar
 import com.quantummpv.app.ui.browser.components.ExpressiveScrollBar
 import com.quantummpv.app.ui.browser.components.fastScrollGlyph
+import com.quantummpv.app.ui.browser.components.mediaItemMotion
 import com.quantummpv.app.ui.browser.components.rememberBrowserBottomBarBackdrop
 import com.quantummpv.app.ui.browser.components.rememberSwipePlaybackInfo
 import com.quantummpv.app.ui.browser.components.rememberVideoSwipeActions
@@ -592,143 +593,146 @@ fun FileSystemBrowserScreen(path: String? = null) {
         com.quantummpv.app.ui.theme
           .wallpaperAwareBackgroundColor(),
       topBar = {
-        if (isSearching) {
-          // Search mode - show search bar instead of top bar
-          InlineSearchBar(
-            query = searchQuery,
-            onQueryChange = { searchQuery = it },
-            onSearch = { },
-            modifier =
-              Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            inputFieldModifier = Modifier.focusRequester(focusRequester),
-            placeholder = {
-              Text(
+        DockSearchTopBarSwitcher(
+          searchActive = isSearching,
+          topBar = {
+            BrowserTopBar(
+              title =
                 if (isAppRoot) {
-                  "Search in all storage volumes..."
+                  stringResource(com.quantummpv.app.R.string.app_name)
                 } else {
-                  "Search in ${breadcrumbs.lastOrNull()?.name ?: "folder"}..."
+                  breadcrumbs.lastOrNull()?.name ?: "Tree View"
                 },
-              )
-            },
-            leadingIcon = {
-              Icon(
-                imageVector = Icons.RoundedFilled.Search,
-                contentDescription =
-                  androidx.compose.ui.res.stringResource(
-                    com.quantummpv.app.R.string.settings_search_title,
-                  ),
-              )
-            },
-            trailingIcon = {
-              IconButton(
-                onClick = {
-                  isSearching = false
-                  searchQuery = ""
+              isInSelectionMode = isInSelectionMode,
+              selectedCount = selectedCount,
+              totalCount = totalCount,
+              onBackClick =
+                if (isAppRoot) {
+                  null
+                } else {
+                  { backstack.popSafely() }
                 },
-              ) {
-                Icon(
-                  imageVector = Icons.RoundedFilled.Close,
-                  contentDescription =
-                    androidx.compose.ui.res.stringResource(
-                      com.quantummpv.app.R.string.generic_cancel,
-                    ),
-                )
-              }
-            },
-            shape = RoundedCornerShape(28.dp),
-            tonalElevation = 6.dp,
-          )
-        } else {
-          BrowserTopBar(
-            title =
-              if (isAppRoot) {
-                stringResource(com.quantummpv.app.R.string.app_name)
-              } else {
-                breadcrumbs.lastOrNull()?.name ?: "Tree View"
-              },
-            isInSelectionMode = isInSelectionMode,
-            selectedCount = selectedCount,
-            totalCount = totalCount,
-            onBackClick =
-              if (isAppRoot) {
-                null
-              } else {
-                { backstack.popSafely() }
-              },
-            onCancelSelection = { selectionManager.clear() },
-            preSearchActions = {
-              if (!isInSelectionMode) {
-                val folderSortType by browserPreferences.folderSortType.collectAsState()
-                val folderSortOrder by browserPreferences.folderSortOrder.collectAsState()
-                com.quantummpv.app.ui.browser.components.FolderQuickSortButton(
-                  sortType = folderSortType,
-                  sortOrder = folderSortOrder,
-                  onSortChange = { type, order ->
-                    browserPreferences.folderSortType.set(type)
-                    browserPreferences.folderSortOrder.set(order)
-                  },
-                  onMoreOptions = { sortDialogOpen.value = true },
-                )
-              }
-            },
-            onSearchClick =
-              com.quantummpv.app.ui.browser.mainTabSearchAction(isSearching) {
-              isSearching = !isSearching
-            },
-            onSettingsClick = {
-              backstack.navigateTo(com.quantummpv.app.ui.preferences.PreferencesScreen)
-            },
-            onTitleDoubleTap = { backstack.navigateTo(SecureFolderGateScreen) },
-            onTitleLongPress = { backstack.navigateTo(SecureFolderGateScreen) },
-            isSingleSelection = selectionManager.isSingleSelection,
-            onInfoClick = showSelectionInfo,
-            onShareClick = {
-              coroutineScope.launch {
-                val videosToShare = selectedPlayableVideos()
-                if (videosToShare.isNotEmpty()) {
-                  MediaUtils.shareVideos(context, videosToShare)
+              onCancelSelection = { selectionManager.clear() },
+              preSearchActions = {
+                if (!isInSelectionMode) {
+                  val folderSortType by browserPreferences.folderSortType.collectAsState()
+                  val folderSortOrder by browserPreferences.folderSortOrder.collectAsState()
+                  com.quantummpv.app.ui.browser.components.FolderQuickSortButton(
+                    sortType = folderSortType,
+                    sortOrder = folderSortOrder,
+                    onSortChange = { type, order ->
+                      browserPreferences.folderSortType.set(type)
+                      browserPreferences.folderSortOrder.set(order)
+                    },
+                    onMoreOptions = { sortDialogOpen.value = true },
+                  )
                 }
-              }
-            },
-            onPlayClick = {
-              coroutineScope.launch {
-                val videosToPlay = selectedPlayableVideos()
-                if (videosToPlay.isNotEmpty()) {
-                  playVideosAsPlaylist(context, videosToPlay)
-                }
-                selectionManager.clear()
-              }
-            },
-            onBlacklistClick =
-              if (selectedFolders.isNotEmpty()) {
-                {
-                  coroutineScope.launch {
-                    val paths = selectedFolders.map { it.path }.toSet()
-                    foldersPreferences.addBlacklistedFolders(
-                      paths,
-                      com.quantummpv.app.preferences.BlacklistScope.VIDEO_ONLY,
-                    )
-                    selectionManager.clear()
-                    viewModel.refresh()
-                    com.quantummpv.app.ui.components.AppToast
-                      .makeText(
-                        context,
-                        foldersBlacklistedMessage,
-                        com.quantummpv.app.ui.components.AppToast.LENGTH_SHORT,
-                      ).show()
+              },
+              onSearchClick =
+                com.quantummpv.app.ui.browser.mainTabSearchAction(isSearching) {
+                isSearching = !isSearching
+              },
+              onSettingsClick = {
+                backstack.navigateTo(com.quantummpv.app.ui.preferences.PreferencesScreen)
+              },
+              onTitleDoubleTap = { backstack.navigateTo(SecureFolderGateScreen) },
+              onTitleLongPress = { backstack.navigateTo(SecureFolderGateScreen) },
+              isSingleSelection = selectionManager.isSingleSelection,
+              onInfoClick = showSelectionInfo,
+              onShareClick = {
+                coroutineScope.launch {
+                  val videosToShare = selectedPlayableVideos()
+                  if (videosToShare.isNotEmpty()) {
+                    MediaUtils.shareVideos(context, videosToShare)
                   }
                 }
-              } else {
-                null
               },
-            onDeleteClick = null,
-            onSelectAll = { selectionManager.selectAll() },
-            onInvertSelection = { selectionManager.invertSelection() },
-            onDeselectAll = { selectionManager.clear() },
-          )
-        }
+              onPlayClick = {
+                coroutineScope.launch {
+                  val videosToPlay = selectedPlayableVideos()
+                  if (videosToPlay.isNotEmpty()) {
+                    playVideosAsPlaylist(context, videosToPlay)
+                  }
+                  selectionManager.clear()
+                }
+              },
+              onBlacklistClick =
+                if (selectedFolders.isNotEmpty()) {
+                  {
+                    coroutineScope.launch {
+                      val paths = selectedFolders.map { it.path }.toSet()
+                      foldersPreferences.addBlacklistedFolders(
+                        paths,
+                        com.quantummpv.app.preferences.BlacklistScope.VIDEO_ONLY,
+                      )
+                      selectionManager.clear()
+                      viewModel.refresh()
+                      com.quantummpv.app.ui.components.AppToast
+                        .makeText(
+                          context,
+                          foldersBlacklistedMessage,
+                          com.quantummpv.app.ui.components.AppToast.LENGTH_SHORT,
+                        ).show()
+                    }
+                  }
+                } else {
+                  null
+                },
+              onDeleteClick = null,
+              onSelectAll = { selectionManager.selectAll() },
+              onInvertSelection = { selectionManager.invertSelection() },
+              onDeselectAll = { selectionManager.clear() },
+            )
+          },
+          searchBar = {
+            InlineSearchBar(
+              query = searchQuery,
+              onQueryChange = { searchQuery = it },
+              onSearch = { },
+              modifier =
+                Modifier
+                  .fillMaxWidth()
+                  .padding(horizontal = 16.dp, vertical = 8.dp),
+              inputFieldModifier = Modifier.focusRequester(focusRequester),
+              placeholder = {
+                Text(
+                  if (isAppRoot) {
+                    "Search in all storage volumes..."
+                  } else {
+                    "Search in ${breadcrumbs.lastOrNull()?.name ?: "folder"}..."
+                  },
+                )
+              },
+              leadingIcon = {
+                Icon(
+                  imageVector = Icons.RoundedFilled.Search,
+                  contentDescription =
+                    androidx.compose.ui.res.stringResource(
+                      com.quantummpv.app.R.string.settings_search_title,
+                    ),
+                )
+              },
+              trailingIcon = {
+                IconButton(
+                  onClick = {
+                    isSearching = false
+                    searchQuery = ""
+                  },
+                ) {
+                  Icon(
+                    imageVector = Icons.RoundedFilled.Close,
+                    contentDescription =
+                      androidx.compose.ui.res.stringResource(
+                        com.quantummpv.app.R.string.generic_cancel,
+                      ),
+                  )
+                }
+              },
+              shape = RoundedCornerShape(28.dp),
+              tonalElevation = 6.dp,
+            )
+          },
+        )
       },
       floatingActionButton = {
         if (isAppRoot) {

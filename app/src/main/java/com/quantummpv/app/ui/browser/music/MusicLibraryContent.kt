@@ -103,8 +103,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.quantummpv.app.ui.browser.states.LoadingState
-import com.quantummpv.app.ui.browser.states.EmptyState
 import com.quantummpv.app.R
 import com.quantummpv.app.database.entities.PlaylistEntity
 import com.quantummpv.app.database.repository.PlaylistRepository
@@ -120,6 +118,7 @@ import com.quantummpv.app.presentation.components.RemoteImage
 import com.quantummpv.app.presentation.components.ResponsiveBottomSheet
 import com.quantummpv.app.presentation.components.captureLiquidGlassBackdrop
 import com.quantummpv.app.presentation.components.pullrefresh.PullRefreshBox
+import com.quantummpv.app.ui.browser.DockSearchTopBarSwitcher
 import com.quantummpv.app.ui.browser.LocalNavigationBarHeight
 import com.quantummpv.app.ui.browser.MainScreen
 import com.quantummpv.app.ui.browser.cards.MediaSelectionGridGap
@@ -154,6 +153,8 @@ import com.quantummpv.app.ui.browser.fab.FabScrollHelper
 import com.quantummpv.app.ui.browser.folderlist.FolderListScreen
 import com.quantummpv.app.ui.browser.playlist.PlaylistDetailScreen
 import com.quantummpv.app.ui.browser.selection.rememberSelectionManager
+import com.quantummpv.app.ui.browser.states.EmptyState
+import com.quantummpv.app.ui.browser.states.LoadingState
 import com.quantummpv.app.ui.components.AppToast
 import com.quantummpv.app.ui.components.InlineSearchBar
 import com.quantummpv.app.ui.icons.Icon
@@ -173,10 +174,10 @@ import com.quantummpv.app.ui.utils.rememberTabNavigation
 import com.quantummpv.app.utils.history.RecentlyPlayedOps
 import com.quantummpv.app.utils.media.MediaUtils
 import com.quantummpv.app.utils.permission.PermissionUtils
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
@@ -531,133 +532,137 @@ fun MusicLibraryContent(
         Column(
           modifier = Modifier.fillMaxWidth().background(browserHeaderColor(), BrowserHeaderShape),
         ) {
-          if (isSearchActive) {
-            InlineSearchBar(
-              query = searchQuery,
-              onQueryChange = musicViewModel::setSearchQuery,
-              onSearch = { },
-              modifier =
-                Modifier
-                  .fillMaxWidth()
-                  .padding(horizontal = 16.dp, vertical = 8.dp),
-              inputFieldModifier = Modifier.focusRequester(searchFocusRequester),
-              placeholder = {
-                Text(
-                  if (selectedTab ==
-                    MusicTab.FOLDERS
-                  ) {
-                    "Search folders & songs..."
-                  } else {
-                    "Search songs, albums, artists..."
+          DockSearchTopBarSwitcher(
+            searchActive = isSearchActive,
+            topBar = {
+              Box {
+                BrowserTopBar(
+                  title = stringResource(R.string.ui_music),
+                  colors = browserTopBarColors(containerColor = Color.Transparent),
+                  isInSelectionMode = activeSelectionManager.isInSelectionMode,
+                  selectedCount = activeSelectionManager.selectedCount,
+                  totalCount = totalCount,
+                  onBackClick = null,
+                  onCancelSelection = { activeSelectionManager.clear() },
+                  onSortClick = { isSortMenuExpanded = true },
+                  onSearchClick =
+                    com.quantummpv.app.ui.browser.mainTabSearchAction(isSearchActive) { isSearchActive = true },
+                  onSettingsClick = {
+                    backStack.navigateTo(PreferencesScreen)
+                  },
+                  onSelectAll = { activeSelectionManager.selectAll() },
+                  onInvertSelection = { activeSelectionManager.invertSelection() },
+                  onDeselectAll = { activeSelectionManager.clear() },
+                  onDeleteClick = null,
+                  onShareClick =
+                    if (selectedTab == MusicTab.SONGS) {
+                      {
+                        @Suppress("UNCHECKED_CAST")
+                        val selected = activeSelectionManager.getSelectedItems() as List<MusicSong>
+                        if (selected.isNotEmpty()) {
+                          MediaUtils.shareVideos(context, selected.map { it.toVideo() })
+                        }
+                      }
+                    } else {
+                      null
+                    },
+                  onPlayClick = {
+                    val items = activeSelectionManager.getSelectedItems()
+                    when (selectedTab) {
+                      MusicTab.SONGS -> {
+                        @Suppress("UNCHECKED_CAST")
+                        musicViewModel.playAllSongs(context, items as List<MusicSong>, shuffle = false)
+                      }
+                      MusicTab.ALBUMS -> {
+                        @Suppress("UNCHECKED_CAST")
+                        val selAlbums = items as List<MusicAlbum>
+                        val albumSongs =
+                          selAlbums.flatMap { album ->
+                            songs.filter { song -> song.albumKey == album.id }.sortedByAlbumTrack()
+                          }
+                        musicViewModel.playAllSongs(context, albumSongs, shuffle = false)
+                      }
+                      MusicTab.ARTISTS -> {
+                        @Suppress("UNCHECKED_CAST")
+                        val selArtists = items as List<MusicArtist>
+                        val artistSongs =
+                          songs.filter { s ->
+                            selArtists.any { ar -> s.artist.equals(ar.name, ignoreCase = true) }
+                          }
+                        musicViewModel.playAllSongs(context, artistSongs, shuffle = false)
+                      }
+                      MusicTab.PLAYLISTS -> { }
+                      MusicTab.FOLDERS -> { }
+                    }
+                  },
+                  onBlacklistClick = {
+                    val selectedItems = activeSelectionManager.getSelectedItems()
+                    val selectedPaths =
+                      selectedItems
+                        .mapNotNull { item ->
+                          when (item) {
+                            is MusicSong -> java.io.File(item.path).parent
+                            else -> null
+                          }
+                        }.toSet()
+                    if (selectedPaths.isNotEmpty()) {
+                      foldersPreferences.addBlacklistedFolders(
+                        selectedPaths,
+                        com.quantummpv.app.preferences.BlacklistScope.AUDIO_ONLY,
+                      )
+                      activeSelectionManager.clear()
+                    }
+                  },
+                  onRenameClick = null,
+                  isSingleSelection = activeSelectionManager.isSingleSelection,
+                  onInfoClick = if (selectedTab == MusicTab.SONGS) showSongSelectionInfo else null,
+                  titleTrailing = {
+                    MusicSourceDropdown()
                   },
                 )
-              },
-              leadingIcon = {
-                IconButton(onClick = {
-                  isSearchActive = false
-                  musicViewModel.setSearchQuery("")
-                }) {
-                  Icon(imageVector = Icons.RoundedFilled.ArrowBack, contentDescription = "Back")
-                }
-              },
-              trailingIcon = {
-                if (searchQuery.isNotEmpty()) {
-                  IconButton(onClick = { musicViewModel.setSearchQuery("") }) {
-                    Icon(imageVector = Icons.RoundedFilled.Close, contentDescription = "Clear search")
-                  }
-                }
-              },
-              shape = MaterialTheme.shapes.extraLarge,
-              tonalElevation = 6.dp,
-            )
-          } else {
-            Box {
-              BrowserTopBar(
-                title = stringResource(R.string.ui_music),
-                colors = browserTopBarColors(containerColor = Color.Transparent),
-                isInSelectionMode = activeSelectionManager.isInSelectionMode,
-                selectedCount = activeSelectionManager.selectedCount,
-                totalCount = totalCount,
-                onBackClick = null,
-                onCancelSelection = { activeSelectionManager.clear() },
-                onSortClick = { isSortMenuExpanded = true },
-                onSearchClick =
-                  com.quantummpv.app.ui.browser.mainTabSearchAction(isSearchActive) { isSearchActive = true },
-                onSettingsClick = {
-                  backStack.navigateTo(PreferencesScreen)
+              }
+            },
+            searchBar = {
+              InlineSearchBar(
+                query = searchQuery,
+                onQueryChange = musicViewModel::setSearchQuery,
+                onSearch = { },
+                modifier =
+                  Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                inputFieldModifier = Modifier.focusRequester(searchFocusRequester),
+                placeholder = {
+                  Text(
+                    if (selectedTab ==
+                      MusicTab.FOLDERS
+                    ) {
+                      "Search folders & songs..."
+                    } else {
+                      "Search songs, albums, artists..."
+                    },
+                  )
                 },
-                onSelectAll = { activeSelectionManager.selectAll() },
-                onInvertSelection = { activeSelectionManager.invertSelection() },
-                onDeselectAll = { activeSelectionManager.clear() },
-                onDeleteClick = null,
-                onShareClick =
-                  if (selectedTab == MusicTab.SONGS) {
-                    {
-                      @Suppress("UNCHECKED_CAST")
-                      val selected = activeSelectionManager.getSelectedItems() as List<MusicSong>
-                      if (selected.isNotEmpty()) {
-                        MediaUtils.shareVideos(context, selected.map { it.toVideo() })
-                      }
-                    }
-                  } else {
-                    null
-                  },
-                onPlayClick = {
-                  val items = activeSelectionManager.getSelectedItems()
-                  when (selectedTab) {
-                    MusicTab.SONGS -> {
-                      @Suppress("UNCHECKED_CAST")
-                      musicViewModel.playAllSongs(context, items as List<MusicSong>, shuffle = false)
-                    }
-                    MusicTab.ALBUMS -> {
-                      @Suppress("UNCHECKED_CAST")
-                      val selAlbums = items as List<MusicAlbum>
-                      val albumSongs =
-                        selAlbums.flatMap { album ->
-                          songs.filter { song -> song.albumKey == album.id }.sortedByAlbumTrack()
-                        }
-                      musicViewModel.playAllSongs(context, albumSongs, shuffle = false)
-                    }
-                    MusicTab.ARTISTS -> {
-                      @Suppress("UNCHECKED_CAST")
-                      val selArtists = items as List<MusicArtist>
-                      val artistSongs =
-                        songs.filter { s ->
-                          selArtists.any { ar -> s.artist.equals(ar.name, ignoreCase = true) }
-                        }
-                      musicViewModel.playAllSongs(context, artistSongs, shuffle = false)
-                    }
-                    MusicTab.PLAYLISTS -> { }
-                    MusicTab.FOLDERS -> { }
+                leadingIcon = {
+                  IconButton(onClick = {
+                    isSearchActive = false
+                    musicViewModel.setSearchQuery("")
+                  }) {
+                    Icon(imageVector = Icons.RoundedFilled.ArrowBack, contentDescription = "Back")
                   }
                 },
-                onBlacklistClick = {
-                  val selectedItems = activeSelectionManager.getSelectedItems()
-                  val selectedPaths =
-                    selectedItems
-                      .mapNotNull { item ->
-                        when (item) {
-                          is MusicSong -> java.io.File(item.path).parent
-                          else -> null
-                        }
-                      }.toSet()
-                  if (selectedPaths.isNotEmpty()) {
-                    foldersPreferences.addBlacklistedFolders(
-                      selectedPaths,
-                      com.quantummpv.app.preferences.BlacklistScope.AUDIO_ONLY,
-                    )
-                    activeSelectionManager.clear()
+                trailingIcon = {
+                  if (searchQuery.isNotEmpty()) {
+                    IconButton(onClick = { musicViewModel.setSearchQuery("") }) {
+                      Icon(imageVector = Icons.RoundedFilled.Close, contentDescription = "Clear search")
+                    }
                   }
                 },
-                onRenameClick = null,
-                isSingleSelection = activeSelectionManager.isSingleSelection,
-                onInfoClick = if (selectedTab == MusicTab.SONGS) showSongSelectionInfo else null,
-                titleTrailing = {
-                  MusicSourceDropdown()
-                },
+                shape = MaterialTheme.shapes.extraLarge,
+                tonalElevation = 6.dp,
               )
-            }
-          }
+            },
+          )
 
           if (selectedTab == MusicTab.FOLDERS) {
             FolderSortDialog(

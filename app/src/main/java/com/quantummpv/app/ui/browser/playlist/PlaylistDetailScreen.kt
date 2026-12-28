@@ -9,8 +9,8 @@
 
 package com.quantummpv.app.ui.browser.playlist
 
-import com.quantummpv.app.ui.browser.states.LoadingState
 import com.quantummpv.app.ui.browser.states.EmptyState
+import com.quantummpv.app.ui.browser.states.LoadingState
 import com.quantummpv.app.ui.player.InternalPlayerLaunch
 import android.content.Intent
 import android.net.Uri
@@ -192,7 +192,7 @@ data class PlaylistDetailScreen(
     val videoItems by viewModel.videoItems.collectAsState()
     val categories by viewModel.categories.collectAsState()
     val connectionStatuses by viewModel.connectionStatuses.collectAsState()
-    val videos = videoItems.map { it.video }
+    val videos = remember(videoItems) { videoItems.map { it.video } }
     val isLoading by viewModel.isLoading.collectAsState()
     val isRefreshing = remember { mutableStateOf(false) }
     val playlistTitle =
