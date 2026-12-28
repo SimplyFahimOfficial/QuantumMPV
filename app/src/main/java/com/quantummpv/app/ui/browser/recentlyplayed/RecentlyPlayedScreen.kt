@@ -27,7 +27,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FloatingActionButtonMenu
@@ -66,6 +65,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.quantummpv.app.ui.browser.states.LoadingState
 import com.quantummpv.app.R
 import com.quantummpv.app.domain.media.model.Video
 import com.quantummpv.app.domain.media.model.VideoFolder
@@ -82,6 +82,7 @@ import com.quantummpv.app.preferences.preference.collectAsState
 import com.quantummpv.app.presentation.Screen
 import com.quantummpv.app.presentation.components.ConfirmDialog
 import com.quantummpv.app.presentation.components.pullrefresh.PullRefreshBox
+import com.quantummpv.app.ui.browser.components.mediaItemMotion
 import com.quantummpv.app.ui.browser.cards.FolderCard
 import com.quantummpv.app.ui.browser.cards.MediaSelectionGridGap
 import com.quantummpv.app.ui.browser.cards.MediaSelectionListGap
@@ -512,15 +513,10 @@ object RecentlyPlayedScreen : Screen {
               }
 
               isLoading && recentItems.isEmpty() -> {
-                Box(
-                  modifier = Modifier.fillMaxSize(),
-                  contentAlignment = Alignment.Center,
-                ) {
-                  CircularProgressIndicator(
-                    modifier = Modifier.size(48.dp),
-                    color = MaterialTheme.colorScheme.primary,
-                  )
-                }
+                LoadingState(
+                  icon = Icons.RoundedFilled.History,
+                  title = stringResource(R.string.loading_state_history_title),
+                )
               }
 
               else -> {
@@ -939,6 +935,7 @@ private fun RecentItemsContent(
               is RecentlyPlayedItem.VideoItem -> {
                 VideoCard(
                   video = item.video,
+                  modifier = mediaItemMotion(),
                   isWatched = swipePlaybackInfo[item.video.path]?.isWatched == true,
                   isOldAndUnplayed = swipePlaybackInfo[item.video.path]?.isOldAndUnplayed == true,
                   progressPercentage = null,
@@ -984,6 +981,7 @@ private fun RecentItemsContent(
                   )
                 FolderCard(
                   folder = folderModel,
+                  modifier = mediaItemMotion(),
                   isSelected = selectionManager.isSelected(item),
                   selectionNeighbors = neighbors,
                   isRecentlyPlayed = false,
@@ -1074,6 +1072,7 @@ private fun RecentItemsContent(
               is RecentlyPlayedItem.VideoItem -> {
                 VideoCard(
                   video = item.video,
+                  modifier = mediaItemMotion(),
                   progressPercentage = null,
                   isSelected = selectionManager.isSelected(item),
                   selectionNeighbors = neighbors,
@@ -1122,6 +1121,7 @@ private fun RecentItemsContent(
                   )
                 FolderCard(
                   folder = folderModel,
+                  modifier = mediaItemMotion(),
                   isSelected = selectionManager.isSelected(item),
                   selectionNeighbors = neighbors,
                   isRecentlyPlayed = false,

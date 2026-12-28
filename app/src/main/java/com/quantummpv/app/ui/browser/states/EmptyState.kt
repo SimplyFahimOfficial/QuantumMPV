@@ -9,6 +9,7 @@
 
 package com.quantummpv.app.ui.browser.states
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -25,8 +26,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -37,6 +41,7 @@ import com.quantummpv.app.ui.icons.AppIcon
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.theme.AppMotion
 import com.quantummpv.app.ui.theme.spacing
+import kotlinx.coroutines.delay
 
 @Composable
 fun EmptyState(
@@ -61,6 +66,12 @@ internal fun BrowserStateContent(
 ) {
   val reduceMotion = AppMotion.shouldReduceMotion()
   val scrollState = rememberScrollState()
+  // Fades in instead of popping. Loading waits a beat first, so quick reads never flash a spinner.
+  val appear = remember { Animatable(0f) }
+  LaunchedEffect(Unit) {
+    if (loading) delay(LOADING_APPEAR_DELAY_MS)
+    if (reduceMotion) appear.snapTo(1f) else appear.animateTo(1f, AppMotion.Effect.Alpha)
+  }
   BoxWithConstraints(
     modifier = modifier.fillMaxSize(),
     contentAlignment = Alignment.Center,
@@ -72,6 +83,7 @@ internal fun BrowserStateContent(
           .widthIn(max = 480.dp)
           .fillMaxWidth()
           .then(scrollModifier)
+          .graphicsLayer { alpha = appear.value }
           .padding(MaterialTheme.spacing.large)
           .semantics { if (loading) liveRegion = LiveRegionMode.Polite },
       horizontalAlignment = Alignment.CenterHorizontally,
@@ -115,3 +127,5 @@ internal fun BrowserStateContent(
     }
   }
 }
+
+private const val LOADING_APPEAR_DELAY_MS = 150L

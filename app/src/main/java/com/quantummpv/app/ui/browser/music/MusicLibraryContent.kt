@@ -45,7 +45,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FloatingActionButtonMenu
@@ -104,6 +103,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.quantummpv.app.ui.browser.states.LoadingState
+import com.quantummpv.app.ui.browser.states.EmptyState
 import com.quantummpv.app.R
 import com.quantummpv.app.database.entities.PlaylistEntity
 import com.quantummpv.app.database.repository.PlaylistRepository
@@ -172,6 +173,7 @@ import com.quantummpv.app.ui.utils.rememberTabNavigation
 import com.quantummpv.app.utils.history.RecentlyPlayedOps
 import com.quantummpv.app.utils.media.MediaUtils
 import com.quantummpv.app.utils.permission.PermissionUtils
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
@@ -208,6 +210,14 @@ private fun MusicSong.toVideo(): Video =
     resolution = "",
     isAudio = true,
   )
+
+/** The playing file only, so pause or buffering changes don't recompose whole song lists. */
+@Composable
+private fun rememberPlayingSourceUri(): String? {
+  val sources = remember { PlaybackSession.state.map { it.currentItem?.originalUri } }
+  val source by sources.collectAsStateWithLifecycle(initialValue = PlaybackSession.state.value.currentItem?.originalUri)
+  return source
+}
 
 private fun MusicSong.matchesPlaybackSource(source: String): Boolean =
   RecentlyPlayedOps.matchesMediaPath(source, path, uri)
@@ -917,12 +927,10 @@ fun MusicLibraryContent(
           // Playlists are not part of the condition: the Favorites playlist always exists, which kept
           // the first scan from ever showing this and flashed "No songs found" instead.
           if (isLoading && songs.isEmpty() && albums.isEmpty() && artists.isEmpty()) {
-            Box(
-              modifier = Modifier.fillMaxSize(),
-              contentAlignment = Alignment.Center,
-            ) {
-              CircularProgressIndicator()
-            }
+            LoadingState(
+              icon = Icons.RoundedFilled.Audiotrack,
+              title = stringResource(R.string.audio_swipe_loading),
+            )
           } else {
             NavigationPager(
               state = pagerState,
@@ -1671,8 +1679,7 @@ private fun SongsTabContent(
     return
   }
 
-  val sessionState by PlaybackSession.state.collectAsStateWithLifecycle()
-  val playingUri = sessionState.currentItem?.originalUri
+  val playingUri = rememberPlayingSourceUri()
 
   val gridColumns by remember(gridState) {
     derivedStateOf { gridState.layoutInfo.maxSpan.coerceAtLeast(1) }
@@ -2879,8 +2886,7 @@ private fun AlbumDetailSheet(
           .fillMaxWidth()
           .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
     ) {
-      val sessionState by PlaybackSession.state.collectAsStateWithLifecycle()
-      val playingUri = sessionState.currentItem?.originalUri
+      val playingUri = rememberPlayingSourceUri()
 
       LazyColumn(
         modifier =
@@ -2933,8 +2939,7 @@ private fun ArtistDetailSheet(
           .fillMaxWidth()
           .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
     ) {
-      val sessionState by PlaybackSession.state.collectAsStateWithLifecycle()
-      val playingUri = sessionState.currentItem?.originalUri
+      val playingUri = rememberPlayingSourceUri()
 
       LazyColumn(
         modifier =
@@ -2994,27 +2999,5 @@ private fun CreatePlaylistDialog(
 
 @Composable
 private fun EmptyMusicState(text: String) {
-  Box(
-    modifier =
-      Modifier
-        .fillMaxSize()
-        .padding(32.dp),
-    contentAlignment = Alignment.Center,
-  ) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-      Icon(
-        imageVector = Icons.RoundedFilled.Audiotrack,
-        contentDescription = null,
-        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-        modifier = Modifier.size(64.dp),
-      )
-      Spacer(modifier = Modifier.height(12.dp))
-      Text(
-        text = text,
-        style = MaterialTheme.typography.bodyLarge,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        textAlign = TextAlign.Center,
-      )
-    }
-  }
+  EmptyState(icon = Icons.RoundedFilled.Audiotrack, title = text, message = "")
 }

@@ -9,6 +9,8 @@
 
 package com.quantummpv.app.ui.browser.playlist
 
+import com.quantummpv.app.ui.browser.states.LoadingState
+import com.quantummpv.app.ui.browser.states.EmptyState
 import com.quantummpv.app.ui.player.InternalPlayerLaunch
 import android.content.Intent
 import android.net.Uri
@@ -38,7 +40,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
@@ -1109,58 +1110,23 @@ private fun PlaylistVideoListContent(
 
   when {
     isLoading -> {
-      Box(
-        modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center,
-      ) {
-        CircularProgressIndicator(
-          modifier = Modifier.size(48.dp),
-          color = MaterialTheme.colorScheme.primary,
-        )
-      }
+      LoadingState(
+        icon = if (isAudio) Icons.RoundedFilled.Audiotrack else Icons.RoundedFilled.PlaylistAdd,
+        title = stringResource(R.string.loading_state_playlist_title),
+        modifier = modifier,
+      )
     }
 
     videoItems.isEmpty() -> {
-      Box(
-        modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center,
-      ) {
-        androidx.compose.foundation.layout.Column(
-          horizontalAlignment = Alignment.CenterHorizontally,
-          verticalArrangement =
-            androidx.compose.foundation.layout.Arrangement
-              .spacedBy(8.dp),
-        ) {
-          Icon(
-            imageVector = if (isAudio) Icons.RoundedFilled.Audiotrack else Icons.RoundedFilled.PlaylistAdd,
-            contentDescription = null,
-            modifier = Modifier.size(64.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-          Text(
-            text =
-              if (isAudio) {
-                stringResource(R.string.ui_no_songs_in_playlist)
-              } else {
-                androidx.compose.ui.res
-                  .stringResource(com.quantummpv.app.R.string.ui_no_videos_in_playlist)
-              },
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-          Text(
-            text =
-              if (isAudio) {
-                stringResource(R.string.ui_add_songs_to_get_started)
-              } else {
-                androidx.compose.ui.res
-                  .stringResource(com.quantummpv.app.R.string.ui_add_videos_to_get_started)
-              },
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
-      }
+      EmptyState(
+        icon = if (isAudio) Icons.RoundedFilled.Audiotrack else Icons.RoundedFilled.PlaylistAdd,
+        title = stringResource(if (isAudio) R.string.ui_no_songs_in_playlist else R.string.ui_no_videos_in_playlist),
+        message =
+          stringResource(
+            if (isAudio) R.string.ui_add_songs_to_get_started else R.string.ui_add_videos_to_get_started,
+          ),
+        modifier = modifier,
+      )
     }
 
     else -> {

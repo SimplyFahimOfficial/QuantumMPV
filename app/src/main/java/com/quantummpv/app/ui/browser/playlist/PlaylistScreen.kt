@@ -26,7 +26,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -58,6 +57,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.quantummpv.app.ui.browser.states.LoadingState
 import com.quantummpv.app.R
 import com.quantummpv.app.database.entities.PlaylistEntity
 import com.quantummpv.app.database.repository.PlaylistRepository
@@ -68,6 +68,7 @@ import com.quantummpv.app.preferences.PlaylistSortType
 import com.quantummpv.app.preferences.SortOrder
 import com.quantummpv.app.preferences.preference.collectAsState
 import com.quantummpv.app.presentation.components.pullrefresh.PullRefreshBox
+import com.quantummpv.app.ui.browser.components.mediaItemMotion
 import com.quantummpv.app.ui.browser.LocalIsMainTabPage
 import com.quantummpv.app.ui.browser.LocalNavigationBarHeight
 import com.quantummpv.app.ui.browser.NavigationBarSelectionEffect
@@ -392,7 +393,10 @@ object PlaylistScreen : BottomOverlayAwareScreen {
           val visibleForType = visiblePlaylistsByType.getValue(pageType)
           when {
             allForType.isEmpty() && (isLoading || !hasCompletedInitialLoad) ->
-              Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+              LoadingState(
+                icon = Icons.RoundedFilled.QueueMusic,
+                title = stringResource(R.string.loading_state_playlist_title),
+              )
 
             allForType.isEmpty() ->
               Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -643,6 +647,7 @@ object PlaylistScreen : BottomOverlayAwareScreen {
                 ) { n -> selectionManager.isSelected(playlistsWithCount[n]) }
               PlaylistCard(
                 playlist = playlistWithCount.playlist,
+                modifier = mediaItemMotion(),
                 itemCount = playlistWithCount.itemCount,
                 sources = playlistWithCount.sources,
                 isSelected = selectionManager.isSelected(playlistWithCount),
@@ -696,6 +701,7 @@ object PlaylistScreen : BottomOverlayAwareScreen {
                 ) { n -> selectionManager.isSelected(playlistsWithCount[n]) }
               PlaylistCard(
                 playlist = playlistWithCount.playlist,
+                modifier = mediaItemMotion(),
                 itemCount = playlistWithCount.itemCount,
                 sources = playlistWithCount.sources,
                 isSelected = selectionManager.isSelected(playlistWithCount),
