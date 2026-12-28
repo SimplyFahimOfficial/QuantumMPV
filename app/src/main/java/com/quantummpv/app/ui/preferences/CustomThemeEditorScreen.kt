@@ -178,7 +178,7 @@ data class CustomThemeEditorScreen(
           },
           navigationIcon = {
             IconButton(onClick = { backStack.popSafely() }) {
-              Icon(Icons.RoundedFilled.ArrowBack, contentDescription = null)
+              Icon(Icons.RoundedFilled.ArrowBack, contentDescription = androidx.compose.ui.res.stringResource(com.quantummpv.app.R.string.back))
             }
           },
           actions = {

@@ -1401,7 +1401,6 @@ private fun StreamLinkSection(
               }
               IconButton(
                 onClick = { onSaveToTorrent(entry) },
-                modifier = Modifier.size(32.dp),
               ) {
                 Icon(
                   imageVector = Icons.RoundedFilled.Download,
@@ -1412,7 +1411,6 @@ private fun StreamLinkSection(
               }
               IconButton(
                 onClick = { onDeleteRecent(entry.stableKey) },
-                modifier = Modifier.size(32.dp),
               ) {
                 Icon(
                   imageVector = Icons.RoundedFilled.Delete,
@@ -1423,7 +1421,6 @@ private fun StreamLinkSection(
               }
               IconButton(
                 onClick = { onPlayRecent(entry) },
-                modifier = Modifier.size(32.dp),
               ) {
                 Icon(
                   imageVector = Icons.RoundedFilled.PlayArrow,

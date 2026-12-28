@@ -600,7 +600,7 @@ data class LuaScriptEditorScreen(
                       ) {
                         Icon(
                           imageVector = Icons.RoundedFilled.MoreVert,
-                          contentDescription = null,
+                          contentDescription = stringResource(R.string.ui_menu),
                           modifier = Modifier.size(19.dp),
                         )
                       }
