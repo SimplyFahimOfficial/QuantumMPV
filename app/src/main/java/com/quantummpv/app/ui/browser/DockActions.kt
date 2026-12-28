@@ -166,8 +166,10 @@ internal fun DockSearchTopBarSwitcher(
       val transform =
         when {
           !morphs -> fadeIn(AppMotion.Effect.Alpha) togetherWith fadeOut(AppMotion.Effect.Alpha)
+
           // The bar arrives through the morph; only the outgoing title fades.
           targetState -> EnterTransition.None togetherWith fadeOut(AppMotion.Effect.Alpha)
+
           // The bar stays composed while it shrinks back into the button.
           else -> fadeIn(AppMotion.Effect.Alpha) togetherWith ExitTransition.KeepUntilTransitionsFinished
         }
