@@ -181,4 +181,13 @@ class PlayerIntentSanitizerTest {
     assertNull(traversal.resolveLocalPath(context))
     assertNull(traversal.openContentFd(context, allowFdFallback = false))
   }
+
+  @Test
+  fun savedTokenStaysTrustedInANewProcess() {
+    val context = RuntimeEnvironment.getApplication()
+    val saved = "0123456789abcdef0123456789abcdef"
+    java.io.File(context.noBackupFilesDir, "internal_launch_token").writeText(saved)
+    InternalPlayerLaunch.init(context)
+    assertTrue(InternalPlayerLaunch.isInternal(Intent().putExtra(InternalPlayerLaunch.EXTRA_TOKEN, saved)))
+  }
 }

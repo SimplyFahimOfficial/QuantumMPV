@@ -649,7 +649,7 @@ class JellyfinRepository(
   private fun isOfflineFailure(error: Throwable?): Boolean {
     if (error !is IOException) return false
     val message = error.message.orEmpty()
-    return !Regex("\\bHTTP 4\\d\\d\\b|\\bDelete item failed: 4\\d\\d\\b").containsMatchIn(message)
+    return !HTTP_4XX.containsMatchIn(message)
   }
 
   /** A definitive client-error answer (not auth, timeout or throttling) will not change on retry. */

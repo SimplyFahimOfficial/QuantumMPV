@@ -71,8 +71,8 @@ class DirectDownloadService : Service() {
     startId: Int,
     fgsType: Int,
   ) {
+    downloadManager.interruptActive()
     drainJob?.cancel()
-    downloadManager.cancelActive()
     stopSelf(startId)
   }
 

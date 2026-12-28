@@ -1493,7 +1493,7 @@ class JellyfinClient(
 
         httpClient.newCall(request).awaitResponse().use { response ->
           if (!response.isSuccessful && response.code != 204) {
-            return@withContext Result.failure(IOException("Delete item failed: ${response.code} ${response.message}"))
+            return@withContext Result.failure(IOException("Delete item failed: HTTP ${response.code} ${response.message}"))
           }
           Result.success(Unit)
         }

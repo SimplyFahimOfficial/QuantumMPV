@@ -147,6 +147,7 @@ class App :
   @OptIn(ExperimentalComposeUiApi::class)
   override fun onCreate() {
     super.onCreate()
+    com.quantummpv.app.ui.player.InternalPlayerLaunch.init(this)
     com.quantummpv.app.utils.device.DevicePerformance
       .init(this)
 

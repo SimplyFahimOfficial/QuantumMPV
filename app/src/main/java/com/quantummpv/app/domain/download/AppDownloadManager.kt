@@ -279,6 +279,17 @@ class AppDownloadManager(
     _activeSnapshot.value?.let { cancel(it.id) }
   }
 
+  /** Android ended the service: fail the transfer but keep its partial file, so Retry resumes it. */
+  fun interruptActive() {
+    val id = _activeSnapshot.value?.id ?: return
+    activeCall?.takeIf { it.first == id }?.second?.cancel()
+    scope.launch {
+      dao.findById(id)?.takeIf { it.status == AppDownloadStatus.RUNNING.name }?.let {
+        dao.update(it.copy(status = AppDownloadStatus.FAILED.name, failureReason = "Android stopped the download. Retry to resume."))
+      }
+    }
+  }
+
   internal suspend fun runDownload(
     entity: DownloadItemEntity,
     onUpdate: (ActiveSnapshot) -> Unit,
@@ -664,6 +675,8 @@ class AppDownloadManager(
     scope.launch {
       val entity = download.entity
       if (download.isActive) stopTransfer(entity.id)
+      // Only a finished download owns the file at its name; otherwise it may be someone else's.
+      val published = dao.findById(entity.id)?.status == AppDownloadStatus.SUCCESS.name
       dao.delete(entity.id)
       discardPartial(partialFile(entity))
       if (deleteFile) {
@@ -672,7 +685,7 @@ class AppDownloadManager(
             if (it.exists() && !it.delete()) Log.w(TAG, "Could not delete owned subtitle ${it.name}")
           }.onFailure { error -> Log.w(TAG, "Could not delete owned subtitle ${it.name}", error) }
         }
-        val _ = runCatching { download.file.delete() }
+        if (published) runCatching { download.file.delete() }
       }
       sidecarOwnership.edit().remove("${download.id}:${entity.timeQueued}").apply()
     }

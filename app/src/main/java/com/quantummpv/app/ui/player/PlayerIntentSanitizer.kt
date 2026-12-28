@@ -21,15 +21,26 @@ import java.io.File
 import java.security.SecureRandom
 
 /**
- * Marks player launches that originate inside this process. The token is random per process, so
- * another app cannot forge it by copying extras; a launch replayed after process death simply
- * loses the elevated trust and is treated like any external intent.
+ * Marks player launches that originate inside this app. The token is random per install and kept in
+ * private storage, so another app cannot forge it, while the widget's and notification's saved
+ * launches stay trusted after the process dies.
  */
 object InternalPlayerLaunch {
   const val EXTRA_TOKEN = "com.quantummpv.app.extra.INTERNAL_LAUNCH_TOKEN"
 
-  private val token: String =
+  private var token: String =
     ByteArray(16).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
+
+  /** Call before any launch is marked. A storage failure leaves a token for this process only. */
+  fun init(context: Context) {
+    runCatching {
+      val file = File(context.noBackupFilesDir, TOKEN_FILE)
+      val saved = if (file.exists()) file.readText() else ""
+      if (saved.length == token.length) token = saved else file.writeText(token)
+    }
+  }
+
+  private const val TOKEN_FILE = "internal_launch_token"
 
   /** Adds the in-process launch token to [intent] and returns it for chaining. */
   fun mark(intent: Intent): Intent = intent.putExtra(EXTRA_TOKEN, token)
