@@ -98,6 +98,10 @@ androidComponents {
 }
 
 android {
+  testOptions {
+    // LaunchSmokeTest inflates the real Activity.
+    unitTests.isIncludeAndroidResources = true
+  }
   namespace = "com.quantummpv.app"
   compileSdk {
     version =
@@ -108,6 +112,7 @@ android {
   ndkVersion = "27.3.13750724"
 
   defaultConfig {
+    testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     applicationId = "com.quantummpv.app"
     minSdk = 26
     targetSdk = 36

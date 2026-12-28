@@ -58,7 +58,8 @@ val PreferencesModule =
     singleOf(::NetworkBookmarkPreferences)
     singleOf(::AiPreferences)
     singleOf(::YtdlPreferences)
-    singleOf(::SettingsManager)
+    // Not singleOf: Koin would also try to resolve the optional lambda parameter and crash.
+    single { SettingsManager(androidContext(), get(), get()) }
     single {
       // A separate file keeps the PIN state out of backups and out of reach of settings import.
       val context = androidContext()
