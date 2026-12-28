@@ -81,6 +81,17 @@ object YtdlpOptionsBuilder {
   /** Best video with best audio, else the best single file. */
   const val FORMAT = "(bv*)+ba/b*/bv*+ba/b"
 
+  /** A saved custom format wins, then a saved maximum height, else [FORMAT]. */
+  fun format(
+    customFormat: String,
+    maxHeight: Int,
+  ): String =
+    when {
+      customFormat.isNotBlank() -> customFormat
+      maxHeight > 0 -> "(bv*[height<=?$maxHeight])+ba/b*[height<=?$maxHeight]/$FORMAT"
+      else -> FORMAT
+    }
+
   /** The ytdl-raw-options value for [settings]. */
   fun buildRawOptions(settings: YtdlpOptionSettings): String {
     val rawOptions = linkedMapOf<String, String?>()

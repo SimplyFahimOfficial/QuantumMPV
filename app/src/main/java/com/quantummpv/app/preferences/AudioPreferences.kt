@@ -72,7 +72,7 @@ class AudioPreferences(
   val animatedArtworkTidal = preferenceStore.getBoolean("audio_animated_artwork_tidal", true)
   val animatedArtworkSpotify = preferenceStore.getBoolean("audio_animated_artwork_spotify", true)
   val spotifySpDcCookie = preferenceStore.getString("spotify_sp_dc_cookie", "").encrypted()
-  val highQualityArtwork = preferenceStore.getBoolean("audio_high_quality_artwork", true)
+  val highQualityArtwork = preferenceStore.getBoolean("audio_high_quality_artwork", false)
   val audioWavySeekbar = preferenceStore.getBoolean("audio_wavy_seekbar", true)
   val showVolumeSlider = preferenceStore.getBoolean("audio_show_volume_slider", false)
   val enabledMusicTabs =

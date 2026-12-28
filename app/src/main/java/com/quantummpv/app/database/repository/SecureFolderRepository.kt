@@ -195,7 +195,7 @@ class SecureFolderRepository(
 
           removeFromMediaStore(context, video)
           RecentlyPlayedOps.onVideoDeleted(video.path)
-          PlaybackStateOps.onVideoDeleted(video.path)
+          PlaybackStateOps.onVideoDeleted(video.path, video.uri.toString())
           // Hidden videos must not stay in the Profile statistics.
           forgetWatchStats(video)
 

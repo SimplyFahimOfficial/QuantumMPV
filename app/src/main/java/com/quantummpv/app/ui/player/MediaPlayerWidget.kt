@@ -43,7 +43,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.java.KoinJavaComponent
 import kotlin.math.roundToInt
 
-class MediaPlayerWidget : AppWidgetProvider() {
+open class MediaPlayerWidget : AppWidgetProvider() {
   override fun onUpdate(
     context: Context,
     appWidgetManager: AppWidgetManager,
@@ -164,9 +164,16 @@ class MediaPlayerWidget : AppWidgetProvider() {
       java.util.concurrent.atomic
         .AtomicLong()
 
+    private fun standardWidgetIds(
+      context: Context,
+      manager: AppWidgetManager,
+    ): IntArray =
+      manager.getAppWidgetIds(ComponentName(context, MediaPlayerWidget::class.java)) +
+        manager.getAppWidgetIds(ComponentName(context, com.quantummpv.app.ui.widget.MediaWidgetProvider::class.java))
+
     fun requestUpdate(context: Context) {
       val manager = AppWidgetManager.getInstance(context)
-      val standardIds = manager.getAppWidgetIds(ComponentName(context, MediaPlayerWidget::class.java))
+      val standardIds = standardWidgetIds(context, manager)
       val pillIds = manager.getAppWidgetIds(ComponentName(context, MediaPlayerPillWidget::class.java))
       if (standardIds.isNotEmpty()) {
         context.sendBroadcast(Intent(context, MediaPlayerWidget::class.java).setAction(ACTION_REFRESH))
@@ -201,7 +208,7 @@ class MediaPlayerWidget : AppWidgetProvider() {
     private suspend fun render(context: Context) {
       val update = updates.incrementAndGet()
       val manager = AppWidgetManager.getInstance(context)
-      val ids = manager.getAppWidgetIds(ComponentName(context, MediaPlayerWidget::class.java))
+      val ids = standardWidgetIds(context, manager)
       if (ids.isEmpty()) return
 
       val repository = KoinJavaComponent.get<ThumbnailRepository>(ThumbnailRepository::class.java)

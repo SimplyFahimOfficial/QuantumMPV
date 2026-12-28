@@ -16,6 +16,10 @@ import com.quantummpv.app.ui.player.ytdlp.YtdlPlaylistMode
 class YtdlPreferences(
   preferenceStore: PreferenceStore,
 ) {
+  // Saved by QuantumMPV 2.x; a data-saving limit must keep applying.
+  val ytdlFormat = preferenceStore.getString("video_ytdl_format", "")
+  val ytdlQuality = preferenceStore.getInt("ytdl_quality", -1)
+
   // Subtitles and advanced configurations
   val writeSubs = preferenceStore.getBoolean("ytdl_write_subs", true)
   val writeAutoSubs = preferenceStore.getBoolean("ytdl_write_auto_subs", false)

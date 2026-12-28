@@ -178,7 +178,12 @@ internal object PreferenceDefaultsGeneration {
       editor.putBoolean("include_images_in_browser", true)
     }
     convertEqualizer(stored, editor)
+    // QuantumMPV's opt-in online cover art is upstream's high quality artwork.
+    if (stored["online_cover_art"] == true && "audio_high_quality_artwork" !in stored) {
+      editor.putBoolean("audio_high_quality_artwork", true)
+    }
     listOf(
+      "online_cover_art",
       "motion_style",
       "performance_mode",
       "show_images_in_browser",

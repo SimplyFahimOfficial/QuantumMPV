@@ -310,7 +310,7 @@ object PermissionUtils {
               deletedPaths += video.path
               onDeleted(video)
               RecentlyPlayedOps.onVideoDeleted(video.path)
-              PlaybackStateOps.onVideoDeleted(video.path)
+              PlaybackStateOps.onVideoDeleted(video.path, video.uri.toString())
               Log.d(TAG, "✓ Deleted: ${video.displayName}")
             } else {
               failed++

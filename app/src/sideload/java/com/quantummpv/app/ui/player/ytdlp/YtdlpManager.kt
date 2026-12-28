@@ -568,7 +568,10 @@ object YtdlpManager {
       )
     val rawOptions = YtdlpOptionsBuilder.buildRawOptions(settings)
     val ua = ytdlPreferences.customUserAgent.get().ifBlank { YtdlpOptionsBuilder.DEFAULT_USER_AGENT }
-    PlaybackSession.setOptionString("ytdl-format", YtdlpOptionsBuilder.FORMAT)
+    PlaybackSession.setOptionString(
+      "ytdl-format",
+      YtdlpOptionsBuilder.format(ytdlPreferences.ytdlFormat.get(), ytdlPreferences.ytdlQuality.get()),
+    )
 
     // Global User-Agent to avoid blocks at the network level
     PlaybackSession.setOptionString("user-agent", ua)

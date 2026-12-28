@@ -133,6 +133,27 @@
             android:name="androidx.mediarouter.media.MediaTransferReceiver"
             android:exported="true" />
 
+        <!-- Updater notification actions and the install hand-off; both app-internal. -->
+        <receiver android:name=".domain.update.UpdateActionReceiver" android:exported="false" />
+        <activity
+            android:name=".domain.update.UpdateInstallActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- Keeps home-screen widgets placed by QuantumMPV 2.x working after the update. -->
+        <receiver
+            android:name=".ui.widget.MediaWidgetProvider"
+            android:exported="false"
+            android:label="@string/media_widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/media_player_widget_info" />
+        </receiver>
+
         <receiver
             android:name=".ui.player.MediaPlayerWidget"
             android:exported="false"
