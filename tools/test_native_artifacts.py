@@ -22,13 +22,7 @@ assert 'target_link_options(${target} PRIVATE ${MPVRX_NATIVE_LINK_OPTIONS})' in 
 # AGP 9.4.1 is the floor that moved Android tooling off vulnerable Bouncy Castle 1.79
 # (see NATIVE_ARTIFACT_AUDIT.md). Newer AGP releases are accepted so routine
 # Dependabot bumps do not fail this check; downgrades below the floor still do.
-# The one accepted pre-release is the pin that comes with the mpvRx 3.4.0 base: its release build does not
-# compile with the last stable AGP (9.5.3). Drop the exception once a stable 9.6 is pinned.
-agp_match = re.search(
-    r'^agp = "(\d+)\.(\d+)\.(\d+)(?:(?<=9\.6\.0)-alpha08)?"$',
-    (root / 'gradle/libs.versions.toml').read_text(),
-    re.MULTILINE,
-)
+agp_match = re.search(r'^agp = "(\d+)\.(\d+)\.(\d+)"$', (root / 'gradle/libs.versions.toml').read_text(), re.MULTILINE)
 assert agp_match, 'gradle/libs.versions.toml must pin agp to a stable MAJOR.MINOR.PATCH version'
 assert tuple(map(int, agp_match.groups())) >= (9, 4, 1), f'AGP {".".join(agp_match.groups())} is below the 9.4.1 security floor'
 wrapper_properties = (root / 'gradle/wrapper/gradle-wrapper.properties').read_text()

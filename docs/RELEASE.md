@@ -2,16 +2,18 @@
 
 ## Versioning policy
 
-- QuantumMPV uses its own semantic versions on the **1.x** and **2.x** lines
-  (`MAJOR.MINOR.PATCH`). Do not reuse upstream mpvRx version numbers.
-- Stable tags: `v1.MINOR.PATCH` and `v2.MINOR.PATCH`. Preview tags:
+- QuantumMPV versions are `MAJOR.MINOR.PATCH` with major 1, 2 or 3. 3.4.0 is
+  named after its mpvRx v3.4.0 base; later versions are QuantumMPV's own.
+- Stable tags: `v1.MINOR.PATCH`, `v2.MINOR.PATCH` and `v3.MINOR.PATCH`. Preview tags:
   `vX.Y.Z-preview.N`.
 - `versionName` and `releaseVersionCode` in `app/build.gradle.kts` are set by
-  `tools/prepare_release.py`. `releaseVersionCode = major*10000 + minor*100 + patch`.
+  `tools/prepare_release.py`. `releaseVersionCode = major*10000 + minor*100 + patch`
+  for 1.x and 2.x. For 3.x it is `20000 + 300 + minor*10 + patch` (3.4.0 = 20340),
+  because `major*10000` would pass Google Play's limit; minor and patch stay below 10.
 - Android `versionCode` bands guarantee upgrades. A stable release uses
   `releaseVersionCode * 10000 + 9999`. Previews use the next band plus the commit
   count. Each APK multiplies by 10 and adds an ABI code (universal 0,
-  armeabi-v7a 1, arm64-v8a 2, x86 3, x86_64 4). The standard AAB uses suffix 9,
+  armeabi-v7a 1, arm64-v8a 2, x86 3, x86_64 4). The Play (`playstore` flavor) AAB uses suffix 9,
   so its code is higher than every same-release APK but lower than the next
   preview band. The release workflow verifies exact APK codes and the AAB code.
 - Preview and stable builds share the application ID `com.quantummpv.app` and
@@ -37,13 +39,13 @@ Required environment protection (Settings → Environments):
 
 | Environment | Deployment branches and tags | Reviewers |
 | --- | --- | --- |
-| `production` | Allow only tags: `v1.*.*` and `v2.*.*` | Require maintainer review |
+| `production` | Allow only tags: `v1.*.*`, `v2.*.*` and `v3.*.*` | Require maintainer review |
 | `preview` | Selected branches and tags: branch `master`, tags `v*-preview.*` | None (every master push builds a preview) |
 
 GitHub environment deployment rules are repository settings, not versioned
 workflow configuration. A maintainer must configure and verify the `production`
 tag allow-list and required reviewer before any stable release. In particular,
-add `v2.*.*` while retaining `v1.*.*` before the first v2 release. These controls
+add `v3.*.*` while retaining the older patterns before the first v3 release. These controls
 protect production signing and cannot be enabled by this workflow or pull request.
 
 Stable and tagged preview releases (`release.yml`, `pre-release.yml`) run on a
@@ -68,7 +70,7 @@ committed: `tools/check_android_security.py` fails if a `.jks`, `.keystore`,
    `Android CI`, `Static analysis`, `Secret scan`, `Security analysis` and `CodeQL`
    on the merge commit to finish.
 3. Verify that the `production` environment has the required tag allow-list and
-   reviewer configured (for v2, this includes `v2.*.*`).
+   reviewer configured (for v3, this includes `v3.*.*`).
 4. Start **Actions → Prepare Release → Run workflow** with `version = X.Y.Z` and
    `prerelease = false`. It:
    - checks that master is prepared for `X.Y.Z`;
@@ -87,7 +89,7 @@ committed: `tools/check_android_security.py` fails if a `.jks`, `.keystore`,
 
 The release fails safely, and nothing is published, if any of these is true:
 
-- the tag is not `v1.X.Y` or `v2.X.Y`;
+- the tag is not `v1.X.Y`, `v2.X.Y` or `v3.X.Y`;
 - the tag is not on master;
 - the version or changelog does not match the tag;
 - a required check is missing or failed;

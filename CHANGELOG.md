@@ -1,5 +1,10 @@
 # Changelog
-## Unreleased
+## 3.4.0
+
+### Highlights
+
+- **New base**: QuantumMPV is now built on mpvRx v3.4.0, keeping QuantumMPV's own features, settings and library data.
+- **Store builds**: A Google Play build and a Google-free F-Droid build join the Standard, FongMi and non-Vulkan builds. Neither has self-update, yt-dlp or torrents; the F-Droid build also has no Cast.
 
 ### Changes
 

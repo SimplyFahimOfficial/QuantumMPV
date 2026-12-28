@@ -13,7 +13,7 @@ master or release until the owner has tested the build on a phone.
 
 ## Checklist
 ### Base
-- [x] Renamed upstream tree with QuantumMPV native libraries (CI workflows and native verification still to check)
+- [x] Renamed upstream tree with QuantumMPV native libraries (CI workflows and native verification checked)
 - [ ] Identity: name, icon, application id, version line, signing, `QuantumMPV-` APK names, flavors
 - [x] Updates come only from this repository (fork updater restored whole)
 - [x] Database upgrade from schema 28 (schema 36, `QuantumMpvUpgradeTest`); DAO methods follow with their features
