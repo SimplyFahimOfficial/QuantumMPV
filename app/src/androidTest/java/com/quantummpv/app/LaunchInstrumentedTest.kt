@@ -1,5 +1,6 @@
 package com.quantummpv.app
 
+import android.view.ViewGroup
 import androidx.compose.ui.geometry.Offset
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
@@ -33,7 +34,8 @@ class LaunchInstrumentedTest {
       val changed = CountDownLatch(1)
       var capturedFirst = false
       scenario.onActivity { activity ->
-        state.setView(activity.window.decorView)
+        // The app hands over its Compose view, whose context is the activity (the decor view's is not).
+        state.setView((activity.findViewById<ViewGroup>(android.R.id.content)).getChildAt(0))
         state.startTransition(Offset.Zero) {
           capturedFirst = state.isAnimating
           changed.countDown()
