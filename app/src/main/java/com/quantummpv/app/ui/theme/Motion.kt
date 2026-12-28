@@ -18,7 +18,6 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.SpringSpec
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -27,7 +26,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.interaction.InteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -46,6 +45,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.quantummpv.app.preferences.PlayerPreferences
 import com.quantummpv.app.preferences.preference.collectAsState
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.mapNotNull
 import org.koin.compose.koinInject
 
 /**
@@ -166,13 +167,25 @@ fun Modifier.appPressFeedback(
   reduceMotion: Boolean = AppMotion.shouldReduceMotion(),
 ): Modifier {
   if (!enabled || reduceMotion) return this
-  val pressed by interactionSource.collectIsPressedAsState()
-  val scale =
-    animateFloatAsState(
-      targetValue = if (pressed) pressedScale else 1f,
-      animationSpec = if (pressed) AppMotion.Spatial.Press else AppMotion.Spatial.Release,
-      label = "appPressFeedback",
-    )
+  // Read only in the layer block: pressing a card never recomposes it.
+  val scale = remember { Animatable(1f) }
+  LaunchedEffect(interactionSource, pressedScale) {
+    var held = 0
+    interactionSource.interactions
+      .mapNotNull { interaction ->
+        when (interaction) {
+          is PressInteraction.Press -> ++held
+          is PressInteraction.Release, is PressInteraction.Cancel -> --held
+          else -> null
+        }
+      }.collectLatest {
+        if (it > 0) {
+          scale.animateTo(pressedScale, AppMotion.Spatial.Press)
+        } else {
+          scale.animateTo(1f, AppMotion.Spatial.Release)
+        }
+      }
+  }
   return graphicsLayer {
     scaleX = scale.value
     scaleY = scale.value

@@ -86,6 +86,7 @@ import com.quantummpv.app.preferences.MediaLayoutMode
 import com.quantummpv.app.preferences.preference.collectAsState
 import com.quantummpv.app.presentation.components.captureLiquidGlassBackdrop
 import com.quantummpv.app.presentation.components.pullrefresh.PullRefreshBox
+import com.quantummpv.app.ui.browser.components.mediaItemMotion
 import com.quantummpv.app.ui.browser.cards.FolderCard
 import com.quantummpv.app.ui.browser.cards.MediaSelectionGridGap
 import com.quantummpv.app.ui.browser.cards.MediaSelectionListGap
@@ -1780,6 +1781,7 @@ private fun FileSystemBrowserContent(
 
                   FolderCard(
                     folder = folderModel,
+                    modifier = mediaItemMotion(),
                     isSelected = selectionManager.isSelected(folder),
                     selectionNeighbors =
                       mediaSelectionNeighbors(
@@ -1828,6 +1830,7 @@ private fun FileSystemBrowserContent(
                   val archiveEntry = ZipArchiveMedia.isPlaybackUri(videoFile.video.uri.toString())
                   VideoCard(
                     video = videoFile.video,
+                    modifier = mediaItemMotion(),
                     progressPercentage = videoFilesWithPlayback[videoFile.video.id],
                     isRecentlyPlayed = RecentlyPlayedOps.matchesVideoPath(recentlyPlayedFilePath, videoFile.video),
                     isSelected = selectionManager.isSelected(videoFile),
@@ -1932,6 +1935,7 @@ private fun FileSystemBrowserContent(
 
                 FolderCard(
                   folder = folderModel,
+                  modifier = mediaItemMotion(),
                   isSelected = selectionManager.isSelected(folder),
                   selectionNeighbors =
                     mediaSelectionNeighbors(index, folderItems.size, 1) { neighbor ->
@@ -1970,6 +1974,7 @@ private fun FileSystemBrowserContent(
                 val archiveEntry = ZipArchiveMedia.isPlaybackUri(videoFile.video.uri.toString())
                 VideoCard(
                   video = videoFile.video,
+                  modifier = mediaItemMotion(),
                   progressPercentage = videoFilesWithPlayback[videoFile.video.id],
                   isRecentlyPlayed = RecentlyPlayedOps.matchesVideoPath(recentlyPlayedFilePath, videoFile.video),
                   isSelected = selectionManager.isSelected(videoFile),

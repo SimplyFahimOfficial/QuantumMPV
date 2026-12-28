@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
 import com.quantummpv.app.ui.theme.AppMotion
+import com.quantummpv.app.ui.theme.appPressFeedback
 
 /** Shared click handling that preserves each card's layout, clipping and semantics modifiers. */
 @Composable
@@ -33,7 +34,7 @@ internal fun Modifier.mediaCardClickable(
   onLongClick: (() -> Unit)? = null,
 ): Modifier {
   val interactionSource = remember { MutableInteractionSource() }
-  return this.combinedClickable(
+  return this.appPressFeedback(interactionSource, pressedScale = 0.98f).combinedClickable(
     interactionSource = interactionSource,
     indication = LocalIndication.current,
     onClick = onClick,
