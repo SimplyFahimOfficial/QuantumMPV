@@ -464,8 +464,16 @@ fun FileSystemBrowserScreen(path: String? = null) {
           } else {
             emptyMap()
           }
+        // The browser's list follows its filters (audio, minimum size); a folder copy must not. A scoped
+        // build can only delete what the media library knows, so its moves keep to that list.
+        val onDisk =
+          if (op is CopyPasteOps.OperationType.Move && com.quantummpv.app.BuildConfig.SCOPED_STORAGE_ONLY) {
+            emptyList()
+          } else {
+            withContext(Dispatchers.IO) { foldersToTransfer.flatMap { transferContents(File(it.path)).values.flatten() } }
+          }
         val targets =
-          videosToTransfer.filter { video ->
+          (videosToTransfer + onDisk).distinctBy { it.path }.filter { video ->
             op !is CopyPasteOps.OperationType.Move ||
               video.path in request ||
               foldersToTransfer.any {
@@ -477,7 +485,7 @@ fun FileSystemBrowserScreen(path: String? = null) {
           return@launch
         }
         val movedPaths = mutableSetOf<String>()
-        CopyPasteOps.resetOperation()
+        CopyPasteOps.beginTransfer()
         transferError = null
         transferRunning = true
         progressDialogOpen.value = true
@@ -495,6 +503,7 @@ fun FileSystemBrowserScreen(path: String? = null) {
               }
             }
           for ((names, files) in groups) {
+            if (CopyPasteOps.isTransferCancelled) break
             val target =
               if (names.isEmpty()) {
                 uri
@@ -1237,7 +1246,7 @@ fun FileSystemBrowserScreen(path: String? = null) {
                 op !is CopyPasteOps.OperationType.Move || it.path in request
               }
             if (foldersToTransfer.isEmpty() && videosToTransfer.isEmpty()) return@launch
-            CopyPasteOps.resetOperation()
+            CopyPasteOps.beginTransfer()
             transferError = null
             transferRunning = true
             selectionManager.clear()
@@ -1274,6 +1283,7 @@ fun FileSystemBrowserScreen(path: String? = null) {
                           withContext(Dispatchers.IO) {
                             File(File(destinationPath, folder.name), relative).also { it.mkdirs() }.absolutePath
                           }
+                        CopyPasteOps.ensureTransferNotCancelled()
                         CopyPasteOps.moveFiles(context, files, subDest).getOrThrow()
                       }
                       if (contents.isNotEmpty()) viewModel.confirmItemChanges(request, listOf(folder.path))
@@ -1302,6 +1312,7 @@ fun FileSystemBrowserScreen(path: String? = null) {
                           withContext(Dispatchers.IO) {
                             File(File(destinationPath, folder.name), relative).also { it.mkdirs() }.absolutePath
                           }
+                        CopyPasteOps.ensureTransferNotCancelled()
                         CopyPasteOps.copyFiles(context, files, subDest).getOrThrow()
                       }
                     }

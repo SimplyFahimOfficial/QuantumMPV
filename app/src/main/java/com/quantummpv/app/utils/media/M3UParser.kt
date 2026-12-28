@@ -13,7 +13,9 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import com.quantummpv.app.BuildConfig
 import com.quantummpv.app.network.awaitResponse
+import com.quantummpv.app.ui.player.PrivateStoragePolicy
 import com.quantummpv.app.ui.player.resolveLocalPath
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -319,7 +321,7 @@ object M3UParser {
             throw M3ULimitException("Playlist exceeds ${limits.maxEntries} entries")
           }
           val mediaUrl = resolveMediaUrl(sourceUrl, line)
-          if (mediaUrl.isNotEmpty()) {
+          if (mediaUrl.isNotEmpty() && !isPrivateFile(mediaUrl)) {
             items +=
               M3UPlaylistItem(
                 url = mediaUrl,
@@ -346,6 +348,19 @@ object M3UParser {
         ?: sourceUrl?.let(::extractPlaylistName)
         ?: "M3U Playlist"
     return M3UParseResult.Success(playlistName, items)
+  }
+
+  private val privateStorage = PrivateStoragePolicy(BuildConfig.APPLICATION_ID, emptyList())
+
+  private fun isPrivateFile(url: String): Boolean {
+    val value = url.substringBefore('|')
+    val path =
+      when {
+        value.startsWith("/") -> value
+        value.startsWith("file:", ignoreCase = true) -> Uri.parse(value).path
+        else -> null
+      }
+    return path != null && privateStorage.isPrivatePath(path)
   }
 
   private fun parseExtInf(

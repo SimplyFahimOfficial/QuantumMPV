@@ -37,6 +37,9 @@ interface NetworkClient {
    */
   suspend fun listFiles(path: String): Result<List<NetworkFile>>
 
+  /** From now on a file must stay the same file for as long as this client serves it. */
+  fun pinFileVersions() {}
+
   /**
    * Get input stream for a file
    */

@@ -49,14 +49,13 @@ internal class AudiobookImporter(
   ): Long =
     withContext(Dispatchers.IO) {
       val root = folder?.let { openPersistedTreeDocument(context, it.toString()) ?: throw IOException(it.toString()) }
-      AudiobookMarkerUtils.ensureMarker(context, folder, root)
+      if (folder != null) AudiobookMarkerUtils.registerFolder(context, folder)
       val sources =
         if (root != null) {
           collectFiles(root)
         } else {
           uris.distinct().map { uri ->
             val file = DocumentFile.fromSingleUri(context, uri) ?: throw IOException(uri.toString())
-            AudiobookMarkerUtils.ensureMarker(context, uri, file)
             Source(file, file.name.orEmpty())
           }
         }

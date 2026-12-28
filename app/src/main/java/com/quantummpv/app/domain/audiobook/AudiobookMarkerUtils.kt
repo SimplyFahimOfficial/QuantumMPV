@@ -8,7 +8,6 @@ import android.content.Context
 import android.net.Uri
 import android.os.Environment
 import android.provider.DocumentsContract
-import androidx.documentfile.provider.DocumentFile
 import com.quantummpv.app.database.dao.AudiobookDao
 import com.quantummpv.app.ui.player.resolveUri
 import com.quantummpv.app.utils.logging.Log
@@ -16,10 +15,8 @@ import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
 object AudiobookMarkerUtils {
-  const val AUDIOBOOK_MARKER = ".audiobook"
   private const val TAG = "AudiobookMarkerUtils"
 
-  private val directoryCache = ConcurrentHashMap<String, Boolean>()
   private val knownAudiobookPaths = ConcurrentHashMap.newKeySet<String>()
   private val knownAudiobookDirectories = ConcurrentHashMap.newKeySet<String>()
 
@@ -28,7 +25,6 @@ object AudiobookMarkerUtils {
   private val rawDirectoryCache = ConcurrentHashMap<String, Boolean>()
 
   fun clearCache() {
-    directoryCache.clear()
     rawDirectoryCache.clear()
   }
 
@@ -39,8 +35,8 @@ object AudiobookMarkerUtils {
       when {
         pathOrUri.startsWith("content://") -> null
         else -> {
-          val file = File(pathOrUri)
-          if (file.isDirectory) file.absolutePath else file.parent
+          // A single imported file hides only itself; its folder may hold everything else the user has.
+          File(pathOrUri).takeIf { it.isDirectory }?.absolutePath
         }
       }
     if (dirPath != null) {
@@ -59,24 +55,11 @@ object AudiobookMarkerUtils {
     return result
   }
 
+  // Only imported folders count. 2.x wrote a marker beside every imported file and never hid anything
+  // for it, so reading markers from disk would make whole folders disappear after the upgrade.
   private fun resolveAudiobookDirectory(directory: File): Boolean {
-    val path = runCatching { directory.canonicalPath }.getOrElse { directory.absolutePath }
-    val normPath = path.trimEnd('/')
-
-    if (knownAudiobookDirectories.any { normPath == it || normPath.startsWith("$it/") }) {
-      return true
-    }
-
-    directoryCache[path]?.let { return it }
-
-    val result =
-      runCatching {
-        File(directory, AUDIOBOOK_MARKER).isFile ||
-          directory.parentFile?.let(::isAudiobookDirectory) == true
-      }.getOrDefault(false)
-
-    directoryCache[path] = result
-    return result
+    val path = runCatching { directory.canonicalPath }.getOrElse { directory.absolutePath }.trimEnd('/')
+    return knownAudiobookDirectories.any { path == it || path.startsWith("$it/") }
   }
 
   /**
@@ -156,62 +139,13 @@ object AudiobookMarkerUtils {
     }.getOrNull()
   }
 
-  fun ensureMarker(
+  /** Remembers an imported folder, so its files stay out of the video and music libraries. */
+  fun registerFolder(
     context: Context,
-    folderUri: Uri? = null,
-    document: DocumentFile? = null,
+    folderUri: Uri?,
   ) {
-    if (folderUri != null) {
-      val dir = resolveUriToDirectory(context, folderUri)
-      if (dir != null) {
-        ensureMarker(dir)
-        registerAudiobookPath(dir.absolutePath)
-      }
-    }
-
-    if (document != null) {
-      runCatching {
-        if (document.isDirectory) {
-          if (document.findFile(AUDIOBOOK_MARKER) == null) {
-            document.createFile("application/octet-stream", AUDIOBOOK_MARKER)
-          }
-          val resolvedDir = resolveUriToDirectory(context, document.uri)
-          if (resolvedDir != null) {
-            ensureMarker(resolvedDir)
-            registerAudiobookPath(resolvedDir.absolutePath)
-          }
-        } else {
-          document.parentFile?.let { parent ->
-            if (parent.findFile(AUDIOBOOK_MARKER) == null) {
-              parent.createFile("application/octet-stream", AUDIOBOOK_MARKER)
-            }
-            val resolvedDir = resolveUriToDirectory(context, parent.uri)
-            if (resolvedDir != null) {
-              ensureMarker(resolvedDir)
-              registerAudiobookPath(resolvedDir.absolutePath)
-            }
-          }
-        }
-      }.onFailure { e ->
-        Log.w(TAG, "Failed creating .audiobook via SAF", e)
-      }
-    }
-  }
-
-  fun ensureMarker(file: File?) {
-    if (file == null) return
-    runCatching {
-      val dir = if (file.isDirectory) file else file.parentFile
-      if (dir != null && dir.exists()) {
-        val marker = File(dir, AUDIOBOOK_MARKER)
-        if (!marker.exists()) {
-          marker.createNewFile()
-        }
-        registerAudiobookPath(dir.absolutePath)
-      }
-    }.onFailure { e ->
-      Log.w(TAG, "Failed creating .audiobook file in $file", e)
-    }
+    val dir = resolveUriToDirectory(context, folderUri)?.takeIf { it.isDirectory } ?: return
+    registerAudiobookPath(dir.absolutePath)
   }
 
   suspend fun syncKnownAudiobooks(
@@ -225,18 +159,14 @@ object AudiobookMarkerUtils {
 
         books.forEach { book ->
           val uri = runCatching { Uri.parse(book.sourceKey) }.getOrNull()
-          if (uri != null) {
-            ensureMarker(context, folderUri = uri)
-          }
+          // A folder import's key is its tree; a file import's key is only a digest.
+          if (uri != null && DocumentsContract.isTreeUri(uri)) registerFolder(context, uri)
         }
 
         tracks.forEach { track ->
           registerAudiobookPath(track.uri)
-          val uri = runCatching { Uri.parse(track.uri) }.getOrNull()
-          val dir = resolveUriToDirectory(context, uri)
-          if (dir != null) {
-            ensureMarker(dir)
-          }
+          val uri = runCatching { Uri.parse(track.uri) }.getOrNull() ?: return@forEach
+          registerAudiobookPath(uri.resolveUri(context, allowFdFallback = false))
         }
 
         clearCache()

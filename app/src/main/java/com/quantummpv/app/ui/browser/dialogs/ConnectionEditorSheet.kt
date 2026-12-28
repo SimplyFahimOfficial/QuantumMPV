@@ -120,10 +120,12 @@ internal fun ConnectionEditorSheet(
           ).value
       }.getOrNull()
     }
-  val isPathValid =
-    normalizedPath != null &&
-      (effectiveProtocol != NetworkProtocol.SMB || runCatching { SmbSharePath(normalizedPath) }.isSuccess)
   val dlna = effectiveProtocol == NetworkProtocol.DLNA
+  // A DLNA path is a URL: its trailing slash and query belong to it.
+  val savedPath = if (dlna) (address?.path ?: path).trim().ifBlank { "/" } else normalizedPath
+  val isPathValid =
+    savedPath != null &&
+      (effectiveProtocol != NetworkProtocol.SMB || runCatching { SmbSharePath(savedPath) }.isSuccess)
   val anonymous = isAnonymous || dlna
   val canSave = address != null && isPortValid && isPathValid && (anonymous || username.isNotBlank())
   val resolvedConnection =
@@ -155,7 +157,7 @@ internal fun ConnectionEditorSheet(
           port = resolvedAddress.port,
           username = if (anonymous) "" else username.trim(),
           password = if (anonymous) "" else password,
-          path = requireNotNull(normalizedPath),
+          path = requireNotNull(savedPath),
           isAnonymous = anonymous,
           useHttps = resolvedAddress.useHttps,
         ),

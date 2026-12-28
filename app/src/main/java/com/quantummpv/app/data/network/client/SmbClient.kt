@@ -424,6 +424,32 @@ class SmbClient(
       }
     }
 
+  // What each path was when this client first opened it. The playback proxy opens a handle per range
+  // request, so without this a file replaced mid-playback would be served under the first size.
+  private val seenVersions = java.util.concurrent.ConcurrentHashMap<String, SmbFileVersion>()
+
+  // Off for browsing clients, which re-open small files (a playlist, a subtitle) after editing them.
+  @Volatile private var pinVersions = false
+
+  override fun pinFileVersions() {
+    pinVersions = true
+  }
+
+  /** The file's size; throws when a pinned path now holds another file. */
+  private fun checkedSize(
+    path: String,
+    file: com.hierynomus.smbj.share.File,
+  ): Long {
+    val info = file.fileInformation
+    val size = info.standardInformation.endOfFile
+    if (!pinVersions) return size
+    val now =
+      SmbFileVersion(info.internalInformation.indexNumber, size, info.basicInformation.lastWriteTime.toEpochMillis())
+    val first = seenVersions.putIfAbsent(parseNetworkPath(path).relative, now)
+    if (first != null && !first.stillSameFile(now)) throw IOException("The SMB file changed while it was playing")
+    return size
+  }
+
   override suspend fun getFileStream(
     path: String,
     offset: Long,
@@ -451,6 +477,7 @@ class SmbClient(
                   null,
                 )
               try {
+                if (pinVersions) checkedSize(path, file)
                 ReadAheadStream(file, offset, ::markActive)
               } catch (error: Exception) {
                 val _ = runCatching { file.closeNoWait() }
@@ -488,7 +515,7 @@ class SmbClient(
                   SMB2CreateDisposition.FILE_OPEN,
                   null,
                 )
-              file.use { it.fileInformation.standardInformation.endOfFile }
+              file.use { checkedSize(path, it) }
             } catch (e: Exception) {
               throw IOException("Failed to get SMB file size", e)
             }
@@ -714,4 +741,17 @@ class SmbClient(
       return false
     }
   }
+}
+
+/**
+ * One version of an SMB file for the length of a playback: its file ID (a replaced file gets a new one),
+ * size and write time. A file still being written only grows, which keeps every earlier range valid.
+ */
+internal data class SmbFileVersion(
+  val fileId: Long,
+  val size: Long,
+  val lastWriteMs: Long,
+) {
+  fun stillSameFile(later: SmbFileVersion): Boolean =
+    later.fileId == fileId && (later.size > size || (later.size == size && later.lastWriteMs == lastWriteMs))
 }

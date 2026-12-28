@@ -89,6 +89,21 @@ object CopyPasteOps {
 
   private val isCancelled = AtomicBoolean(false)
 
+  // A folder transfer runs one batch per sub-folder and each batch clears [isCancelled].
+  private val transferCancelled = AtomicBoolean(false)
+
+  val isTransferCancelled: Boolean get() = transferCancelled.get()
+
+  /** Call once before a transfer of several batches, then check [isTransferCancelled] between them. */
+  fun beginTransfer() {
+    transferCancelled.set(false)
+    resetOperation()
+  }
+
+  fun ensureTransferNotCancelled() {
+    if (isTransferCancelled) throw IOException("Operation cancelled by user")
+  }
+
   // ============================================================================
   // Permission Check
   // ============================================================================
@@ -119,6 +134,7 @@ object CopyPasteOps {
    * Cancel the current operation
    */
   fun cancelOperation() {
+    transferCancelled.set(true)
     isCancelled.set(true)
   }
 

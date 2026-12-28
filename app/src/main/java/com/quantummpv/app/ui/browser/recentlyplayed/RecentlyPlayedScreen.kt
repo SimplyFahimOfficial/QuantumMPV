@@ -27,10 +27,12 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FloatingActionButtonMenu
 import androidx.compose.material3.FloatingActionButtonMenuItem
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Scaffold
@@ -47,7 +49,6 @@ import androidx.compose.material3.animateFloatingActionButton
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -56,12 +57,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -101,11 +106,14 @@ import com.quantummpv.app.ui.browser.selection.rememberSelectionManager
 import com.quantummpv.app.ui.browser.sheets.PlayLinkSheet
 import com.quantummpv.app.ui.browser.states.EmptyState
 import com.quantummpv.app.ui.browser.states.LoadingState
+import com.quantummpv.app.ui.components.AppToast as Toast
+import com.quantummpv.app.ui.components.InlineSearchBar
 import com.quantummpv.app.ui.components.themedSegmentedButtonColors
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
 import com.quantummpv.app.ui.tv.focusableWhen
 import com.quantummpv.app.ui.utils.LocalBackStack
+import com.quantummpv.app.ui.utils.NavigationBackHandler as BackHandler
 import com.quantummpv.app.ui.utils.NavigationPager
 import com.quantummpv.app.ui.utils.navigateTo
 import com.quantummpv.app.ui.utils.popSafely
@@ -118,14 +126,27 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import org.koin.compose.koinInject
-import com.quantummpv.app.ui.components.AppToast as Toast
-import com.quantummpv.app.ui.utils.NavigationBackHandler as BackHandler
 
 private fun isRecentlyPlayedItemAudio(item: RecentlyPlayedItem): Boolean =
   when (item) {
     is RecentlyPlayedItem.VideoItem -> item.video.isAudio
     is RecentlyPlayedItem.PlaylistItem -> item.playlist.isAudio
   }
+
+private fun RecentlyPlayedItem.matchesQuery(query: String): Boolean =
+  when (this) {
+    is RecentlyPlayedItem.VideoItem ->
+      video.title.contains(query, ignoreCase = true) || video.path.contains(query, ignoreCase = true)
+    is RecentlyPlayedItem.PlaylistItem -> playlist.name.contains(query, ignoreCase = true)
+  }
+
+/** Applies the same query to the selected Recents type and its pager page. */
+internal fun filterRecentlyPlayedItems(
+  items: List<RecentlyPlayedItem>,
+  isSearching: Boolean,
+  query: String,
+): List<RecentlyPlayedItem> =
+  if (!isSearching || query.isBlank()) items else items.filter { it.matchesQuery(query.trim()) }
 
 @Serializable
 object RecentlyPlayedScreen : Screen {
@@ -159,7 +180,16 @@ object RecentlyPlayedScreen : Screen {
       remember(sortedRecentItems) {
         sortedRecentItems.filter(::isRecentlyPlayedItemAudio)
       }
-    val filteredRecentItems = if (recentlyPlayedFilter == MediaLibraryType.Audio) audioItems else videoItems
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var isSearching by rememberSaveable { mutableStateOf(false) }
+    val activeRecentItems = if (recentlyPlayedFilter == MediaLibraryType.Audio) audioItems else videoItems
+    val filteredRecentItems =
+      remember(activeRecentItems, isSearching, searchQuery) {
+        filterRecentlyPlayedItems(activeRecentItems, isSearching, searchQuery)
+      }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val searchFocusRequester = remember { FocusRequester() }
+    val topBarSearchAction = com.quantummpv.app.ui.browser.mainTabSearchAction(isSearching) { isSearching = true }
     val deleteDialogOpen = rememberSaveable { mutableStateOf(false) }
     val deleteFilesCheckbox = rememberSaveable { mutableStateOf(false) }
     val advancedPreferences = koinInject<AdvancedPreferences>()
@@ -207,11 +237,28 @@ object RecentlyPlayedScreen : Screen {
         onOperationComplete = { },
       )
 
-    // Selection actions live in the top bar; there is no bottom selection dock to reserve.
-    BackHandler(enabled = selectionManager.isInSelectionMode || isFabExpanded.value) {
+    val closeSearch = {
+      keyboardController?.hide()
+      isSearching = false
+      searchQuery = ""
+    }
+    LaunchedEffect(isSearching) {
+      if (isSearching) {
+        searchFocusRequester.requestFocus()
+        keyboardController?.show()
+      }
+    }
+    // Selection actions temporarily replace the search field; the query and its results stay.
+    LaunchedEffect(selectionManager.isInSelectionMode) {
+      if (selectionManager.isInSelectionMode && isSearching) keyboardController?.hide()
+    }
+
+    // Back closes the top-most layer first: FAB menu, selection actions, then search.
+    BackHandler(enabled = isSearching || selectionManager.isInSelectionMode || isFabExpanded.value) {
       when {
         isFabExpanded.value -> isFabExpanded.value = false
         selectionManager.isInSelectionMode -> selectionManager.clear()
+        else -> closeSearch()
       }
     }
 
@@ -281,6 +328,35 @@ object RecentlyPlayedScreen : Screen {
         com.quantummpv.app.ui.theme
           .wallpaperAwareBackgroundColor(),
       topBar = {
+        com.quantummpv.app.ui.browser.DockSearchTopBarSwitcher(
+          searchActive = isSearching && !selectionManager.isInSelectionMode,
+          searchBar = {
+            InlineSearchBar(
+              query = searchQuery,
+              onQueryChange = { searchQuery = it },
+              onSearch = { keyboardController?.hide() },
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+              inputFieldModifier = Modifier.focusRequester(searchFocusRequester),
+              placeholder = {
+                Text(
+                  stringResource(
+                    if (recentlyPlayedFilter == MediaLibraryType.Audio) R.string.ui_search_audio else R.string.ui_search_videos,
+                  ),
+                )
+              },
+              leadingIcon = {
+                Icon(Icons.RoundedFilled.Search, contentDescription = stringResource(R.string.settings_search_title))
+              },
+              trailingIcon = {
+                IconButton(onClick = closeSearch) {
+                  Icon(Icons.RoundedFilled.Close, contentDescription = stringResource(R.string.generic_cancel))
+                }
+              },
+              shape = RoundedCornerShape(28.dp),
+              tonalElevation = 6.dp,
+            )
+          },
+          topBar = {
         BrowserTopBar(
           title = stringResource(R.string.pref_advanced_enable_recently_played_title),
           isInSelectionMode = selectionManager.isInSelectionMode,
@@ -294,6 +370,7 @@ object RecentlyPlayedScreen : Screen {
             },
           onCancelSelection = { selectionManager.clear() },
           onSortClick = { showSortDialog = true },
+          onSearchClick = topBarSearchAction,
           onSettingsClick = {
             backStack.navigateTo(com.quantummpv.app.ui.preferences.PreferencesScreen)
           },
@@ -305,6 +382,8 @@ object RecentlyPlayedScreen : Screen {
           onInvertSelection = { selectionManager.invertSelection() },
           onDeselectAll = { selectionManager.clear() },
           onDeleteClick = { deleteDialogOpen.value = true },
+        )
+          },
         )
       },
       floatingActionButton = {
@@ -527,7 +606,11 @@ object RecentlyPlayedScreen : Screen {
                 ) { page ->
                   val pageType = MediaLibraryType.entries.getOrNull(page) ?: MediaLibraryType.Video
                   val pageIsAudio = pageType == MediaLibraryType.Audio
-                  val pageItems = if (pageIsAudio) audioItems else videoItems
+                  val pageSourceItems = if (pageIsAudio) audioItems else videoItems
+                  val pageItems =
+                    remember(pageSourceItems, isSearching, searchQuery) {
+                      filterRecentlyPlayedItems(pageSourceItems, isSearching, searchQuery)
+                    }
                   val pageListState = if (pageIsAudio) audioListState else videoListState
                   val pageGridState = if (pageIsAudio) audioGridState else videoGridState
 

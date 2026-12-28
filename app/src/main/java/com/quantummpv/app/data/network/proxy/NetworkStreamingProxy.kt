@@ -625,6 +625,7 @@ class NetworkStreamingProxy private constructor() :
               return@withLock Result.failure(error)
             }
           try {
+            candidate.pinFileVersions()
             candidate.connect().getOrThrow()
             if (streamInfo.closed) throw IOException("Network stream was unregistered during connection")
             streamInfo.client = candidate
