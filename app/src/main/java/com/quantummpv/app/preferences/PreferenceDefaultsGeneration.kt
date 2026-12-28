@@ -116,6 +116,7 @@ internal object PreferenceDefaultsGeneration {
         "audio_eq5_enabled",
       ).forEach { put(it, PreferenceKind.BOOLEAN) }
       put("audio_eq5_volume_boost", PreferenceKind.INT)
+      put("ytdl_prefer_h264", PreferenceKind.BOOLEAN)
     }
 
   /**
@@ -222,11 +223,16 @@ internal object PreferenceDefaultsGeneration {
       editor.putBoolean("include_images_in_browser", true)
     }
     convertEqualizer(stored, editor)
+    // 2.x's older H.264 switch, from before it had a codec choice.
+    if (stored["ytdl_prefer_h264"] == true && stored["ytdl_codec_preference"].let { it == null || it == "AUTO" }) {
+      editor.putString("ytdl_codec_preference", "H264")
+    }
     // QuantumMPV's opt-in online cover art is upstream's high quality artwork.
     if (stored["online_cover_art"] == true && "audio_high_quality_artwork" !in stored) {
       editor.putBoolean("audio_high_quality_artwork", true)
     }
     listOf(
+      "ytdl_prefer_h264",
       "online_cover_art",
       "motion_style",
       "performance_mode",

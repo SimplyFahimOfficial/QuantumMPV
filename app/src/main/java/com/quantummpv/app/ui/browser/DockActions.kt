@@ -23,8 +23,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -427,7 +429,9 @@ internal fun GlassMoreMenu(
   val closeLabel = stringResource(R.string.generic_close)
   val close = { state.anchor = null }
 
-  BackHandler(enabled = anchor != null, onBack = close)
+  // Registered only while open, so it sits above the back handlers of the pages underneath.
+  if (anchor != null) BackHandler(onBack = close)
+  val statusBars = WindowInsets.statusBars
   Box(modifier.onGloballyPositioned { origin = it.positionInRoot() }) {
     AnimatedVisibility(
       visible = anchor != null,
@@ -456,9 +460,17 @@ internal fun GlassMoreMenu(
             Modifier
               .layout { measurable, constraints ->
                 val gap = 8.dp.roundToPx()
-                val bottom = (shownAnchor.top - origin.y).toInt() - gap
-                val placeable =
-                  measurable.measure(constraints.copy(minWidth = 0, minHeight = 0, maxHeight = bottom.coerceAtLeast(0)))
+                // The mini player draws above this screen, so the menu has to end above it.
+                val playerTop = NavigationBarState.miniPlayerTopPx
+                val floor =
+                  if (NavigationBarState.isMiniPlayerVisible && playerTop > 0f) {
+                    minOf(shownAnchor.top, playerTop)
+                  } else {
+                    shownAnchor.top
+                  }
+                val bottom = (floor - origin.y).toInt() - gap
+                val room = (bottom - statusBars.getTop(this)).coerceAtLeast(0)
+                val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0, maxHeight = room))
                 layout(constraints.maxWidth, constraints.maxHeight) {
                   val start = (shownAnchor.right - origin.x).toInt() - placeable.width
                   placeable.place(

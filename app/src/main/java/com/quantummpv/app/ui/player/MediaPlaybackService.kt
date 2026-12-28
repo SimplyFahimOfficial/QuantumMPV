@@ -2674,7 +2674,10 @@ class MediaPlaybackService :
     }
     if (!PlaybackSession.isCurrentGeneration(generation)) return
 
-    if (state != null && detachedTrackSelector.applySavedAudioSelection(state, generation)) return
+    // Saved ids are positional; follow the track by its key once the track list is there.
+    val audioTracks = TrackKeys.tracks("audio")
+    val picked = if (state == null || audioTracks.isEmpty()) state else TrackKeys.remapManualPicks(state, emptyList(), audioTracks)
+    if (picked != null && detachedTrackSelector.applySavedAudioSelection(picked, generation)) return
     detachedTrackSelector.applyAutomaticAudioSelection(generation)
   }
 

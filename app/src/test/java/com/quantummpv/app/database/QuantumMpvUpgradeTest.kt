@@ -38,7 +38,7 @@ class QuantumMpvUpgradeTest {
       db.execSQL(
         "INSERT INTO PlaybackStateEntity (mediaTitle, lastPosition, playbackSpeed, videoZoom, sid, secondarySid, " +
           "subDelay, subSpeed, aid, audioDelay, timeRemaining, externalSubtitles, hasBeenWatched, aidManual, externalAudio) " +
-          "VALUES ('film', 42, 0, 0, 0, 0, 0, 0, 2, 0, 0, '', 0, 1, '')",
+          "VALUES ('film', 42, 0, 0, 3, 0, 0, 0, 2, 0, 0, '', 0, 1, '')",
       )
       db.version = 28
     }
@@ -51,10 +51,10 @@ class QuantumMpvUpgradeTest {
     try {
       // Opening runs the migration, and Room then validates every table against schema 36.
       room.openHelper.writableDatabase
-        .query("SELECT lastPosition, hasManualAudioSelection, manualAudioId FROM PlaybackStateEntity")
+        .query("SELECT lastPosition, hasManualAudioSelection, manualAudioId, manualSid FROM PlaybackStateEntity")
         .use {
           it.moveToFirst()
-          assertEquals(listOf(42, 1, 2), listOf(it.getInt(0), it.getInt(1), it.getInt(2)))
+          assertEquals(listOf(42, 1, 2, 3), listOf(it.getInt(0), it.getInt(1), it.getInt(2), it.getInt(3)))
         }
     } finally {
       room.close()

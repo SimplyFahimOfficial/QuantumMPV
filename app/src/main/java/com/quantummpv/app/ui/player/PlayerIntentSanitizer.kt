@@ -63,8 +63,9 @@ class PrivateStoragePolicy(
 
   /** True when [path] resolves (after `..` and symlink normalisation) into this app's private storage. */
   fun isPrivatePath(path: String): Boolean {
-    if (!path.startsWith("/")) return false
-    val canonical = runCatching { File(path).canonicalPath }.getOrDefault(File(path).absolutePath)
+    // An app process runs in "/", so "data/data/..." opens the same file as the absolute path.
+    val file = File("/", path)
+    val canonical = runCatching { file.canonicalPath }.getOrDefault(file.absolutePath)
     return privateDataPattern.matches(canonical) ||
       canonicalRoots.any { root -> canonical == root || canonical.startsWith("$root/") }
   }

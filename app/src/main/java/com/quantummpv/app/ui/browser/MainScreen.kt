@@ -457,8 +457,9 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
     val targetPage = pagerState.targetPage.coerceIn(0, (visibleTabs.size - 1).coerceAtLeast(0))
     val selectedTab = visibleTabs.getOrNull(targetPage) ?: visibleTabs.firstOrNull() ?: MainTab.HOME
     val moreMenu = remember { MoreMenuState() }
-    // The menu belongs to the dock button: it goes when the tab changes or the dock hides.
-    LaunchedEffect(selectedTab, showBottomNavigation) { moreMenu.anchor = null }
+    // The menu belongs to the dock button: it goes when the tab changes, the dock hides or the screen turns.
+    val orientation = androidx.compose.ui.platform.LocalConfiguration.current.orientation
+    LaunchedEffect(selectedTab, showBottomNavigation, orientation) { moreMenu.anchor = null }
     // Navigation bars highlight a tapped tab at once; layout still follows the pager.
     val navigationSelectedTab = pendingTab?.takeIf { it in visibleTabs } ?: selectedTab
 

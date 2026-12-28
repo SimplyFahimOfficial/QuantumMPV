@@ -495,6 +495,18 @@ object PlaybackIdentity {
   /** Gives every URI representation of the same local file one playback-state key. */
   fun forLocalPath(path: String): String = digest("local\u0000${normalizeLocalPath(path)}")
 
+  /** QuantumMPV 2.x's key for Jellyfin playback; only read to carry that progress over. */
+  fun forJellyfin(
+    serverId: Long,
+    accountId: String,
+    itemId: String,
+    editionId: String? = null,
+  ): String =
+    digest(
+      "jellyfin\u0000" +
+        com.quantummpv.app.domain.jellyfin.JellyfinResourceIdentity(serverId, accountId, itemId, editionId).key,
+    )
+
   fun forTorrent(
     infoHash: String,
     fileIndex: Int,

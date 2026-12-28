@@ -61,6 +61,9 @@ object NavigationBarState {
   internal var dockProgress: Float by mutableFloatStateOf(0f)
   internal var dockBackdrop: Backdrop? by mutableStateOf(null)
 
+  /** The mini player's top edge in root pixels, so overlays drawn under it can stay clear of it. */
+  internal var miniPlayerTopPx: Float by mutableFloatStateOf(0f)
+
   // Includes both navigation styles, but not bars belonging to a covered screen.
   var isNavBarVisible: Boolean by mutableStateOf(false)
 

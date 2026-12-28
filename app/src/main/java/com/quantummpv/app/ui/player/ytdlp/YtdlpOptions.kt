@@ -21,7 +21,20 @@ enum class YtdlPlaylistMode(
   WHOLE_PLAYLIST("Whole playlist"),
 }
 
+enum class YtdlCodecPreference(
+  val title: String,
+  /** yt-dlp `--format-sort` field, null to leave its own order. */
+  val sortField: String?,
+) {
+  AUTO("Auto", null),
+  H264("H.264 / AVC", "vcodec:h264"),
+  HEVC("HEVC / H.265", "vcodec:h265"),
+  VP9("VP9", "vcodec:vp9"),
+  AV1("AV1", "vcodec:av01"),
+}
+
 data class YtdlpOptionSettings(
+  val codecPreference: YtdlCodecPreference = YtdlCodecPreference.AUTO,
   val writeSubs: Boolean = true,
   val writeAutoSubs: Boolean = false,
   val subtitleLanguages: String = "",
@@ -55,6 +68,7 @@ data class YtdlpOptionSettings(
           .map { "$it(?:-.*)?" }
           .joinToString(",")
       return YtdlpOptionSettings(
+        codecPreference = ytdlPreferences.codecPreference.get(),
         writeSubs = ytdlPreferences.writeSubs.get(),
         writeAutoSubs = ytdlPreferences.writeAutoSubs.get(),
         subtitleLanguages = explicitSubtitleLanguages.ifBlank { preferredSubtitleLanguages.ifBlank { "all" } },
@@ -107,6 +121,8 @@ object YtdlpOptionsBuilder {
     }
 
     add("user-agent", settings.userAgent.ifBlank { DEFAULT_USER_AGENT })
+    // A preference, not a filter: a video without this codec still plays.
+    settings.codecPreference.sortField?.let { add("format-sort", it) }
     add("retries", "3")
     add("extractor-retries", "3")
     add("socket-timeout", "15")

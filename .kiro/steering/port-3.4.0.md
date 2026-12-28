@@ -60,3 +60,9 @@ items are listed in the pull request description.
 6. Also ship a Google Play flavor and an F-Droid (no Google components) build.
 7. Version name 3.4.0 (releaseVersionCode 20340: the 2.x scheme stays under Android's limit).
 8. Close drafts #267 and #269-#276 after this is merged.
+
+## 2.x features not carried over yet (owner to decide)
+
+- [ ] Pinned favorites in the in-player settings panel (`player_settings_favorites`)
+- [ ] Undo after removing history or playlist items
+- [ ] Automatic position for the second subtitle (`secondary_sub_pos = -1`)

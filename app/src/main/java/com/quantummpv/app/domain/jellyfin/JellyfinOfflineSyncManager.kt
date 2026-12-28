@@ -51,6 +51,7 @@ class JellyfinOfflineSyncManager(
     private const val TAG = "JellyfinOfflineSync"
     private const val LEDGER_PREFS = "jellyfin_offline_sync_ledger"
     private const val TICKS_PER_SECOND = 10_000_000L
+    private const val ADOPTED_KEY = "adopted_existing_progress"
   }
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -116,6 +117,7 @@ class JellyfinOfflineSyncManager(
   suspend fun syncPending(): Boolean =
     withContext(Dispatchers.IO) {
       syncMutex.withLock {
+        adoptExistingProgress()
         var anySynced = false
         // Edits made while a server was unreachable, for downloads and streamed items alike.
         runCatching {
@@ -218,6 +220,31 @@ class JellyfinOfflineSyncManager(
         }
       }
     }
+
+  /**
+   * Once, before anything is sent: progress that predates this ledger may be older than the server's,
+   * so it is recorded as already synced. Progress 2.x saved under its Jellyfin key moves to the file's
+   * key, which is where playback looks now.
+   */
+  private suspend fun adoptExistingProgress() {
+    if (ledger.getBoolean(ADOPTED_KEY, false)) return
+    val editor = ledger.edit()
+    completedJellyfinDownloads().forEach { download ->
+      val itemId = download.jellyfinItemId ?: return@forEach
+      val serverId = download.jellyfinServerId?.toLongOrNull() ?: return@forEach
+      val accountId = download.jellyfinAccountId
+      if (accountId != null && resolveLocalPlaybackState(download) == null) {
+        playbackStateRepository.moveState(
+          listOf(PlaybackIdentity.forJellyfin(serverId, accountId, itemId, download.jellyfinEditionId)),
+          PlaybackIdentity.forLocalPath(File(download.dirPath, download.fileName).absolutePath),
+        )
+      }
+      val state = resolveLocalPlaybackState(download) ?: return@forEach
+      editor.putBoolean("watched:$serverId:$itemId", state.hasBeenWatched)
+      editor.putInt("pos:$serverId:$itemId", if (state.hasBeenWatched) 0 else state.lastPosition)
+    }
+    editor.putBoolean(ADOPTED_KEY, true).apply()
+  }
 
   private suspend fun completedJellyfinDownloads(): List<DownloadItemEntity> =
     runCatching {

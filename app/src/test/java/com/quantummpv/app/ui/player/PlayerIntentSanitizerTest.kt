@@ -35,6 +35,7 @@ class PlayerIntentSanitizerTest {
     assertTrue(policy.isPrivatePath("/storage/emulated/0/../../../srv/app-data/files/a.mp4"))
     assertTrue(policy.isPrivatePath("/data/data/com.example.app/files/a.mp4"))
     assertTrue(policy.isPrivatePath("/data/user/10/com.example.app/cache/a.mp4"))
+    assertTrue(policy.isPrivateReference("data/data/com.example.app/files/a.mp4"))
     assertFalse(policy.isPrivatePath("/data/data/com.example.app.other/files/a.mp4"))
     assertFalse(policy.isPrivatePath("/storage/emulated/0/Movies/a.mp4"))
     assertTrue(policy.isPrivateUri(Uri.parse("content://com.example.app.provider/updates/x.apk")))

@@ -545,6 +545,7 @@ private fun MiniPlayerContent(
           NavigationBarState.miniPlayerHeight = with(density) { coordinates.size.height.toDp() }
           // Measured before the toss offset, so these stay the card's resting bounds.
           val bounds = coordinates.boundsInRoot()
+          NavigationBarState.miniPlayerTopPx = bounds.top
           restBounds[0] = bounds.left
           restBounds[1] = bounds.right
           restBounds[2] =

@@ -34,6 +34,7 @@ import com.quantummpv.app.preferences.YtdlPreferences
 import com.quantummpv.app.preferences.preference.collectAsState
 import com.quantummpv.app.presentation.Screen
 import com.quantummpv.app.ui.icons.Icons
+import com.quantummpv.app.ui.player.ytdlp.YtdlCodecPreference
 import com.quantummpv.app.ui.player.ytdlp.YtdlPlaylistMode
 import com.quantummpv.app.ui.player.ytdlp.YtdlpCookieControls
 import com.quantummpv.app.ui.player.ytdlp.YtdlpInstallationStatus
@@ -63,6 +64,7 @@ internal fun YtdlpManagerSections(modifier: Modifier = Modifier) {
   val configOwnedOptions = currentMpvConfigOverrideOptions()
   val playbackOptionsEnabled = "ytdl-raw-options" !in configOwnedOptions
   val playlistMode by ytdlPreferences.playlistMode.collectAsState()
+  val codecPreference by ytdlPreferences.codecPreference.collectAsState()
   val writeSubs by ytdlPreferences.writeSubs.collectAsState()
   val writeAutoSubs by ytdlPreferences.writeAutoSubs.collectAsState()
   val installationInfo by YtdlpManager.installationInfo.collectAsState()
@@ -221,6 +223,18 @@ internal fun YtdlpManagerSections(modifier: Modifier = Modifier) {
       }
 
       PreferenceCard {
+        ExpressivePreferenceItem {
+          ListPreference(
+            value = codecPreference,
+            values = YtdlCodecPreference.entries,
+            onValueChange = ytdlPreferences.codecPreference::set,
+            enabled = playbackOptionsEnabled,
+            valueToText = { AnnotatedString(it.title) },
+            title = { Text(stringResource(R.string.ytdlp_codec_preference)) },
+            summary = { Text(codecPreference.title, color = MaterialTheme.colorScheme.onSurfaceVariant) },
+          )
+        }
+        PreferenceDivider()
         ExpressivePreferenceItem {
           ListPreference(
             modifier = Modifier.settingsSearchTarget(R.string.ytdlp_playlist_behavior),

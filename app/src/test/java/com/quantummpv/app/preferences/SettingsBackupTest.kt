@@ -47,6 +47,7 @@ class SettingsBackupTest {
         AiPreferences(store)
         SubtitlesPreferences(store)
         AdvancedPreferences(store)
+        YtdlPreferences(store)
       }
   }
 
@@ -145,6 +146,7 @@ class SettingsBackupTest {
         """<preference key="audio_eq5_preset" type="string" value="ROCK"/>""",
         """<preference key="profile_layout" type="string" value="RECENTS,-PLAYLISTS"/>""",
         """<preference key="enabled_stats_page" type="int" value="6"/>""",
+        """<preference key="ytdl_prefer_h264" type="boolean" value="true"/>""",
       ).replace("""version="1.4.5"""", """version="2.0.0"""")
 
     val stats = import(xml)
@@ -156,6 +158,7 @@ class SettingsBackupTest {
     assertEquals(7, saved.getInt("enabled_stats_page", -1))
     assertFalse(saved.contains("audio_eq5_enabled"))
     assertFalse(saved.contains("profile_layout"))
+    assertEquals("H264", saved.getString("ytdl_codec_preference", null))
   }
 
   @Test

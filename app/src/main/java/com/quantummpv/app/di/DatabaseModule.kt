@@ -1181,6 +1181,11 @@ val MIGRATION_28_36 =
       db.execSQL("ALTER TABLE `PlaybackStateEntity` ADD COLUMN `hasManualSubtitleSelection` INTEGER NOT NULL DEFAULT 0")
       db.execSQL("ALTER TABLE `PlaybackStateEntity` ADD COLUMN `manualSid` INTEGER NOT NULL DEFAULT -1")
       db.execSQL("ALTER TABLE `PlaybackStateEntity` ADD COLUMN `manualSecondarySid` INTEGER NOT NULL DEFAULT -1")
+      // 2.x kept a file's saved subtitle over the preferred-language pick; without this the pick wins.
+      db.execSQL(
+        "UPDATE `PlaybackStateEntity` SET `hasManualSubtitleSelection` = 1, `manualSid` = `sid`, " +
+          "`manualSecondarySid` = MAX(`secondarySid`, 0) WHERE `sid` > 0",
+      )
     }
   }
 
