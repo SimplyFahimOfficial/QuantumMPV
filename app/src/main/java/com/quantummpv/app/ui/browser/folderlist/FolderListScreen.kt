@@ -150,6 +150,8 @@ import com.quantummpv.app.ui.tv.focusableWhen
 import com.quantummpv.app.ui.utils.LocalBackStack
 import com.quantummpv.app.ui.utils.calculateResponsiveGridSpans
 import com.quantummpv.app.ui.utils.navigateTo
+import com.quantummpv.app.ui.utils.rememberEntranceStagger
+import com.quantummpv.app.ui.utils.staggeredEntrance
 import com.quantummpv.app.utils.history.RecentlyPlayedOps
 import com.quantummpv.app.utils.logging.Log
 import com.quantummpv.app.utils.media.CopyPasteOps
@@ -1747,6 +1749,7 @@ private fun GridContent(
       }
     }
   val recentlyPlayedParent = remember(recentlyPlayedPath) { storagePathKey(recentlyPlayedPath?.let(::File)?.parent) }
+  val stagger = rememberEntranceStagger(key = "home-folders-$audioOnly", ready = folders.isNotEmpty())
 
   BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
     val browserPreferences = org.koin.compose.koinInject<com.quantummpv.app.preferences.BrowserPreferences>()
@@ -1813,7 +1816,7 @@ private fun GridContent(
 
         FolderCard(
           folder = folder,
-          modifier = mediaItemMotion(),
+          modifier = mediaItemMotion().staggeredEntrance(index, stagger),
           isSelected = selectionManager.isSelected(folder),
           selectionNeighbors =
             mediaSelectionNeighbors(index, folders.size, computedColumns) { neighbor ->
@@ -1919,6 +1922,7 @@ private fun ListContent(
       }
     }
   val recentlyPlayedParent = remember(recentlyPlayedPath) { storagePathKey(recentlyPlayedPath?.let(::File)?.parent) }
+  val stagger = rememberEntranceStagger(key = "home-folders-$audioOnly", ready = folders.isNotEmpty())
 
   Box(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
@@ -1954,7 +1958,7 @@ private fun ListContent(
 
         FolderCard(
           folder = folder,
-          modifier = mediaItemMotion(),
+          modifier = mediaItemMotion().staggeredEntrance(index, stagger),
           isSelected = selectionManager.isSelected(folder),
           selectionNeighbors =
             mediaSelectionNeighbors(index, folders.size, 1) { neighbor ->
