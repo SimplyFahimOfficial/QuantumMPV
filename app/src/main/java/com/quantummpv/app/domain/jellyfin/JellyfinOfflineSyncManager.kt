@@ -51,7 +51,7 @@ class JellyfinOfflineSyncManager(
     private const val TAG = "JellyfinOfflineSync"
     private const val LEDGER_PREFS = "jellyfin_offline_sync_ledger"
     private const val TICKS_PER_SECOND = 10_000_000L
-    private const val PENDING_ADOPTION_KEY = "downloads_pending_adoption"
+    private const val ADOPTED_KEY = "adopted_existing_progress"
   }
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -117,7 +117,12 @@ class JellyfinOfflineSyncManager(
   suspend fun syncPending(): Boolean =
     withContext(Dispatchers.IO) {
       syncMutex.withLock {
-        adoptExistingProgress()
+        // Without it, old positions would be pushed as new ones, so a failure defers the whole sync.
+        runCatching { adoptExistingProgress() }.onFailure { error ->
+          if (error is CancellationException) throw error
+          Log.w(TAG, "Deferred offline Jellyfin sync: ${error.message}")
+          return@withLock false
+        }
         var anySynced = false
         // Edits made while a server was unreachable, for downloads and streamed items alike.
         runCatching {
@@ -222,37 +227,32 @@ class JellyfinOfflineSyncManager(
     }
 
   /**
-   * Before anything is sent: progress that predates this ledger may be older than the server's, so it
-   * is recorded as already synced. Progress 2.x saved under its Jellyfin key moves to the file's key,
-   * which is where playback looks now. The downloads that existed at first run are remembered, so one
-   * on storage that is not mounted yet is handled when it returns, and later downloads never are.
+   * Once, before anything is sent: progress that predates this ledger may be older than the server's,
+   * so it is recorded as already synced. Progress 2.x saved under its Jellyfin key moves to the file's
+   * key, which is where playback looks now. Every finished download is covered, readable or not: this
+   * only touches the database, and waiting for the file would let new progress pass for old.
    */
   private suspend fun adoptExistingProgress() {
-    val pending =
-      ledger.getStringSet(PENDING_ADOPTION_KEY, null)
-        ?: downloadItemDao
-          .getAll()
-          .filter { !it.jellyfinItemId.isNullOrBlank() && it.status == AppDownloadStatus.SUCCESS.name }
-          .map { it.id.toString() }
-          .toSet()
-    val adopted = mutableSetOf<String>()
+    if (ledger.getBoolean(ADOPTED_KEY, false)) return
     val editor = ledger.edit()
-    completedJellyfinDownloads().filter { it.id.toString() in pending }.forEach { download ->
-      adopted += download.id.toString()
-      val itemId = download.jellyfinItemId ?: return@forEach
-      val serverId = download.jellyfinServerId?.toLongOrNull() ?: return@forEach
-      val accountId = download.jellyfinAccountId
-      if (accountId != null && resolveLocalPlaybackState(download) == null) {
-        playbackStateRepository.moveState(
-          listOf(PlaybackIdentity.forJellyfin(serverId, accountId, itemId, download.jellyfinEditionId)),
-          PlaybackIdentity.forLocalPath(File(download.dirPath, download.fileName).absolutePath),
-        )
+    downloadItemDao
+      .getAll()
+      .filter { it.status == AppDownloadStatus.SUCCESS.name }
+      .forEach { download ->
+        val itemId = download.jellyfinItemId?.takeIf { it.isNotBlank() } ?: return@forEach
+        val serverId = download.jellyfinServerId?.toLongOrNull() ?: return@forEach
+        val accountId = download.jellyfinAccountId
+        if (accountId != null && resolveLocalPlaybackState(download) == null) {
+          playbackStateRepository.moveState(
+            listOf(PlaybackIdentity.forJellyfin(serverId, accountId, itemId, download.jellyfinEditionId)),
+            PlaybackIdentity.forLocalPath(File(download.dirPath, download.fileName).absolutePath),
+          )
+        }
+        val state = resolveLocalPlaybackState(download) ?: return@forEach
+        editor.putBoolean("watched:$serverId:$itemId", state.hasBeenWatched)
+        editor.putInt("pos:$serverId:$itemId", if (state.hasBeenWatched) 0 else state.lastPosition)
       }
-      val state = resolveLocalPlaybackState(download) ?: return@forEach
-      editor.putBoolean("watched:$serverId:$itemId", state.hasBeenWatched)
-      editor.putInt("pos:$serverId:$itemId", if (state.hasBeenWatched) 0 else state.lastPosition)
-    }
-    editor.putStringSet(PENDING_ADOPTION_KEY, pending - adopted).apply()
+    editor.putBoolean(ADOPTED_KEY, true).apply()
   }
 
   private suspend fun completedJellyfinDownloads(): List<DownloadItemEntity> =

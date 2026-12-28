@@ -282,11 +282,11 @@
         <error line="272" column="17" source="standard:when-entry-bracing" />
     </file>
     <file name="src/main/java/com/quantummpv/app/domain/jellyfin/JellyfinOfflineSyncManager.kt">
-        <error line="216" column="13" source="standard:when-entry-bracing" />
-        <error line="217" column="1" source="standard:blank-line-between-when-conditions" />
-        <error line="218" column="13" source="standard:when-entry-bracing" />
-        <error line="219" column="1" source="standard:blank-line-between-when-conditions" />
-        <error line="219" column="19" source="standard:when-entry-bracing" />
+        <error line="221" column="13" source="standard:when-entry-bracing" />
+        <error line="222" column="1" source="standard:blank-line-between-when-conditions" />
+        <error line="223" column="13" source="standard:when-entry-bracing" />
+        <error line="224" column="1" source="standard:blank-line-between-when-conditions" />
+        <error line="224" column="19" source="standard:when-entry-bracing" />
     </file>
     <file name="src/main/java/com/quantummpv/app/domain/network/NetworkAddress.kt">
         <error line="95" column="11" source="standard:when-entry-bracing" />
