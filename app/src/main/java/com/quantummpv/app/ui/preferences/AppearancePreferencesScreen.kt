@@ -73,7 +73,6 @@ import com.quantummpv.app.ui.utils.popSafely
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -312,13 +311,8 @@ object AppearancePreferencesScreen : ScrollableSettingsScreen {
                           }.toImmutableList(),
                       selectedIndices = persistentListOf(DarkMode.entries.indexOf(darkMode)),
                       onClick = { index, position ->
-                        if (themeTransition?.isAnimating != true) {
-                          themeTransition?.startTransition(position)
-                          scope.launch {
-                            delay(50)
-                            preferences.darkMode.set(DarkMode.entries[index])
-                          }
-                        }
+                        val change = { preferences.darkMode.set(DarkMode.entries[index]) }
+                        themeTransition?.startTransition(position, change) ?: change()
                       },
                     )
                   }
@@ -333,25 +327,19 @@ object AppearancePreferencesScreen : ScrollableSettingsScreen {
                     isDarkMode = isDarkMode,
                     amoledMode = amoledMode,
                     onThemeSelected = { theme, position ->
-                      if ((theme != appTheme || selectedCustomThemeName.isNotBlank()) &&
-                        themeTransition?.isAnimating != true
-                      ) {
-                        themeTransition?.startTransition(position)
-                        scope.launch {
-                          delay(50)
+                      if (theme != appTheme || selectedCustomThemeName.isNotBlank()) {
+                        val change = {
                           preferences.appTheme.set(theme)
                           preferences.selectedCustomThemeName.set("")
                         }
+                        themeTransition?.startTransition(position, change) ?: change()
                       }
                     },
                     onAddCustomTheme = { backstack.navigateTo(CustomThemeEditorScreen()) },
                     onCustomThemeSelected = { theme, position ->
-                      if (theme.name != selectedCustomThemeName && themeTransition?.isAnimating != true) {
-                        themeTransition?.startTransition(position)
-                        scope.launch {
-                          delay(50)
-                          preferences.selectedCustomThemeName.set(theme.name)
-                        }
+                      if (theme.name != selectedCustomThemeName) {
+                        val change = { preferences.selectedCustomThemeName.set(theme.name) }
+                        themeTransition?.startTransition(position, change) ?: change()
                       }
                     },
                     onEditCustomTheme = { name -> backstack.navigateTo(CustomThemeEditorScreen(name)) },
@@ -393,15 +381,8 @@ object AppearancePreferencesScreen : ScrollableSettingsScreen {
                       modifier = Modifier.settingsSearchTarget(R.string.pref_appearance_amoled_mode_title),
                       value = amoledMode,
                       onValueChange = { newValue ->
-                        if (themeTransition?.isAnimating != true) {
-                          themeTransition?.startTransition(
-                            androidx.compose.ui.geometry.Offset.Zero,
-                          )
-                          scope.launch {
-                            delay(50)
-                            preferences.amoledMode.set(newValue)
-                          }
-                        }
+                        val change = { preferences.amoledMode.set(newValue) }
+                        themeTransition?.startTransition(androidx.compose.ui.geometry.Offset.Zero, change) ?: change()
                       },
                       title = {
                         Text(
@@ -1042,6 +1023,20 @@ object AppearancePreferencesScreen : ScrollableSettingsScreen {
                     )
                   },
                 )
+                val legacyBar by preferences.legacyNavigationBar.collectAsState()
+                AnimatedVisibility(visible = showMoreMenuButton && !legacyBar) {
+                  val inPill by preferences.moreMenuInNavigationBar.collectAsState()
+                  MultiChoiceSegmentedButton(
+                    choices =
+                      persistentListOf(
+                        stringResource(R.string.pref_more_menu_placement_bar),
+                        stringResource(R.string.pref_more_menu_placement_separate),
+                      ),
+                    selectedIndices = persistentListOf(if (inPill) 0 else 1),
+                    onClick = { index, _ -> preferences.moreMenuInNavigationBar.set(index == 0) },
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                  )
+                }
                 ExpressivePreferenceItem {
                   Preference(
                     modifier = Modifier.settingsSearchTarget(R.string.pref_more_menu_title),

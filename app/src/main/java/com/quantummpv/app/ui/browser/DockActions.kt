@@ -10,6 +10,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -27,6 +29,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -42,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -56,6 +60,8 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
@@ -67,6 +73,7 @@ import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
@@ -224,24 +231,28 @@ internal val DockActionGap = 8.dp
 internal data class DockSpacing(
   val margin: Dp,
   val gap: Dp,
+  /** Widest a button beside the pill may be. */
+  val buttonSize: Dp = DockActionSize,
 )
 
 /**
- * Tightens the margin and gap on narrow phones so every tab keeps a 48dp touch target. Pass the most
- * buttons the dock can show, so the spacing does not change when Search comes and goes.
+ * Buttons are as wide as the pill is tall. On narrow phones the margin and gap tighten, then the
+ * buttons narrow, so every tab keeps a 48dp touch target. Pass the most buttons the dock can show, so
+ * the spacing does not change when Search comes and goes.
  */
 internal fun dockSpacing(
   availableWidth: Dp,
   tabCount: Int,
   buttonCount: Int,
+  buttonSize: Dp = DockActionSize,
 ): DockSpacing {
   val margin = NavigationBarState.floatingBarSpacing
-  val pillWidth = availableWidth - margin * 2 - (DockActionSize + DockActionGap) * buttonCount
-  return if (pillWidth >= DockActionSize * tabCount) {
-    DockSpacing(margin, DockActionGap)
-  } else {
-    DockSpacing(8.dp, 4.dp)
-  }
+  val pillWidth = availableWidth - margin * 2 - (buttonSize + DockActionGap) * buttonCount
+  if (pillWidth >= DockActionSize * tabCount) return DockSpacing(margin, DockActionGap, buttonSize)
+  val tight = DockSpacing(8.dp, 4.dp, buttonSize)
+  if (buttonCount == 0) return tight
+  val room = (availableWidth - tight.margin * 2 - DockActionSize * tabCount) / buttonCount - tight.gap
+  return tight.copy(buttonSize = room.coerceIn(DockActionSize, buttonSize))
 }
 
 /** Width the dock's extra buttons take beside the navigation pill, including the gaps before them. */
@@ -249,7 +260,8 @@ internal fun dockActionsWidth(
   menu: Boolean,
   search: Boolean,
   gap: Dp = DockActionGap,
-): Dp = (DockActionSize + gap) * listOf(menu, search).count { it }
+  buttonSize: Dp = DockActionSize,
+): Dp = (buttonSize + gap) * listOf(menu, search).count { it }
 
 /** The More menu and Search buttons beside the navigation pill, on the same glass or solid surface. */
 @Composable
@@ -260,6 +272,7 @@ internal fun DockActions(
   moreMenu: MoreMenuState,
   modifier: Modifier = Modifier,
   gap: Dp = DockActionGap,
+  buttonSize: Dp = DockActionSize,
 ) {
   val sharedScope = LocalSharedTransitionScope.current
   val reduceMotion = AppMotion.shouldReduceMotion()
@@ -268,7 +281,7 @@ internal fun DockActions(
   if (onSearch != null) shownFor[0] = searchTab
   val morphTab = shownFor[0]
   Row(modifier, horizontalArrangement = Arrangement.spacedBy(gap)) {
-    if (showMenu) MoreMenuButton(moreMenu)
+    if (showMenu) MoreMenuButton(moreMenu, buttonSize)
     AnimatedVisibility(
       visible = onSearch != null,
       enter =
@@ -297,27 +310,33 @@ internal fun DockActions(
         label = stringResource(R.string.settings_search_title),
         onClick = { onSearch?.invoke() },
         modifier = morph,
+        maxWidth = buttonSize,
       )
     }
   }
 }
 
+/** A button beside the pill. It is as tall as the pill and folds down with it on scroll. */
 @Composable
 private fun DockButton(
   icon: AppIcon,
   label: String,
+  maxWidth: Dp,
   modifier: Modifier = Modifier,
+  iconModifier: Modifier = Modifier,
   onClick: () -> Unit,
 ) {
   val container = MaterialTheme.colorScheme.surfaceContainerHigh
-  // While the mini player is docked the button grows to the pill's height and takes its corners, so
-  // both sit the same distance below the player.
+  val labels = rememberNavLabelMetrics()
+  val height = { MainNavigationCollapsedHeight + labels.height * labels.fraction.value }
+  // While the mini player is docked the button takes the pill's corners, so both sit the same
+  // distance below the player.
   val dock = NavigationBarState.dockProgress
   val shape =
     if (dock <= 0f) {
       CircleShape
     } else {
-      val round = DockActionSize / 2
+      val round = NavigationBarState.navigationPillHeight / 2
       val top = lerp(round, NavigationBarState.connectedDockCorner, dock)
       val bottom = lerp(round, 20.dp, dock)
       RoundedCornerShape(topStart = top, topEnd = top, bottomEnd = bottom, bottomStart = bottom)
@@ -331,14 +350,34 @@ private fun DockButton(
     IconButton(
       onClick = onClick,
       shape = shape,
-      modifier =
-        Modifier.width(DockActionSize).animatedHeight {
-          lerp(DockActionSize, NavigationBarState.navigationPillHeight, NavigationBarState.dockProgress)
-        },
+      modifier = Modifier.animatedSize(width = { minOf(height(), maxWidth) }, height = height),
     ) {
-      Icon(icon, contentDescription = label)
+      Icon(icon, contentDescription = label, modifier = iconModifier.size(mainNavigationIconSize()))
     }
   }
+}
+
+/** An exact size that may change every frame: the lambdas are read while measuring, not composing. */
+private fun Modifier.animatedSize(
+  width: () -> Dp,
+  height: () -> Dp,
+): Modifier =
+  layout { measurable, constraints ->
+    val widthPx = width().roundToPx()
+    val heightPx = height().roundToPx()
+    val placeable = measurable.measure(Constraints.fixed(widthPx, heightPx))
+    layout(widthPx, heightPx) { placeable.place(0, 0) }
+  }
+
+/** Turns the three dots on their side while the menu is open, with a small overshoot. */
+@Composable
+internal fun Modifier.menuRotation(open: Boolean): Modifier {
+  val angle by animateFloatAsState(
+    targetValue = if (open) 90f else 0f,
+    animationSpec = if (AppMotion.shouldReduceMotion()) snap() else AppMotion.Spatial.Snappy,
+    label = "more_menu_rotation",
+  )
+  return graphicsLayer { rotationZ = angle }
 }
 
 private class MoreMenuRow(
@@ -347,13 +386,31 @@ private class MoreMenuRow(
   val screen: Screen,
 )
 
-/** The open state of the glass More menu, which is drawn by [GlassMoreMenu] rather than in a popup. */
+/** The More menu's open state, shared by whichever control opens it and the menu drawn on glass. */
 internal class MoreMenuState {
-  /** Bounds of the More button in root coordinates while the menu is open, null while it is closed. */
+  /** Bounds of the More control in root coordinates while the glass menu is open, null otherwise. */
   var anchor by mutableStateOf<Rect?>(null)
 
-  /** The More button, which gets keyboard focus back when the menu closes. */
+  /** The popup used without Liquid Glass. */
+  var popupOpen by mutableStateOf(false)
+
+  val isOpen: Boolean get() = anchor != null || popupOpen
+
+  /** The More control, which gets keyboard focus back when the menu closes. */
   val buttonFocus = FocusRequester()
+
+  // Kept current by [MoreMenuAnchor], so gestures can open the menu without composing anything.
+  var bounds = Rect.Zero
+  var glass = false
+
+  fun open() {
+    if (glass) anchor = bounds else popupOpen = true
+  }
+
+  fun close() {
+    anchor = null
+    popupOpen = false
+  }
 }
 
 @Composable
@@ -387,19 +444,20 @@ private fun rememberMoreMenuRows(): List<MoreMenuRow> {
   }
 }
 
+/** Wraps the control that opens the More menu: tracks where it is and hosts the popup. */
 @Composable
-private fun MoreMenuButton(glassMenu: MoreMenuState) {
-  val preferences = koinInject<AppearancePreferences>()
-  val glass by preferences.liquidGlassEnabled.collectAsState()
+internal fun MoreMenuAnchor(
+  state: MoreMenuState,
+  modifier: Modifier = Modifier,
+  content: @Composable () -> Unit,
+) {
+  val glass by koinInject<AppearancePreferences>().liquidGlassEnabled.collectAsState()
   val backStack = LocalBackStack.current
-  var expanded by remember { mutableStateOf(false) }
-  var bounds by remember { mutableStateOf(Rect.Zero) }
+  SideEffect { state.glass = glass }
 
-  Box(Modifier.onGloballyPositioned { bounds = it.boundsInRoot() }.focusRequester(glassMenu.buttonFocus).focusGroup()) {
-    DockButton(Icons.RoundedFilled.MoreVert, stringResource(R.string.ui_menu)) {
-      if (glass) glassMenu.anchor = bounds else expanded = true
-    }
-    AppDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+  Box(modifier.onGloballyPositioned { state.bounds = it.boundsInRoot() }.focusRequester(state.buttonFocus).focusGroup()) {
+    content()
+    AppDropdownMenu(expanded = state.popupOpen, onDismissRequest = { state.popupOpen = false }) {
       val rows = rememberMoreMenuRows()
       rows.forEachIndexed { index, row ->
         AppDropdownMenuItem(
@@ -408,12 +466,28 @@ private fun MoreMenuButton(glassMenu: MoreMenuState) {
           text = { Text(row.label) },
           leadingIcon = { Icon(row.icon, contentDescription = null) },
           onClick = {
-            expanded = false
+            state.popupOpen = false
             backStack.navigateTo(row.screen)
           },
         )
       }
     }
+  }
+}
+
+@Composable
+private fun MoreMenuButton(
+  state: MoreMenuState,
+  maxWidth: Dp,
+) {
+  MoreMenuAnchor(state) {
+    DockButton(
+      icon = Icons.RoundedFilled.MoreVert,
+      label = stringResource(R.string.ui_menu),
+      maxWidth = maxWidth,
+      iconModifier = Modifier.menuRotation(state.isOpen),
+      onClick = state::open,
+    )
   }
 }
 
@@ -436,7 +510,7 @@ internal fun GlassMoreMenu(
   val menuLabel = stringResource(R.string.ui_menu)
   val closeLabel = stringResource(R.string.generic_close)
   val close = {
-    state.anchor = null
+    state.close()
     val _ = state.buttonFocus.requestFocus()
   }
 
@@ -489,7 +563,22 @@ internal fun GlassMoreMenu(
                     (bottom - placeable.height).coerceAtLeast(0),
                   )
                 }
-              }.semantics {
+              }
+              // After the placement above, so the menu grows out of its own corner by the button.
+              .animateEnterExit(
+                enter =
+                  if (reduceMotion) {
+                    EnterTransition.None
+                  } else {
+                    scaleIn(AppMotion.Spatial.Snappy, initialScale = 0.6f, transformOrigin = TransformOrigin(1f, 1f))
+                  },
+                exit =
+                  if (reduceMotion) {
+                    ExitTransition.None
+                  } else {
+                    scaleOut(AppMotion.Effect.Alpha, targetScale = 0.8f, transformOrigin = TransformOrigin(1f, 1f))
+                  },
+              ).semantics {
                 paneTitle = menuLabel
                 isTraversalGroup = true
               },

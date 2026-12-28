@@ -15,6 +15,7 @@ import com.quantummpv.app.MainActivity
 import com.quantummpv.app.R
 import com.quantummpv.app.RestoreCrashHandler
 import org.junit.ClassRule
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -66,6 +67,22 @@ class GlassMoreMenuTest {
 
   @get:Rule
   val rules: RuleChain = RuleChain.outerRule(glassOn).around(compose)
+
+  @Test
+  fun theButtonIsPartOfTheBarByDefaultAndCanStandBesideItAtTheSameHeight() {
+    fun bounds(label: Int) =
+      compose.onNodeWithContentDescription(context.getString(label)).fetchSemanticsNode().boundsInRoot
+
+    val inBar = bounds(R.string.ui_menu)
+    assertEquals(bounds(R.string.ui_home).width, inBar.width, 1f)
+
+    PreferenceManager.getDefaultSharedPreferences(context).edit().putBoolean("more_menu_in_nav_bar", false).commit()
+    compose.waitForIdle()
+
+    val beside = bounds(R.string.ui_menu)
+    assertEquals("as tall as the bar", bounds(R.string.ui_home).height, beside.height, 1f)
+    assertEquals("round", beside.width, beside.height, 1f)
+  }
 
   @Test
   fun opensInTheSameWindowAndClosesOnOutsideTap() {

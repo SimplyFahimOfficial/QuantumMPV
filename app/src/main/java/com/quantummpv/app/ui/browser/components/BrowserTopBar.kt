@@ -44,7 +44,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -83,8 +82,6 @@ import com.quantummpv.app.ui.theme.LocalAppWallpaperActive
 import com.quantummpv.app.ui.theme.LocalThemeTransitionState
 import com.quantummpv.app.ui.theme.onWallpaper
 import com.quantummpv.app.ui.utils.rememberAppHaptics
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 import com.quantummpv.app.presentation.components.AppDropdownMenu as DropdownMenu
 import com.quantummpv.app.presentation.components.AppDropdownMenuItem as DropdownMenuItem
@@ -315,7 +312,6 @@ private fun NormalTopBar(
   val darkMode by preferences.darkMode.collectAsState()
   val darkTheme = isSystemInDarkTheme()
   val themeTransition = LocalThemeTransitionState.current
-  val coroutineScope = rememberCoroutineScope()
   val seasonalEvent = rememberSeasonalEvent()
 
   // Track title bounds for animation position
@@ -355,11 +351,7 @@ private fun NormalTopBar(
             titleBounds.value.left + localOffset.x,
             titleBounds.value.top + localOffset.y,
           )
-        themeTransition?.startTransition(windowOffset)
-        coroutineScope.launch {
-          delay(50)
-          toggleDarkMode()
-        }
+        themeTransition?.startTransition(windowOffset, ::toggleDarkMode) ?: toggleDarkMode()
       }
     },
   )

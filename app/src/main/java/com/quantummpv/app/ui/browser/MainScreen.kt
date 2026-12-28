@@ -28,6 +28,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -73,6 +74,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
@@ -125,6 +127,13 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.highlight.Highlight
+import com.kyant.backdrop.shadow.Shadow
 import com.quantummpv.app.R
 import com.quantummpv.app.preferences.AppearancePreferences
 import com.quantummpv.app.preferences.MediaServerPreferences
@@ -158,6 +167,7 @@ import com.quantummpv.app.ui.tv.TvSafeArea
 import com.quantummpv.app.ui.tv.tryRequestFocus
 import com.quantummpv.app.ui.utils.LocalBackStack
 import com.quantummpv.app.ui.utils.LocalSharedTransitionScope
+import com.quantummpv.app.ui.utils.NavigationBackHandler as BackHandler
 import com.quantummpv.app.ui.utils.NavigationPageRetention
 import com.quantummpv.app.ui.utils.NavigationPager
 import com.quantummpv.app.ui.utils.NavigationPredictiveBackHandler
@@ -168,13 +178,8 @@ import com.quantummpv.app.ui.utils.clipToDisplayCorners
 import com.quantummpv.app.ui.utils.navigateTo
 import com.quantummpv.app.ui.utils.navigationDurationMillis
 import com.quantummpv.app.ui.utils.navigationTabAnimationSpec
-import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.highlight.Highlight
-import com.kyant.backdrop.shadow.Shadow
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
@@ -185,9 +190,6 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import org.koin.compose.koinInject
-import kotlin.math.abs
-import kotlin.math.roundToInt
-import com.quantummpv.app.ui.utils.NavigationBackHandler as BackHandler
 
 @Serializable
 object MainScreen : Screen, TvEdgeToEdgeScreen {
@@ -314,6 +316,7 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
     val showMoreMenuButton by appearancePreferences.showMoreMenuButton.collectAsState()
     val showMoreMenuSettings by appearancePreferences.showMoreMenuSettings.collectAsState()
     val showMoreMenuSupport by appearancePreferences.showMoreMenuSupport.collectAsState()
+    val moreInPill by appearancePreferences.moreMenuInNavigationBar.collectAsState()
     val moreMenuShortcuts by appearancePreferences.moreMenuShortcuts.collectAsState()
     // A button that opens an empty menu is useless, so it also hides when every row has been removed.
     val showMenuButton =
@@ -459,7 +462,7 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
     val moreMenu = remember { MoreMenuState() }
     // The menu belongs to the dock button: it goes when the tab changes, the dock hides or the screen turns.
     val orientation = androidx.compose.ui.platform.LocalConfiguration.current.orientation
-    LaunchedEffect(selectedTab, showBottomNavigation, orientation) { moreMenu.anchor = null }
+    LaunchedEffect(selectedTab, showBottomNavigation, orientation) { moreMenu.close() }
     // Navigation bars highlight a tapped tab at once; layout still follows the pager.
     val navigationSelectedTab = pendingTab?.takeIf { it in visibleTabs } ?: selectedTab
 
@@ -1043,9 +1046,18 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
                         } else {
                           null
                         }
+                      val menuInPill = showMenuButton && moreInPill
+                      val menuBeside = showMenuButton && !moreInPill
+                      val labels = rememberNavLabelMetrics()
                       val spacing =
-                        dockSpacing(maxWidth, navigationTabs.size, if (showMenuButton) 2 else 1)
-                      val actionsWidth = dockActionsWidth(showMenuButton, dockSearch != null, spacing.gap)
+                        dockSpacing(
+                          availableWidth = maxWidth,
+                          tabCount = navigationTabs.size + if (menuInPill) 1 else 0,
+                          buttonCount = if (menuBeside) 2 else 1,
+                          buttonSize = MainNavigationCollapsedHeight + labels.height,
+                        )
+                      val actionsWidth =
+                        dockActionsWidth(menuBeside, dockSearch != null, spacing.gap, spacing.buttonSize)
                       SideEffect { NavigationBarState.dockActionsWidth = actionsWidth }
                       val horizontalMargin by animateDpAsState(
                         targetValue =
@@ -1123,11 +1135,13 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
                           kyantBackdrop = liquidNavigationBackdrop,
                           liquidGlassEnabled = liquidGlassEnabled,
                           publishBounds = false,
+                          moreMenu = moreMenu.takeIf { menuInPill },
                           modifier = Modifier.weight(1f),
                         )
                         DockActions(
                           moreMenu = moreMenu,
-                          showMenu = showMenuButton,
+                          showMenu = menuBeside,
+                          buttonSize = spacing.buttonSize,
                           onSearch = dockSearch,
                           searchTab = selectedTab,
                           gap = spacing.gap,
@@ -1158,8 +1172,12 @@ internal fun ExpressivePillNavigationBar(
   kyantBackdrop: Backdrop? = null,
   liquidGlassEnabled: Boolean = false,
   publishBounds: Boolean = true,
+  /** Non-null adds the More menu as the last item of the pill. It opens the menu and is never selected. */
+  moreMenu: MoreMenuState? = null,
 ) {
   if (visibleTabs.isEmpty()) return
+
+  val itemCount = visibleTabs.size + if (moreMenu != null) 1 else 0
 
   val glassSettings = rememberLiquidGlassSettings()
   val initialFocusRequester = rememberTvInitialFocusRequester(visibleTabs.isNotEmpty())
@@ -1169,12 +1187,13 @@ internal fun ExpressivePillNavigationBar(
       ?: visibleTabs.indexOf(selectedTab).coerceAtLeast(0)
   val labels = visibleTabs.map { tab -> mainNavigationLabel(tab) }
 
-  fun visualIndex(index: Int) = if (isRtl) visibleTabs.lastIndex - index else index
-  val motion = remember(visibleTabs, isRtl) { NavigationJellyMotion(visualIndex(selectedIndex), visibleTabs.size) }
+  fun visualIndex(index: Int) = if (isRtl) itemCount - 1 - index else index
+  val motion = remember(visibleTabs, itemCount, isRtl) { NavigationJellyMotion(visualIndex(selectedIndex), itemCount) }
   val reducedMotion = AppMotion.shouldReduceMotion()
   val density = LocalDensity.current
   val currentSelectedTab by rememberUpdatedState(selectedTab)
   val currentOnTabSelected by rememberUpdatedState(onTabSelected)
+  val currentMoreMenu by rememberUpdatedState(moreMenu)
   val appearancePreferences = koinInject<AppearancePreferences>()
   val navigationHaptics =
     com.quantummpv.app.ui.utils
@@ -1186,17 +1205,14 @@ internal fun ExpressivePillNavigationBar(
     label = "navigation_glow",
   )
   val compactIcons = androidx.compose.ui.platform.LocalConfiguration.current.smallestScreenWidthDp >= 600
-  val iconSize = if (compactIcons) 24.dp else MainNavigationIconSize
+  val iconSize = mainNavigationIconSize()
   val labelStyle = if (compactIcons) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium
   val activeLabelStyle =
     if (compactIcons) MaterialTheme.typography.labelSmallEmphasized else MaterialTheme.typography.labelMediumEmphasized
   val labelLineCount = if (density.fontScale > 1f) 2 else 1
-  val labelHeight = with(density) { labelStyle.lineHeight.toDp() } * labelLineCount
-  val labelFraction by animateFloatAsState(
-    targetValue = NavigationBarState.navLabelVisibility,
-    animationSpec = if (reducedMotion) snap() else tween(300, easing = NavigationBarEasing),
-    label = "navigation_labels",
-  )
+  val labelMetrics = rememberNavLabelMetrics()
+  val labelHeight = labelMetrics.height
+  val labelFraction by labelMetrics.fraction
   val dockProgress = NavigationBarState.dockProgress
   // Labels animate on every scroll reversal, so their fraction is read while measuring and drawing.
   // The shape needs it only part way through docking, which keeps scrolling from recomposing the bar.
@@ -1207,7 +1223,7 @@ internal fun ExpressivePillNavigationBar(
         if (dock <= 0f) {
           CircleShape
         } else {
-          val standaloneCorner = (48.dp + labelHeight * labelFraction) / 2f
+          val standaloneCorner = (MainNavigationCollapsedHeight + labelHeight * labelFraction) / 2f
           val joiningCorner = standaloneCorner * (1f - dock) + NavigationBarState.connectedDockCorner * dock
           val outsideCorner = standaloneCorner * (1f - dock) + 20.dp * dock
           RoundedCornerShape(
@@ -1245,49 +1261,58 @@ internal fun ExpressivePillNavigationBar(
       modifier = Modifier.fillMaxSize().padding(4.dp).clearAndSetSemantics {},
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      visibleTabs.forEachIndexed { index, tab ->
-        key(tab) {
-          val label = labels[index]
-          val contentColor = if (active) selectedContent else mutedColor
-
-          Box(
-            modifier =
-              Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .graphicsLayer {
-                  val contentScale = if (active) motion.frame.contentScale else 1f
-                  scaleX = contentScale
-                  scaleY = contentScale
-                },
-            contentAlignment = Alignment.Center,
+      val contentColor = if (active) selectedContent else mutedColor
+      val item: @Composable (String, @Composable () -> Unit) -> Unit = { label, icon ->
+        Box(
+          modifier =
+            Modifier
+              .weight(1f)
+              .fillMaxHeight()
+              .graphicsLayer {
+                val contentScale = if (active) motion.frame.contentScale else 1f
+                scaleX = contentScale
+                scaleY = contentScale
+              },
+          contentAlignment = Alignment.Center,
+        ) {
+          Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
           ) {
-            Column(
-              horizontalAlignment = Alignment.CenterHorizontally,
-              verticalArrangement = Arrangement.Center,
+            Box(Modifier.size(iconSize).graphicsLayer { translationY = 2.dp.toPx() * labelFraction }) {
+              icon()
+            }
+            Box(
+              Modifier.animatedHeight { labelHeight * labelFraction }.fillMaxWidth().clipToBounds().graphicsLayer {
+                alpha =
+                  labelFraction
+              },
             ) {
-              Box(Modifier.size(iconSize).graphicsLayer { translationY = 2.dp.toPx() * labelFraction }) {
-                MainTabIcon(tab, contentColor, null, iconSize)
-              }
-              Box(
-                Modifier.animatedHeight { labelHeight * labelFraction }.fillMaxWidth().clipToBounds().graphicsLayer {
-                  alpha =
-                    labelFraction
-                },
-              ) {
-                Text(
-                  text = label,
-                  style = if (active) activeLabelStyle else labelStyle,
-                  color = contentColor,
-                  maxLines = labelLineCount,
-                  softWrap = true,
-                  overflow = TextOverflow.Ellipsis,
-                  textAlign = TextAlign.Center,
-                  modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                )
-              }
+              Text(
+                text = label,
+                style = if (active) activeLabelStyle else labelStyle,
+                color = contentColor,
+                maxLines = labelLineCount,
+                softWrap = true,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+              )
             }
           }
+        }
+      }
+      visibleTabs.forEachIndexed { index, tab ->
+        key(tab) { item(labels[index]) { MainTabIcon(tab, contentColor, null, iconSize) } }
+      }
+      if (moreMenu != null) {
+        item(stringResource(R.string.player_sheets_more_title)) {
+          Icon(
+            Icons.RoundedFilled.MoreVert,
+            contentDescription = null,
+            tint = contentColor,
+            modifier = Modifier.size(iconSize).menuRotation(moreMenu.isOpen),
+          )
         }
       }
     }
@@ -1297,7 +1322,7 @@ internal fun ExpressivePillNavigationBar(
     modifier
       .widthIn(max = NavigationBarState.navigationPillMaxWidth)
       .fillMaxWidth()
-      .animatedHeight { 48.dp + labelHeight * labelFraction }
+      .animatedHeight { MainNavigationCollapsedHeight + labelHeight * labelFraction }
       .onSizeChanged { motion.resize(it.width / density.density, it.height / density.density) }
       .onGloballyPositioned { coordinates ->
         // The outer layout fills the screen; measure the real pill for mini-player clearance.
@@ -1342,9 +1367,16 @@ internal fun ExpressivePillNavigationBar(
                   if (!change.pressed) {
                     val target = motion.finish()
                     finished = true
-                    val targetTab = visibleTabs[if (isRtl) visibleTabs.lastIndex - target else target]
-                    if (targetTab != currentSelectedTab) navigationHaptics.selection(true)
-                    currentOnTabSelected(targetTab)
+                    val targetTab = visibleTabs.getOrNull(if (isRtl) itemCount - 1 - target else target)
+                    if (targetTab == null) {
+                      // The More item: open the menu and send the pill back to the current tab.
+                      navigationHaptics.selection(true)
+                      currentMoreMenu?.open()
+                      motion.select(visualIndex(visibleTabs.indexOf(currentSelectedTab).coerceAtLeast(0)))
+                    } else {
+                      if (targetTab != currentSelectedTab) navigationHaptics.selection(true)
+                      currentOnTabSelected(targetTab)
+                    }
                     change.consume()
                     break
                   }
@@ -1441,14 +1473,14 @@ internal fun ExpressivePillNavigationBar(
       Box(Modifier.matchParentSize().then(if (renderLiquidGlass) navigationMotionModifier else Modifier)) {
         Box(
           Modifier.matchParentSize().drawWithContent {
-            clipPath(navigationJellyPath(motion.frame, visibleTabs.size), ClipOp.Difference) {
+            clipPath(navigationJellyPath(motion.frame, itemCount), ClipOp.Difference) {
               this@drawWithContent.drawContent()
             }
           },
         ) { tabRow(false) }
         Box(
           Modifier.matchParentSize().drawWithContent {
-            val pillPath = navigationJellyPath(motion.frame, visibleTabs.size)
+            val pillPath = navigationJellyPath(motion.frame, itemCount)
             drawPath(pillPath, selectedSurface)
             clipPath(pillPath) {
               drawNavigationJellyGlow(motion.frame, accentColor.copy(alpha = glowStrength))
@@ -1478,6 +1510,25 @@ internal fun ExpressivePillNavigationBar(
                 }.semantics { contentDescription = labels[index] },
             )
           }
+          if (moreMenu != null) {
+            val menuLabel = stringResource(R.string.ui_menu)
+            MoreMenuAnchor(moreMenu, Modifier.weight(1f).fillMaxHeight()) {
+              Box(
+                Modifier
+                  .fillMaxSize()
+                  .tvFocusHighlight(CircleShape, focusedScale = 1.04f)
+                  .clip(CircleShape)
+                  .clickable(
+                    role = Role.Button,
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                  ) {
+                    navigationHaptics.selection(true)
+                    moreMenu.open()
+                  }.semantics { contentDescription = menuLabel },
+              )
+            }
+          }
         }
       }
     }
@@ -1491,6 +1542,32 @@ internal fun Modifier.animatedHeight(height: () -> Dp): Modifier =
     val placeable = measurable.measure(constraints.copy(minHeight = heightPx, maxHeight = heightPx))
     layout(placeable.width, placeable.height) { placeable.place(0, 0) }
   }
+
+/** Height of a label under the pill's icons, and how much of it shows: it folds away on scroll. */
+internal class NavLabelMetrics(
+  val height: Dp,
+  val fraction: State<Float>,
+)
+
+/** Shared by the pill and the buttons beside it, so they shrink and grow together. */
+@Composable
+internal fun rememberNavLabelMetrics(): NavLabelMetrics {
+  val compact = androidx.compose.ui.platform.LocalConfiguration.current.smallestScreenWidthDp >= 600
+  val style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium
+  val density = LocalDensity.current
+  val height = with(density) { style.lineHeight.toDp() } * if (density.fontScale > 1f) 2 else 1
+  val fraction =
+    animateFloatAsState(
+      targetValue = NavigationBarState.navLabelVisibility,
+      animationSpec = if (AppMotion.shouldReduceMotion()) snap() else tween(300, easing = NavigationBarEasing),
+      label = "navigation_labels",
+    )
+  return NavLabelMetrics(height, fraction)
+}
+
+@Composable
+internal fun mainNavigationIconSize(): Dp =
+  if (androidx.compose.ui.platform.LocalConfiguration.current.smallestScreenWidthDp >= 600) 24.dp else MainNavigationIconSize
 
 @Composable
 internal fun mainNavigationLabel(tab: MainScreen.MainTab): String =
@@ -1592,6 +1669,7 @@ internal fun MainTabIcon(
 }
 
 private val MainNavigationIconSize = 28.dp
+internal val MainNavigationCollapsedHeight = 48.dp
 private val LegacyNavigationBarShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 private val NavigationBarEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 private const val ADJACENT_TAB_WARMUP_DELAY_MS = 2_500L

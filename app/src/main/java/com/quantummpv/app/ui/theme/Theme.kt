@@ -9,10 +9,16 @@
 
 package com.quantummpv.app.ui.theme
 
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.graphics.Bitmap
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.view.PixelCopy
 import android.view.View
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.Animatable
@@ -61,7 +67,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
-import androidx.core.view.drawToBitmap
+import androidx.core.graphics.createBitmap
 import com.quantummpv.app.R
 import com.quantummpv.app.domain.fonts.GoogleFontsRepository
 import com.quantummpv.app.preferences.AppearancePreferences
@@ -89,33 +95,55 @@ class ThemeTransitionState {
     private set
 
   private var captureView: View? = null
+  private var isCapturing = false
 
   fun setView(view: View?) {
     captureView = view
   }
 
   /**
-   * Start a theme transition animation from the given position.
-   * Captures the current screen and begins the reveal animation.
-   * Will NOT start a new animation if one is already in progress.
+   * Freezes the current screen, applies [change] underneath it and reveals the result from [position].
+   * The frame is copied from the window itself: drawing the view into a bitmap fails on hardware
+   * thumbnails and glass shaders, which left the theme snapping with no animation.
+   * [change] always runs, unless a transition is already under way.
    */
-  fun startTransition(position: Offset) {
-    // Don't allow new animation while one is in progress
-    if (isAnimating) return
-
-    captureView?.let { view ->
-      try {
-        // Capture before setting isAnimating to ensure we get the current state
-        val bitmap = view.drawToBitmap()
-        animationProgress = Animatable(0f)
-        screenshotBitmap = bitmap
-        clickPosition = position
-        isAnimating = true
-      } catch (e: Exception) {
-        // If capture fails, just skip the animation
-        screenshotBitmap = null
-        isAnimating = false
-      }
+  fun startTransition(
+    position: Offset,
+    change: () -> Unit,
+  ) {
+    if (isAnimating || isCapturing) return
+    val view = captureView
+    var context = view?.context
+    while (context is ContextWrapper && context !is Activity) context = context.baseContext
+    val window = (context as? Activity)?.window
+    if (view == null || window == null || view.width <= 0 || view.height <= 0) {
+      change()
+      return
+    }
+    val bitmap = createBitmap(view.width, view.height)
+    val origin = IntArray(2).also(view::getLocationInWindow)
+    isCapturing = true
+    try {
+      PixelCopy.request(
+        window,
+        Rect(origin[0], origin[1], origin[0] + view.width, origin[1] + view.height),
+        bitmap,
+        { result ->
+          isCapturing = false
+          if (result == PixelCopy.SUCCESS) {
+            animationProgress = Animatable(0f)
+            screenshotBitmap = bitmap
+            clickPosition = position
+            isAnimating = true
+          }
+          change()
+        },
+        Handler(Looper.getMainLooper()),
+      )
+    } catch (e: IllegalArgumentException) {
+      // The window has no surface to copy yet.
+      isCapturing = false
+      change()
     }
   }
 
@@ -165,7 +193,6 @@ private fun ThemeTransitionOverlay(
   val reduceMotion = LocalMotionPolicy.current.reduceMotion
   val featherPx = with(LocalDensity.current) { THEME_REVEAL_FEATHER.toPx() }
   val bitmap = state.screenshotBitmap
-  val progress = state.animationProgress.value
 
   DisposableEffect(view, state) {
     state.setView(view)
@@ -219,26 +246,27 @@ private fun ThemeTransitionOverlay(
                   hypot(center.x, size.height - center.y),
                   hypot(size.width - center.x, size.height - center.y),
                 )
-              val revealRadius = (maxRadius + featherPx) * progress
-              val maskRadius = (revealRadius + featherPx).coerceAtLeast(1f)
-              val clearStop = ((revealRadius - featherPx) / maskRadius).coerceIn(0f, 1f)
-              val softStop = (revealRadius / maskRadius).coerceIn(clearStop, 1f)
-              val mask =
-                Brush.radialGradient(
-                  colorStops =
-                    arrayOf(
-                      0f to Color.Transparent,
-                      clearStop to Color.Transparent,
-                      softStop to Color.Black.copy(alpha = 0.28f),
-                      1f to Color.Black,
-                    ),
-                  center = center,
-                  radius = maskRadius,
-                )
-
               onDrawWithContent {
                 drawContent()
+                // Read here, so a frame of the reveal redraws without recomposing anything.
+                val progress = state.animationProgress.value
                 if (progress > 0f) {
+                  val revealRadius = (maxRadius + featherPx) * progress
+                  val maskRadius = (revealRadius + featherPx).coerceAtLeast(1f)
+                  val clearStop = ((revealRadius - featherPx) / maskRadius).coerceIn(0f, 1f)
+                  val softStop = (revealRadius / maskRadius).coerceIn(clearStop, 1f)
+                  val mask =
+                    Brush.radialGradient(
+                      colorStops =
+                        arrayOf(
+                          0f to Color.Transparent,
+                          clearStop to Color.Transparent,
+                          softStop to Color.Black.copy(alpha = 0.28f),
+                          1f to Color.Black,
+                        ),
+                      center = center,
+                      radius = maskRadius,
+                    )
                   drawRect(brush = mask, blendMode = BlendMode.DstIn)
                 }
               }

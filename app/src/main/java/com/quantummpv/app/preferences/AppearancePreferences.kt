@@ -157,6 +157,9 @@ class AppearancePreferences(
   /** The three-dot button in the navigation bar. Hidden by the user, or when the menu has no rows left. */
   val showMoreMenuButton = preferenceStore.getBoolean("show_more_menu_button", true)
 
+  /** The three-dot button is an item of the navigation pill; off, it is its own button beside it. */
+  val moreMenuInNavigationBar = preferenceStore.getBoolean("more_menu_in_nav_bar", true)
+
   /** True when the menu would show at least one row. */
   fun moreMenuHasItems(): Boolean =
     MoreMenuShortcut.hasItems(showMoreMenuSettings.get(), showMoreMenuSupport.get(), moreMenuShortcuts.get())

@@ -132,7 +132,8 @@ class AppDownloadManager(
           AppDownloadStatus.from(it.status).let { s -> s == AppDownloadStatus.QUEUED || s == AppDownloadStatus.RUNNING }
         }
       if (unfinished.isNotEmpty()) {
-        unfinished.forEach { dao.update(it.copy(status = AppDownloadStatus.QUEUED.name)) }
+        // Only a row still marked running changes: writing the whole row back would undo a cancel that just landed.
+        unfinished.forEach { dao.transition(it.id, AppDownloadStatus.RUNNING.name, AppDownloadStatus.QUEUED.name) }
         DirectDownloadService.start(context)
       }
     }
