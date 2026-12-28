@@ -69,19 +69,30 @@ class GlassMoreMenuTest {
   val rules: RuleChain = RuleChain.outerRule(glassOn).around(compose)
 
   @Test
-  fun theButtonIsPartOfTheBarByDefaultAndCanStandBesideItAtTheSameHeight() {
+  fun theButtonStandsBesideTheBarByDefaultAndCanJoinIt() {
     fun bounds(label: Int) =
       compose.onNodeWithContentDescription(context.getString(label)).fetchSemanticsNode().boundsInRoot
-
-    val inBar = bounds(R.string.ui_menu)
-    assertEquals(bounds(R.string.ui_home).width, inBar.width, 1f)
-
-    PreferenceManager.getDefaultSharedPreferences(context).edit().putBoolean("more_menu_in_nav_bar", false).commit()
-    compose.waitForIdle()
 
     val beside = bounds(R.string.ui_menu)
     assertEquals("as tall as the bar", bounds(R.string.ui_home).height, beside.height, 1f)
     assertEquals("round", beside.width, beside.height, 1f)
+
+    PreferenceManager.getDefaultSharedPreferences(context).edit().putBoolean("more_menu_in_nav_bar", true).commit()
+    compose.waitForIdle()
+
+    assertEquals("as wide as a tab", bounds(R.string.ui_home).width, bounds(R.string.ui_menu).width, 1f)
+  }
+
+  @Test
+  fun theMenuOffersItsOwnSettingsUnlessTurnedOff() {
+    val customize = context.getString(R.string.pref_more_menu_customize)
+    val button = compose.onNodeWithContentDescription(context.getString(R.string.ui_menu))
+    button.performClick()
+    compose.onAllNodesWithText(customize).assertCountEquals(1)
+
+    PreferenceManager.getDefaultSharedPreferences(context).edit().putBoolean("show_more_menu_customize", false).commit()
+    compose.waitForIdle()
+    compose.onAllNodesWithText(customize).assertCountEquals(0)
   }
 
   @Test

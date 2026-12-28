@@ -1357,6 +1357,8 @@
   </plurals>
   <string name="ytdlp_container">Container</string>
   <string name="ytdlp_subtitles_language">Subtitles &amp; Language</string>
+  <string name="pref_more_menu_customize">Customize menu</string>
+  <string name="pref_more_menu_customize_summary">Open these options from the menu itself</string>
   <string name="pref_more_menu_placement_bar">In navigation bar</string>
   <string name="pref_more_menu_placement_separate">Separate button</string>
   <string name="ytdlp_codec_preference">Preferred video codec</string>

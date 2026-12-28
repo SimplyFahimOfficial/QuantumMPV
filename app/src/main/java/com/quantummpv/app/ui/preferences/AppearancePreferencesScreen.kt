@@ -1023,20 +1023,7 @@ object AppearancePreferencesScreen : ScrollableSettingsScreen {
                     )
                   },
                 )
-                val legacyBar by preferences.legacyNavigationBar.collectAsState()
-                AnimatedVisibility(visible = showMoreMenuButton && !legacyBar) {
-                  val inPill by preferences.moreMenuInNavigationBar.collectAsState()
-                  MultiChoiceSegmentedButton(
-                    choices =
-                      persistentListOf(
-                        stringResource(R.string.pref_more_menu_placement_bar),
-                        stringResource(R.string.pref_more_menu_placement_separate),
-                      ),
-                    selectedIndices = persistentListOf(if (inPill) 0 else 1),
-                    onClick = { index, _ -> preferences.moreMenuInNavigationBar.set(index == 0) },
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                  )
-                }
+                MoreMenuPlacementChoice(preferences)
                 ExpressivePreferenceItem {
                   Preference(
                     modifier = Modifier.settingsSearchTarget(R.string.pref_more_menu_title),

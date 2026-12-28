@@ -157,17 +157,26 @@ class AppearancePreferences(
   /** The three-dot button in the navigation bar. Hidden by the user, or when the menu has no rows left. */
   val showMoreMenuButton = preferenceStore.getBoolean("show_more_menu_button", true)
 
-  /** The three-dot button is an item of the navigation pill; off, it is its own button beside it. */
-  val moreMenuInNavigationBar = preferenceStore.getBoolean("more_menu_in_nav_bar", true)
+  /** The three-dot button is its own button beside the navigation pill; on, it is an item of the pill. */
+  val moreMenuInNavigationBar = preferenceStore.getBoolean("more_menu_in_nav_bar", false)
+
+  /** The menu's own "Customize menu" row. */
+  val showMoreMenuCustomize = preferenceStore.getBoolean("show_more_menu_customize", true)
 
   /** True when the menu would show at least one row. */
   fun moreMenuHasItems(): Boolean =
-    MoreMenuShortcut.hasItems(showMoreMenuSettings.get(), showMoreMenuSupport.get(), moreMenuShortcuts.get())
+    MoreMenuShortcut.hasItems(
+      showMoreMenuSettings.get(),
+      showMoreMenuSupport.get(),
+      moreMenuShortcuts.get(),
+      showMoreMenuCustomize.get(),
+    )
 
   /** Back to the default rows: Settings, Help & Support and the default shortcuts. */
   fun resetMoreMenu() {
     showMoreMenuSettings.delete()
     showMoreMenuSupport.delete()
+    showMoreMenuCustomize.delete()
     moreMenuShortcuts.delete()
   }
 
@@ -402,7 +411,8 @@ enum class MoreMenuShortcut {
       settings: Boolean,
       support: Boolean,
       stored: Set<String>,
-    ): Boolean = settings || support || resolve(stored).isNotEmpty()
+      customize: Boolean = false,
+    ): Boolean = settings || support || customize || resolve(stored).isNotEmpty()
   }
 }
 

@@ -280,25 +280,27 @@ internal fun DockActions(
   val shownFor = remember { arrayOf(searchTab) }
   if (onSearch != null) shownFor[0] = searchTab
   val morphTab = shownFor[0]
+  // Both buttons come and go the same way.
+  val enter =
+    if (reduceMotion) {
+      EnterTransition.None
+    } else {
+      fadeIn(AppMotion.Effect.Alpha) + scaleIn(AppMotion.Spatial.Snappy, initialScale = 0.9f) +
+        expandHorizontally(clip = false)
+    }
+  val exit =
+    if (reduceMotion) {
+      ExitTransition.None
+    } else {
+      fadeOut(AppMotion.Effect.Alpha) + scaleOut(AppMotion.Spatial.Snappy, targetScale = 0.9f) +
+        shrinkHorizontally(clip = false)
+    }
   Row(modifier, horizontalArrangement = Arrangement.spacedBy(gap)) {
-    if (showMenu) MoreMenuButton(moreMenu, buttonSize)
-    AnimatedVisibility(
-      visible = onSearch != null,
-      enter =
-        if (reduceMotion) {
-          EnterTransition.None
-        } else {
-          fadeIn(AppMotion.Effect.Alpha) + scaleIn(AppMotion.Spatial.Snappy, initialScale = 0.9f) +
-            expandHorizontally(clip = false)
-        },
-      exit =
-        if (reduceMotion) {
-          ExitTransition.None
-        } else {
-          fadeOut(AppMotion.Effect.Alpha) + scaleOut(AppMotion.Spatial.Snappy, targetScale = 0.9f) +
-            shrinkHorizontally(clip = false)
-        },
-    ) {
+    AnimatedVisibility(visible = showMenu, enter = enter, exit = exit) {
+      // A button on its way out must not report its position: the pill's item owns the menu by then.
+      MoreMenuButton(moreMenu, buttonSize, active = showMenu)
+    }
+    AnimatedVisibility(visible = onSearch != null, enter = enter, exit = exit) {
       val morph =
         if (sharedScope == null || reduceMotion) {
           Modifier
@@ -419,6 +421,7 @@ private fun rememberMoreMenuRows(): List<MoreMenuRow> {
   val showSettings by preferences.showMoreMenuSettings.collectAsState()
   val showSupport by preferences.showMoreMenuSupport.collectAsState()
   val shortcuts by preferences.moreMenuShortcuts.collectAsState()
+  val showCustomize by preferences.showMoreMenuCustomize.collectAsState()
   return buildList {
     if (showSettings) {
       add(
@@ -441,6 +444,15 @@ private fun rememberMoreMenuRows(): List<MoreMenuRow> {
     MoreMenuShortcut.resolve(shortcuts).forEach {
       add(MoreMenuRow(moreMenuShortcutIcon(it), moreMenuShortcutLabel(it), moreMenuShortcutScreen(it)))
     }
+    if (showCustomize) {
+      add(
+        MoreMenuRow(
+          Icons.RoundedFilled.Tune,
+          stringResource(R.string.pref_more_menu_customize),
+          com.quantummpv.app.ui.preferences.MoreMenuPreferencesScreen,
+        ),
+      )
+    }
   }
 }
 
@@ -449,15 +461,22 @@ private fun rememberMoreMenuRows(): List<MoreMenuRow> {
 internal fun MoreMenuAnchor(
   state: MoreMenuState,
   modifier: Modifier = Modifier,
+  active: Boolean = true,
   content: @Composable () -> Unit,
 ) {
   val glass by koinInject<AppearancePreferences>().liquidGlassEnabled.collectAsState()
   val backStack = LocalBackStack.current
   SideEffect { state.glass = glass }
 
-  Box(modifier.onGloballyPositioned { state.bounds = it.boundsInRoot() }.focusRequester(state.buttonFocus).focusGroup()) {
+  val tracking =
+    if (active) {
+      Modifier.onGloballyPositioned { state.bounds = it.boundsInRoot() }.focusRequester(state.buttonFocus)
+    } else {
+      Modifier
+    }
+  Box(modifier.then(tracking).focusGroup()) {
     content()
-    AppDropdownMenu(expanded = state.popupOpen, onDismissRequest = { state.popupOpen = false }) {
+    AppDropdownMenu(expanded = active && state.popupOpen, onDismissRequest = { state.popupOpen = false }) {
       val rows = rememberMoreMenuRows()
       rows.forEachIndexed { index, row ->
         AppDropdownMenuItem(
@@ -479,8 +498,9 @@ internal fun MoreMenuAnchor(
 private fun MoreMenuButton(
   state: MoreMenuState,
   maxWidth: Dp,
+  active: Boolean,
 ) {
-  MoreMenuAnchor(state) {
+  MoreMenuAnchor(state, active = active) {
     DockButton(
       icon = Icons.RoundedFilled.MoreVert,
       label = stringResource(R.string.ui_menu),

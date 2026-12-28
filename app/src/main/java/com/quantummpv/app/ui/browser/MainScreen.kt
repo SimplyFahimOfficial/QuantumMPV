@@ -316,13 +316,14 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
     val showMoreMenuButton by appearancePreferences.showMoreMenuButton.collectAsState()
     val showMoreMenuSettings by appearancePreferences.showMoreMenuSettings.collectAsState()
     val showMoreMenuSupport by appearancePreferences.showMoreMenuSupport.collectAsState()
+    val showMoreMenuCustomize by appearancePreferences.showMoreMenuCustomize.collectAsState()
     val moreInPill by appearancePreferences.moreMenuInNavigationBar.collectAsState()
     val moreMenuShortcuts by appearancePreferences.moreMenuShortcuts.collectAsState()
     // A button that opens an empty menu is useless, so it also hides when every row has been removed.
     val showMenuButton =
       showMoreMenuButton &&
         com.quantummpv.app.preferences.MoreMenuShortcut
-          .hasItems(showMoreMenuSettings, showMoreMenuSupport, moreMenuShortcuts)
+          .hasItems(showMoreMenuSettings, showMoreMenuSupport, moreMenuShortcuts, showMoreMenuCustomize)
     val tvRailFocusRequester =
       remember {
         androidx.compose.ui.focus
@@ -462,7 +463,7 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
     val moreMenu = remember { MoreMenuState() }
     // The menu belongs to the dock button: it goes when the tab changes, the dock hides or the screen turns.
     val orientation = androidx.compose.ui.platform.LocalConfiguration.current.orientation
-    LaunchedEffect(selectedTab, showBottomNavigation, orientation) { moreMenu.close() }
+    LaunchedEffect(selectedTab, showBottomNavigation, orientation, showMenuButton, moreInPill) { moreMenu.close() }
     // Navigation bars highlight a tapped tab at once; layout still follows the pager.
     val navigationSelectedTab = pendingTab?.takeIf { it in visibleTabs } ?: selectedTab
 
