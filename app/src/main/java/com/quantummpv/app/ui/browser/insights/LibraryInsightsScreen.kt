@@ -14,13 +14,13 @@ import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -28,13 +28,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -55,7 +53,7 @@ import com.quantummpv.app.presentation.Screen
 import com.quantummpv.app.ui.browser.states.EmptyState
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
-import com.quantummpv.app.ui.theme.LocalEmphasizedTypography
+import com.quantummpv.app.ui.preferences.SettingsTopAppBar
 import com.quantummpv.app.ui.utils.LocalBackStack
 import com.quantummpv.app.ui.utils.popSafely
 import kotlinx.serialization.Serializable
@@ -73,7 +71,6 @@ object LibraryInsightsScreen : Screen {
   override fun Content() {
     val context = LocalContext.current
     val backStack = LocalBackStack.current
-    val emphasizedTypography = LocalEmphasizedTypography.current
     val viewModel: LibraryInsightsViewModel =
       viewModel(factory = LibraryInsightsViewModel.factory(context.applicationContext as Application))
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -86,23 +83,9 @@ object LibraryInsightsScreen : Screen {
 
     Scaffold(
       topBar = {
-        TopAppBar(
-          title = {
-            Text(
-              text = stringResource(R.string.library_insights_title),
-              style = emphasizedTypography.headlineSmall,
-              color = MaterialTheme.colorScheme.primary,
-            )
-          },
-          navigationIcon = {
-            IconButton(onClick = { backStack.popSafely() }) {
-              Icon(
-                Icons.RoundedFilled.ArrowBack,
-                contentDescription = stringResource(R.string.ui_go_back),
-                tint = MaterialTheme.colorScheme.secondary,
-              )
-            }
-          },
+        SettingsTopAppBar(
+          title = stringResource(R.string.library_insights_title),
+          onBack = { backStack.popSafely() },
         )
       },
     ) { padding ->
@@ -139,41 +122,48 @@ object LibraryInsightsScreen : Screen {
 private fun InsightsContent(insights: LibraryInsights) {
   // Fixed per result so relative times don't tick while the list is being scrolled.
   val now = remember(insights) { System.currentTimeMillis() }
-  val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
   LazyColumn(
     modifier = Modifier.fillMaxSize(),
-    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp + bottomInset),
+    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
     item(key = "overview") {
       SectionTitle(stringResource(R.string.library_insights_overview))
     }
     item(key = "tiles_primary") {
-      Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+      // Tiles in a row share the taller height when one label wraps.
+      Row(
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+      ) {
         StatTile(
           label = stringResource(R.string.library_insights_videos_played),
           value = insights.videosPlayed,
-          modifier = Modifier.weight(1f),
+          modifier = Modifier.weight(1f).fillMaxHeight(),
         )
         StatTile(
           label = stringResource(R.string.library_insights_completed),
           value = insights.completed,
-          modifier = Modifier.weight(1f),
+          modifier = Modifier.weight(1f).fillMaxHeight(),
         )
       }
     }
     item(key = "tiles_secondary") {
-      Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+      // Tiles in a row share the taller height when one label wraps.
+      Row(
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+      ) {
         StatTile(
           label = stringResource(R.string.library_insights_in_progress),
           value = insights.inProgress,
-          modifier = Modifier.weight(1f),
+          modifier = Modifier.weight(1f).fillMaxHeight(),
         )
         StatTile(
           label = stringResource(R.string.library_insights_last_7_days),
           value = insights.playedLast7Days,
-          modifier = Modifier.weight(1f),
+          modifier = Modifier.weight(1f).fillMaxHeight(),
         )
       }
     }

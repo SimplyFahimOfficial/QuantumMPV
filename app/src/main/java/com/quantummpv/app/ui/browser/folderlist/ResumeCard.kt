@@ -97,7 +97,9 @@ internal fun rememberResumeCardModel(): State<ResumeCardModel?> {
   val playbackStates = koinInject<PlaybackStateRepository>()
   val playerPreferences = koinInject<PlayerPreferences>()
   val history = koinInject<RecentlyPlayedRepository>()
-  return produceState<ResumeCardModel?>(initialValue = null) {
+  // Starts from the last card, so returning to Home does not grow it in again and push the list down.
+  val initial = remember { lastModel?.takeIf { File(it.filePath).isFile } }
+  return produceState(initialValue = initial) {
     history.observeLastPlayed().collect { entity ->
       value =
         entity?.let {
@@ -107,9 +109,12 @@ internal fun rememberResumeCardModel(): State<ResumeCardModel?> {
             }.getOrNull()
           }
         }
+      lastModel = value
     }
   }
 }
+
+private var lastModel: ResumeCardModel? = null
 
 private suspend fun buildResumeCardModel(
   context: Context,

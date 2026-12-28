@@ -58,6 +58,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -111,7 +112,7 @@ object SupportScreen : Screen {
     val snackbar = remember { SnackbarHostState() }
     val scrollState = rememberScrollState()
     val reduceMotion = AppMotion.shouldReduceMotion()
-    var showLargeQr by remember { mutableStateOf(false) }
+    var showLargeQr by rememberSaveable { mutableStateOf(false) }
     val haptics = rememberAppHaptics()
 
     // Fade and rise in a graphics layer only, so layout never shifts; starts settled under reduced motion.
@@ -135,9 +136,10 @@ object SupportScreen : Screen {
     val qrSaveFailed = stringResource(R.string.support_qr_save_failed)
     val saveLauncher =
       rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
-        val bitmap = qrBitmap
-        if (uri == null || bitmap == null) return@rememberLauncherForActivityResult
+        if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
+          // A rotation inside the file picker recreates the screen before the code is ready again.
+          val bitmap = qrBitmap ?: withContext(Dispatchers.Default) { SupportIntents.createQrBitmap(QR_SIZE_PX) }
           val ok =
             withContext(Dispatchers.IO) {
               runCatching {
