@@ -13,7 +13,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.PixelCopy
-import android.view.SurfaceView
+import android.view.Surface
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -26,15 +26,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.palette.graphics.Palette
 import com.quantummpv.app.ui.player.HdrScreenMode
+import com.quantummpv.app.ui.player.MPVView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -47,6 +56,7 @@ import kotlin.coroutines.resume
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.pow
+import androidx.compose.ui.geometry.Rect as ComposeRect
 
 private const val SAMPLE_WIDTH = 96
 private const val SAMPLE_HEIGHT = 54
@@ -64,7 +74,6 @@ private const val FRAME_CHANGE_THRESHOLD = 2
 private const val CHANGE_SAMPLE_STEP = 7
 private const val MAX_BACKOFF_MULTIPLIER = 4L
 private const val FAILURES_BEFORE_FALLBACK = 2
-private const val FAILURES_BEFORE_CLEAR = 3
 
 private const val CAPTURE_OK = 0
 private const val CAPTURE_RETRY = 1
@@ -114,18 +123,23 @@ data class VideoAmbientFrame(
 
 @Composable
 fun rememberVideoAmbientFrame(
-  surfaceView: SurfaceView,
+  surfaceView: MPVView,
   active: Boolean,
   playbackGeneration: Long,
   hdrScreenMode: HdrScreenMode,
   orientation: Int,
   isSurfaceReadyProvider: () -> Boolean,
   isPlayingProvider: () -> Boolean,
+  captureBoundsProvider: () -> Rect?,
+  fadeOutMillis: Long,
   fallbackFrameProvider: suspend (Int) -> Bitmap?,
 ): VideoAmbientFrame {
-  var state by remember { mutableStateOf(VideoAmbientFrame()) }
+  var state by remember(surfaceView, playbackGeneration, hdrScreenMode, orientation) {
+    mutableStateOf(VideoAmbientFrame())
+  }
   val currentIsSurfaceReadyProvider by rememberUpdatedState(isSurfaceReadyProvider)
   val currentIsPlayingProvider by rememberUpdatedState(isPlayingProvider)
+  val currentCaptureBoundsProvider by rememberUpdatedState(captureBoundsProvider)
   val currentFallbackFrameProvider by rememberUpdatedState(fallbackFrameProvider)
   val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -136,16 +150,16 @@ fun rememberVideoAmbientFrame(
     playbackGeneration,
     hdrScreenMode,
     orientation,
+    fadeOutMillis,
   ) {
-    state = VideoAmbientFrame()
     if (!active) {
+      delay(fadeOutMillis)
+      state = VideoAmbientFrame()
       return@LaunchedEffect
     }
 
     lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-      state = VideoAmbientFrame()
       val pipeline = VideoAmbientPipeline()
-      var unsupported = false
       try {
         coroutineScope {
           launch {
@@ -153,10 +167,9 @@ fun rememberVideoAmbientFrame(
               surfaceView = surfaceView,
               isSurfaceReady = currentIsSurfaceReadyProvider,
               isPlaying = currentIsPlayingProvider,
+              captureBounds = { currentCaptureBoundsProvider() },
               fallbackFrame = { currentFallbackFrameProvider(SAMPLE_WIDTH) },
-              onCaptureLost = { state = VideoAmbientFrame() },
               onUnsupported = {
-                unsupported = true
                 state = VideoAmbientFrame(supported = false)
               },
             )
@@ -165,7 +178,6 @@ fun rememberVideoAmbientFrame(
         }
       } finally {
         pipeline.close()
-        if (!unsupported) state = VideoAmbientFrame()
       }
     }
   }
@@ -208,14 +220,15 @@ private class VideoAmbientPipeline : AutoCloseable {
   private var seeded = false
   private var supported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N
   private var consecutiveFailures = 0
+
   @Volatile private var closed = false
 
   suspend fun runCapture(
-    surfaceView: SurfaceView,
+    surfaceView: MPVView,
     isSurfaceReady: () -> Boolean,
     isPlaying: () -> Boolean,
+    captureBounds: () -> Rect?,
     fallbackFrame: suspend () -> Bitmap?,
-    onCaptureLost: () -> Unit,
     onUnsupported: () -> Unit,
   ) {
     if (!supported) {
@@ -225,8 +238,20 @@ private class VideoAmbientPipeline : AutoCloseable {
 
     while (currentCoroutineContext().isActive && supported && !closed) {
       var cadence = IDLE_INTERVAL_MS
-      if (isSurfaceReady() && surfaceView.width > 0 && surfaceView.height > 0) {
-        when (captureSurface(surfaceView, sample, pixelCopyHandler)) {
+      val bounds = if (isSurfaceReady()) captureBounds() else null
+      if (bounds != null) {
+        val surface = surfaceView.renderSurface
+
+        fun captureStillCurrent() =
+          isSurfaceReady() && surfaceView.renderSurface === surface && captureBounds() == bounds
+
+        val result = captureSurface(surface, bounds, sample, pixelCopyHandler)
+        if (!captureStillCurrent()) {
+          // Keep displaying the last good sample while a crop or renderer change resizes the surface.
+          delay(CAPTURE_INTERVAL_MS)
+          continue
+        }
+        when (result) {
           CAPTURE_OK -> {
             consecutiveFailures = 0
             cadence = if (isPlaying()) CAPTURE_INTERVAL_MS else IDLE_INTERVAL_MS
@@ -242,7 +267,7 @@ private class VideoAmbientPipeline : AutoCloseable {
             consecutiveFailures++
             val fallbackApplied =
               if (consecutiveFailures >= FAILURES_BEFORE_FALLBACK) {
-                applyFallbackFrame(fallbackFrame)
+                applyFallbackFrame(fallbackFrame, ::captureStillCurrent)
               } else {
                 false
               }
@@ -250,10 +275,6 @@ private class VideoAmbientPipeline : AutoCloseable {
               consecutiveFailures = FAILURES_BEFORE_FALLBACK - 1
               cadence = if (isPlaying()) CAPTURE_INTERVAL_MS * 2 else IDLE_INTERVAL_MS
             } else {
-              if (consecutiveFailures == FAILURES_BEFORE_CLEAR) {
-                resetScene()
-                onCaptureLost()
-              }
               val multiplier =
                 (1L shl consecutiveFailures.coerceAtMost(3))
                   .coerceAtMost(MAX_BACKOFF_MULTIPLIER)
@@ -294,10 +315,13 @@ private class VideoAmbientPipeline : AutoCloseable {
     hasTarget = true
   }
 
-  private suspend fun applyFallbackFrame(provider: suspend () -> Bitmap?): Boolean {
+  private suspend fun applyFallbackFrame(
+    provider: suspend () -> Bitmap?,
+    captureStillCurrent: () -> Boolean,
+  ): Boolean {
     val frame = provider() ?: return false
     return try {
-      if (frame.isRecycled || closed) return false
+      if (frame.isRecycled || closed || !captureStillCurrent()) return false
       fallbackCanvas.drawBitmap(frame, null, sampleBounds, fallbackPaint)
       processSample()
       true
@@ -473,9 +497,9 @@ private fun encodeAmbientPixels(
     val gridIndex = index * 3
     output[index] =
       (0xFF shl 24) or
-        (ambientLinearToSrgb(grid[gridIndex]) shl 16) or
-        (ambientLinearToSrgb(grid[gridIndex + 1]) shl 8) or
-        ambientLinearToSrgb(grid[gridIndex + 2])
+      (ambientLinearToSrgb(grid[gridIndex]) shl 16) or
+      (ambientLinearToSrgb(grid[gridIndex + 1]) shl 8) or
+      ambientLinearToSrgb(grid[gridIndex + 2])
   }
 }
 
@@ -520,24 +544,25 @@ internal fun ambientMeanAbsoluteDifference(
 }
 
 private suspend fun captureSurface(
-  surfaceView: SurfaceView,
+  surface: Surface?,
+  bounds: Rect,
   destination: Bitmap,
   handler: Handler,
 ): Int =
   suspendCancellableCoroutine { continuation ->
-    val surface = surfaceView.holder.surface
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
       continuation.resume(CAPTURE_UNSUPPORTED)
       return@suspendCancellableCoroutine
     }
-    if (!surface.isValid) {
+    if (surface?.isValid != true) {
       continuation.resume(CAPTURE_RETRY)
       return@suspendCancellableCoroutine
     }
 
     try {
       PixelCopy.request(
-        surfaceView,
+        surface,
+        bounds,
         destination,
         { result ->
           if (continuation.isActive) {
@@ -551,7 +576,7 @@ private suspend fun captureSurface(
         },
         handler,
       )
-    } catch (_: Throwable) {
+    } catch (_: IllegalArgumentException) {
       if (continuation.isActive) continuation.resume(CAPTURE_RETRY)
     }
   }
@@ -586,7 +611,10 @@ fun VideoAmbientBackground(
   frame: ImageBitmap?,
   baseColor: Color?,
   accentColor: Color?,
+  videoBounds: ComposeRect,
+  edgeBlend: Float,
   modifier: Modifier = Modifier,
+  frameModifier: Modifier = Modifier,
 ) {
   val base = baseColor ?: Color.Transparent
   val accent = accentColor ?: Color.Transparent
@@ -595,6 +623,7 @@ fun VideoAmbientBackground(
     modifier =
       modifier
         .fillMaxSize()
+        .videoAmbientMask(videoBounds, edgeBlend)
         .background(Color.Black),
   ) {
     Box(
@@ -608,7 +637,7 @@ fun VideoAmbientBackground(
         bitmap = frame,
         contentDescription = null,
         contentScale = ContentScale.Crop,
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().then(frameModifier),
         alpha = FRAME_ALPHA,
       )
     }
@@ -624,5 +653,57 @@ fun VideoAmbientBackground(
           .fillMaxSize()
           .background(Color.Black.copy(alpha = SCRIM_ALPHA)),
     )
+  }
+}
+
+private fun Modifier.videoAmbientMask(
+  videoBounds: ComposeRect,
+  edgeBlend: Float,
+): Modifier {
+  val layer =
+    if (edgeBlend > 0f) {
+      Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    } else {
+      Modifier
+    }
+  return then(layer).drawWithCache {
+    val videoPath = Path().apply { addRect(videoBounds) }
+    val horizontal = videoBounds.width < size.width
+    val vertical = videoBounds.height < size.height
+    val mask =
+      if (edgeBlend > 0f && !videoBounds.isEmpty && (horizontal || vertical)) {
+        val axisLength = if (horizontal) videoBounds.width else videoBounds.height
+        val fraction = edgeBlend * minOf(videoBounds.width, videoBounds.height) / axisLength
+        val ramp =
+          List(5) { index ->
+            val progress = index / 4f
+            (progress * fraction) to Color.Black.copy(alpha = progress * progress * (3f - 2f * progress))
+          }
+        val stops = (ramp + ramp.asReversed().map { (position, color) -> (1f - position) to color }).toTypedArray()
+        if (horizontal) {
+          Brush.horizontalGradient(*stops, startX = videoBounds.left, endX = videoBounds.right)
+        } else {
+          Brush.verticalGradient(*stops, startY = videoBounds.top, endY = videoBounds.bottom)
+        }
+      } else {
+        null
+      }
+    onDrawWithContent {
+      if (!videoBounds.isEmpty) {
+        if (mask == null) {
+          clipPath(videoPath, clipOp = ClipOp.Difference) {
+            this@onDrawWithContent.drawContent()
+          }
+        } else {
+          drawContent()
+          drawRect(
+            brush = mask,
+            topLeft = videoBounds.topLeft,
+            size = videoBounds.size,
+            blendMode = BlendMode.DstOut,
+          )
+        }
+      }
+    }
   }
 }

@@ -1,21 +1,23 @@
 #version 300 es
 precision highp float;
 
-layout(location=0) in float aDummy;
-
 uniform highp sampler2D uState;
-uniform float uAspect, uHue, uEnergy, uBeat, uHigh, uBright, uViewportHeight;
-uniform float uSubBass, uBass, uMid, uTreble, uFlux;
+uniform float uAspect, uEnergy, uBeat, uBright, uViewportHeight;
+uniform float uSubBass, uBass, uFlux, uEmission;
+uniform float uTime, uMotion, uVocal;
+uniform vec4 uWordAge[2];
+uniform vec4 uWordAmp[2];
 uniform int uSimSize;
 
-out vec3 vCol;
-out float vLife;
-out float vCoreIntensity;
+out float vGlow;
+out float vHot;
+out float vVoice;
 
-vec3 hsv2rgb(vec3 c) {
-  vec4 K = vec4(1.0, 2.0/3.0, 1.0/3.0, 3.0);
-  vec3 p = abs(fract(c.xxx + K.xyz)*6.0 - K.www);
-  return c.z * mix(K.xxx, clamp(p - K.xxx, 0.0, 1.0), c.y);
+// Every word ripple at distance x from the centre; ripples run outward at speed and are width wide.
+float wordRipples(float x, float speed, float width) {
+  vec4 d0 = (x - uWordAge[0] * speed) / width;
+  vec4 d1 = (x - uWordAge[1] * speed) / width;
+  return dot(exp(-d0 * d0), uWordAmp[0]) + dot(exp(-d1 * d1), uWordAmp[1]);
 }
 
 void main() {
@@ -26,26 +28,31 @@ void main() {
   float life = s.z;
   float seed = s.w;
 
-  gl_Position = vec4(p.x / uAspect, p.y, aDummy * 0.0, 1.0);
+  // The voice moves the light where it is drawn rather than the simulated particles, so it swells
+  // and settles back without disturbing the flow. Each word sends a ring of the voice's color out
+  // from the centre, and a singing voice sways the beams like plucked strings.
+  float rings = wordRipples(length(p), 0.75, 0.11);
+  bool spine = fract(seed * 13.37) < 0.70;
+  float along = abs(spine ? p.y : p.x);
+  float sway = sin(along * 8.0 - uTime * 4.5 + (spine ? 0.0 : 1.9)) * uVocal * 0.05
+    * smoothstep(0.02, 0.4, along);
+  p += (spine ? vec2(sway, 0.0) : vec2(0.0, sway)) * uMotion;
+  p *= 1.0 + rings * 0.06 * uMotion;
 
-  float dpiScale = clamp(uViewportHeight / 850.0, 0.9, 2.2);
-  float transientBoost = uBeat * 3.5 + uFlux * 2.0 + uBass * 1.5;
-  float basePoint = 4.5 + 2.5 * uEnergy + transientBoost;
-  float sizeMultiplier = 0.5 + 0.8 * fract(seed * 19.17);
-  gl_PointSize = clamp(basePoint * sizeMultiplier * dpiScale, 3.0, 18.0);
+  gl_Position = vec4(p.x / uAspect, p.y, 0.0, 1.0);
 
-  float hue = fract(uHue + (fract(seed * 7.91) - 0.5) * (0.45 + 0.35 * uTreble) + p.y * 0.06);
-  float sat = clamp(0.55 + 0.40 * fract(seed * 3.313) + uBass * 0.15, 0.1, 0.95);
-  vec3 tint = hsv2rgb(vec3(hue, sat, 1.0));
+  float dpiScale = clamp(uViewportHeight / 850.0, 0.55, 1.25);
+  float transientBoost = uBeat * 1.2 + uFlux * 0.7 + uBass * 0.5 + uVocal * 0.5 + rings * 1.4;
+  float basePoint = 3.8 + 1.2 * uEnergy + transientBoost;
+  float sizeMultiplier = 0.65 + 0.55 * fract(seed * 19.17);
+  gl_PointSize = clamp(basePoint * sizeMultiplier * dpiScale, 1.5, 9.0);
 
-  float b = uBright * (0.65 + 0.95 * uEnergy + 1.2 * uBeat + 0.6 * uSubBass);
-  float fadeInOut = smoothstep(0.0, 0.35, life) * (1.0 - smoothstep(3.5, 4.8, life));
-  b *= fadeInOut;
-
-  float lw = fract(seed * 17.31);
-  b *= 0.50 + 0.50 * fract(seed * 11.7) + step(0.92, lw) * 1.6;
-
-  vCol = tint * b;
-  vLife = life;
-  vCoreIntensity = clamp(0.6 + 0.8 * uBeat + 0.5 * uBass, 0.4, 1.8);
+  float fadeInOut = smoothstep(0.0, 0.4, life) * (1.0 - smoothstep(3.6, 5.2, life));
+  // Occasional glints keep the field from reading as a uniform haze.
+  float sparkle = 0.50 + 0.50 * fract(seed * 11.7) + step(0.92, fract(seed * 17.31)) * 1.6;
+  vGlow = uBright * (0.65 + 0.95 * uEnergy + 1.2 * uBeat + 0.6 * uSubBass + 0.5 * uVocal + 1.1 * rings)
+    * fadeInOut * sparkle;
+  // White-hot core energy, kept inside the lifetime fade and refresh-rate emission envelope.
+  vHot = 0.65 * clamp(0.6 + 0.8 * uBeat + 0.5 * uBass, 0.4, 1.8) * fadeInOut * uEmission;
+  vVoice = clamp(rings + uVocal * 0.45, 0.0, 1.0);
 }

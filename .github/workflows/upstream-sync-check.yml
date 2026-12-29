@@ -59,9 +59,15 @@ jobs:
         env:
           UPSTREAM_TAG: ${{ steps.upstream.outputs.tag }}
           SAFE_TAG: ${{ steps.upstream.outputs.safe_tag }}
+          # master was ported onto this release by copying its tree, so it is not a git ancestor.
+          UPSTREAM_BASE_TAG: v3.4.0
         shell: bash
         run: |
           set -euo pipefail
+          if [[ "$UPSTREAM_TAG" == "$UPSTREAM_BASE_TAG" ]]; then
+            echo "Upstream release $UPSTREAM_TAG is the base of master."
+            exit 0
+          fi
           branch="sync/upstream-${SAFE_TAG}"
           if gh pr list --repo "$GITHUB_REPOSITORY" --head "$branch" --state open --json number --jq 'length' | grep -q '^1$'; then
             echo "An open review PR already exists for $branch; leaving it untouched."

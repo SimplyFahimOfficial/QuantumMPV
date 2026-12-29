@@ -17,6 +17,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.quantummpv.app.R
+import com.quantummpv.app.ui.theme.AppConnectedShapeTokens
+import com.quantummpv.app.ui.theme.ConnectedLayout
+import com.quantummpv.app.ui.theme.rememberConnectedShape
 import com.quantummpv.app.ui.theme.spacing
 
 @Composable
@@ -27,16 +30,19 @@ fun VideoSettingsPanel(
   DraggablePanel(
     modifier = modifier,
     header = {
-      PlayerPanelHeader(title = stringResource(R.string.player_sheets_video_settings_title), onClose = onDismissRequest)
+      DraggablePanelHeader(
+        title = stringResource(R.string.player_sheets_video_settings_title),
+        onDismissRequest = onDismissRequest,
+      )
     },
   ) {
     Column(
       Modifier.padding(MaterialTheme.spacing.medium),
-      verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.medium),
+      verticalArrangement = Arrangement.spacedBy(AppConnectedShapeTokens.spacing),
     ) {
-      VideoSettingsFilterPresetsCard()
-      VideoSettingsFiltersCard()
-      VideoSettingsDebandCard()
+      VideoSettingsFilterPresetsCard(shape = rememberConnectedShape(0, 3, ConnectedLayout.Vertical))
+      VideoSettingsFiltersCard(shape = rememberConnectedShape(1, 3, ConnectedLayout.Vertical))
+      VideoSettingsDebandCard(shape = rememberConnectedShape(2, 3, ConnectedLayout.Vertical))
     }
   }
 }

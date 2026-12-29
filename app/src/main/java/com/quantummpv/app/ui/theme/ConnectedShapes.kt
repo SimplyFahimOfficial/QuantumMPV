@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.quantummpv.app.ui.liquidglass.playerGlassContainerColor
 
 /** Layouts supported by [connectedShape]. */
 enum class ConnectedLayout {
@@ -164,15 +165,19 @@ fun rememberConnectedShape(
   reduceMotion: Boolean = AppMotion.shouldReduceMotion(),
 ): Shape {
   val layoutDirection = LocalLayoutDirection.current
-  val target = remember(index, itemCount, layout, columns, tokens, pressed, selected) {
-    connectedCornerRadii(
-      index, itemCount, layout, columns,
-      tokens.copy(
-        outerCorner = if (pressed) tokens.outerCorner * 0.64f else tokens.outerCorner,
-        innerCorner = if (pressed || selected) tokens.innerCorner + 8.dp else tokens.innerCorner,
-      ),
-    )
-  }
+  val target =
+    remember(index, itemCount, layout, columns, tokens, pressed, selected) {
+      connectedCornerRadii(
+        index,
+        itemCount,
+        layout,
+        columns,
+        tokens.copy(
+          outerCorner = if (pressed) tokens.outerCorner * 0.64f else tokens.outerCorner,
+          innerCorner = if (pressed || selected) tokens.innerCorner + 8.dp else tokens.innerCorner,
+        ),
+      )
+    }
   val animationSpec = if (reduceMotion) AppMotion.ReducedDp else AppMotion.Spatial.SnappyDp
   val topStart by animateDpAsState(target.topStart, animationSpec, label = "connectedTopStart")
   val topEnd by animateDpAsState(target.topEnd, animationSpec, label = "connectedTopEnd")
@@ -197,7 +202,7 @@ fun animatedConnectedContainerColorState(
   selectedContainerColor: Color = MaterialTheme.colorScheme.secondaryContainer,
   reduceMotion: Boolean = AppMotion.shouldReduceMotion(),
 ): State<Color> {
-  val base = if (selected) selectedContainerColor else containerColor
+  val base = playerGlassContainerColor(if (selected) selectedContainerColor else containerColor, selected = selected)
   return animateColorAsState(
     targetValue = if (pressed && enabled) lerp(base, MaterialTheme.colorScheme.primary, 0.10f) else base,
     animationSpec = if (reduceMotion) snap() else AppMotion.Effect.Color,
@@ -213,9 +218,15 @@ fun animatedConnectedContainerColor(
   containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
   selectedContainerColor: Color = MaterialTheme.colorScheme.secondaryContainer,
   reduceMotion: Boolean = AppMotion.shouldReduceMotion(),
-): Color = animatedConnectedContainerColorState(
-  selected, pressed, enabled, containerColor, selectedContainerColor, reduceMotion,
-).value
+): Color =
+  animatedConnectedContainerColorState(
+    selected,
+    pressed,
+    enabled,
+    containerColor,
+    selectedContainerColor,
+    reduceMotion,
+  ).value
 
 /** Visible for deterministic shape verification without requiring composition. */
 internal fun ConnectedCornerRadii.physical(layoutDirection: LayoutDirection): ConnectedCornerRadii =

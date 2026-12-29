@@ -24,20 +24,20 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.IconButton
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -48,31 +48,37 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.quantummpv.app.R
 import com.quantummpv.app.preferences.PlayerButton
 import com.quantummpv.app.preferences.getPlayerButtonLabel
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
-import com.quantummpv.app.ui.player.controls.components.LocalHidePlayerButtonsBackground
+import com.quantummpv.app.ui.player.controls.components.LocalBorderlessPlayerControls
 import com.quantummpv.app.ui.player.controls.components.panels.DraggablePanel
+import com.quantummpv.app.ui.player.controls.components.panels.DraggablePanelHeader
 import com.quantummpv.app.ui.player.controls.components.tvFocusGroup
 import com.quantummpv.app.ui.player.controls.components.tvFocusHighlight
+import com.quantummpv.app.ui.theme.AppConnectedControlShapeTokens
 import com.quantummpv.app.ui.theme.AppMotion
-import com.quantummpv.app.ui.theme.AppShapeScale
+import com.quantummpv.app.ui.theme.ConnectedLayout
 import com.quantummpv.app.ui.theme.controlColor
+import com.quantummpv.app.ui.theme.rememberConnectedShape
 import com.quantummpv.app.ui.theme.spacing
+import com.quantummpv.app.ui.utils.rememberAppHaptics
 
 @Composable
 internal fun PlayerControlDrawer(
@@ -81,8 +87,10 @@ internal fun PlayerControlDrawer(
   controlsVisible: Boolean,
   panelVisible: Boolean,
   onPanelVisibilityChanged: (Boolean) -> Unit,
+  safeAreaWindow: Boolean,
   renderButton: @Composable (PlayerButton) -> Unit,
 ) {
+  val reducedMotion = AppMotion.playerReducedMotion()
   val clickEvent = LocalPlayerButtonsClickEvent.current
   val openPanel = {
     if (controlsVisible && buttons.isNotEmpty() && !panelVisible) {
@@ -93,16 +101,40 @@ internal fun PlayerControlDrawer(
   val closePanel = { onPanelVisibilityChanged(false) }
   BackHandler(enabled = panelVisible, onBack = closePanel)
 
-  Box(Modifier.fillMaxSize()) {
+  Box(
+    Modifier.fillMaxSize().windowInsetsPadding(
+      if (safeAreaWindow) WindowInsets.safeDrawing else WindowInsets.navigationBars,
+    ),
+  ) {
     AnimatedVisibility(
       visible = controlsVisible && buttons.isNotEmpty() && !panelVisible,
-      modifier = Modifier.align(Alignment.CenterEnd),
+      modifier = Modifier.align(AbsoluteAlignment.CenterRight),
       enter =
-        fadeIn(animationSpec = tween(AppMotion.Duration.SHORT3)) +
-          slideInHorizontally(animationSpec = tween(AppMotion.Duration.SHORT4)) { it / 2 },
+        if (reducedMotion) {
+          fadeIn(animationSpec = tween(90))
+        } else {
+          fadeIn(animationSpec = AppMotion.Effect.Alpha) +
+            slideInHorizontally(
+              animationSpec =
+                spring(
+                  dampingRatio = AppMotion.Spatial.Expressive.dampingRatio,
+                  stiffness = AppMotion.Spatial.Expressive.stiffness,
+                ),
+            ) { it / 2 }
+        },
       exit =
-        fadeOut(animationSpec = tween(AppMotion.Duration.SHORT3)) +
-          slideOutHorizontally(animationSpec = tween(AppMotion.Duration.SHORT3)) { it / 2 },
+        if (reducedMotion) {
+          fadeOut(animationSpec = tween(70))
+        } else {
+          fadeOut(animationSpec = AppMotion.Effect.Alpha) +
+            slideOutHorizontally(
+              animationSpec =
+                spring(
+                  dampingRatio = AppMotion.Spatial.Standard.dampingRatio,
+                  stiffness = AppMotion.Spatial.Standard.stiffness,
+                ),
+            ) { it / 2 }
+        },
     ) {
       PlayerControlEdgeHandle(
         enabled = controlsVisible,
@@ -114,13 +146,31 @@ internal fun PlayerControlDrawer(
       visible = panelVisible,
       modifier = Modifier.fillMaxSize(),
       enter =
-        fadeIn(animationSpec = tween(AppMotion.Duration.SHORT4)) +
-          slideInHorizontally(
-            animationSpec = spring(dampingRatio = 0.88f, stiffness = 520f),
-          ) { it / 3 },
+        if (reducedMotion) {
+          fadeIn(animationSpec = tween(90))
+        } else {
+          fadeIn(animationSpec = AppMotion.Effect.Alpha) +
+            slideInHorizontally(
+              animationSpec =
+                spring(
+                  dampingRatio = AppMotion.Spatial.Expressive.dampingRatio,
+                  stiffness = AppMotion.Spatial.Expressive.stiffness,
+                ),
+            ) { it / 3 }
+        },
       exit =
-        fadeOut(animationSpec = tween(AppMotion.Duration.SHORT3)) +
-          slideOutHorizontally(animationSpec = tween(AppMotion.Duration.SHORT4)) { it / 3 },
+        if (reducedMotion) {
+          fadeOut(animationSpec = tween(70))
+        } else {
+          fadeOut(animationSpec = AppMotion.Effect.Alpha) +
+            slideOutHorizontally(
+              animationSpec =
+                spring(
+                  dampingRatio = AppMotion.Spatial.Standard.dampingRatio,
+                  stiffness = AppMotion.Spatial.Standard.stiffness,
+                ),
+            ) { it / 3 }
+        },
     ) {
       PlayerControlPanel(
         buttons = buttons,
@@ -133,13 +183,13 @@ internal fun PlayerControlDrawer(
 }
 
 @Composable
-private fun PlayerControlEdgeHandle(
+internal fun PlayerControlEdgeHandle(
   enabled: Boolean,
   onOpen: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val density = LocalDensity.current
-  val haptic = LocalHapticFeedback.current
+  val haptic = rememberAppHaptics()
   val interactionSource = remember { MutableInteractionSource() }
   val thresholdPx = with(density) { EdgePullThreshold.toPx() }
   val maxPullPx = with(density) { EdgePullMaximum.toPx() }
@@ -155,23 +205,6 @@ private fun PlayerControlEdgeHandle(
       label = "PlayerDrawerEdgePull",
     )
   val pullProgress = (animatedPull / thresholdPx).coerceIn(0f, 1f)
-
-  // First run only: slide the chevron ~12 dp toward the content twice so the handle is discoverable.
-  val playerPreferences = org.koin.compose.koinInject<com.quantummpv.app.preferences.PlayerPreferences>()
-  val reduceMotion = com.quantummpv.app.ui.theme.LocalReduceMotion.current
-  val nudge = remember { androidx.compose.animation.core.Animatable(0f) }
-  val nudgePx = with(density) { com.quantummpv.app.ui.theme.Dimens.HandleNudge.toPx() }
-  val towardContent = if (androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl) 1f else -1f
-  val nudgeSpec = AppMotion.defaultSpatial<Float>()
-  androidx.compose.runtime.LaunchedEffect(Unit) {
-    if (reduceMotion || playerPreferences.reduceMotion.get() || playerPreferences.playlistHandleNudgeShown.get()) return@LaunchedEffect
-    kotlinx.coroutines.delay(NUDGE_START_DELAY_MS)
-    repeat(2) {
-      nudge.animateTo(nudgePx * towardContent, nudgeSpec)
-      nudge.animateTo(0f, nudgeSpec)
-    }
-    playerPreferences.playlistHandleNudgeShown.set(true)
-  }
 
   Box(
     modifier =
@@ -206,7 +239,7 @@ private fun PlayerControlEdgeHandle(
                   (pullDistancePx + directedDelta * resistance).coerceIn(0f, maxPullPx)
                 if (!thresholdReached && pullDistancePx >= thresholdPx) {
                   thresholdReached = true
-                  haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                  haptic.tick()
                   onOpen()
                 } else if (thresholdReached && pullDistancePx < thresholdPx * 0.82f) {
                   thresholdReached = false
@@ -220,7 +253,7 @@ private fun PlayerControlEdgeHandle(
           indication = null,
           onClick = onOpen,
         ),
-    contentAlignment = Alignment.CenterEnd,
+    contentAlignment = AbsoluteAlignment.CenterRight,
   ) {
     Icon(
       imageVector = Icons.RoundedFilled.ChevronLeft,
@@ -231,7 +264,7 @@ private fun PlayerControlEdgeHandle(
           .padding(end = 4.dp)
           .size(28.dp)
           .graphicsLayer {
-            translationX = -animatedPull * 0.72f + nudge.value
+            translationX = -animatedPull * 0.72f
             scaleX = 1f + pullProgress * 0.16f
             scaleY = 1f + pullProgress * 0.16f
           },
@@ -239,7 +272,6 @@ private fun PlayerControlEdgeHandle(
   }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PlayerControlPanel(
   buttons: List<PlayerButton>,
@@ -252,11 +284,10 @@ private fun PlayerControlPanel(
 
   DraggablePanel(
     modifier = Modifier.fillMaxSize(),
-    // The shared panel style: a shadow under a see-through fill showed through as a darker offset box (mpvRx 38cb5711).
     header = { PlayerControlPanelHeader(onDismissRequest) },
   ) {
     CompositionLocalProvider(
-      LocalHidePlayerButtonsBackground provides true,
+      LocalBorderlessPlayerControls provides true,
       LocalPlayerButtonsClickEvent provides {
         onDismissRequest()
         parentClickEventCurrent()
@@ -273,30 +304,10 @@ private fun PlayerControlPanel(
 
 @Composable
 private fun PlayerControlPanelHeader(onDismissRequest: () -> Unit) {
-  Row(
-    modifier =
-      Modifier
-        .fillMaxWidth()
-        .padding(
-          start = MaterialTheme.spacing.medium,
-          end = MaterialTheme.spacing.extraSmall,
-          bottom = MaterialTheme.spacing.small,
-        ),
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    Text(
-      text = stringResource(R.string.player_sheets_more_title),
-      style = MaterialTheme.typography.titleLarge,
-      fontWeight = FontWeight.SemiBold,
-      modifier = Modifier.weight(1f),
-    )
-    IconButton(onClick = onDismissRequest) {
-      Icon(
-        imageVector = Icons.RoundedFilled.Close,
-        contentDescription = stringResource(R.string.generic_cancel),
-      )
-    }
-  }
+  DraggablePanelHeader(
+    title = stringResource(R.string.pref_player_controls_drawer_title),
+    onDismissRequest = onDismissRequest,
+  )
 }
 
 @Composable
@@ -305,51 +316,44 @@ private fun PlayerControlPanelContent(
   activeButtons: Set<PlayerButton>,
   renderButton: @Composable (PlayerButton) -> Unit,
 ) {
-  PlayerControlGrid(
-    buttons = buttons,
-    activeButtons = activeButtons,
-    renderButton = renderButton,
-    modifier =
-      Modifier.padding(
-        start = MaterialTheme.spacing.medium,
-        end = MaterialTheme.spacing.medium,
-        bottom = MaterialTheme.spacing.large,
-      ),
-  )
-}
+  // A weighted 3-column grid never wraps because of density, font scale, or icon sizes.
+  // Fixed rows preserve control order; the final row never stretches missing cells.
+  val screenHeight = LocalConfiguration.current.screenHeightDp.dp
+  val tileHeight = ((screenHeight - 148.dp) / 3f).coerceIn(68.dp, 104.dp)
 
-/** Labelled tiles for [buttons]; shared by the controls drawer and the More sheet. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun PlayerControlGrid(
-  buttons: List<PlayerButton>,
-  activeButtons: Set<PlayerButton>,
-  renderButton: @Composable (PlayerButton) -> Unit,
-  modifier: Modifier = Modifier,
-  columnCount: Int = PANEL_COLUMN_COUNT,
-) {
-  BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-    // Floor to whole pixels: Dp rounding at some densities made 3 tiles + gaps
-    // exceed the row width, wrapping the grid to 2 columns (issue #590).
-    val density = LocalDensity.current
-    val tileWidth =
-      with(density) {
-        val availablePx = (maxWidth - PanelTileSpacing * (columnCount - 1)).toPx()
-        kotlin.math.floor(availablePx / columnCount).toDp()
-      }
-    FlowRow(
-      modifier = Modifier.fillMaxWidth().tvFocusGroup(),
-      horizontalArrangement = Arrangement.spacedBy(PanelTileSpacing),
-      verticalArrangement = Arrangement.spacedBy(PanelTileSpacing),
-      maxItemsInEachRow = columnCount,
-    ) {
-      buttons.forEach { button ->
-        PlayerControlTile(
-          button = button,
-          active = button in activeButtons,
-          renderButton = renderButton,
-          modifier = Modifier.width(tileWidth),
-        )
+  Column(
+    modifier =
+      Modifier
+        .fillMaxWidth()
+        .padding(start = 16.dp, end = 16.dp, bottom = 20.dp)
+        .tvFocusGroup(),
+    verticalArrangement = Arrangement.spacedBy(AppConnectedControlShapeTokens.spacing),
+  ) {
+    buttons.chunked(PANEL_COLUMN_COUNT).forEachIndexed { rowIndex, rowButtons ->
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(AppConnectedControlShapeTokens.spacing),
+      ) {
+        rowButtons.forEachIndexed { columnIndex, button ->
+          PlayerControlTile(
+            button = button,
+            active = button in activeButtons,
+            renderButton = renderButton,
+            tileHeight = tileHeight,
+            shape =
+              rememberConnectedShape(
+                index = rowIndex * PANEL_COLUMN_COUNT + columnIndex,
+                itemCount = buttons.size,
+                layout = ConnectedLayout.Grid,
+                columns = PANEL_COLUMN_COUNT,
+                tokens = AppConnectedControlShapeTokens,
+              ),
+            modifier = Modifier.weight(1f),
+          )
+        }
+        repeat(PANEL_COLUMN_COUNT - rowButtons.size) {
+          Spacer(Modifier.weight(1f))
+        }
       }
     }
   }
@@ -360,8 +364,11 @@ private fun PlayerControlTile(
   button: PlayerButton,
   active: Boolean,
   renderButton: @Composable (PlayerButton) -> Unit,
+  tileHeight: Dp,
+  shape: Shape,
   modifier: Modifier = Modifier,
 ) {
+  val compact = tileHeight < 88.dp
   val containerColor by
     animateColorAsState(
       targetValue =
@@ -370,7 +377,7 @@ private fun PlayerControlTile(
         } else {
           MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.78f)
         },
-      animationSpec = tween(durationMillis = AppMotion.Duration.SHORT4),
+      animationSpec = tween(durationMillis = 180),
       label = "PlayerControlTileContainer",
     )
   val contentColor by
@@ -381,16 +388,16 @@ private fun PlayerControlTile(
         } else {
           MaterialTheme.colorScheme.onSurfaceVariant
         },
-      animationSpec = tween(durationMillis = AppMotion.Duration.SHORT4),
+      animationSpec = tween(durationMillis = 180),
       label = "PlayerControlTileContent",
     )
 
   Surface(
     modifier =
       modifier
-        .tvFocusHighlight(AppShapeScale.large, focusedScale = 1.02f)
-        .height(104.dp),
-    shape = AppShapeScale.large,
+        .tvFocusHighlight(shape, focusedScale = 1.02f)
+        .height(tileHeight),
+    shape = shape,
     color = containerColor,
     contentColor = contentColor,
     tonalElevation = if (active) 2.dp else 0.dp,
@@ -399,26 +406,26 @@ private fun PlayerControlTile(
       modifier =
         Modifier
           .fillMaxSize()
-          .padding(horizontal = 6.dp, vertical = 8.dp),
+          .padding(horizontal = 2.dp, vertical = if (compact) 2.dp else 8.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.Center,
     ) {
       Box(
         modifier =
           Modifier
-            .size(56.dp)
+            .size(if (compact) 44.dp else 56.dp)
             .graphicsLayer {
-              scaleX = PANEL_ICON_SCALE
-              scaleY = PANEL_ICON_SCALE
+              scaleX = if (compact) 1f else PANEL_ICON_SCALE
+              scaleY = if (compact) 1f else PANEL_ICON_SCALE
             },
         contentAlignment = Alignment.Center,
       ) {
         renderButton(button)
       }
-      Spacer(Modifier.height(4.dp))
+      Spacer(Modifier.height(if (compact) 0.dp else 4.dp))
       Text(
         text = getPlayerButtonLabel(button),
-        maxLines = 2,
+        maxLines = if (compact) 1 else 2,
         overflow = TextOverflow.Ellipsis,
         textAlign = TextAlign.Center,
         style = MaterialTheme.typography.labelSmall,
@@ -432,8 +439,6 @@ private fun PlayerControlTile(
 private val EdgeTouchWidth = 48.dp
 private val EdgePullThreshold = 64.dp
 private val EdgePullMaximum = 92.dp
-private val PanelTileSpacing = 8.dp
 private const val PANEL_ICON_SCALE = 1.24f
 private const val EDGE_TOUCH_HEIGHT_FRACTION = 0.34f
 private const val PANEL_COLUMN_COUNT = 3
-private const val NUDGE_START_DELAY_MS = 600L

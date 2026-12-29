@@ -87,7 +87,9 @@ sealed class TorrentStreamingState {
     val downloadedBytes: Long = 0L,
   ) : TorrentStreamingState()
 
-  data class Error(val message: String) : TorrentStreamingState()
+  data class Error(
+    val message: String,
+  ) : TorrentStreamingState()
 }
 
 class TorrentStreamException(
@@ -116,15 +118,37 @@ private val torrentMimeTypes =
     "application/torrent",
   )
 
-/** Pure source classifier used before Android turns an unrecognised string into a file URI. */
+/**
+ * Schemes whose payload is a file already present on the device. A local `content://` or `file://`
+ * URI is only ever a torrent when it is literally a `.torrent` file, so it can be answered without
+ * running the hash regexes or parsing magnet parameters.
+ */
+private val localTorrentCheckSchemes = setOf("content", "file")
+
+/**
+ * Pure source classifier used before Android turns an unrecognised string into a file URI.
+ *
+ * Offline playback reaches this on every tap. The local-scheme fast path keeps that case to a
+ * prefix check and a substring compare instead of three `Regex.matches` plus a magnet-parameter
+ * parse, without changing any classification outcome.
+ */
 fun isTorrentSource(
   source: String,
   mimeType: String? = null,
 ): Boolean {
+  // Play builds omit P2P streaming, so no source is ever routed to the torrent engine.
+  if (com.quantummpv.app.BuildConfig.IS_PLAY_STORE_BUILD) return false
   val value = source.trim()
   if (value.isEmpty()) return false
   val normalizedMimeType = mimeType?.substringBefore(';')?.trim()?.lowercase()
   if (normalizedMimeType != null && normalizedMimeType in torrentMimeTypes) return true
+
+  val scheme = value.substringBefore(':', missingDelimiterValue = "").lowercase()
+  // Offline media: only a `.torrent` payload can match, so skip the hash and magnet forms entirely.
+  if (scheme in localTorrentCheckSchemes) {
+    return value.substringBefore('?').substringBefore('#').endsWith(".torrent", ignoreCase = true)
+  }
+
   if (v1HexHash.matches(value) || v1Base32Hash.matches(value) || v2HexHash.matches(value)) return true
   if (value.startsWith("magnet:?", ignoreCase = true)) {
     return magnetParameters(value).any { (key, item) ->
@@ -134,8 +158,7 @@ fun isTorrentSource(
   }
   if (value.startsWith("torrent:", ignoreCase = true)) return true
 
-  val scheme = value.substringBefore(':', missingDelimiterValue = "").lowercase()
-  return scheme in setOf("content", "file", "http", "https") &&
+  return scheme in setOf("http", "https") &&
     value.substringBefore('?').substringBefore('#').endsWith(".torrent", ignoreCase = true)
 }
 
@@ -144,6 +167,7 @@ fun isTorrentSource(
  * Magnet parameters are preserved; raw and torrent:// v1 hashes are converted to magnets.
  */
 fun normalizeTorrentSource(source: String): String? {
+  if (com.quantummpv.app.BuildConfig.IS_PLAY_STORE_BUILD) return null
   val value = source.trim()
   if (value.isEmpty()) return null
 
@@ -152,7 +176,8 @@ fun normalizeTorrentSource(source: String): String? {
 
   if (value.startsWith("torrent:", ignoreCase = true)) {
     val payload =
-      value.substringAfter(':')
+      value
+        .substringAfter(':')
         .removePrefix("//")
         .substringBefore('?')
         .substringBefore('#')
@@ -180,7 +205,8 @@ fun canonicalInfoHash(raw: String): String? {
 
   if (value.startsWith("torrent:", ignoreCase = true)) {
     val payload =
-      value.substringAfter(':')
+      value
+        .substringAfter(':')
         .removePrefix("//")
         .substringBefore('?')
         .substringBefore('#')
@@ -216,7 +242,16 @@ fun parseMagnet(raw: String): ParsedMagnet? {
       ?.second
       ?.takeIf(String::isNotBlank)
       ?.let(::normalizeTorrentDisplayName)
-  val trackers = parameters.filter { it.first.equals("tr", true) }.map { it.second }.filter(String::isNotBlank).distinct()
+  val trackers =
+    parameters
+      .filter {
+        it.first.equals(
+          "tr",
+          true,
+        )
+      }.map { it.second }
+      .filter(String::isNotBlank)
+      .distinct()
   return ParsedMagnet(
     infoHash = hash,
     cleanMagnetUri = normalized,
@@ -255,7 +290,8 @@ fun buildMagnetUri(
 internal fun magnetWithoutFileSelection(source: String): String {
   if (!source.startsWith("magnet:?", ignoreCase = true)) return source
   val kept =
-    source.substringAfter('?', "")
+    source
+      .substringAfter('?', "")
       .split('&')
       .filter { part ->
         val key = part.substringBefore('=').lowercase()
@@ -267,7 +303,13 @@ internal fun magnetWithoutFileSelection(source: String): String {
 internal fun hasV2OnlyMagnet(source: String): Boolean {
   if (v2HexHash.matches(source.trim())) return true
   if (source.startsWith("torrent:", true)) {
-    val payload = source.substringAfter(':').removePrefix("//").substringBefore('?').substringBefore('#').trim('/')
+    val payload =
+      source
+        .substringAfter(':')
+        .removePrefix("//")
+        .substringBefore('?')
+        .substringBefore('#')
+        .trim('/')
     return v2HexHash.matches(payload)
   }
   if (!source.startsWith("magnet:?", true)) return false
@@ -320,7 +362,8 @@ private fun canonicalV1Hash(value: String): String? =
   }
 
 private fun magnetParameters(source: String): List<Pair<String, String>> =
-  source.substringAfter('?', "")
+  source
+    .substringAfter('?', "")
     .split('&')
     .mapNotNull { part ->
       val separator = part.indexOf('=')
@@ -359,8 +402,13 @@ private fun encodeUriComponent(value: String): String =
     value.toByteArray(Charsets.UTF_8).forEach { byte ->
       val item = byte.toInt() and 0xff
       if (
-        item in 'a'.code..'z'.code || item in 'A'.code..'Z'.code || item in '0'.code..'9'.code ||
-        item == '-'.code || item == '.'.code || item == '_'.code || item == '~'.code
+        item in 'a'.code..'z'.code ||
+        item in 'A'.code..'Z'.code ||
+        item in '0'.code..'9'.code ||
+        item == '-'.code ||
+        item == '.'.code ||
+        item == '_'.code ||
+        item == '~'.code
       ) {
         append(item.toChar())
       } else {

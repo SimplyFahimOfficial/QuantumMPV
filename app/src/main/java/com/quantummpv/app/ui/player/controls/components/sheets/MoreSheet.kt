@@ -17,70 +17,60 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimeInput
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.quantummpv.app.R
 import com.quantummpv.app.domain.anime4k.Anime4KManager
 import com.quantummpv.app.preferences.AdvancedPreferences
 import com.quantummpv.app.preferences.preference.collectAsState
 import com.quantummpv.app.presentation.components.PlayerSheet
+import com.quantummpv.app.presentation.components.PlayerSheetAction
+import com.quantummpv.app.ui.icons.AppIcon
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
 import com.quantummpv.app.ui.player.PlaybackSession
 import com.quantummpv.app.ui.player.anime4k.Anime4KUiState
-import com.quantummpv.app.ui.theme.AppShapeScale
 import com.quantummpv.app.ui.theme.spacing
 import org.koin.compose.koinInject
+import com.quantummpv.app.presentation.components.AppDialogTextButton as TextButton
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun MoreSheet(
   remainingTime: Int,
-  onStartTimer: (Int) -> Unit,
+  onOpenSleepTimerSheet: () -> Unit,
   onDismissRequest: () -> Unit,
   onEnterFiltersPanel: () -> Unit,
   onEnterLuaScriptsPanel: () -> Unit,
-  onEnterPlayerSettings: (() -> Unit)? = null,
   onEnterEqualizerSheet: (() -> Unit)? = null,
+  onEnterSettingsPanel: (() -> Unit)? = null,
   anime4KUiState: Anime4KUiState,
   onAnime4KModeSelected: (Anime4KManager.Mode) -> Unit,
   filtersEnabled: Boolean = true,
   equalizerEnabled: Boolean = true,
   anime4KEnabled: Boolean = true,
+  showStatistics: Boolean = true,
   modifier: Modifier = Modifier,
-  controls: (@Composable () -> Unit)? = null,
 ) {
   val advancedPreferences = koinInject<AdvancedPreferences>()
   val statisticsPage by advancedPreferences.enabledStatisticsPage.collectAsState()
@@ -91,181 +81,94 @@ fun MoreSheet(
 
   PlayerSheet(
     onDismissRequest,
-    modifier = modifier,
+    modifier,
+    title = stringResource(R.string.player_sheets_more_title),
+    scrollHeaderActions = true,
+    actions = {
+      val timerLabel =
+        if (remainingTime == 0) {
+          stringResource(R.string.timer_title)
+        } else {
+          stringResource(R.string.timer_remaining, DateUtils.formatElapsedTime(remainingTime.toLong()))
+        }
+      MoreHeaderAction(Icons.RoundedFilled.Timer, timerLabel, showActionLabels, onOpenSleepTimerSheet)
+      if (onEnterEqualizerSheet != null) {
+        MoreHeaderAction(
+          Icons.RoundedFilled.Equalizer,
+          stringResource(R.string.btn_label_equalizer),
+          showActionLabels,
+          onEnterEqualizerSheet,
+          enabled = equalizerEnabled,
+        )
+      }
+      MoreHeaderAction(
+        Icons.RoundedFilled.Tune,
+        stringResource(R.string.player_sheets_filters_title),
+        showActionLabels,
+        onEnterFiltersPanel,
+        enabled = filtersEnabled,
+      )
+      MoreHeaderAction(
+        Icons.RoundedFilled.Code,
+        if (selectedLuaScripts.isEmpty()) "Scripts" else "Scripts (${selectedLuaScripts.size})",
+        showActionLabels,
+        onEnterLuaScriptsPanel,
+        enabled = mpvConfStorageLocation.isNotBlank(),
+        highlighted = enableLuaScripts && selectedLuaScripts.isNotEmpty(),
+      )
+      if (onEnterSettingsPanel != null) {
+        MoreHeaderAction(
+          Icons.RoundedFilled.Settings,
+          stringResource(R.string.ui_settings),
+          showActionLabels,
+          onEnterSettingsPanel,
+        )
+      }
+    },
   ) {
     Column(
       modifier =
         Modifier
           .fillMaxWidth()
-          .padding(MaterialTheme.spacing.medium)
-          .verticalScroll(rememberScrollState()),
-      verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.smaller),
+          .verticalScroll(rememberScrollState())
+          .padding(horizontal = 16.dp, vertical = 8.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
+      if (showStatistics) {
         Text(
-          text = stringResource(id = R.string.player_sheets_more_title),
-          style = MaterialTheme.typography.headlineMedium,
-        )
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          var isSleepTimerDialogShown by remember { mutableStateOf(false) }
-          TextButton(onClick = { isSleepTimerDialogShown = true }) {
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall),
-            ) {
-              Icon(
-                imageVector = Icons.RoundedFilled.Timer,
-                contentDescription = stringResource(R.string.timer_title),
-              )
-              if (showActionLabels) {
-                Text(
-                  text =
-                    if (remainingTime == 0) {
-                      stringResource(R.string.timer_title)
-                    } else {
-                      stringResource(
-                        R.string.timer_remaining,
-                        DateUtils.formatElapsedTime(remainingTime.toLong()),
-                      )
-                    },
-                )
-              }
-              if (isSleepTimerDialogShown) {
-                TimePickerDialog(
-                  remainingTime = remainingTime,
-                  onDismissRequest = { isSleepTimerDialogShown = false },
-                  onTimeSelect = onStartTimer,
-                )
-              }
-            }
-          }
-          if (onEnterEqualizerSheet != null) {
-            TextButton(onClick = onEnterEqualizerSheet, enabled = equalizerEnabled) {
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall),
-              ) {
-                Icon(
-                  imageVector = Icons.RoundedFilled.Equalizer,
-                  contentDescription = stringResource(id = R.string.btn_label_equalizer),
-                )
-                if (showActionLabels) {
-                  Text(text = stringResource(id = R.string.btn_label_equalizer))
-                }
-              }
-            }
-          }
-          TextButton(onClick = onEnterFiltersPanel, enabled = filtersEnabled) {
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall),
-            ) {
-              Icon(
-                imageVector = Icons.RoundedFilled.Tune,
-                contentDescription = stringResource(id = R.string.player_sheets_filters_title),
-              )
-              if (showActionLabels) {
-                Text(text = stringResource(id = R.string.player_sheets_filters_title))
-              }
-            }
-          }
-          if (onEnterPlayerSettings != null) {
-            TextButton(onClick = onEnterPlayerSettings) {
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall),
-              ) {
-                Icon(
-                  imageVector = Icons.RoundedFilled.Settings,
-                  contentDescription = stringResource(R.string.player_settings_title),
-                )
-                if (showActionLabels) Text(stringResource(R.string.player_settings_title))
-              }
-            }
-          }
-          TextButton(
-            onClick = onEnterLuaScriptsPanel,
-            enabled = mpvConfStorageLocation.isNotBlank(),
-          ) {
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall),
-            ) {
-              Icon(
-                imageVector = Icons.RoundedFilled.Code,
-                contentDescription = "Scripts",
-                tint =
-                  if (enableLuaScripts && selectedLuaScripts.isNotEmpty()) {
-                    MaterialTheme.colorScheme.primary
-                  } else {
-                    LocalContentColor.current
-                  },
-              )
-              if (showActionLabels) {
-                Text(
-                  text =
-                    if (selectedLuaScripts.isEmpty()) {
-                      "Scripts"
-                    } else {
-                      "Scripts (${selectedLuaScripts.size})"
-                    },
-                  color =
-                    if (enableLuaScripts && selectedLuaScripts.isNotEmpty()) {
-                      MaterialTheme.colorScheme.primary
-                    } else {
-                      LocalContentColor.current
-                    },
-                )
-              }
-            }
-          }
-        }
-      }
-      if (controls != null) {
-        Text(
-          text = stringResource(R.string.player_more_controls_title),
+          text = stringResource(R.string.player_sheets_stats_page_title),
           style = MaterialTheme.typography.titleMedium,
           color = MaterialTheme.colorScheme.primary,
         )
-        controls()
-      }
-      Text(
-        text = stringResource(R.string.player_sheets_stats_page_title),
-        style = MaterialTheme.typography.titleMedium,
-        color = MaterialTheme.colorScheme.primary,
-      )
-      LazyRow(
-        horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.smaller),
-      ) {
-        items(8, key = { it }) { page ->
-          FilterChip(
-            label = {
-              Text(
-                if (page == 7) {
-                  "Console"
-                } else {
-                  stringResource(
-                    if (page == 0) {
-                      R.string.player_sheets_tracks_off
-                    } else {
-                      R.string.player_sheets_stats_page_chip
-                    },
-                    page,
-                  )
-                },
-              )
-            },
-            // setStatisticsPage owns the setting, the console and mpv's stats overlay together.
-            onClick = { PlaybackSession.setStatisticsPage(page) },
-            selected = statisticsPage == page,
-            leadingIcon = null,
-          )
+        LazyRow(
+          horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.smaller),
+        ) {
+          items(9, key = { it }) { page ->
+            FilterChip(
+              label = {
+                Text(
+                  when (page) {
+                    0 -> stringResource(R.string.player_sheets_tracks_off)
+                    8 -> stringResource(R.string.player_sheets_stats_page_console)
+                    else -> stringResource(R.string.player_sheets_stats_page_chip, page)
+                  },
+                )
+              },
+              selected = statisticsPage == page,
+              onClick = {
+                // One coordinator owns the chips, the preference and mpv's stats.lua state; it
+                // closes the console itself and keeps the overlay from being blind-toggled.
+                PlaybackSession.setStatisticsPage(page)
+                if (page != 0) onDismissRequest()
+              },
+              colors =
+                FilterChipDefaults.filterChipColors(
+                  containerColor = playerSheetSelectionColor(false),
+                  selectedContainerColor = playerSheetSelectionColor(true),
+                  selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                ),
+            )
+          }
         }
       }
 
@@ -297,7 +200,12 @@ fun MoreSheet(
               label = { Text(stringResource(mode.titleRes)) },
               selected = anime4KUiState.selectedMode == mode.name,
               enabled = anime4KEnabled && (anime4KUiState.allowHighRes || mode == Anime4KManager.Mode.OFF),
-              leadingIcon = null,
+              colors =
+                FilterChipDefaults.filterChipColors(
+                  containerColor = playerSheetSelectionColor(false),
+                  selectedContainerColor = playerSheetSelectionColor(true),
+                  selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                ),
               onClick = { onAnime4KModeSelected(mode) },
             )
           }
@@ -307,155 +215,116 @@ fun MoreSheet(
   }
 }
 
-private val sleepTimerPresets = listOf(15, 30, 45, 60)
-
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun TimePickerDialog(
-  onDismissRequest: () -> Unit,
-  onTimeSelect: (Int) -> Unit,
-  modifier: Modifier = Modifier,
-  remainingTime: Int = 0,
+private fun MoreHeaderAction(
+  icon: AppIcon,
+  label: String,
+  showLabel: Boolean,
+  onClick: () -> Unit,
+  enabled: Boolean = true,
+  highlighted: Boolean = false,
 ) {
-  Dialog(
-    onDismissRequest = onDismissRequest,
-    properties = DialogProperties(usePlatformDefaultWidth = false),
-  ) {
-    Surface(
-      shape = AppShapeScale.extraLarge,
-      color = MaterialTheme.colorScheme.surfaceContainerHigh,
-      tonalElevation = 6.dp,
-      modifier =
-        modifier
-          .width(360.dp)
-          .padding(MaterialTheme.spacing.medium),
-    ) {
-      Column(
-        modifier =
-          Modifier
-            .verticalScroll(rememberScrollState())
-            .padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+  if (!showLabel) {
+    PlayerSheetAction(icon, label, onClick, enabled = enabled, highlighted = highlighted)
+  } else {
+    TextButton(onClick = onClick, enabled = enabled) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall),
       ) {
-        // Header
-        Column(
-          horizontalAlignment = Alignment.CenterHorizontally,
-          modifier = Modifier.fillMaxWidth(),
-        ) {
-          Text(
-            text = stringResource(R.string.timer_title), // "Sleep Timer"
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-          Spacer(Modifier.height(8.dp))
-          Text(
-            text = stringResource(R.string.timer_picker_enter_timer),
-            style = MaterialTheme.typography.headlineSmall,
-            color = MaterialTheme.colorScheme.onSurface,
-          )
-        }
-
-        val state =
-          rememberTimePickerState(
-            remainingTime / 3600,
-            (remainingTime % 3600) / 60,
-            is24Hour = true,
-          )
-
-        TimeInput(state = state)
-
-        // Quick Presets
-        Column(
-          horizontalAlignment = Alignment.Start,
-          modifier = Modifier.fillMaxWidth(),
-        ) {
-          Text(
-            androidx.compose.ui.res
-              .stringResource(com.quantummpv.app.R.string.ui_quick_presets),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(bottom = 8.dp),
-          )
-          FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
-            sleepTimerPresets.forEach { minutes ->
-              FilterChip(
-                selected = false,
-                onClick = {
-                  onTimeSelect(minutes * 60)
-                  onDismissRequest()
-                },
-                label = { Text(stringResource(R.string.generic_minutes_short, minutes)) },
-                leadingIcon = null,
-              )
-            }
-          }
-        }
-
-        // Actions
-        Row(
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
-          modifier = Modifier.fillMaxWidth(),
-        ) {
-          TextButton(onClick = {
-            onTimeSelect(0)
-            onDismissRequest()
-          }) {
-            Text(stringResource(id = R.string.generic_reset))
-          }
-          Spacer(Modifier.weight(1f))
-          Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
-            TextButton(onClick = onDismissRequest) {
-              Text(stringResource(id = R.string.generic_cancel))
-            }
-            Button(
-              onClick = {
-                onTimeSelect(state.hour * 3600 + state.minute * 60)
-                onDismissRequest()
-              },
-            ) {
-              Text(stringResource(id = R.string.generic_ok))
-            }
-          }
-        }
+        val color = if (enabled && highlighted) MaterialTheme.colorScheme.primary else LocalContentColor.current
+        Icon(icon, contentDescription = null, tint = color)
+        Text(label, color = color, maxLines = 1)
       }
     }
   }
 }
 
+private val sleepTimerPresets = listOf(15, 30, 45, 60)
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun SectionHeaderWithInfo(
-  title: String,
-  onInfoClick: () -> Unit,
-  modifier: Modifier = Modifier,
+fun SleepTimerSheet(
+  onDismissRequest: () -> Unit,
+  onStartTimer: (Int) -> Unit,
+  remainingTime: Int,
 ) {
-  Row(
-    modifier = modifier.fillMaxWidth(),
-    horizontalArrangement = Arrangement.Start,
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    Text(
-      text = title,
-      style = MaterialTheme.typography.titleMedium,
-      color = MaterialTheme.colorScheme.primary,
+  val state =
+    rememberTimePickerState(
+      remainingTime / 3600,
+      (remainingTime % 3600) / 60,
+      is24Hour = true,
     )
-    Spacer(modifier = Modifier.width(8.dp))
-    // Full 48 dp target; the 16 dp glyph keeps it visually light next to the title.
-    IconButton(onClick = onInfoClick) {
-      Icon(
-        imageVector = Icons.RoundedFilled.Info,
-        contentDescription =
-          androidx.compose.ui.res
-            .stringResource(com.quantummpv.app.R.string.info),
-        tint = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.size(16.dp),
+
+  PlayerSheet(
+    onDismissRequest = onDismissRequest,
+    title = stringResource(R.string.timer_title),
+  ) {
+    Column(
+      modifier =
+        Modifier
+          .fillMaxWidth()
+          .verticalScroll(rememberScrollState())
+          .padding(horizontal = 20.dp, vertical = 12.dp),
+      verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+      Text(
+        text = stringResource(R.string.timer_picker_enter_timer),
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
+      TimeInput(state = state)
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+          text = stringResource(R.string.ui_quick_presets),
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.primary,
+        )
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          sleepTimerPresets.forEach { minutes ->
+            FilterChip(
+              selected = false,
+              onClick = {
+                onStartTimer(minutes * 60)
+                onDismissRequest()
+              },
+              label = { Text(stringResource(R.string.generic_minutes_short, minutes)) },
+              leadingIcon = null,
+              colors =
+                FilterChipDefaults.filterChipColors(
+                  containerColor = playerSheetSelectionColor(false),
+                  selectedContainerColor = playerSheetSelectionColor(true),
+                  selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                ),
+            )
+          }
+        }
+      }
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.End,
+      ) {
+        TextButton(onClick = {
+          onStartTimer(0)
+          onDismissRequest()
+        }) {
+          Text(stringResource(R.string.generic_reset))
+        }
+        TextButton(onClick = onDismissRequest) {
+          Text(stringResource(R.string.generic_cancel))
+        }
+        TextButton(
+          onClick = {
+            onStartTimer(state.hour * 3600 + state.minute * 60)
+            onDismissRequest()
+          },
+        ) {
+          Text(stringResource(R.string.generic_ok))
+        }
+      }
     }
   }
 }

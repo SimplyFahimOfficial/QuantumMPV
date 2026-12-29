@@ -23,11 +23,15 @@ interface RecentlyPlayedRepository {
     height: Int = 0,
     launchSource: String? = null,
     playlistId: Int? = null,
+    artworkUrl: String? = null,
   )
 
   suspend fun getLastPlayed(): RecentlyPlayedEntity?
 
-  suspend fun markLastPlayed(filePath: String, timestamp: Long)
+  suspend fun markLastPlayed(
+    filePath: String,
+    timestamp: Long,
+  )
 
   fun observeLastPlayed(): Flow<RecentlyPlayedEntity?>
 
@@ -51,15 +55,6 @@ interface RecentlyPlayedRepository {
   suspend fun deleteByFilePath(filePath: String)
 
   suspend fun deleteByPlaylistId(playlistId: Int)
-
-  /** Every history row for these files or playlists, captured before a removal so it can be undone. */
-  suspend fun snapshotEntries(
-    filePaths: List<String>,
-    playlistIds: List<Int>,
-  ): List<RecentlyPlayedEntity>
-
-  /** Re-inserts rows from [snapshotEntries] unchanged (same ids and timestamps). */
-  suspend fun restoreEntries(entries: List<RecentlyPlayedEntity>)
 
   suspend fun updateFilePath(
     oldPath: String,

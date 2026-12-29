@@ -26,6 +26,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 /**
@@ -60,7 +61,7 @@ class TheIntroDbV4Test {
           },
         ).build()
     // Same configuration as the app's Json (DatabaseModule).
-    return IntroDbRepository(client, Json { isLenient = true; ignoreUnknownKeys = true })
+    return IntroDbRepository(client, Json { isLenient = true; ignoreUnknownKeys = true }, RuntimeEnvironment.getApplication())
   }
 
   @Test

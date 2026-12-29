@@ -9,6 +9,8 @@
 
 package com.quantummpv.app.ui.preferences
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,27 +20,33 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.quantummpv.app.presentation.components.AppPickerSheet
+import com.quantummpv.app.presentation.components.PlayerSheetSearchField
 import com.quantummpv.app.repository.ai.AiModelInfo
+import com.quantummpv.app.ui.theme.AppConnectedControlShapeTokens
+import com.quantummpv.app.ui.theme.ConnectedLayout
+import com.quantummpv.app.ui.theme.animatedConnectedContainerColor
+import com.quantummpv.app.ui.theme.appPressFeedback
+import com.quantummpv.app.ui.theme.rememberConnectedShape
 
 @Composable
 fun ModelSearchDialog(
@@ -47,7 +55,7 @@ fun ModelSearchDialog(
   onSelect: (String) -> Unit,
   onDismiss: () -> Unit,
 ) {
-  var searchQuery by remember { mutableStateOf("") }
+  var searchQuery by rememberSaveable { mutableStateOf("") }
 
   val sortedFiltered =
     remember(models, searchQuery) {
@@ -59,62 +67,13 @@ fun ModelSearchDialog(
         }.sortedWith(compareByDescending<AiModelInfo> { it.isFree }.thenBy { it.displayName })
     }
 
-  AlertDialog(
+  AppPickerSheet(
     onDismissRequest = onDismiss,
-    title = {
-      TextField(
-        value = searchQuery,
-        onValueChange = { searchQuery = it },
-        modifier = Modifier.fillMaxWidth(),
-        placeholder = {
-          Text(
-            androidx.compose.ui.res
-              .stringResource(com.quantummpv.app.R.string.ui_search_models),
-          )
-        },
-        singleLine = true,
-        colors =
-          TextFieldDefaults.colors(
-            focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
-          ),
-        shape = RoundedCornerShape(12.dp),
-      )
-    },
-    text = {
-      if (sortedFiltered.isEmpty()) {
-        Text(
-          text = if (searchQuery.isNotBlank()) "No models match \"$searchQuery\"" else "No models available",
-          style = MaterialTheme.typography.bodyMedium,
-          color = MaterialTheme.colorScheme.outline,
-          modifier = Modifier.padding(vertical = 24.dp),
-        )
-      } else {
-        Column(modifier = Modifier.heightIn(max = 480.dp)) {
-          Text(
-            text = "${sortedFiltered.size} model${if (sortedFiltered.size != 1) "s" else ""}",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.outline,
-            modifier = Modifier.padding(bottom = 8.dp),
-          )
-          LazyColumn(
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-          ) {
-            items(sortedFiltered, key = { it.id }) { model ->
-              ModelSearchItem(
-                model = model,
-                isSelected = model.id == selectedModelId,
-                onClick = {
-                  onSelect(model.id)
-                  onDismiss()
-                },
-              )
-            }
-          }
-        }
-      }
-    },
-    confirmButton = {
+    title =
+      androidx.compose.ui.res
+        .stringResource(com.quantummpv.app.R.string.ui_select_model),
+    scrollContent = false,
+    actions = {
       TextButton(onClick = onDismiss) {
         Text(
           androidx.compose.ui.res
@@ -122,27 +81,95 @@ fun ModelSearchDialog(
         )
       }
     },
-  )
+  ) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+      PlayerSheetSearchField(
+        query = searchQuery,
+        onQueryChange = { searchQuery = it },
+        placeholder =
+          androidx.compose.ui.res
+            .stringResource(com.quantummpv.app.R.string.ui_search_models),
+      )
+      if (sortedFiltered.isNotEmpty()) {
+        Text(
+          text =
+            pluralStringResource(
+              com.quantummpv.app.R.plurals.ai_model_result_count,
+              sortedFiltered.size,
+              sortedFiltered.size,
+            ),
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.outline,
+          modifier = Modifier.padding(top = 10.dp, bottom = 4.dp),
+        )
+      }
+      if (sortedFiltered.isEmpty()) {
+        Text(
+          text =
+            androidx.compose.ui.res.stringResource(
+              if (searchQuery.isNotBlank()) {
+                com.quantummpv.app.R.string.ai_model_search_empty
+              } else {
+                com.quantummpv.app.R.string.ai_model_none_available
+              },
+            ),
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.outline,
+          modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+        )
+      } else {
+        LazyColumn(
+          modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
+          verticalArrangement = Arrangement.spacedBy(AppConnectedControlShapeTokens.spacing),
+        ) {
+          itemsIndexed(sortedFiltered, key = { _, model -> model.id }) { index, model ->
+            ModelSearchItem(
+              model = model,
+              isSelected = model.id == selectedModelId,
+              index = index,
+              itemCount = sortedFiltered.size,
+              onClick = {
+                onSelect(model.id)
+                onDismiss()
+              },
+            )
+          }
+        }
+      }
+    }
+  }
 }
 
 @Composable
 private fun ModelSearchItem(
   model: AiModelInfo,
   isSelected: Boolean,
+  index: Int,
+  itemCount: Int,
   onClick: () -> Unit,
 ) {
+  val interactionSource = remember { MutableInteractionSource() }
+  val pressed by interactionSource.collectIsPressedAsState()
   Surface(
     onClick = onClick,
-    shape = RoundedCornerShape(10.dp),
+    shape =
+      rememberConnectedShape(
+        index,
+        itemCount,
+        ConnectedLayout.Vertical,
+        tokens = AppConnectedControlShapeTokens,
+        pressed = pressed,
+        selected = isSelected,
+      ),
     color =
-      if (isSelected) {
-        MaterialTheme.colorScheme.primaryContainer.copy(
-          alpha = 0.5f,
-        )
-      } else {
-        MaterialTheme.colorScheme.surface
-      },
-    modifier = Modifier.fillMaxWidth(),
+      animatedConnectedContainerColor(
+        selected = isSelected,
+        pressed = pressed,
+        containerColor = MaterialTheme.colorScheme.surface,
+        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+      ),
+    interactionSource = interactionSource,
+    modifier = Modifier.fillMaxWidth().appPressFeedback(interactionSource, pressedScale = 0.985f),
   ) {
     Row(
       verticalAlignment = Alignment.CenterVertically,

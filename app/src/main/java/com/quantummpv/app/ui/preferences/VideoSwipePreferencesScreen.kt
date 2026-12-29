@@ -18,19 +18,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -60,15 +59,21 @@ import androidx.compose.ui.unit.dp
 import com.quantummpv.app.R
 import com.quantummpv.app.preferences.BrowserPreferences
 import com.quantummpv.app.preferences.VideoSwipeAction
+import com.quantummpv.app.preferences.isAudioCompatible
 import com.quantummpv.app.preferences.preference.collectAsState
-import com.quantummpv.app.presentation.Screen
+import com.quantummpv.app.presentation.components.AppPickerSheet
 import com.quantummpv.app.ui.browser.cards.containerColor
 import com.quantummpv.app.ui.browser.cards.contentColor
 import com.quantummpv.app.ui.browser.cards.icon
 import com.quantummpv.app.ui.browser.cards.labelRes
+import com.quantummpv.app.ui.components.themedSegmentedButtonColors
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
+import com.quantummpv.app.ui.preferences.components.SwitchPreference
+import com.quantummpv.app.ui.theme.AppConnectedShapeTokens
 import com.quantummpv.app.ui.theme.AppMotion
+import com.quantummpv.app.ui.theme.ConnectedLayout
+import com.quantummpv.app.ui.theme.rememberConnectedShape
 import com.quantummpv.app.ui.utils.LocalBackStack
 import com.quantummpv.app.ui.utils.popSafely
 import com.quantummpv.app.ui.utils.rememberAdjustmentHaptics
@@ -76,17 +81,29 @@ import com.quantummpv.app.ui.utils.rememberAppHaptics
 import kotlinx.serialization.Serializable
 import org.koin.compose.koinInject
 import kotlin.math.roundToInt
+import com.quantummpv.app.ui.components.AppSlider as Slider
 
 @Serializable
-object VideoSwipePreferencesScreen : Screen {
+object VideoSwipePreferencesScreen : ScrollableSettingsScreen {
   @OptIn(ExperimentalMaterial3Api::class)
   @Composable
   override fun Content() {
     val preferences = koinInject<BrowserPreferences>()
-    val right by preferences.videoSwipeRight.collectAsState()
-    val left by preferences.videoSwipeLeft.collectAsState()
-    val rightZonePercent by preferences.videoSwipeRightZonePercent.collectAsState()
-    val leftZonePercent by preferences.videoSwipeLeftZonePercent.collectAsState()
+    val separateAudio by preferences.separateAudioSwipeActions.collectAsState()
+    var audioTabSelected by rememberSaveable { mutableStateOf(false) }
+    val editingAudio = separateAudio && audioTabSelected
+    val rightPreference = if (editingAudio) preferences.audioSwipeRight else preferences.videoSwipeRight
+    val leftPreference = if (editingAudio) preferences.audioSwipeLeft else preferences.videoSwipeLeft
+    val rightZonePreference =
+      if (editingAudio) preferences.audioSwipeRightZonePercent else preferences.videoSwipeRightZonePercent
+    val leftZonePreference =
+      if (editingAudio) preferences.audioSwipeLeftZonePercent else preferences.videoSwipeLeftZonePercent
+    val right by rightPreference.collectAsState()
+    val left by leftPreference.collectAsState()
+    val rightAction = if (editingAudio && !right.isAudioCompatible) VideoSwipeAction.None else right
+    val leftAction = if (editingAudio && !left.isAudioCompatible) VideoSwipeAction.None else left
+    val rightZonePercent by rightZonePreference.collectAsState()
+    val leftZonePercent by leftZonePreference.collectAsState()
     val backStack = LocalBackStack.current
     val haptics = rememberAppHaptics()
     var editingRight by rememberSaveable { mutableStateOf<Boolean?>(null) }
@@ -110,66 +127,150 @@ object VideoSwipePreferencesScreen : Screen {
     ) { padding ->
       val (listState, highlight) =
         rememberSettingsSearchList(VideoSwipePreferencesScreen, MaterialTheme.colorScheme.primary)
-      LazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(padding).then(highlight)) {
-        item {
-          SwipeDirectionPreference(
-            right = true,
-            action = right,
-            zonePercent = rightZonePercent,
-            onZonePercentChange = { preferences.videoSwipeRightZonePercent.set(it) },
-            modifier = Modifier.settingsSearchTarget(R.string.pref_video_swipe_right),
-            onChange = { editingRight = true },
-          )
-          HorizontalDivider()
+      LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize().padding(padding).then(highlight),
+        contentPadding =
+          settingsContentPadding(
+            androidx.compose.foundation.layout
+              .PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+          ),
+        verticalArrangement = Arrangement.spacedBy(AppConnectedShapeTokens.spacing),
+      ) {
+        item(key = "separate-audio") {
+          Surface(
+            shape = rememberConnectedShape(0, 3, ConnectedLayout.Vertical),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+          ) {
+            Column {
+              SwitchPreference(
+                modifier = Modifier.settingsSearchTarget(R.string.pref_video_swipe_separate_audio),
+                value = separateAudio,
+                onValueChange = { enabled ->
+                  if (enabled && !preferences.separateAudioSwipeActions.get()) {
+                    // Start the audio set from the current video set so enabling it changes nothing yet.
+                    preferences.audioSwipeRight.set(
+                      preferences.videoSwipeRight.get().let { if (it.isAudioCompatible) it else VideoSwipeAction.None },
+                    )
+                    preferences.audioSwipeLeft.set(
+                      preferences.videoSwipeLeft.get().let { if (it.isAudioCompatible) it else VideoSwipeAction.None },
+                    )
+                    preferences.audioSwipeRightZonePercent.set(preferences.videoSwipeRightZonePercent.get())
+                    preferences.audioSwipeLeftZonePercent.set(preferences.videoSwipeLeftZonePercent.get())
+                  }
+                  preferences.separateAudioSwipeActions.set(enabled)
+                },
+                title = { Text(stringResource(R.string.pref_video_swipe_separate_audio)) },
+                summary = { Text(stringResource(R.string.pref_video_swipe_separate_audio_summary)) },
+              )
+              if (separateAudio) {
+                SingleChoiceSegmentedButtonRow(
+                  modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
+                ) {
+                  listOf(false, true).forEachIndexed { index, audio ->
+                    SegmentedButton(
+                      selected = audioTabSelected == audio,
+                      onClick = {
+                        if (audioTabSelected != audio) {
+                          audioTabSelected = audio
+                          haptics.selection(true)
+                        }
+                      },
+                      shape = SegmentedButtonDefaults.itemShape(index = index, count = 2),
+                      colors = themedSegmentedButtonColors(),
+                      icon = {
+                        Icon(
+                          if (audio) Icons.RoundedFilled.Audiotrack else Icons.RoundedFilled.PlayArrow,
+                          null,
+                          modifier = Modifier.size(16.dp),
+                        )
+                      },
+                    ) {
+                      Text(
+                        stringResource(
+                          if (audio) R.string.pref_video_swipe_target_audio else R.string.pref_video_swipe_target_video,
+                        ),
+                      )
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
-        item {
-          SwipeDirectionPreference(
-            right = false,
-            action = left,
-            zonePercent = leftZonePercent,
-            onZonePercentChange = { preferences.videoSwipeLeftZonePercent.set(it) },
-            modifier = Modifier.settingsSearchTarget(R.string.pref_video_swipe_left),
-            onChange = { editingRight = false },
-          )
+        item(key = "right-swipe") {
+          Surface(
+            shape = rememberConnectedShape(1, 3, ConnectedLayout.Vertical),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+          ) {
+            SwipeDirectionPreference(
+              right = true,
+              action = rightAction,
+              zonePercent = rightZonePercent,
+              onZonePercentChange = { rightZonePreference.set(it) },
+              isAudio = editingAudio,
+              modifier = Modifier.settingsSearchTarget(R.string.pref_video_swipe_right),
+              onChange = { editingRight = true },
+            )
+          }
+        }
+        item(key = "left-swipe") {
+          Surface(
+            shape = rememberConnectedShape(2, 3, ConnectedLayout.Vertical),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+          ) {
+            SwipeDirectionPreference(
+              right = false,
+              action = leftAction,
+              zonePercent = leftZonePercent,
+              onZonePercentChange = { leftZonePreference.set(it) },
+              isAudio = editingAudio,
+              modifier = Modifier.settingsSearchTarget(R.string.pref_video_swipe_left),
+              onChange = { editingRight = false },
+            )
+          }
         }
       }
     }
 
     editingRight?.let { isRight ->
-      val selectedAction = if (isRight) right else left
-      AlertDialog(
+      val selectedAction = if (isRight) rightAction else leftAction
+      AppPickerSheet(
         onDismissRequest = { editingRight = null },
-        title = {
-          val titleRes = if (isRight) R.string.pref_video_swipe_choose_right else R.string.pref_video_swipe_choose_left
-          Text(stringResource(titleRes))
+        title =
+          stringResource(
+            if (isRight) R.string.pref_video_swipe_choose_right else R.string.pref_video_swipe_choose_left,
+          ),
+        actions = {
+          TextButton(onClick = { editingRight = null }) {
+            Text(stringResource(R.string.generic_cancel))
+          }
         },
-        text = {
-          Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup()) {
-            VideoSwipeAction.entries.forEach { action ->
-              Row(
-                modifier = Modifier.fillMaxWidth()
+      ) {
+        Column(Modifier.selectableGroup()) {
+          VideoSwipeAction.entries.filter { !editingAudio || it.isAudioCompatible }.forEach { action ->
+            Row(
+              modifier =
+                Modifier
+                  .fillMaxWidth()
                   .selectable(selected = action == selectedAction, role = Role.RadioButton) {
                     if (action != selectedAction) {
-                      if (isRight) preferences.videoSwipeRight.set(action) else preferences.videoSwipeLeft.set(action)
+                      if (isRight) rightPreference.set(action) else leftPreference.set(action)
                       haptics.selection(true)
                     }
                     editingRight = null
-                  }.heightIn(min = 56.dp).padding(vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-              ) {
-                RadioButton(selected = action == selectedAction, onClick = null)
-                Icon(action.icon(), null, modifier = Modifier.size(24.dp))
-                Text(stringResource(action.labelRes(null)), modifier = Modifier.weight(1f))
-              }
+                  }.heightIn(min = 56.dp)
+                  .padding(vertical = 8.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+              RadioButton(selected = action == selectedAction, onClick = null)
+              Icon(action.icon(), null, modifier = Modifier.size(24.dp))
+              Text(stringResource(action.labelRes(null)), modifier = Modifier.weight(1f))
             }
           }
-        },
-        confirmButton = {},
-        dismissButton = {
-          TextButton(onClick = { editingRight = null }) { Text(stringResource(R.string.generic_cancel)) }
-        },
-      )
+        }
+      }
     }
   }
 }
@@ -181,6 +282,7 @@ private fun SwipeDirectionPreference(
   zonePercent: Int,
   onZonePercentChange: (Int) -> Unit,
   modifier: Modifier = Modifier,
+  isAudio: Boolean = false,
   onChange: () -> Unit,
 ) {
   val zoneRange = BrowserPreferences.VIDEO_SWIPE_ZONE_RANGE
@@ -190,12 +292,13 @@ private fun SwipeDirectionPreference(
   val zoneLabel = stringResource(R.string.pref_video_swipe_zone_width)
   val zoneValue = stringResource(R.string.update_progress_percent, effectiveZonePercent)
   val zoneSteps = zoneRange.last - zoneRange.first - 1
-  val haptics = rememberAdjustmentHaptics(
-    zoneRange.first.toFloat(),
-    zoneRange.last.toFloat(),
-    zoneSteps,
-    listOf(BrowserPreferences.DEFAULT_VIDEO_SWIPE_ZONE_PERCENT.toFloat()),
-  )
+  val haptics =
+    rememberAdjustmentHaptics(
+      zoneRange.first.toFloat(),
+      zoneRange.last.toFloat(),
+      zoneSteps,
+      listOf(BrowserPreferences.DEFAULT_VIDEO_SWIPE_ZONE_PERCENT.toFloat()),
+    )
   Column(modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 20.dp)) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       Column(Modifier.weight(1f)) {
@@ -216,7 +319,7 @@ private fun SwipeDirectionPreference(
       }
     }
     Spacer(Modifier.height(16.dp))
-    SwipeActionPreview(right, action, effectiveZonePercent)
+    SwipeActionPreview(right, action, effectiveZonePercent, isAudio)
     Spacer(Modifier.height(16.dp))
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
       Text(zoneLabel, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
@@ -231,10 +334,11 @@ private fun SwipeDirectionPreference(
           haptics.move(configuredZonePercent.toFloat(), updatedPercent.toFloat())
         }
       },
-      modifier = Modifier.fillMaxWidth().semantics {
-        contentDescription = zoneLabel
-        stateDescription = zoneValue
-      },
+      modifier =
+        Modifier.fillMaxWidth().semantics {
+          contentDescription = zoneLabel
+          stateDescription = zoneValue
+        },
       valueRange = zoneRange.first.toFloat()..zoneRange.last.toFloat(),
       steps = zoneSteps,
       enabled = zoneEnabled,
@@ -243,7 +347,12 @@ private fun SwipeDirectionPreference(
 }
 
 @Composable
-private fun SwipeActionPreview(right: Boolean, action: VideoSwipeAction, zonePercent: Int) {
+private fun SwipeActionPreview(
+  right: Boolean,
+  action: VideoSwipeAction,
+  zonePercent: Int,
+  isAudio: Boolean,
+) {
   val density = LocalDensity.current
   val offset by animateFloatAsState(
     targetValue = if (action == VideoSwipeAction.None) 0f else with(density) { 76.dp.toPx() } * if (right) 1f else -1f,
@@ -259,29 +368,36 @@ private fun SwipeActionPreview(right: Boolean, action: VideoSwipeAction, zonePer
   Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))) {
     Text(
       text = stringResource(R.string.pref_video_swipe_zone_percent, zonePercent),
-      modifier = Modifier.fillMaxWidth()
-        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-        .drawBehind {
-          val zoneWidth = size.width * zonePercent / 100f
-          drawRect(
-            color = zoneColor,
-            topLeft = Offset(if (right) 0f else size.width - zoneWidth, 0f),
-            size = Size(zoneWidth, size.height),
-          )
-        }.padding(horizontal = 12.dp, vertical = 8.dp),
+      modifier =
+        Modifier
+          .fillMaxWidth()
+          .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+          .drawBehind {
+            val zoneWidth = size.width * zonePercent / 100f
+            drawRect(
+              color = zoneColor,
+              topLeft = Offset(if (right) 0f else size.width - zoneWidth, 0f),
+              size = Size(zoneWidth, size.height),
+            )
+          }.padding(horizontal = 12.dp, vertical = 8.dp),
       style = MaterialTheme.typography.labelLarge,
       color = MaterialTheme.colorScheme.onSurface,
       textAlign = if (right) TextAlign.Left else TextAlign.Right,
     )
     Box(
-      Modifier.fillMaxWidth().height(88.dp).background(background).clearAndSetSemantics { },
+      Modifier
+        .fillMaxWidth()
+        .height(88.dp)
+        .background(background)
+        .clearAndSetSemantics { },
     ) {
       Crossfade(
         targetState = action,
         animationSpec = AppMotion.spatial(AppMotion.Effect.Alpha, snap()),
-        modifier = Modifier
-          .align(if (right) AbsoluteAlignment.CenterLeft else AbsoluteAlignment.CenterRight)
-          .width(76.dp),
+        modifier =
+          Modifier
+            .align(if (right) AbsoluteAlignment.CenterLeft else AbsoluteAlignment.CenterRight)
+            .width(76.dp),
         label = "swipePreviewAction",
       ) { previewAction ->
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -289,8 +405,12 @@ private fun SwipeActionPreview(right: Boolean, action: VideoSwipeAction, zonePer
         }
       }
       Row(
-        modifier = Modifier.fillMaxSize().graphicsLayer { translationX = offset }
-          .background(MaterialTheme.colorScheme.surfaceContainerLow).padding(16.dp),
+        modifier =
+          Modifier
+            .fillMaxSize()
+            .graphicsLayer { translationX = offset }
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
       ) {
@@ -298,12 +418,18 @@ private fun SwipeActionPreview(right: Boolean, action: VideoSwipeAction, zonePer
           Modifier.size(48.dp).background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(6.dp)),
           contentAlignment = Alignment.Center,
         ) {
-          Icon(Icons.RoundedFilled.PlayArrow, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+          Icon(
+            if (isAudio) Icons.RoundedFilled.Audiotrack else Icons.RoundedFilled.PlayArrow,
+            null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
           Box(Modifier.fillMaxWidth(0.85f).height(8.dp).background(MaterialTheme.colorScheme.outlineVariant))
           Box(
-            Modifier.fillMaxWidth(0.55f).height(6.dp)
+            Modifier
+              .fillMaxWidth(0.55f)
+              .height(6.dp)
               .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
           )
         }

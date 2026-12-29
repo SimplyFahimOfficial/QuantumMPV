@@ -9,21 +9,23 @@
 
 package com.quantummpv.app.ui.browser.networkstreaming
 
+import com.quantummpv.app.ui.player.InternalPlayerLaunch
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
-import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.quantummpv.app.database.repository.PlaylistRepository
+import com.quantummpv.app.domain.network.DlnaPath
 import com.quantummpv.app.domain.network.NetworkConnection
 import com.quantummpv.app.domain.network.NetworkFile
 import com.quantummpv.app.domain.network.NetworkPath
 import com.quantummpv.app.domain.network.NetworkPlaybackUri
 import com.quantummpv.app.domain.network.NetworkProtocol
+import com.quantummpv.app.domain.network.isNetworkImageFile
 import com.quantummpv.app.preferences.BrowserPreferences
 import com.quantummpv.app.preferences.NetworkSortType
 import com.quantummpv.app.preferences.PlayerPreferences
@@ -33,12 +35,16 @@ import com.quantummpv.app.ui.player.NetworkPlaybackSource
 import com.quantummpv.app.ui.player.PlaybackItem
 import com.quantummpv.app.ui.player.PlayerActivity
 import com.quantummpv.app.ui.player.PreparedPlaybackLaunchStore
+import com.quantummpv.app.utils.logging.Log
 import com.quantummpv.app.utils.media.M3UParseResult
 import com.quantummpv.app.utils.media.M3UParser
 import com.quantummpv.app.utils.media.M3UPlaylistItem
 import com.quantummpv.app.utils.storage.FileTypeUtils
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -50,6 +56,7 @@ import kotlinx.coroutines.withContext
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import java.net.URI
+import kotlin.coroutines.coroutineContext
 
 private val NETWORK_M3U_MIME_TYPES =
   setOf(
@@ -74,6 +81,9 @@ class NetworkBrowserViewModel(
   private val browserPreferences: BrowserPreferences by inject()
   private val playerPreferences: PlayerPreferences by inject()
 
+  // A refresh can overtake a previous SMB request; never allow the older listing
+  // to replace the currently selected share/folder's results.
+  private var pendingListing: Job? = null
   private val _files = MutableStateFlow<List<NetworkFile>>(emptyList())
   val files: StateFlow<List<NetworkFile>> = _files.asStateFlow()
 
@@ -93,33 +103,57 @@ class NetworkBrowserViewModel(
    * Load files in the current directory
    */
   fun loadFiles() {
-    viewModelScope.launch {
-      _isLoading.value = true
-      _error.value = null
+    pendingListing?.cancel()
+    // Assign ownership before Main.immediate can run even a synchronous failure to completion.
+    val request =
+      viewModelScope.launch(start = CoroutineStart.LAZY) {
+        _isLoading.value = true
+        _error.value = null
 
-      try {
-        val connection =
-          repository.getConnectionById(connectionId)
-            ?: throw Exception("Connection not found")
-        _connection.value = connection
+        try {
+          val connection =
+            repository.getConnectionById(connectionId)
+              ?: throw Exception("Connection not found")
+          _connection.value = connection
 
-        repository
-          .listFiles(connection, currentPath)
-          .onSuccess { fileList ->
-            _files.value =
-              fileList.sortedWith(
-                compareBy<NetworkFile> { !it.isDirectory }
-                  .thenBy { it.name.lowercase() },
-              )
-          }.onFailure { e ->
-            _error.value = e.message ?: "Unknown error"
-          }
-      } catch (e: Exception) {
-        _error.value = e.message ?: "Unknown error"
-      } finally {
-        _isLoading.value = false
+          repository
+            .listFiles(connection, currentPath)
+            .onSuccess { fileList ->
+              coroutineContext.ensureActive()
+              _files.value =
+                if (connection.protocol == NetworkProtocol.DLNA &&
+                  DlnaPath.isOrderedContainer(NetworkPath.from(currentPath))
+                ) {
+                  fileList
+                } else {
+                  // A stable base order for consumers that do not re-sort. Display order is applied in
+                  // NetworkBrowserScreen and the playback queue re-sorts in
+                  // currentDirectoryPlayableFiles, so the preference-based sort that used to run here
+                  // was always overwritten.
+                  fileList.sortedWith(
+                    compareBy<NetworkFile> { !it.isDirectory }.thenBy { it.name.lowercase() },
+                  )
+                }
+            }.onFailure { e ->
+              if (e is CancellationException) throw e
+              coroutineContext.ensureActive()
+              // Do not keep presenting old folder contents after a failed refresh.
+              _files.value = emptyList()
+              _error.value = e.message ?: "Unknown error"
+            }
+        } catch (cancellation: CancellationException) {
+          throw cancellation
+        } catch (e: Exception) {
+          coroutineContext.ensureActive()
+          _files.value = emptyList()
+          _error.value = e.message ?: "Unknown error"
+        } finally {
+          // The cancelled request may finish after its replacement starts.
+          if (pendingListing === coroutineContext[Job]) _isLoading.value = false
+        }
       }
-    }
+    pendingListing = request
+    request.start()
   }
 
   /**
@@ -132,7 +166,7 @@ class NetworkBrowserViewModel(
           repository.getConnectionById(connectionId)
             ?: throw Exception("Connection not found")
 
-        if (isM3uFile(file)) {
+        if (file.isNetworkPlaylistFile()) {
           openM3uFile(connection, file)
         } else {
           playVideoInternal(connection, file)
@@ -141,25 +175,6 @@ class NetworkBrowserViewModel(
         throw cancellation
       } catch (e: Exception) {
         Log.e(TAG, "Error opening network media", e)
-        _error.value = e.message ?: "Unknown error"
-      }
-    }
-  }
-
-  /**
-   * Play a video file
-   */
-  fun playVideo(file: NetworkFile) {
-    viewModelScope.launch {
-      try {
-        val connection =
-          repository.getConnectionById(connectionId)
-            ?: throw Exception("Connection not found")
-        playVideoInternal(connection, file)
-      } catch (cancellation: CancellationException) {
-        throw cancellation
-      } catch (e: Exception) {
-        Log.e(TAG, "Error playing video", e)
         _error.value = e.message ?: "Unknown error"
       }
     }
@@ -223,21 +238,34 @@ class NetworkBrowserViewModel(
         PlaybackItem.fromUri(
           uri = networkUri,
           title = networkFile.name,
+          artist = networkFile.artist,
           mimeType = networkFile.mimeType,
-          networkSource = NetworkPlaybackSource(connection.id, networkFile.path),
+          artworkUri = networkFile.artworkUrl,
+          durationSeconds =
+            (networkFile.durationMs / 1000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt().takeIf {
+              it >
+                0
+            },
+          networkSource =
+            NetworkPlaybackSource(
+              connection.id,
+              networkFile.path,
+              networkFile.size.coerceAtLeast(-1L),
+            ),
         )
       }
-    val launchToken = PreparedPlaybackLaunchStore.stage(
-      items = queueItems,
-      currentIndex = playlistIndex,
-      // With playlist mode off the folder is queued for autoplay only.
-      isExplicitQueue = playerPreferences.playlistMode.get(),
-    )
+    val launchToken =
+      PreparedPlaybackLaunchStore.stage(
+        items = queueItems,
+        currentIndex = playlistIndex,
+        isExplicitQueue = true,
+      )
     val uri = Uri.parse(queueItems[playlistIndex].originalUri)
 
     val intent = Intent(Intent.ACTION_VIEW, uri)
     intent.setClass(application, PlayerActivity::class.java)
-    intent.putExtra("internal_launch", true).also { com.quantummpv.app.ui.player.InternalPlayerLaunch.mark(it) }
+    intent.putExtra("internal_launch", true)
+    InternalPlayerLaunch.mark(intent)
     intent.putExtra("launch_source", "network_stream")
     intent.putExtra(PlayerActivity.EXTRA_PREPARED_PLAYBACK_QUEUE, true)
     intent.putExtra(PlayerActivity.EXTRA_PREPARED_PLAYBACK_TOKEN, launchToken)
@@ -254,23 +282,25 @@ class NetworkBrowserViewModel(
   }
 
   private fun currentDirectoryPlayableFiles(clickedFile: NetworkFile): List<NetworkFile> {
-    val includeAudio = browserPreferences.includeAudioBrowser.get()
-    if (!playerPreferences.shouldBuildAutomaticQueue(clickedFile.isPlayableNetworkAudio()) ||
+    val isDlna = _connection.value?.protocol == NetworkProtocol.DLNA
+    val orderedContainer = isDlna && DlnaPath.isOrderedContainer(NetworkPath.from(currentPath))
+    val includeAudio = isDlna || browserPreferences.includeAudioBrowser.get()
+    if ((!orderedContainer && !playerPreferences.shouldBuildAutomaticQueue(clickedFile.isPlayableNetworkAudio())) ||
       !clickedFile.isPlayableNetworkMedia(includeAudio)
     ) {
       return listOf(clickedFile)
     }
 
-    // A folder queued only for autoplay stays with the clicked file's kind, as local folders do.
-    val sameKindOnly = !playerPreferences.playlistMode.get()
+    val playable = _files.value.filter { it.isPlayableNetworkMedia(includeAudio) }
     val files =
-      _files.value
-        .filter { it.isPlayableNetworkMedia(includeAudio) }
-        .filter { !sameKindOnly || it.isPlayableNetworkAudio() == clickedFile.isPlayableNetworkAudio() }
-        .sortedForNetworkBrowser(
+      if (orderedContainer) {
+        playable
+      } else {
+        playable.sortedForNetworkBrowser(
           sortType = browserPreferences.networkSortType.get(),
           sortOrder = browserPreferences.networkSortOrder.get(),
         )
+      }
 
     return if (files.any { it.path == clickedFile.path }) {
       files
@@ -287,7 +317,8 @@ class NetworkBrowserViewModel(
       }
     }
 
-    val absolutePath = absoluteConnectionPath(resource, connection) ?: return copy(url = M3UParser.sanitizeSourceUrl(url))
+    val absolutePath =
+      absoluteConnectionPath(resource, connection) ?: return copy(url = M3UParser.sanitizeSourceUrl(url))
     return copy(url = NetworkPlaybackUri.create(connection.id, absolutePath.value))
   }
 
@@ -295,8 +326,9 @@ class NetworkBrowserViewModel(
     rawUri: String,
     connection: NetworkConnection,
   ): NetworkPath? =
-    // DLNA addresses media by server object ID, so a URL cannot be turned back into a path.
-    if (connection.protocol == NetworkProtocol.DLNA) null else runCatching {
+    runCatching {
+      // DLNA references are ContentDirectory IDs, not paths below the description URL.
+      if (connection.protocol == NetworkProtocol.DLNA) return@runCatching null
       val uri = URI(rawUri)
       val expectedScheme =
         when (connection.protocol) {
@@ -317,11 +349,21 @@ class NetworkBrowserViewModel(
       if (actualPort != connection.port) return@runCatching null
 
       val root = NetworkPath.from(connection.path).segments
-      val fullPath = uri.path.orEmpty().split('/').filter(String::isNotEmpty)
+      val fullPath =
+        uri.path
+          .orEmpty()
+          .split('/')
+          .filter(String::isNotEmpty)
       val matchesRoot =
         root.indices.all { index ->
           val actual = fullPath.getOrNull(index) ?: return@all false
-          if (connection.protocol == NetworkProtocol.SMB) actual.equals(root[index], ignoreCase = true) else actual == root[index]
+          if (connection.protocol ==
+            NetworkProtocol.SMB
+          ) {
+            actual.equals(root[index], ignoreCase = true)
+          } else {
+            actual == root[index]
+          }
         }
       if (!matchesRoot) return@runCatching null
       NetworkPath.from(fullPath.drop(root.size).joinToString("/"))
@@ -335,8 +377,6 @@ class NetworkBrowserViewModel(
       "https" -> 443
       else -> 80
     }
-
-  private fun isM3uFile(file: NetworkFile): Boolean = file.isNetworkPlaylistFile()
 
   companion object {
     private const val TAG = "NetworkBrowserVM"
@@ -389,17 +429,25 @@ internal fun List<NetworkFile>.sortedForNetworkBrowser(
   sortType: NetworkSortType,
   sortOrder: SortOrder,
 ): List<NetworkFile> {
-  val (directories, media) = partition(NetworkFile::isDirectory)
+  val directories = filter(NetworkFile::isDirectory)
+  val images = filter { it.isNetworkImageFile() }
+  val media = filter { !it.isDirectory && !it.isNetworkImageFile() }
 
   fun List<NetworkFile>.sortedGroup(): List<NetworkFile> =
     when (sortType) {
       NetworkSortType.Title ->
         if (sortOrder.isAscending) sortedBy { it.name.lowercase() } else sortedByDescending { it.name.lowercase() }
       NetworkSortType.Date ->
-        if (sortOrder.isAscending) sortedBy(NetworkFile::lastModified) else sortedByDescending(NetworkFile::lastModified)
+        if (sortOrder.isAscending) {
+          sortedBy(
+            NetworkFile::lastModified,
+          )
+        } else {
+          sortedByDescending(NetworkFile::lastModified)
+        }
       NetworkSortType.Size ->
         if (sortOrder.isAscending) sortedBy(NetworkFile::size) else sortedByDescending(NetworkFile::size)
     }
 
-  return directories.sortedGroup() + media.sortedGroup()
+  return directories.sortedGroup() + media.sortedGroup() + images.sortedGroup()
 }

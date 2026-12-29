@@ -1,23 +1,12 @@
 /*
  * SPDX-License-Identifier: AGPL-3.0-or-later
- *
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU Affero General Public License as published
- * by the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
  */
 
 package com.quantummpv.app.utils.media
 
 import com.quantummpv.app.utils.storage.FileTypeUtils
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import java.nio.file.Files
-import java.nio.file.LinkOption.NOFOLLOW_LINKS
-import java.nio.file.Path
-import java.nio.file.Paths
-import java.nio.file.attribute.BasicFileAttributes
 import java.util.Locale
 import java.util.PriorityQueue
 
@@ -52,16 +41,13 @@ internal object SubtitleDiscovery {
   // unrelated JSON file in a subtitle folder must never become a subtitle track.
   private val extensions =
     setOf(
-      // Common & modern
       "srt",
       "vtt",
       "ass",
       "ssa",
-      // DVD / Blu-ray
       "sub",
       "idx",
       "sup",
-      // Streaming / XML / Professional
       "xml",
       "ttml",
       "dfxp",
@@ -69,13 +55,11 @@ internal object SubtitleDiscovery {
       "ebu",
       "imsc",
       "usf",
-      // Online platforms
       "sbv",
       "srv1",
       "srv2",
       "srv3",
       "json",
-      // Legacy & niche
       "sami",
       "smi",
       "mpl",
@@ -84,13 +68,10 @@ internal object SubtitleDiscovery {
       "rt",
       "psb",
       "cap",
-      // Broadcast captions
       "scc",
       "vttx",
-      // Karaoke / lyrics
       "lrc",
       "krc",
-      // Fallback / raw text
       "txt",
       "pgs",
     )
@@ -208,7 +189,7 @@ internal object SubtitleDiscovery {
         if (hasConflictingEpisode(base, videoEpisode)) continue
         // VobSub's .idx opens its .sub companion itself; adding both creates duplicate tracks.
         if (extension(entry.name) == "sub" && base.lowercase(Locale.ROOT) in indexes) continue
-        if (matchesMedia(base, videoBase) || (directory.depth == 0 && isNumberedTrack(base, videoBase, videos))) {
+        if (matchesMedia(base, videoBase)) {
           matched.add(entry)
         } else if (allowGeneric && extension(entry.name) in genericExtensions && isLanguageLabel(base)) {
           generic.add(entry)
@@ -251,45 +232,6 @@ internal object SubtitleDiscovery {
     return (matched.sortedWith(order) + generic.sortedWith(order)).distinctBy { it.path }.take(MAX_TRACKS)
   }
 
-  /**
-   * Local [find] lister. Every entry counts against [limit], but symlinks and special files get a
-   * blank (ineligible) name so discovery never follows a link out of the video's folder tree.
-   * [excludedDirectory] (app-private secure storage) is never descended into.
-   */
-  suspend fun listLocalDirectory(
-    path: String,
-    limit: Int,
-    shouldContinue: () -> Boolean,
-    excludedDirectory: Path? = null,
-  ): Listing {
-    val entries = mutableListOf<Entry>()
-    var complete = true
-    try {
-      // DirectoryStream avoids allocating an unbounded File[] for large download folders.
-      Files.newDirectoryStream(Paths.get(path)).use { children ->
-        for (child in children) {
-          currentCoroutineContext().ensureActive()
-          if (entries.size >= limit || !shouldContinue()) {
-            complete = false
-            break
-          }
-          val attributes =
-            runCatching { Files.readAttributes(child, BasicFileAttributes::class.java, NOFOLLOW_LINKS) }.getOrNull()
-          val isDirectory =
-            attributes?.isDirectory == true &&
-              (excludedDirectory == null || runCatching { child.toRealPath() }.getOrNull() != excludedDirectory)
-          val name = if (attributes?.isRegularFile == true || isDirectory) child.fileName.toString() else ""
-          entries.add(Entry(name = name, path = child.toString(), isDirectory = isDirectory))
-        }
-      }
-    } catch (cancellation: CancellationException) {
-      throw cancellation
-    } catch (_: Exception) {
-      complete = false
-    }
-    return Listing(entries, complete)
-  }
-
   private fun matchesMedia(
     candidate: String,
     videoBase: String,
@@ -304,24 +246,6 @@ internal object SubtitleDiscovery {
     val candidateTitle = normalize(candidate.substringBeforeEpisode())
     val videoTitle = normalize(videoBase.substringBeforeEpisode())
     return candidateTitle.isEmpty() || candidateTitle == videoTitle
-  }
-
-  /**
-   * Movie.1.srt beside Movie.mkv: autoload matched it before, so it still does, unless Movie.1 (a
-   * sequel or part) is itself a video in the same folder.
-   */
-  private fun isNumberedTrack(
-    candidate: String,
-    videoBase: String,
-    videos: List<Entry>,
-  ): Boolean {
-    val name = normalize(candidate)
-    val video = normalize(videoBase)
-    if (name.removePrefix("$video ").let { it == name || it.firstOrNull()?.isDigit() != true }) return false
-    return videos.none { other ->
-      val otherBase = normalize(other.name.substringBeforeLast('.'))
-      otherBase != video && otherBase.startsWith("$video ") && (name == otherBase || name.startsWith("$otherBase "))
-    }
   }
 
   private fun isLanguageLabel(name: String): Boolean {
@@ -362,4 +286,51 @@ internal object SubtitleDiscovery {
   private fun normalize(name: String): String = separators.replace(name.lowercase(Locale.ROOT), " ").trim()
 
   private fun extension(name: String): String = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+}
+
+/** Small, short-lived listing cache shared by playlist episodes. No subtitle contents are cached. */
+internal class SubtitleDirectoryCache {
+  private data class Cached(
+    val listing: SubtitleDiscovery.Listing,
+    val stamp: Long?,
+    val time: Long,
+  )
+
+  private val listings = LinkedHashMap<String, Cached>(16, 0.75f, true)
+  private var entries = 0
+
+  @Synchronized
+  fun get(
+    key: String,
+    stamp: Long?,
+    limit: Int,
+  ): SubtitleDiscovery.Listing? {
+    val cached = listings[key] ?: return null
+    if (cached.stamp != stamp || System.nanoTime() - cached.time > 10_000_000_000L) {
+      entries -= cached.listing.entries.size
+      listings.remove(key)
+      return null
+    }
+    return cached.listing.copy(
+      entries = cached.listing.entries.take(limit),
+      complete = cached.listing.entries.size <= limit,
+    )
+  }
+
+  @Synchronized
+  fun put(
+    key: String,
+    stamp: Long?,
+    listing: SubtitleDiscovery.Listing,
+  ) {
+    if (!listing.complete || listing.entries.size > SubtitleDiscovery.MAX_ENTRIES) return
+    listings.remove(key)?.let { entries -= it.listing.entries.size }
+    listings[key] = Cached(listing, stamp, System.nanoTime())
+    entries += listing.entries.size
+    while (listings.size > SubtitleDiscovery.MAX_DIRECTORIES || entries > SubtitleDiscovery.MAX_ENTRIES) {
+      val oldest = listings.entries.iterator().next()
+      entries -= oldest.value.listing.entries.size
+      listings.remove(oldest.key)
+    }
+  }
 }

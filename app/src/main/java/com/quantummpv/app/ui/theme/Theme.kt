@@ -13,15 +13,19 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Bitmap
+import android.graphics.Rect
+import android.graphics.Typeface
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.PixelCopy
-import android.view.Window
+import android.view.View
 import androidx.annotation.StringRes
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,6 +33,7 @@ import androidx.compose.material.ripple.RippleAlpha
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
@@ -37,170 +42,286 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import androidx.core.graphics.createBitmap
 import com.quantummpv.app.R
+import com.quantummpv.app.domain.fonts.GoogleFontsRepository
 import com.quantummpv.app.preferences.AppearancePreferences
 import com.quantummpv.app.preferences.preference.collectAsState
-import com.quantummpv.app.ui.theme.DesignTokens.rememberGlassConfig
+import com.quantummpv.app.utils.logging.Log
 import org.koin.compose.koinInject
 import kotlin.math.hypot
-import kotlin.math.roundToInt
 
-/** Dark counterpart of the selected app palette, even while the app itself is using light mode. */
-internal val LocalDarkAppColorScheme = staticCompositionLocalOf<ColorScheme?> { null }
-
-/** Selected palette, allowing reusable surfaces to add restrained theme-specific treatment. */
-val LocalAppTheme = staticCompositionLocalOf { AppTheme.Default }
-
-private const val THEME_REVEAL_DURATION_MS = 520
+// ============================================================================
+// Theme Transition Animation State & Components
+// ============================================================================
 
 /**
- * A circular theme change: the old screen is copied from the window, the new theme is applied under
- * it, and a circle growing from the tap uncovers the new theme. Without a window copy (reduced
- * motion, copy failure) the change is applied at once.
+ * State for managing theme transition animations.
+ * This class holds the animation state and provides methods to trigger transitions.
  */
-@Stable
-class ThemeReveal {
-  internal var window: Window? = null
-  internal var reduceMotion = false
-  private var capturing = false
-  internal var snapshot by mutableStateOf<Bitmap?>(null)
-  internal var origin by mutableStateOf(Offset.Zero)
-  var progress by mutableFloatStateOf(0f)
-    internal set
-  val isAnimating get() = snapshot != null
+class ThemeTransitionState {
+  var isAnimating by mutableStateOf(false)
+    private set
+  var clickPosition by mutableStateOf(Offset.Zero)
+    private set
+  var screenshotBitmap by mutableStateOf<Bitmap?>(null)
+    private set
+  var animationProgress = Animatable(0f)
+    private set
 
-  /** Runs [change] (which applies the new theme) once the old screen is captured; origin is in window pixels. */
-  fun start(
-    origin: Offset,
+  private var captureView: View? = null
+  private var isCapturing = false
+
+  fun setView(view: View?) {
+    captureView = view
+  }
+
+  /**
+   * Freezes the current screen, applies [change] underneath it and reveals the result from [position].
+   * The frame is copied from the window itself: drawing the view into a bitmap fails on hardware
+   * thumbnails and glass shaders, which left the theme snapping with no animation.
+   * [change] always runs, unless a transition is already under way.
+   */
+  fun startTransition(
+    position: Offset,
     change: () -> Unit,
   ) {
-    if (isAnimating || capturing) return
-    val target = window
-    if (reduceMotion || target == null) return change()
-    val decor = target.decorView
-    val bitmap =
-      runCatching { Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888) }.getOrNull()
-        ?: return change()
-    // PixelCopy reads the composited window, so blur, glass and video surfaces are in the copy.
-    capturing = true
-    runCatching {
-      PixelCopy.request(target, bitmap, { result ->
-        capturing = false
-        if (result == PixelCopy.SUCCESS) {
-          progress = 0f
-          this.origin = origin
-          snapshot = bitmap
-        } else {
-          bitmap.recycle()
-        }
-        change()
-      }, Handler(Looper.getMainLooper()))
-    }.onFailure {
-      capturing = false
-      bitmap.recycle()
+    if (isAnimating || isCapturing) return
+    val view = captureView
+    var context = view?.context
+    while (context is ContextWrapper && context !is Activity) context = context.baseContext
+    val window = (context as? Activity)?.window
+    if (view == null || window == null || view.width <= 0 || view.height <= 0) {
+      change()
+      return
+    }
+    val bitmap = createBitmap(view.width, view.height)
+    val origin = IntArray(2).also(view::getLocationInWindow)
+    isCapturing = true
+    try {
+      PixelCopy.request(
+        window,
+        Rect(origin[0], origin[1], origin[0] + view.width, origin[1] + view.height),
+        bitmap,
+        { result ->
+          isCapturing = false
+          if (result == PixelCopy.SUCCESS) {
+            animationProgress = Animatable(0f)
+            screenshotBitmap = bitmap
+            clickPosition = position
+            isAnimating = true
+          }
+          change()
+        },
+        Handler(Looper.getMainLooper()),
+      )
+    } catch (e: IllegalArgumentException) {
+      // The window has no surface to copy yet.
+      isCapturing = false
       change()
     }
   }
 
-  internal fun finish() {
-    val old = snapshot
-    snapshot = null
-    // Let Compose stop drawing the bitmap before its pixels are released.
-    window?.decorView?.postDelayed({ old?.recycle() }, 96)
+  fun finishTransition() {
+    val oldBitmap = screenshotBitmap
+    screenshotBitmap = null
+    clickPosition = Offset.Zero
+    isAnimating = false
+    // Let Compose detach the ImageBitmap before releasing its Android backing bitmap.
+    captureView?.postDelayed(
+      { oldBitmap?.takeUnless { it.isRecycled }?.recycle() },
+      BITMAP_RECYCLE_DELAY_MS,
+    )
+  }
+
+  suspend fun resetProgress() {
+    animationProgress.snapTo(0f)
+  }
+
+  private companion object {
+    const val BITMAP_RECYCLE_DELAY_MS = 96L
   }
 }
 
-/** Default is inert, so previews and secondary activities simply apply the change. */
-val LocalThemeReveal = staticCompositionLocalOf { ThemeReveal() }
+/**
+ * CompositionLocal to provide ThemeTransitionState down the composition tree
+ */
+val LocalThemeTransitionState = staticCompositionLocalOf<ThemeTransitionState?> { null }
+
+/** Dark counterpart of the selected app palette, even while the app itself is using light mode. */
+internal val LocalDarkAppColorScheme = staticCompositionLocalOf<ColorScheme?> { null }
 
 @Composable
-fun rememberThemeReveal(): ThemeReveal = remember { ThemeReveal() }
+fun rememberThemeTransitionState(): ThemeTransitionState = remember { ThemeTransitionState() }
 
-private tailrec fun Context.findWindow(): Window? =
-  when (this) {
-    is Activity -> window
-    is ContextWrapper -> baseContext.findWindow()
-    else -> null
+/**
+ * Reveals the new theme below a frozen frame of the old theme. The old frame is
+ * removed by a feathered radial alpha mask, which gives the transition the soft
+ * blur edge used by Telegram-style theme switches without blurring text or video.
+ */
+@Composable
+private fun ThemeTransitionOverlay(
+  state: ThemeTransitionState,
+  content: @Composable () -> Unit,
+) {
+  val view = LocalView.current
+  val reduceMotion = LocalMotionPolicy.current.reduceMotion
+  val featherPx = with(LocalDensity.current) { THEME_REVEAL_FEATHER.toPx() }
+  val bitmap = state.screenshotBitmap
+
+  DisposableEffect(view, state) {
+    state.setView(view)
+    onDispose { state.setView(null) }
   }
 
-@Composable
-private fun ThemeRevealOverlay(reveal: ThemeReveal) {
-  val bitmap = reveal.snapshot
-  LaunchedEffect(bitmap) {
-    if (bitmap == null) return@LaunchedEffect
-    animate(0f, 1f, animationSpec = tween(THEME_REVEAL_DURATION_MS, easing = FastOutSlowInEasing)) { value, _ ->
-      reveal.progress = value
+  LaunchedEffect(state.isAnimating, bitmap, reduceMotion) {
+    if (!state.isAnimating || bitmap == null) return@LaunchedEffect
+
+    state.resetProgress()
+    // Give the newly selected Material color scheme one frame to settle below the snapshot.
+    withFrameNanos { }
+    if (reduceMotion) {
+      state.animationProgress.snapTo(1f)
+    } else {
+      // Keep the frozen frame opaque while the new theme finishes its root recomposition.
+      kotlinx.coroutines.delay(THEME_CONTENT_SETTLE_DELAY_MS.toLong())
+      state.animationProgress.animateTo(
+        targetValue = 1f,
+        animationSpec =
+          tween(
+            durationMillis = THEME_REVEAL_DURATION_MS,
+            easing = FastOutSlowInEasing,
+          ),
+      )
     }
-    reveal.finish()
+    state.finishTransition()
   }
-  if (bitmap == null) return
-  val image = remember(bitmap) { bitmap.asImageBitmap() }
-  Box(
-    Modifier
-      .fillMaxSize()
-      .drawBehind {
-        val center = reveal.origin.takeUnless { it == Offset.Zero } ?: Offset(size.width / 2f, size.height / 2f)
-        val maxRadius =
-          maxOf(
-            hypot(center.x, center.y),
-            hypot(size.width - center.x, center.y),
-            hypot(center.x, size.height - center.y),
-            hypot(size.width - center.x, size.height - center.y),
-          )
-        val hole = Path().apply { addOval(Rect(center, maxRadius * reveal.progress)) }
-        clipPath(hole, ClipOp.Difference) {
-          drawImage(image, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()))
-        }
-      }.pointerInput(Unit) {
-        // The old frame is only a picture; swallow touches until the reveal ends.
-        awaitPointerEventScope {
-          while (true) awaitPointerEvent().changes.forEach { it.consume() }
-        }
-      },
-  )
+
+  Box(modifier = Modifier.fillMaxSize()) {
+    content()
+
+    if (bitmap != null && state.isAnimating) {
+      val frozenFrame = remember(bitmap) { bitmap.asImageBitmap() }
+      Image(
+        bitmap = frozenFrame,
+        contentDescription = null,
+        contentScale = ContentScale.FillBounds,
+        modifier =
+          Modifier
+            .fillMaxSize()
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithCache {
+              val center =
+                state.clickPosition.takeUnless { it == Offset.Zero }
+                  ?: Offset(size.width / 2f, size.height / 2f)
+              val maxRadius =
+                maxOf(
+                  hypot(center.x, center.y),
+                  hypot(size.width - center.x, center.y),
+                  hypot(center.x, size.height - center.y),
+                  hypot(size.width - center.x, size.height - center.y),
+                )
+              onDrawWithContent {
+                drawContent()
+                // Read here, so a frame of the reveal redraws without recomposing anything.
+                val progress = state.animationProgress.value
+                if (progress > 0f) {
+                  val revealRadius = (maxRadius + featherPx) * progress
+                  val maskRadius = (revealRadius + featherPx).coerceAtLeast(1f)
+                  val clearStop = ((revealRadius - featherPx) / maskRadius).coerceIn(0f, 1f)
+                  val softStop = (revealRadius / maskRadius).coerceIn(clearStop, 1f)
+                  val mask =
+                    Brush.radialGradient(
+                      colorStops =
+                        arrayOf(
+                          0f to Color.Transparent,
+                          clearStop to Color.Transparent,
+                          softStop to Color.Black.copy(alpha = 0.28f),
+                          1f to Color.Black,
+                        ),
+                      center = center,
+                      radius = maskRadius,
+                    )
+                  drawRect(brush = mask, blendMode = BlendMode.DstIn)
+                }
+              }
+            }.pointerInput(Unit) {
+              awaitPointerEventScope {
+                while (true) {
+                  awaitPointerEvent().changes.forEach { it.consume() }
+                }
+              }
+            },
+      )
+    }
+  }
+}
+
+private const val THEME_CONTENT_SETTLE_DELAY_MS = 100
+private const val THEME_REVEAL_DURATION_MS = 650
+private val THEME_REVEAL_FEATHER = 30.dp
+
+@Composable
+private fun ThemeTransitionContent(content: @Composable () -> Unit) {
+  val state = LocalThemeTransitionState.current
+
+  if (state != null) {
+    ThemeTransitionOverlay(state = state, content = content)
+  } else {
+    content()
+  }
 }
 
 // ============================================================================
 // Main Theme
 // ============================================================================
 
-/**
- * Applies the selected palette, typography, and shapes to [content].
- * Provides spacing, motion policy, glass configuration, and [reveal] to descendants.
- */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun MpvrxTheme(
-  reveal: ThemeReveal = rememberThemeReveal(),
+  transitionState: ThemeTransitionState = rememberThemeTransitionState(),
+  // The isolated :crash process registers only PreferencesModule, not domainModule.
+  // It must not try to resolve GoogleFontsRepository while drawing the recovery UI.
+  loadDownloadedFonts: Boolean = true,
+  hostToasts: Boolean = true,
   content: @Composable () -> Unit,
 ) {
   val preferences = koinInject<AppearancePreferences>()
   val darkMode by preferences.darkMode.collectAsState()
   val amoledMode by preferences.amoledMode.collectAsState()
   val appTheme by preferences.appTheme.collectAsState()
+  val customTheme by preferences.customTheme.collectAsState()
+  val selectedCustomThemeName by preferences.selectedCustomThemeName.collectAsState()
   val useSystemFont by preferences.useSystemFont.collectAsState()
+  val googleFontFamily by preferences.googleFontFamily.collectAsState()
+  val googleFontRevision by preferences.googleFontRevision.collectAsState()
+  val googleFontsRepository =
+    if (loadDownloadedFonts) koinInject<GoogleFontsRepository>() else null
   val darkTheme = isSystemInDarkTheme()
   val configuration = LocalConfiguration.current
   val context = LocalContext.current
@@ -208,6 +329,43 @@ fun MpvrxTheme(
     remember(configuration) {
       localeRequiresSystemFont(configuration.locales[0])
     }
+  val downloadedFontFamily =
+    remember(googleFontFamily, googleFontRevision, googleFontsRepository) {
+      googleFontFamily
+        .takeIf { it.isNotBlank() }
+        ?.let {
+          googleFontsRepository
+            ?.fontFile(it)
+            ?.let { file ->
+              runCatching { FontFamily(Typeface.createFromFile(file)) }
+                .onFailure { Log.w("MpvrxTheme", "Could not load downloaded app font", it) }
+                .getOrNull()
+            }
+        }
+    }
+  val resolvedFontFamily =
+    when {
+      useSystemFont || localeNeedsSystemFont -> FontFamily.SansSerif
+      downloadedFontFamily != null -> downloadedFontFamily
+      else -> GoogleSansRounded
+    }
+  val typography =
+    remember(resolvedFontFamily, downloadedFontFamily, useSystemFont, localeNeedsSystemFont) {
+      if (useSystemFont || localeNeedsSystemFont) {
+        SystemTypography
+      } else {
+        typographyWithFontFamily(
+          fontFamily = resolvedFontFamily,
+          displayFontFamily =
+            if (downloadedFontFamily == null) {
+              GoogleSansExpressiveDisplay
+            } else {
+              resolvedFontFamily
+            },
+        )
+      }
+    }
+  val emphasizedTypography = remember(typography) { emphasizedTypography(typography) }
 
   val useDarkTheme =
     when (darkMode) {
@@ -215,57 +373,75 @@ fun MpvrxTheme(
       DarkMode.Light -> false
       DarkMode.System -> darkTheme
     }
+  val customThemeDefinition =
+    CustomThemeDefinition
+      .parseCollection(customTheme)
+      .firstOrNull { it.name == selectedCustomThemeName }
+      ?: CustomThemeDefinition.parse(customTheme).takeIf { selectedCustomThemeName.isBlank() }
 
   val darkColorScheme =
-    remember(context, configuration, appTheme, amoledMode) {
-      resolveAppColorScheme(context, appTheme, useDarkTheme = true, amoledMode = amoledMode)
-    }
-  val targetColorScheme =
-    remember(context, configuration, appTheme, amoledMode, useDarkTheme, darkColorScheme) {
-      if (useDarkTheme) {
-        darkColorScheme
-      } else {
-        resolveAppColorScheme(context, appTheme, useDarkTheme = false, amoledMode = amoledMode)
-      }
+    resolveAppColorScheme(
+      context = context,
+      appTheme = appTheme,
+      customTheme = customThemeDefinition,
+      useDarkTheme = true,
+      amoledMode = amoledMode,
+    )
+  val colorScheme =
+    if (useDarkTheme) {
+      darkColorScheme
+    } else {
+      resolveAppColorScheme(
+        context = context,
+        appTheme = appTheme,
+        customTheme = customThemeDefinition,
+        useDarkTheme = false,
+        amoledMode = amoledMode,
+      )
     }
 
-  val glassConfig = rememberGlassConfig()
-  val motionPolicy = rememberMotionPolicy()
-  reveal.reduceMotion = motionPolicy.shouldReduceAnimations
-  reveal.window = context.findWindow()
-
+  // Provide theme transition state first, OUTSIDE MaterialExpressiveTheme
   CompositionLocalProvider(
     LocalSpacing provides Spacing(),
-    LocalThemeReveal provides reveal,
-    LocalMotionPolicy provides motionPolicy,
-    LocalReduceMotion provides motionPolicy.shouldReduceAnimations,
-    LocalEmphasizedTypography provides AppEmphasizedTypography,
+    LocalThemeTransitionState provides transitionState,
+    LocalMotionPolicy provides rememberMotionPolicy(),
+    LocalAppFontFamily provides resolvedFontFamily,
+    LocalEmphasizedTypography provides emphasizedTypography,
     LocalDarkAppColorScheme provides darkColorScheme,
-    LocalAppTheme provides appTheme,
-    DesignTokens.LocalGlassConfig provides glassConfig,
   ) {
-    Box(modifier = Modifier.fillMaxSize()) {
+    ThemeTransitionContent {
       MaterialExpressiveTheme(
-        colorScheme = targetColorScheme,
-        typography = if (useSystemFont || localeNeedsSystemFont) SystemTypography else AppTypography,
+        colorScheme = colorScheme,
+        typography = typography,
         shapes = AppShapes,
         motionScheme = MotionScheme.expressive(),
-        // Routes every LocalHapticFeedback call through the app's Haptic feedback setting, the
-        // system haptic setting, and one tuned vibration table.
-        content = { com.quantummpv.app.ui.utils.ProvideAppHaptics(content) },
+        content = {
+          ProvideTvFocusRipple {
+            com.quantummpv.app.ui.utils.ProvideAppHaptics {
+              if (hostToasts) {
+                com.quantummpv.app.ui.components
+                  .AppToastHost(content)
+              } else {
+                content()
+              }
+            }
+          }
+        },
       )
-      ThemeRevealOverlay(reveal)
     }
   }
 }
 
-private fun resolveAppColorScheme(
+internal fun resolveAppColorScheme(
   context: Context,
   appTheme: AppTheme,
+  customTheme: CustomThemeDefinition?,
   useDarkTheme: Boolean,
   amoledMode: Boolean,
 ): ColorScheme =
-  when {
+  customTheme?.let { definition ->
+    if (useDarkTheme) definition.darkColorScheme(amoledMode) else definition.lightColorScheme()
+  } ?: when {
     appTheme.isDynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
       when {
         useDarkTheme && amoledMode -> {
@@ -275,8 +451,11 @@ private fun resolveAppColorScheme(
             surfaceDim = surfaceDimPureBlack,
             surfaceBright = surfaceBrightPureBlack,
             surfaceContainerLowest = surfaceContainerLowestPureBlack,
-            surfaceContainerLow = surfaceContainerLowPureBlack,
-            surfaceContainer = surfaceContainerPureBlack,
+            // AMOLED keeps the background fully black while preference tiles share
+            // one neutral raised tone. Previously "Low" was nearly black and
+            // "High" was tinted, so adjacent settings looked unrelated.
+            surfaceContainerLow = surfaceContainerHighPureBlack,
+            surfaceContainer = surfaceContainerHighPureBlack,
             surfaceContainerHigh = surfaceContainerHighPureBlack,
             surfaceContainerHighest = surfaceContainerHighestPureBlack,
           )
@@ -291,7 +470,7 @@ private fun resolveAppColorScheme(
   }
 
 /** Keeps wallpaper-derived accents while replacing near-white full-screen surfaces. */
-private fun androidx.compose.material3.ColorScheme.withComfortableLightSurfaces(): androidx.compose.material3.ColorScheme {
+private fun ColorScheme.withComfortableLightSurfaces(): ColorScheme {
   val base = Color(0xFFF7F5F8)
 
   fun tint(amount: Float) =
@@ -323,6 +502,38 @@ private const val RIPPLE_DRAGGED_ALPHA = .5f
 private const val RIPPLE_FOCUSED_ALPHA = .6f
 private const val RIPPLE_HOVERED_ALPHA = .4f
 private const val RIPPLE_PRESSED_ALPHA = .6f
+
+// The default ~10% focus tint is invisible from couch distance; rows from libraries rely on it.
+// D-pad scrolling also keeps the focused item away from the screen edges on every TV.
+@OptIn(ExperimentalMaterial3Api::class)
+@Suppress("DEPRECATION")
+@Composable
+private fun ProvideTvFocusRipple(content: @Composable () -> Unit) {
+  val isTelevision =
+    com.quantummpv.app.utils.device.DeviceFormFactor
+      .isTelevision(LocalContext.current)
+  if (!isTelevision) {
+    content()
+    return
+  }
+  CompositionLocalProvider(
+    LocalBringIntoViewSpec provides com.quantummpv.app.ui.tv.TvBringIntoViewSpec,
+    LocalRippleConfiguration provides
+      RippleConfiguration(
+        color = MaterialTheme.colorScheme.primary,
+        rippleAlpha =
+          RippleAlpha(
+            draggedAlpha = RIPPLE_DRAGGED_ALPHA,
+            focusedAlpha = TV_RIPPLE_FOCUSED_ALPHA,
+            hoveredAlpha = RIPPLE_HOVERED_ALPHA,
+            pressedAlpha = RIPPLE_PRESSED_ALPHA,
+          ),
+      ),
+    content = content,
+  )
+}
+
+private const val TV_RIPPLE_FOCUSED_ALPHA = .32f
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Suppress("DEPRECATION")

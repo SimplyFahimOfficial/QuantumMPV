@@ -28,7 +28,7 @@ class AutoEqTest {
     assertEquals(-6.1, profile.preampDb, 0.0)
     assertEquals(3, profile.bands.size) // the OFF filter is dropped
     assertEquals(
-      "@quantummpv-autoeq:lavfi=[volume=-6.100000dB," +
+      "@${AutoEq.FILTER_LABEL}:lavfi=[volume=-6.100000dB," +
         "bass=f=105.000000:t=q:w=0.700000:g=4.500000," +
         "equalizer=f=2400.000000:t=q:w=2.500000:g=-3.200000," +
         "treble=f=10000.000000:t=q:w=0.700000:g=-2.000000]",

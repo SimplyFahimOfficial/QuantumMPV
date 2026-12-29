@@ -22,9 +22,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -34,12 +36,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.quantummpv.app.R
 import com.quantummpv.app.domain.syncplay.SyncplayConnectionFailure
+import com.quantummpv.app.domain.syncplay.SyncplayEndpoint
 import com.quantummpv.app.domain.syncplay.SyncplayManager
+import com.quantummpv.app.presentation.components.AppComboBoxMenu
+import com.quantummpv.app.presentation.components.AppComboBoxOption
 import org.koin.compose.koinInject
+import com.quantummpv.app.presentation.components.AppComboBoxAnchor as ExposedDropdownMenuBox
+import com.quantummpv.app.presentation.components.AppSecureTextField
+import com.quantummpv.app.presentation.components.AppTextField as OutlinedTextField
 
 /**
  * Syncplay controls rendered directly inside the Network > Syncplay tab.
@@ -57,8 +64,9 @@ fun SyncplayPanel(syncplayManager: SyncplayManager = koinInject()) {
   var username by remember(syncplayManager) { mutableStateOf(savedCredentials.username) }
   var room by remember(syncplayManager) { mutableStateOf(savedCredentials.room) }
   var password by remember(syncplayManager) { mutableStateOf(savedCredentials.password) }
+  var serversExpanded by remember { mutableStateOf(false) }
 
-  val navBarHeight = com.quantummpv.app.ui.browser.LocalNavigationBarHeight.current.takeIf { it > 0.dp } ?: 88.dp
+  val navBarHeight = com.quantummpv.app.ui.browser.LocalNavigationBarHeight.current
   LazyColumn(
     modifier = Modifier.fillMaxSize(),
     contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = navBarHeight + 16.dp),
@@ -130,14 +138,48 @@ fun SyncplayPanel(syncplayManager: SyncplayManager = koinInject()) {
       }
     } else {
       item {
-        OutlinedTextField(
-          value = host,
-          onValueChange = { host = it },
-          label = { Text(stringResource(R.string.syncplay_server_host)) },
-          singleLine = true,
-          enabled = !state.isConnecting,
-          modifier = Modifier.fillMaxWidth(),
-        )
+        ExposedDropdownMenuBox(
+          expanded = serversExpanded,
+          onExpandedChange = { if (!state.isConnecting) serversExpanded = it },
+        ) {
+          OutlinedTextField(
+            value = host,
+            onValueChange = { host = it },
+            label = { Text(stringResource(R.string.syncplay_server_host)) },
+            singleLine = true,
+            enabled = !state.isConnecting,
+            trailingIcon = {
+              ExposedDropdownMenuDefaults.TrailingIcon(
+                expanded = serversExpanded,
+                modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.SecondaryEditable),
+              )
+            },
+            modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryEditable),
+          )
+          AppComboBoxMenu(expanded = serversExpanded, onDismissRequest = { serversExpanded = false }) {
+            val endpoints =
+              (
+                listOf(savedCredentials.host to savedCredentials.port) +
+                  (8995..8999).map { "syncplay.pl" to it }
+              ).distinct()
+            endpoints.forEachIndexed { index, (server, serverPort) ->
+              AppComboBoxOption(
+                text = "${if (':' in server) "[$server]" else server}:$serverPort",
+                selected = server == host && serverPort.toString() == port,
+                index = index,
+                itemCount = endpoints.size,
+                trailingContent = {
+                  Text(stringResource(R.string.syncplay_title), style = MaterialTheme.typography.labelSmall)
+                },
+                onClick = {
+                  host = server
+                  port = serverPort.toString()
+                  serversExpanded = false
+                },
+              )
+            }
+          }
+        }
       }
       item {
         OutlinedTextField(
@@ -170,12 +212,10 @@ fun SyncplayPanel(syncplayManager: SyncplayManager = koinInject()) {
         )
       }
       item {
-        OutlinedTextField(
+        AppSecureTextField(
           value = password,
           onValueChange = { password = it },
           label = { Text(stringResource(R.string.syncplay_password_optional)) },
-          visualTransformation = PasswordVisualTransformation(),
-          singleLine = true,
           enabled = !state.isConnecting,
           modifier = Modifier.fillMaxWidth(),
         )
@@ -188,7 +228,6 @@ fun SyncplayPanel(syncplayManager: SyncplayManager = koinInject()) {
               if (state.connectionFailed) {
                 stringResource(
                   when (state.connectionFailure) {
-                    SyncplayConnectionFailure.INVALID_ENDPOINT -> R.string.syncplay_failure_endpoint
                     SyncplayConnectionFailure.NAME_LOOKUP -> R.string.syncplay_failure_dns
                     SyncplayConnectionFailure.REFUSED -> R.string.syncplay_failure_refused
                     SyncplayConnectionFailure.TIMEOUT -> R.string.syncplay_failure_timeout
@@ -209,6 +248,7 @@ fun SyncplayPanel(syncplayManager: SyncplayManager = koinInject()) {
 
       item {
         val parsedPort = port.toIntOrNull()
+        val endpoint = parsedPort?.let { runCatching { SyncplayEndpoint.parse(host, it) }.getOrNull() }
         Button(
           onClick = {
             parsedPort?.let {
@@ -220,8 +260,7 @@ fun SyncplayPanel(syncplayManager: SyncplayManager = koinInject()) {
               host.isNotBlank() &&
               username.isNotBlank() &&
               room.isNotBlank() &&
-              parsedPort != null &&
-              parsedPort in 1..65535,
+              endpoint != null,
           modifier = Modifier.fillMaxWidth(),
         ) {
           Text(
@@ -229,6 +268,13 @@ fun SyncplayPanel(syncplayManager: SyncplayManager = koinInject()) {
               if (state.isConnecting) R.string.syncplay_connecting else R.string.syncplay_connect,
             ),
           )
+        }
+      }
+      if (state.isConnecting) {
+        item {
+          TextButton(onClick = { syncplayManager.disconnect() }, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.generic_cancel))
+          }
         }
       }
     }

@@ -111,7 +111,7 @@ internal class MpvPcmCapture : AudioCaptureSource {
     fun start() {
       register(System.nanoTime())
       running = true
-      executor.scheduleWithFixedDelay(::capture, 0L, CAPTURE_INTERVAL_MS, TimeUnit.MILLISECONDS)
+      val _ = executor.scheduleWithFixedDelay(::capture, 0L, CAPTURE_INTERVAL_MS, TimeUnit.MILLISECONDS)
     }
 
     fun release() {
@@ -121,16 +121,16 @@ internal class MpvPcmCapture : AudioCaptureSource {
       synchronized(ownerLock) {
         if (owner === this) {
           owner = null
-          FongMiMpv.setAudioPcmCapture(false)
+          val _ = FongMiMpv.setAudioPcmCapture(false)
         }
       }
-      executor.shutdownNow()
+      val _ = executor.shutdownNow()
     }
 
     private fun capture() {
       if (!running) return
       // A failure costs only this capture; an exception would end the schedule.
-      runCatching { captureOnce() }
+      val _ = runCatching { captureOnce() }
     }
 
     private fun captureOnce() {
@@ -158,7 +158,7 @@ internal class MpvPcmCapture : AudioCaptureSource {
       val state = PlaybackSession.state.value
       val playing =
         !state.paused &&
-          PlaybackSession.propBoolean["paused-for-cache"].value != true &&
+          !state.isBuffering &&
           (state.phase == PlaybackPhase.READY || state.phase == PlaybackPhase.BACKGROUND)
       if (!playing) return null
       val seconds = PlaybackSession.getPropertyDouble("audio-pts") ?: return null
@@ -213,7 +213,7 @@ internal class MpvPcmCapture : AudioCaptureSource {
       spans.addLast(Span(written, count, startUs, endUs, rate))
       written += count
       while (spans.isNotEmpty() && spans.first().let { it.start + it.count } <= written - RING_SIZE) {
-        spans.removeFirst()
+        val _ = spans.removeFirst()
       }
     }
 

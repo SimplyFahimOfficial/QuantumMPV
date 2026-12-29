@@ -11,25 +11,31 @@ package com.quantummpv.app.ui.browser.recentlyplayed
 
 import android.app.Application
 import android.net.Uri
-import android.util.Log
+import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.quantummpv.app.database.MpvRxDatabase
 import com.quantummpv.app.database.entities.RecentlyPlayedEntity
-import com.quantummpv.app.database.repository.PlaylistRepository
 import com.quantummpv.app.database.repository.VideoMetadataCacheRepository
 import com.quantummpv.app.domain.media.model.Video
 import com.quantummpv.app.domain.recentlyplayed.repository.RecentlyPlayedRepository
-import com.quantummpv.app.utils.FormatUtils
+import com.quantummpv.app.utils.logging.Log
+import com.quantummpv.app.utils.media.HttpUtils
+import com.quantummpv.app.utils.media.MetadataRetrieval
+import com.quantummpv.app.utils.media.ScopedHiddenFolderScanner
 import com.quantummpv.app.utils.permission.PermissionUtils
 import com.quantummpv.app.utils.storage.FileTypeUtils
+import com.quantummpv.app.utils.storage.VideoScanUtils
+import com.quantummpv.app.utils.storage.leafStorageName
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.java.KoinJavaComponent.inject
@@ -39,7 +45,6 @@ class RecentlyPlayedViewModel(
   application: Application,
 ) : AndroidViewModel(application) {
   private val recentlyPlayedRepository by inject<RecentlyPlayedRepository>(RecentlyPlayedRepository::class.java)
-  private val playlistRepository by inject<PlaylistRepository>(PlaylistRepository::class.java)
   private val metadataCache by inject<VideoMetadataCacheRepository>(VideoMetadataCacheRepository::class.java)
 
   private val _recentItems = MutableStateFlow<List<RecentlyPlayedItem>>(emptyList())
@@ -47,137 +52,78 @@ class RecentlyPlayedViewModel(
 
   private val _isLoading = MutableStateFlow(true)
   val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
+  private val refreshRevision = MutableStateFlow(0L)
+  private val completedRefreshRevision = MutableStateFlow(0L)
 
   init {
-    // Observe recently played changes and update automatically
+    // Recently Played is a media history, not a playlist history. Observe only played media rows:
+    // items launched from a playlist remain visible as their actual audio/video, never as a
+    // playlist container card.
     viewModelScope.launch {
-      val db =
-        org.koin.java.KoinJavaComponent
-          .get<MpvRxDatabase>(MpvRxDatabase::class.java)
-
-      // Combine both flows - entities and playlists
       kotlinx.coroutines.flow
         .combine(
-          recentlyPlayedRepository.observeRecentlyPlayed(limit = 50),
-          db.recentlyPlayedDao().observeRecentlyPlayedPlaylists(limit = 50),
-        ) { entities, playlists ->
-          Pair(entities, playlists)
-        }.collect { (entities, playlists) ->
-          loadRecentVideosFromEntities(entities, playlists)
+          recentlyPlayedRepository.observeRecentlyPlayed(limit = DEFAULT_HISTORY_LIMIT),
+          refreshRevision,
+        ) { entities, revision ->
+          entities to revision
+        }.collect { (entities, revision) ->
+          loadRecentVideosFromEntities(entities)
+          completedRefreshRevision.value = revision
         }
     }
   }
 
-  private suspend fun loadRecentVideosFromEntities(
-    allRecentEntities: List<RecentlyPlayedEntity>,
-    recentPlaylists: List<com.quantummpv.app.database.dao.RecentlyPlayedDao.RecentlyPlayedPlaylistInfo>,
-  ) {
+  suspend fun refresh() {
+    val revision = refreshRevision.updateAndGet { it + 1L }
+    completedRefreshRevision.first { it >= revision }
+  }
+
+  private suspend fun loadRecentVideosFromEntities(allRecentEntities: List<RecentlyPlayedEntity>) {
     try {
       val items = mutableListOf<RecentlyPlayedItem>()
 
-      // Group videos by playlist and standalone videos
-      val playlistMap = mutableMapOf<Int, MutableList<Pair<String, Long>>>()
-      val standaloneVideos = mutableListOf<Pair<String, Long>>()
+      // The DAO is newest-first. Collapse legacy duplicate rows by path while preserving the
+      // newest play timestamp, then expose every entry strictly as the media that was played.
+      val distinctRecentEntities = allRecentEntities.distinctBy { it.filePath }
 
-      // Get a set of all network playlist IDs to filter them out
-      val networkPlaylistIds = mutableSetOf<Int>()
-      for (playlistId in allRecentEntities.mapNotNull { it.playlistId }.distinct()) {
-        val playlist = playlistRepository.getPlaylistById(playlistId)
-        if (playlist?.isM3uPlaylist == true) {
-          networkPlaylistIds.add(playlistId)
-        }
-      }
+      for (entity in distinctRecentEntities) {
+        val filePath = entity.filePath
 
-      for (entity in allRecentEntities) {
-        // Skip videos from network playlists
-        if (entity.playlistId != null) {
-          if (entity.playlistId in networkPlaylistIds) {
-            // Skip videos from network playlists
-            continue
-          }
-          playlistMap
-            .getOrPut(entity.playlistId) { mutableListOf() }
-            .add(Pair(entity.filePath, entity.timestamp))
-        } else {
-          standaloneVideos.add(Pair(entity.filePath, entity.timestamp))
-        }
-      }
+        // A playlist/manifest URL itself is never a playable-history card.
+        if (isStreamingPlaylist(filePath)) continue
 
-      // Legacy/duplicate rows for the same file can still exist in the DB (e.g. from before a
-      // race-condition fix); collapse them so the LazyColumn never sees two items with the same
-      // key. allRecentEntities is ordered by timestamp DESC, so the first occurrence is the newest.
-      val distinctStandaloneVideos = standaloneVideos.distinctBy { it.first }
-
-      // Create playlist items (excluding network/M3U playlists)
-      for (playlistInfo in recentPlaylists) {
-        val playlist = playlistRepository.getPlaylistById(playlistInfo.playlistId)
-
-        // Skip M3U/network playlists - only include local playlists
-        if (playlist != null && !playlist.isM3uPlaylist) {
-          val playlistVideos = playlistMap[playlistInfo.playlistId] ?: emptyList()
-          val mostRecent = playlistVideos.maxByOrNull { it.second }
-          if (mostRecent != null) {
-            val itemCount = playlistRepository.getPlaylistItemCount(playlist.id)
-            items.add(
-              RecentlyPlayedItem.PlaylistItem(
-                playlist = playlist,
-                videoCount = itemCount,
-                mostRecentVideoPath = mostRecent.first,
-                timestamp = playlistInfo.timestamp,
-              ),
-            )
-          }
-        }
-      }
-
-      // Create standalone video items
-      for ((filePath, timestamp) in distinctStandaloneVideos) {
-        val entity = allRecentEntities.find { it.filePath == filePath }
-
-        // Check if this is a network URL
         val isNetworkUri =
           filePath.startsWith("http://", ignoreCase = true) ||
             filePath.startsWith("https://", ignoreCase = true) ||
             filePath.startsWith("rtmp://", ignoreCase = true) ||
             filePath.startsWith("rtsp://", ignoreCase = true)
 
-        // Skip any kind of streaming playlist entries
-        if (isStreamingPlaylist(filePath)) {
-          // Skip streaming playlist entries
-          continue
-        }
-
+        val uri = Uri.parse(filePath)
         val video =
-          if (com.quantummpv.app.domain.archive.ZipMedia.isPlaybackUri(filePath)) {
-            // A ZIP entry is kept while its ZIP exists; the playback URI itself is not a file path.
-            com.quantummpv.app.domain.archive.ZipMedia.historyVideo(filePath)?.let { zipped ->
-              entity?.videoTitle?.takeIf { it.isNotBlank() }?.let { zipped.copy(title = it) } ?: zipped
-            } ?: run {
-              recentlyPlayedRepository.deleteByFilePath(filePath)
-              null
-            }
-          } else if (isNetworkUri) {
-            // For network URLs, create video object directly using parsed title from entity
-            createNetworkVideoFromUrl(filePath, entity?.videoTitle, entity)
-          } else {
-            // For local files, check if they exist
-            val file = File(filePath)
-            if (file.exists()) {
-              createVideoFromFilePath(filePath, file, entity?.videoTitle)
-            } else {
-              recentlyPlayedRepository.deleteByFilePath(filePath)
-              null
+          when {
+            isNetworkUri -> createNetworkVideoFromUrl(filePath, entity.videoTitle, entity)
+            uri.scheme.equals("content", ignoreCase = true) ->
+              withContext(Dispatchers.IO) { createVideoFromContentUri(uri, entity) }
+            else -> {
+              val localPath = uri.path.takeIf { uri.scheme.equals("file", ignoreCase = true) } ?: filePath
+              val file = File(localPath)
+              if (file.exists()) {
+                createVideoFromFilePath(localPath, file, entity.videoTitle)
+              } else {
+                recentlyPlayedRepository.deleteByFilePath(filePath)
+                null
+              }
             }
           }
 
         if (video != null) {
-          items.add(RecentlyPlayedItem.VideoItem(video, timestamp))
+          items.add(RecentlyPlayedItem.VideoItem(video, entity.timestamp))
         }
       }
 
-      // Sort by timestamp
-      val sortedItems = items.sortedByDescending { it.timestamp }
-      _recentItems.value = sortedItems
+      _recentItems.value = items.sortedByDescending { it.timestamp }
+    } catch (cancellation: CancellationException) {
+      throw cancellation
     } catch (e: Exception) {
       Log.e("RecentlyPlayedViewModel", "Error loading recent videos", e)
       _recentItems.value = emptyList()
@@ -200,7 +146,6 @@ class RecentlyPlayedViewModel(
       val title = file.nameWithoutExtension
 
       // Get metadata from cache or extract it
-      val metadataCache by inject<VideoMetadataCacheRepository>(VideoMetadataCacheRepository::class.java)
       val metadata = metadataCache.getOrExtractMetadata(file, uri, displayName)
 
       val duration = metadata?.durationMs ?: 0L
@@ -218,7 +163,7 @@ class RecentlyPlayedViewModel(
       val dateAdded = dateModified
       val parent = file.parent ?: ""
       val bucketId = parent.hashCode().toString()
-      val bucketDisplayName = File(parent).name
+      val bucketDisplayName = leafStorageName(parent)
 
       val extension = file.extension.lowercase()
       val isAudio = extension in FileTypeUtils.AUDIO_EXTENSIONS
@@ -256,7 +201,7 @@ class RecentlyPlayedViewModel(
         duration = duration,
         durationFormatted = formatDuration(duration),
         size = size,
-        sizeFormatted = FormatUtils.formatFileSize(size),
+        sizeFormatted = formatFileSize(size),
         dateModified = dateModified,
         dateAdded = dateAdded,
         mimeType = mimeType,
@@ -265,11 +210,94 @@ class RecentlyPlayedViewModel(
         width = width,
         height = height,
         fps = fps,
-        resolution = if (isAudio) "--" else formatResolution(width, height),
+        resolution = if (isAudio) "--" else VideoScanUtils.formatResolution(width, height),
+        hasEmbeddedSubtitles = metadata?.hasEmbeddedSubtitles == true,
+        subtitleCodec = metadata?.subtitleCodec.orEmpty(),
         isAudio = isAudio,
       )
+    } catch (cancelled: CancellationException) {
+      throw cancelled
     } catch (e: Exception) {
       Log.e("RecentlyPlayedViewModel", "Error creating video from path: $filePath", e)
+      null
+    }
+
+  /**
+   * Builds recent items from MediaStore and SAF content URIs without treating them as filesystem
+   * paths. Play Store Tree and Library entries, including `.nomedia` files, are provider-backed.
+   */
+  private suspend fun createVideoFromContentUri(
+    uri: Uri,
+    entity: RecentlyPlayedEntity,
+  ): Video? =
+    try {
+      val context = getApplication<Application>()
+      val metadata =
+        context.contentResolver
+          .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)
+          ?.use { cursor ->
+            if (!cursor.moveToFirst()) return null
+            val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
+            val name = if (nameIndex >= 0) cursor.getString(nameIndex) else null
+            val size = if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) cursor.getLong(sizeIndex) else null
+            name to size
+          } ?: run {
+          Log.w("RecentlyPlayedViewModel", "Cannot query recent content URI: $uri")
+          return null
+        }
+
+      val displayName =
+        metadata.first?.takeIf(String::isNotBlank)
+          ?: entity.fileName.takeIf(String::isNotBlank)
+          ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf(String::isNotBlank)
+          ?: return null
+      val file = File(displayName)
+      val providerMimeType = context.contentResolver.getType(uri).orEmpty()
+      val isAudio = providerMimeType.startsWith("audio/") || FileTypeUtils.isAudioFile(file)
+      val isVideo = providerMimeType.startsWith("video/") || FileTypeUtils.isVideoFile(file)
+      if (!isAudio && !isVideo) return null
+
+      val mimeType =
+        providerMimeType.takeIf(String::isNotBlank)
+          ?: if (isAudio) "audio/*" else "video/*"
+      val localPath = ScopedHiddenFolderScanner.localPathOf(uri)
+      val parentPath = localPath?.let { File(it).parent }.orEmpty()
+      val bucketName =
+        parentPath.takeIf(String::isNotBlank)?.let(::File)?.name
+          ?: uri.authority
+          ?: "Recent"
+      val duration = entity.duration
+      val size = metadata.second?.takeIf { it > 0L } ?: entity.fileSize
+
+      val video =
+        Video(
+          id = uri.toString().hashCode().toLong(),
+          title = entity.videoTitle?.takeIf(String::isNotBlank) ?: FileTypeUtils.stripExtension(displayName),
+          displayName = displayName,
+          path = uri.toString(),
+          uri = uri,
+          duration = duration,
+          durationFormatted = formatDuration(duration),
+          size = size,
+          sizeFormatted = formatFileSize(size),
+          dateModified = entity.timestamp / 1_000L,
+          dateAdded = entity.timestamp / 1_000L,
+          mimeType = mimeType,
+          bucketId = parentPath.ifBlank { ScopedHiddenFolderScanner.documentKey(uri) },
+          bucketDisplayName = bucketName,
+          width = entity.width,
+          height = entity.height,
+          fps = 0f,
+          resolution = if (isAudio) "--" else VideoScanUtils.formatResolution(entity.width, entity.height),
+          isAudio = isAudio,
+          artworkUrl = entity.artworkUrl,
+        )
+      metadataCache.getOrExtractContentMetadata(video)?.let { MetadataRetrieval.withMetadata(video, it) } ?: video
+    } catch (cancelled: CancellationException) {
+      throw cancelled
+    } catch (error: Exception) {
+      Log.w("RecentlyPlayedViewModel", "Cannot restore recent content URI: $uri", error)
       null
     }
 
@@ -321,6 +349,7 @@ class RecentlyPlayedViewModel(
         "mpd" -> "application/dash+xml"
         else -> "video/*"
       }
+    val isAudio = HttpUtils.isMusicStreamingUrl(uri)
 
     return Video(
       id = url.hashCode().toLong(),
@@ -331,7 +360,7 @@ class RecentlyPlayedViewModel(
       duration = duration,
       durationFormatted = formatDuration(duration),
       size = size,
-      sizeFormatted = FormatUtils.formatFileSize(size),
+      sizeFormatted = formatFileSize(size),
       dateModified = dateModified,
       dateAdded = dateAdded,
       mimeType = mimeType,
@@ -340,35 +369,13 @@ class RecentlyPlayedViewModel(
       width = width,
       height = height,
       fps = 0f, // Network videos typically don't have fps metadata stored
-      resolution = formatResolution(width, height),
+      resolution = if (isAudio) "--" else VideoScanUtils.formatResolution(width, height),
+      isAudio = isAudio,
+      artworkUrl = entity?.artworkUrl,
     )
   }
 
   // Basic video creation function removed as it's no longer used
-
-  suspend fun clearAllRecentlyPlayed() {
-    try {
-      recentlyPlayedRepository.clearAll()
-      // The observe flow will automatically update the UI
-    } catch (e: Exception) {
-      Log.e("RecentlyPlayedViewModel", "Error clearing recent videos", e)
-    }
-  }
-
-  /** Captures the history rows a removal would delete, so the screen can offer Undo. */
-  suspend fun snapshotHistory(
-    videos: List<Video>,
-    playlistIds: List<Int>,
-  ): List<RecentlyPlayedEntity> =
-    runCatching { recentlyPlayedRepository.snapshotEntries(videos.map { it.path }, playlistIds) }
-      .onFailure { Log.e("RecentlyPlayedViewModel", "Error capturing history for undo", it) }
-      .getOrDefault(emptyList())
-
-  /** Restores rows from [snapshotHistory]; the observed history flow re-renders them. */
-  suspend fun restoreHistory(entries: List<RecentlyPlayedEntity>) {
-    runCatching { recentlyPlayedRepository.restoreEntries(entries) }
-      .onFailure { Log.e("RecentlyPlayedViewModel", "Error restoring history", it) }
-  }
 
   suspend fun deleteVideosFromHistory(
     videos: List<Video>,
@@ -465,7 +472,7 @@ class RecentlyPlayedViewModel(
       if (file.exists() && file.canRead()) {
         video
       } else {
-        runCatching { recentlyPlayedRepository.deleteByFilePath(video.path) }
+        val _ = runCatching { recentlyPlayedRepository.deleteByFilePath(video.path) }
         null
       }
     }
@@ -484,31 +491,13 @@ class RecentlyPlayedViewModel(
     }
   }
 
-  private fun formatResolution(
-    width: Int,
-    height: Int,
-  ): String {
-    if (width <= 0 || height <= 0) return "--"
-
-    return when {
-      width >= 7680 || height >= 4320 -> "4320p"
-      width >= 3840 || height >= 2160 -> "2160p"
-      width >= 2560 || height >= 1440 -> "1440p"
-      width >= 1920 || height >= 1080 -> "1080p"
-      width >= 1280 || height >= 720 -> "720p"
-      width >= 854 || height >= 480 -> "480p"
-      width >= 640 || height >= 360 -> "360p"
-      width >= 426 || height >= 240 -> "240p"
-      width >= 256 || height >= 144 -> "144p"
-      else -> "${height}p"
-    }
-  }
+  private fun formatFileSize(bytes: Long): String =
+    com.quantummpv.app.utils.storage.VideoScanUtils
+      .formatFileSize(bytes)
 
   private fun isNetworkUri(path: String): Boolean =
-    path.startsWith("http://", ignoreCase = true) ||
-      path.startsWith("https://", ignoreCase = true) ||
-      path.startsWith("rtmp://", ignoreCase = true) ||
-      path.startsWith("rtsp://", ignoreCase = true)
+    com.quantummpv.app.utils.storage.FileTypeUtils
+      .isNetworkStreamUri(path)
 
   /**
    * Checks if a URL is likely a streaming playlist (M3U, HLS, DASH, etc.)
@@ -570,6 +559,8 @@ class RecentlyPlayedViewModel(
 
     fun isGenericStreamName(name: String?): Boolean =
       name.isNullOrBlank() || name.trim().lowercase() in GENERIC_STREAM_NAMES
+
+    const val DEFAULT_HISTORY_LIMIT = 50
 
     fun factory(application: Application): ViewModelProvider.Factory =
       viewModelFactory {

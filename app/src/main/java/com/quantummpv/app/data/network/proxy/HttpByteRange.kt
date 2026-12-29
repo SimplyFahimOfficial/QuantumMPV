@@ -12,14 +12,13 @@ package com.quantummpv.app.data.network.proxy
 internal data class HttpByteRange(
   val start: Long,
   val endInclusive: Long,
+  /** True for `bytes=START-`, where the client will keep reading until EOF. */
+  val openEnded: Boolean = false,
 ) {
   val length: Long = endInclusive - start + 1L
 
   companion object {
     private val syntax = Regex("bytes=(\\d*)-(\\d*)", RegexOption.IGNORE_CASE)
-
-    /** A live stream of unknown length can only serve a range that starts at the beginning. */
-    fun startsAtZero(header: String): Boolean = syntax.matchEntire(header.trim())?.groupValues?.get(1)?.toLongOrNull() == 0L
 
     /** Returns null for malformed, multiple, overflowing, or unsatisfiable ranges. */
     fun parse(
@@ -47,7 +46,11 @@ internal data class HttpByteRange(
           endText.toLongOrNull() ?: return null
         }
       if (requestedEnd < start) return null
-      return HttpByteRange(start, requestedEnd.coerceAtMost(completeLength - 1L))
+      return HttpByteRange(
+        start = start,
+        endInclusive = requestedEnd.coerceAtMost(completeLength - 1L),
+        openEnded = endText.isEmpty(),
+      )
     }
   }
 }

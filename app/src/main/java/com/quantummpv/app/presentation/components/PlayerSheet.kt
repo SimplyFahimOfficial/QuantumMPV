@@ -11,12 +11,16 @@
 
 package com.quantummpv.app.presentation.components
 
-import android.annotation.SuppressLint
-import android.content.res.Configuration.ORIENTATION_LANDSCAPE
-import android.os.SystemClock
 import androidx.activity.compose.PredictiveBackHandler
-import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.TwoWayConverter
+import androidx.compose.animation.core.VectorizedFiniteAnimationSpec
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.rememberSplineBasedDecay
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.AnchoredDraggableState
@@ -24,31 +28,50 @@ import androidx.compose.foundation.gestures.DraggableAnchors
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.anchoredDraggable
 import androidx.compose.foundation.gestures.animateTo
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
-import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.ZeroCornerSize
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -58,72 +81,117 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.input.pointer.util.VelocityTracker1D
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.dismiss
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import com.quantummpv.app.R
+import com.quantummpv.app.ui.icons.AppIcon
+import com.quantummpv.app.ui.icons.Icon
+import com.quantummpv.app.ui.liquidglass.LocalKyantPlayerBackdrop
+import com.quantummpv.app.ui.liquidglass.LocalPlayerGlassSurfaceActive
+import com.quantummpv.app.ui.liquidglass.playerGlassSurface
+import com.quantummpv.app.ui.liquidglass.playerGlassSurfaceEnabled
 import com.quantummpv.app.ui.player.controls.components.rememberTvInitialFocusRequester
 import com.quantummpv.app.ui.player.controls.components.tvFocusGroup
+import com.quantummpv.app.ui.player.controls.components.tvFocusHighlight
 import com.quantummpv.app.ui.player.controls.components.tvInitialFocus
 import com.quantummpv.app.ui.theme.AppMotion
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.filter
+import com.quantummpv.app.ui.theme.LocalMotionPolicy
+import com.quantummpv.app.ui.theme.MotionPolicy
+import com.quantummpv.app.ui.tv.TvSafeArea
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlin.math.min
 import kotlin.math.roundToInt
 
-private val sheetAnimationSpec = AppMotion.Spatial.Standard
-
-@SuppressLint("ConfigurationScreenWidthHeight")
 @Composable
 fun PlayerSheet(
   onDismissRequest: () -> Unit,
-  title: String? = null,
   modifier: Modifier = Modifier,
-  tonalElevation: Dp = 1.dp,
+  tonalElevation: Dp = 0.dp,
   customMaxWidth: Dp? = null,
-  customMaxHeight: Dp? = null,
   surfaceColor: Color? = null,
   isSwipeActive: Boolean = false,
   swipeOffset: Float = 0f,
-  /** False when the content moves TV focus to its own item, which this request would override. */
-  requestInitialFocus: Boolean = true,
+  title: String? = null,
+  actions: @Composable RowScope.() -> Unit = {},
+  useFrostedGlass: Boolean = true,
+  scrimAlpha: Float = 0.5f,
+  dragToDismiss: Boolean = true,
+  confirmDismiss: () -> Boolean = { true },
+  leadingIcon: AppIcon? = null,
+  subtitle: String? = null,
+  showDragHandle: Boolean = true,
+  scrollHeaderActions: Boolean = false,
   content: @Composable () -> Unit,
 ) {
-  val scope = rememberCoroutineScope()
-  val sheetInitialFocus = rememberTvInitialFocusRequester(enabled = requestInitialFocus)
+  val window = sheetWindow()
+  val television = window.television
+  val liquidGlassEnabled = playerGlassSurfaceEnabled()
+  val playerBackdrop = LocalKyantPlayerBackdrop.current
+  val isFrosted = useFrostedGlass && liquidGlassEnabled
+  // TV/remote: request focus INTO the sheet content when it opens, so the D-pad can navigate/select
+  // its rows instead of being trapped behind the (hidden) first-layer player controls. Ported from
+  // mpvEx-TV; rememberTvInitialFocusRequester retries across the entrance animation and is TV-gated.
+  val sheetInitialFocus = rememberTvInitialFocusRequester()
+  val reducedMotion = AppMotion.playerReducedMotion()
+  // Reduced motion shortens the sheet's travel. It does not remove the scrim,
+  // which is what makes the sheet modal rather than a panel floating over a
+  // still-live screen.
+  val currentSheetSpec by rememberUpdatedState<FiniteAnimationSpec<Float>>(
+    if (reducedMotion) AppMotion.ReducedAlpha else AppMotion.noBounce(380f),
+  )
+  val sheetAnimationSpec =
+    remember {
+      object : FiniteAnimationSpec<Float> {
+        override fun <Vector : AnimationVector> vectorize(
+          converter: TwoWayConverter<Float, Vector>,
+        ): VectorizedFiniteAnimationSpec<Vector> = currentSheetSpec.vectorize(converter)
+      }
+    }
   val density = LocalDensity.current
   val latestOnDismissRequest by rememberUpdatedState(onDismissRequest)
-  val configuration = LocalConfiguration.current
-  val isImeVisible = WindowInsets.ime.getBottom(density) > 0
-  val (sheetMaxWidth, sheetMaxHeight) =
-    playerSheetMaxSize(
-      landscape = configuration.orientation == ORIENTATION_LANDSCAPE,
-      tablet = configuration.smallestScreenWidthDp >= 600,
-      television = com.quantummpv.app.utils.device.DeviceFormFactor.isTelevision(androidx.compose.ui.platform.LocalContext.current),
-      imeVisible = isImeVisible,
-      screenHeight = configuration.screenHeightDp.dp,
-    )
-  val maxWidth = customMaxWidth ?: sheetMaxWidth
-  val maxHeight = customMaxHeight ?: sheetMaxHeight
+  val latestConfirmDismiss by rememberUpdatedState(confirmDismiss)
+  var opened by remember { mutableStateOf(false) }
+  var closing by remember { mutableStateOf(false) }
+  var dismissalDelivered by remember { mutableStateOf(false) }
+  var sheetHeightPx by remember { mutableStateOf(0) }
+  // How far a back gesture has pulled the sheet, shrinking it toward its bottom edge (Material 3).
+  val backPreview = remember { Animatable(0f) }
+  val sheetScope = rememberCoroutineScope()
 
-  val screenHeightPx =
-    with(density) {
-      LocalConfiguration.current.screenHeightDp.dp
-        .toPx()
+  fun settleBackPreview() {
+    sheetScope.launch { backPreview.animateTo(0f, spring(dampingRatio = 1f, stiffness = 900f)) }
+  }
+  val deliverDismissal: () -> Unit = {
+    if (!dismissalDelivered) {
+      dismissalDelivered = true
+      latestOnDismissRequest()
     }
+  }
+  val isImeVisible = WindowInsets.ime.getBottom(density) > 0
   val decayAnimationSpec = rememberSplineBasedDecay<Float>()
   val anchoredDraggableState =
     remember {
@@ -135,216 +203,425 @@ fun PlayerSheet(
         velocityThreshold = { with(density) { 125.dp.toPx() } },
       )
     }
+  // The bottom-aligned sheet has left the screen once it travelled its own height; the rest of
+  // the spring toward the closed anchor is invisible.
+  val sheetOffscreen: () -> Boolean = {
+    val offset = anchoredDraggableState.offset
+    sheetHeightPx > 0 && offset.isFinite() && offset >= sheetHeightPx - 1f
+  }
 
   val scaledSwipeOffset = swipeOffset * 2f
   val currentIsSwipeActive by rememberUpdatedState(isSwipeActive)
   val currentScaledSwipeOffset by rememberUpdatedState(scaledSwipeOffset)
-  val height =
-    if (anchoredDraggableState.anchors.size >
-      0
-    ) {
-      anchoredDraggableState.anchors.positionOf(1)
+  val height = anchoredDraggableState.anchors.positionOf(1)
+  val swipeProgress = if (height > 0) (-scaledSwipeOffset / height).coerceIn(0f, 1f) else 0f
+  val targetAlpha =
+    if (closing) {
+      0f
+    } else if (isSwipeActive) {
+      scrimAlpha * swipeProgress
+    } else if (anchoredDraggableState.targetValue == 0) {
+      scrimAlpha
     } else {
-      screenHeightPx
+      0f
     }
-  // Samples the externally driven swipe so its release can hand the finger's velocity to the sheet.
-  val swipeVelocityTracker = remember { VelocityTracker1D(isDataDifferential = false) }
-  var wasOpened by remember { mutableStateOf(false) }
-  var sheetHeightPx by remember { mutableIntStateOf(0) }
+  val alpha by animateFloatAsState(
+    targetAlpha,
+    animationSpec = if (reducedMotion) AppMotion.ReducedAlpha else AppMotion.Effect.Alpha,
+    label = "alpha",
+  )
 
-  val internalOnDismissRequest = {
-    if (anchoredDraggableState.currentValue == 0) {
-      scope.launch {
-        anchoredDraggableState.animateTo(1)
-      }
-    }
+  // Ask before moving the sheet so an unsaved-changes prompt does not hide the form.
+  val internalOnDismissRequest: () -> Unit = {
+    if (!closing && !dismissalDelivered && latestConfirmDismiss()) closing = true
   }
+  val closeLabel = stringResource(R.string.ui_close)
+  // A leaving sheet must not keep an invisible full-screen scrim over the player's gestures.
+  val scrimBlocksTouches = !closing && !dismissalDelivered && !(opened && anchoredDraggableState.targetValue == 1)
   val scrimInteractionSource = remember { MutableInteractionSource() }
-  // The scrim takes taps exactly while the sheet is on screen, so a closing sheet hands the player back
-  // when it is out of sight, the same moment as the hand-back below (mpvRx 9a7591a1). Derived, so the
-  // per-frame offset only recomposes when the answer flips.
-  val scrimBlocksTouches by remember {
-    derivedStateOf { !sheetOffscreen(anchoredDraggableState.offset, sheetHeightPx) }
-  }
-  Box(
-    modifier =
+  Box(Modifier.fillMaxSize().semantics { isTraversalGroup = true }) {
+    Box(
       Modifier
+        .matchParentSize()
+        // Read the fading scrim while drawing so opening a sheet does not recompose this host.
+        .drawBehind { drawRect(Color.Black.copy(alpha)) }
+        .focusProperties { canFocus = false }
         .then(
           if (scrimBlocksTouches) {
-            Modifier.clickable(interactionSource = scrimInteractionSource, indication = null, onClick = internalOnDismissRequest)
+            Modifier.clickable(
+              interactionSource = scrimInteractionSource,
+              indication = null,
+              onClickLabel = closeLabel,
+              onClick = internalOnDismissRequest,
+            )
           } else {
             Modifier
           },
-        ).fillMaxSize()
-        // The scrim is a function of where the sheet actually is, read in the draw phase: it tracks
-        // the finger 1:1 during drags, lands with the sheet's own spring, and never recomposes.
-        .drawBehind {
-          val closed = if (anchoredDraggableState.anchors.size > 0) anchoredDraggableState.anchors.positionOf(1) else Float.NaN
-          val sheetOffset = anchoredDraggableState.offset
-          if (closed.isFinite() && closed > 0f && sheetOffset.isFinite()) {
-            val openFraction = (1f - sheetOffset / closed).coerceIn(0f, 1f)
-            if (openFraction > 0f) drawRect(Color.Black, alpha = SCRIM_MAX_ALPHA * openFraction)
-          }
-        }.onSizeChanged {
-          val anchors =
-            DraggableAnchors {
-              0 at 0f
-              1 at it.height.toFloat()
-            }
-          anchoredDraggableState.updateAnchors(anchors)
-        },
-    contentAlignment = Alignment.BottomCenter,
-  ) {
-    Surface(
+        ),
+    )
+    Box(
       modifier =
         Modifier
-          .sizeIn(maxWidth = maxWidth, maxHeight = maxHeight)
-          .onSizeChanged { sheetHeightPx = it.height }
-          .clickable(
-            interactionSource = remember { MutableInteractionSource() },
-            indication = null,
-            onClick = {},
-          ).nestedScroll(
-            remember(anchoredDraggableState) {
-              anchoredDraggableState.preUpPostDownNestedScrollConnection()
-            },
-          ).then(modifier)
-          .tvFocusGroup()
-          .tvInitialFocus(sheetInitialFocus)
-          .offset {
-            val baseOffset =
-              anchoredDraggableState.offset
-                .takeIf { it.isFinite() }
-                ?: screenHeightPx
-            IntOffset(0, baseOffset.roundToInt())
-          }.graphicsLayer {
-            this.alpha = if (anchoredDraggableState.anchors.size > 0) 1f else 0f
-          }.anchoredDraggable(
-            state = anchoredDraggableState,
-            orientation = Orientation.Vertical,
-          ).windowInsetsPadding(
-            WindowInsets.systemBars
-              .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
-          ).imePadding(),
-      shape = MaterialTheme.shapes.extraLarge.copy(bottomEnd = ZeroCornerSize, bottomStart = ZeroCornerSize),
-      color = surfaceColor ?: MaterialTheme.colorScheme.surface,
-      tonalElevation = tonalElevation,
-      content = {
-        PredictiveBackHandler(
-          enabled = anchoredDraggableState.targetValue == 0,
-        ) { events ->
-          events.collect { }
+          .fillMaxSize()
+          // Lifts the whole sheet above the keyboard instead of padding inside a height-capped surface.
+          .imePadding()
+          .windowInsetsPadding(
+            CenteredSheetInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
+          ).then(if (television) Modifier.padding(TvSafeArea.Padding) else Modifier)
+          .onSizeChanged {
+            if (it.height <= 0) return@onSizeChanged
+            val anchors =
+              DraggableAnchors {
+                0 at 0f
+                1 at it.height.toFloat()
+              }
+            anchoredDraggableState.updateAnchors(
+              anchors,
+              // IME/inset changes must not choose the nearest anchor mid-transition.
+              newTarget =
+                if (anchoredDraggableState.isAnimationRunning) {
+                  anchoredDraggableState.targetValue
+                } else {
+                  anchoredDraggableState.settledValue
+                },
+            )
+          },
+      contentAlignment = Alignment.BottomCenter,
+    ) {
+      val sheetShape = bottomAttachedSheetShape(television)
+      val baseContainerColor = surfaceColor ?: MaterialTheme.colorScheme.surfaceContainerHigh
+      val canDrag = !television && dragToDismiss
+      val dragEnabled = canDrag && opened && !closing
+      Surface(
+        modifier =
+          Modifier
+            .onSizeChanged { sheetHeightPx = it.height }
+            .sizeIn(maxWidth = window.maxWidth(customMaxWidth))
+            .fillMaxWidth()
+            .then(modifier)
+            .tvFocusGroup()
+            .tvInitialFocus(sheetInitialFocus)
+            .offset {
+              val baseOffset = anchoredDraggableState.offset.takeIf { it.isFinite() } ?: 0f
+              IntOffset(0, baseOffset.roundToInt())
+            }.graphicsLayer {
+              this.alpha = if (anchoredDraggableState.anchors.size > 0) 1f else 0f
+              val back = backPreview.value
+              if (back > 0f && size.width > 0f && size.height > 0f) {
+                scaleX = 1f - min(48.dp.toPx(), size.width) * back / size.width
+                scaleY = 1f - min(24.dp.toPx(), size.height) * back / size.height
+                transformOrigin = TransformOrigin(0.5f, 1f)
+              }
+            }
+            // Stop taps inside the sheet from hitting the scrim without making the sheet a fake button.
+            .pointerInput(Unit) {}
+            .semantics {
+              if (!title.isNullOrBlank()) paneTitle = title
+              dismiss(closeLabel) {
+                internalOnDismissRequest()
+                true
+              }
+            }.then(
+              if (dragEnabled) {
+                Modifier.nestedScroll(
+                  remember(anchoredDraggableState) { anchoredDraggableState.preUpPostDownNestedScrollConnection() },
+                )
+              } else {
+                Modifier
+              },
+            ).anchoredDraggable(
+              state = anchoredDraggableState,
+              orientation = Orientation.Vertical,
+              enabled = dragEnabled,
+            ).playerGlassSurface(playerBackdrop, sheetShape, baseContainerColor, enabled = isFrosted),
+        shape = sheetShape,
+        color = if (isFrosted) Color.Transparent else baseContainerColor.copy(alpha = 1f),
+        tonalElevation = if (isFrosted) 0.dp else tonalElevation,
+        border =
+          if (isFrosted) {
+            null
+          } else {
+            BorderStroke(
+              1.dp,
+              MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f),
+            )
+          },
+      ) {
+        PredictiveBackHandler(enabled = !closing && !dismissalDelivered) { events ->
+          try {
+            events.collect { event -> if (!reducedMotion) backPreview.snapTo(event.progress) }
+          } catch (cancelled: CancellationException) {
+            settleBackPreview()
+            throw cancelled
+          }
+          // A sheet that asks before closing stays; either way it returns to its full size.
           internalOnDismissRequest()
+          settleBackPreview()
         }
-        // The whole sheet already drags to dismiss; the handle makes that discoverable. The
-        // title is announced as the pane title instead of being drawn twice (sheets render their own).
-        Column(modifier = if (title != null) Modifier.semantics { paneTitle = title } else Modifier) {
-          SheetDragHandle()
-          content()
-        }
-      },
-    )
-
-    LaunchedEffect(anchoredDraggableState, screenHeightPx) {
-      snapshotFlow {
-        Triple(
-          currentIsSwipeActive,
-          currentScaledSwipeOffset,
-          anchoredDraggableState.anchors.size,
-        )
-      }.collectLatest { (swipeActive, latestSwipeOffset, anchorCount) ->
-        if (swipeActive && anchorCount > 0) {
-          val closedOffset = anchoredDraggableState.anchors.positionOf(1)
-          val currentOffset = anchoredDraggableState.offset
-          if (closedOffset.isFinite() && currentOffset.isFinite()) {
-            val targetOffset = (closedOffset + latestSwipeOffset).coerceIn(0f, screenHeightPx)
-            swipeVelocityTracker.addDataPoint(SystemClock.uptimeMillis(), targetOffset)
-            anchoredDraggableState.dispatchRawDelta(targetOffset - currentOffset)
+        CompositionLocalProvider(
+          LocalPlayerGlassSurfaceActive provides isFrosted,
+          LocalMotionPolicy provides MotionPolicy(reduceMotion = reducedMotion),
+          androidx.compose.material3.LocalContentColor provides MaterialTheme.colorScheme.onSurface,
+        ) {
+          ResponsiveSheetContent(
+            window = window,
+            modifier =
+              Modifier
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                .padding(bottom = if (isImeVisible) 0.dp else 4.dp),
+          ) { resize ->
+            SheetOpeningHandle(
+              resize = resize,
+              showDragHandle = showDragHandle && canDrag,
+              gesturesEnabled = canDrag,
+              resizeEnabled = opened && !closing,
+            )
+            if (title != null) {
+              PlayerSheetHeader(
+                title = title,
+                subtitle = subtitle,
+                actions = actions,
+                leadingContent = { SheetHeaderIcon(leadingIcon) },
+                scrollActions = scrollHeaderActions,
+              )
+            }
+            Box(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+              content()
+            }
           }
         }
       }
     }
 
-    var wasSwipeActive by remember { mutableStateOf(false) }
-    LaunchedEffect(anchoredDraggableState, isSwipeActive) {
-      if (isSwipeActive) {
-        wasSwipeActive = true
-      } else {
-        if (wasSwipeActive) {
-          val currentOffset = anchoredDraggableState.offset
-          // A release sample: if the finger paused before lifting, the gap makes the tracker read
-          // the gesture as stopped instead of reusing the earlier flick's speed.
-          if (currentOffset.isFinite()) swipeVelocityTracker.addDataPoint(SystemClock.uptimeMillis(), currentOffset)
-          val releaseVelocity =
-            swipeVelocityTracker.calculateVelocity().takeIf { it.isFinite() } ?: 0f
-          swipeVelocityTracker.resetTracking()
-          // Decide from where the gesture is heading, not only where the finger let go: a short,
-          // fast upward flick opens the sheet. Open once the projected rest point clears 10%.
-          val projectedOffset = currentOffset + projectSheetMomentum(releaseVelocity)
-          val target = if (projectedOffset >= height * 0.9f) 1 else 0
-          anchoredDraggableState.animateToWithVelocity(target, releaseVelocity)
-          // When the sheet had opened, the currentValue collector below reports the dismissal;
-          // reporting here too would fire onDismissRequest twice.
-          if (target == 1 && !wasOpened) {
-            latestOnDismissRequest()
-          }
-          wasSwipeActive = false
-        } else {
-          // Title tap opening: wait for anchors to be measured before animating open (0)
-          snapshotFlow { anchoredDraggableState.anchors.size }
-            .filter { it > 0 }
-            .collectLatest {
-              anchoredDraggableState.animateTo(0)
-            }
+    val openedWithSwipe = remember { isSwipeActive }
+    LaunchedEffect(anchoredDraggableState, closing) {
+      if (closing) {
+        snapshotFlow { anchoredDraggableState.offset.isFinite() }.first { it }
+        launch {
+          anchoredDraggableState.animateTo(1)
+          deliverDismissal()
         }
+        // Hand the player back as soon as the sheet is out of sight.
+        snapshotFlow { sheetOffscreen() }.first { it }
+        deliverDismissal()
+        return@LaunchedEffect
+      }
+      if (opened) return@LaunchedEffect
+      var swiped = openedWithSwipe
+      val (_, finalSwipeOffset, closedOffset) =
+        snapshotFlow {
+          Triple(currentIsSwipeActive, currentScaledSwipeOffset, anchoredDraggableState.anchors.positionOf(1))
+        }.first { (swipeActive, dragOffset, closed) ->
+          swiped = swiped || swipeActive
+          val offset = anchoredDraggableState.offset
+          if (!closed.isFinite() || !offset.isFinite()) return@first false
+          if (swiped) {
+            anchoredDraggableState.dispatchRawDelta((closed + dragOffset).coerceIn(0f, closed) - offset)
+          }
+          !swipeActive
+        }
+      if (swiped && -finalSwipeOffset <= closedOffset * 0.1f && latestConfirmDismiss()) {
+        closing = true
+      } else {
+        anchoredDraggableState.animateTo(0)
+        opened = true
       }
     }
 
     LaunchedEffect(anchoredDraggableState) {
       while (true) {
-        snapshotFlow { anchoredDraggableState.currentValue }.first { it == 0 }
-        wasOpened = true
-        // Hand the player back once a closing sheet is out of sight; the rest of its spring is invisible (mpvRx 9a7591a1).
+        // A swipe that settles closed is finished once the sheet is out of sight.
         snapshotFlow {
-          anchoredDraggableState.currentValue == 1 ||
-            (anchoredDraggableState.isAnimationRunning && anchoredDraggableState.targetValue == 1 && sheetOffscreen(anchoredDraggableState.offset, sheetHeightPx))
+          opened &&
+            !closing &&
+            !dismissalDelivered &&
+            (
+              anchoredDraggableState.settledValue == 1 ||
+                (
+                  anchoredDraggableState.isAnimationRunning &&
+                    anchoredDraggableState.targetValue == 1 &&
+                    sheetOffscreen()
+                )
+            )
         }.first { it }
-        latestOnDismissRequest()
-        snapshotFlow { anchoredDraggableState.currentValue }.first { it == 1 }
+        if (latestConfirmDismiss()) {
+          deliverDismissal()
+          return@LaunchedEffect
+        }
+        try {
+          anchoredDraggableState.animateTo(0)
+        } catch (e: CancellationException) {
+          // A new drag or a close may take the sheet over; only leaving composition ends this loop.
+          ensureActive()
+        }
       }
     }
   }
 }
 
-private const val SCRIM_MAX_ALPHA = 0.5f
-
-/** The bottom-aligned sheet has left the screen once it has travelled its own height. */
-internal fun sheetOffscreen(
-  offset: Float,
-  sheetHeightPx: Int,
-): Boolean = sheetHeightPx > 0 && offset.isFinite() && offset >= sheetHeightPx - 1f
-
-/**
- * Distance a released swipe would still travel under scroll-like deceleration (rate 0.99 per ms),
- * used to pick the settle target from the gesture's trajectory.
- */
-private fun projectSheetMomentum(velocityPxPerSecond: Float, decelerationRate: Float = 0.99f): Float =
-  (velocityPxPerSecond / 1000f) * decelerationRate / (1f - decelerationRate)
-
-/** Springs to [target] starting at the finger's release [velocity], so drag and settle have no seam. */
-private suspend fun AnchoredDraggableState<Int>.animateToWithVelocity(
-  target: Int,
-  velocity: Float,
+@Composable
+fun PlayerSheetDragHandle(
+  modifier: Modifier = Modifier,
+  visible: Boolean = true,
+  compact: Boolean = false,
 ) {
-  anchoredDrag(target) { anchors, latestTarget ->
-    val targetOffset = anchors.positionOf(latestTarget)
-    if (!targetOffset.isNaN() && offset.isFinite()) {
-      animate(
-        initialValue = offset,
-        targetValue = targetOffset,
-        initialVelocity = velocity,
-        animationSpec = sheetAnimationSpec,
-      ) { value, currentVelocity -> dragTo(value, currentVelocity) }
+  Box(
+    modifier
+      .fillMaxWidth()
+      .padding(top = if (compact) 8.dp else 12.dp, bottom = if (compact) 6.dp else 12.dp),
+    contentAlignment = Alignment.Center,
+  ) {
+    Box(
+      Modifier
+        .size(width = 34.dp, height = 4.dp)
+        .background(
+          if (visible) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f) else Color.Transparent,
+          RoundedCornerShape(2.dp),
+        ),
+    )
+  }
+}
+
+@Composable
+internal fun SheetHeaderIcon(icon: AppIcon?) {
+  if (icon != null) Icon(icon, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun bottomAttachedSheetShape(television: Boolean): Shape {
+  val shape = MaterialTheme.shapes.extraLargeIncreased
+  return if (television) shape else shape.copy(bottomStart = ZeroCornerSize, bottomEnd = ZeroCornerSize)
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun PlayerSheetHeader(
+  title: String,
+  modifier: Modifier = Modifier,
+  leadingContent: (@Composable () -> Unit)? = null,
+  subtitle: String? = null,
+  titleContent: (@Composable () -> Unit)? = null,
+  scrollActions: Boolean = false,
+  actions: @Composable RowScope.() -> Unit = {},
+) {
+  Column(modifier.fillMaxWidth()) {
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+      val actionMaxWidth = maxWidth / 2
+      Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        leadingContent?.invoke()
+        if (title.isNotBlank() || titleContent != null || subtitle != null) {
+          val titleWidth = if (scrollActions) Modifier.widthIn(max = 120.dp) else Modifier.weight(1f)
+          Column(titleWidth.padding(vertical = 6.dp)) {
+            if (titleContent != null) {
+              titleContent()
+            } else if (title.isNotBlank()) {
+              Text(
+                text = title,
+                modifier = Modifier.semantics { heading() },
+                style = MaterialTheme.typography.titleMediumEmphasized,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+            if (subtitle != null) {
+              Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+          }
+        } else {
+          Spacer(Modifier.weight(1f))
+        }
+        Row(
+          modifier =
+            (if (scrollActions) Modifier.weight(1f) else Modifier.widthIn(max = actionMaxWidth))
+              .horizontalScroll(rememberScrollState(), reverseScrolling = true),
+          horizontalArrangement = Arrangement.End,
+          verticalAlignment = Alignment.CenterVertically,
+          content = actions,
+        )
+      }
+    }
+    HorizontalDivider(
+      modifier = Modifier.padding(horizontal = 12.dp),
+      color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+    )
+  }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun PlayerSheetSectionHeader(
+  title: String,
+  modifier: Modifier = Modifier,
+) {
+  Row(
+    modifier =
+      modifier
+        .fillMaxWidth()
+        .padding(horizontal = 20.dp, vertical = 12.dp)
+        .semantics { heading() },
+    horizontalArrangement =
+      androidx.compose.foundation.layout.Arrangement
+        .spacedBy(10.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Surface(
+      modifier = Modifier.size(width = 4.dp, height = 24.dp),
+      shape = MaterialTheme.shapes.extraSmall,
+      color = MaterialTheme.colorScheme.primary,
+      content = {},
+    )
+    Text(
+      text = title,
+      style = MaterialTheme.typography.labelLargeEmphasized,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun PlayerSheetAction(
+  icon: AppIcon,
+  label: String,
+  onClick: () -> Unit,
+  enabled: Boolean = true,
+  highlighted: Boolean = false,
+) {
+  TooltipBox(
+    positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+    tooltip = { PlainTooltip { Text(label) } },
+    state = rememberTooltipState(),
+  ) {
+    IconButton(
+      onClick = onClick,
+      enabled = enabled,
+      shapes = IconButtonDefaults.shapes(),
+      modifier = Modifier.size(48.dp).tvFocusHighlight(MaterialTheme.shapes.medium),
+    ) {
+      Icon(
+        icon,
+        contentDescription = label,
+        modifier = Modifier.size(22.dp),
+        tint =
+          if (enabled &&
+            highlighted
+          ) {
+            MaterialTheme.colorScheme.primary
+          } else {
+            androidx.compose.material3.LocalContentColor.current
+          },
+      )
     }
   }
 }
@@ -404,45 +681,3 @@ private fun <T> AnchoredDraggableState<T>.preUpPostDownNestedScrollConnection() 
 
     private fun Offset.toFloat(): Float = y
   }
-
-/** Quiet grab bar shared with the player panels' handle: 32 x 4 dp on a 16 dp strip. */
-@Composable
-private fun SheetDragHandle() {
-  Box(
-    modifier = Modifier.fillMaxWidth().height(16.dp),
-    contentAlignment = Alignment.Center,
-  ) {
-    Box(
-      modifier =
-        Modifier
-          .size(width = 32.dp, height = 4.dp)
-          .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), CircleShape),
-    )
-  }
-}
-
-/**
- * Sheet size limits (mpvRx 4528aadf, 4e64b677): tablets get wider sheets, and a phone or tablet in
- * landscape keeps the top 15% of the picture in view. The keyboard and TV still get the full height.
- */
-internal fun playerSheetMaxSize(
-  landscape: Boolean,
-  tablet: Boolean,
-  television: Boolean,
-  imeVisible: Boolean,
-  screenHeight: Dp,
-): Pair<Dp, Dp> {
-  val width =
-    when {
-      tablet -> if (landscape) 720.dp else 560.dp
-      landscape -> 640.dp
-      else -> 420.dp
-    }
-  val height =
-    when {
-      imeVisible || television -> screenHeight
-      landscape -> screenHeight * 0.85f
-      else -> screenHeight * 0.90f
-    }
-  return width to height
-}

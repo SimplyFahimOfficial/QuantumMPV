@@ -11,7 +11,7 @@ package com.quantummpv.app.utils.media
 
 import android.content.Context
 import android.net.Uri
-import android.util.Log
+import com.quantummpv.app.utils.logging.Log
 import java.io.File
 import java.io.FileInputStream
 import java.io.InputStream

@@ -11,6 +11,7 @@ package com.quantummpv.app.ui.browser.dialogs
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,25 +21,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenu
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,18 +49,25 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.quantummpv.app.R
+import com.quantummpv.app.data.network.ServerSuggestion
+import com.quantummpv.app.domain.network.NetworkAddress
 import com.quantummpv.app.domain.network.NetworkConnection
+import com.quantummpv.app.domain.network.NetworkPath
 import com.quantummpv.app.domain.network.NetworkProtocol
+import com.quantummpv.app.domain.network.SmbSharePath
+import com.quantummpv.app.domain.network.normalizedAddress
+import com.quantummpv.app.presentation.components.AppComboBox
+import com.quantummpv.app.presentation.components.ResponsiveBottomSheet
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
-import com.quantummpv.app.presentation.components.AppDropdownMenuItem as DropdownMenuItem
+import com.quantummpv.app.presentation.components.AppSecureTextField
+import com.quantummpv.app.presentation.components.AppTextField as OutlinedTextField
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun ConnectionEditorSheet(
   title: String,
@@ -75,6 +76,7 @@ internal fun ConnectionEditorSheet(
   onDismiss: () -> Unit,
   onSave: (NetworkConnection, clearPassword: Boolean) -> Unit,
   modifier: Modifier = Modifier,
+  savedConnections: List<NetworkConnection> = emptyList(),
 ) {
   var name by remember(initialConnection) { mutableStateOf(initialConnection.name) }
   var protocol by remember(initialConnection) { mutableStateOf(initialConnection.protocol) }
@@ -87,7 +89,6 @@ internal fun ConnectionEditorSheet(
   var password by remember(initialConnection) { mutableStateOf("") }
   var passwordVisible by remember(initialConnection) { mutableStateOf(false) }
   var clearPassword by remember(initialConnection) { mutableStateOf(false) }
-  var protocolMenuExpanded by remember { mutableStateOf(false) }
 
   val focusManager = LocalFocusManager.current
   val hostFocusRequester = remember { FocusRequester() }
@@ -95,43 +96,84 @@ internal fun ConnectionEditorSheet(
   val pathFocusRequester = remember { FocusRequester() }
   val usernameFocusRequester = remember { FocusRequester() }
   val passwordFocusRequester = remember { FocusRequester() }
-  val sheetState =
-    rememberBottomSheetState(
-      initialValue = SheetValue.Hidden,
-      enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-    )
   val parsedPort = port.toIntOrNull()
   val isPortValid = parsedPort != null && parsedPort in MIN_PORT..MAX_PORT
-  val canSave = host.isNotBlank() && isPortValid && (isAnonymous || username.isNotBlank())
-
+  val address =
+    remember(host, protocol, useHttps) {
+      runCatching { NetworkAddress.parse(host, protocol, useHttps) }.getOrNull()
+    }
+  val effectiveProtocol = address?.protocol ?: protocol
+  val normalizedPath =
+    remember(path, effectiveProtocol, address?.path) {
+      runCatching {
+        NetworkPath
+          .from(
+            (address?.path ?: path).trim().let {
+              if (effectiveProtocol ==
+                NetworkProtocol.SMB
+              ) {
+                it.replace('\\', '/')
+              } else {
+                it
+              }
+            },
+          ).value
+      }.getOrNull()
+    }
+  val dlna = effectiveProtocol == NetworkProtocol.DLNA
+  // A DLNA path is a URL: its trailing slash and query belong to it.
+  val savedPath = if (dlna) (address?.path ?: path).trim().ifBlank { "/" } else normalizedPath
+  val isPathValid =
+    savedPath != null &&
+      (effectiveProtocol != NetworkProtocol.SMB || runCatching { SmbSharePath(savedPath) }.isSuccess)
+  val anonymous = isAnonymous || dlna
+  val canSave = address != null && isPortValid && isPathValid && (anonymous || username.isNotBlank())
+  val resolvedConnection =
+    remember(host, port, protocol, path, useHttps, initialConnection) {
+      runCatching {
+        initialConnection
+          .copy(
+            host = host,
+            port = parsedPort ?: 0,
+            protocol = protocol,
+            path = path,
+            useHttps = useHttps,
+          ).normalizedAddress()
+      }.getOrNull()
+    }
   val dismiss = {
     focusManager.clearFocus()
     onDismiss()
   }
   val save = {
     if (canSave) {
+      val resolvedAddress = requireNotNull(resolvedConnection)
       focusManager.clearFocus()
       onSave(
         initialConnection.copy(
-          name = name.trim().ifBlank { "${protocol.displayName} - ${host.trim()}" },
-          protocol = protocol,
-          host = host.trim(),
-          port = requireNotNull(parsedPort),
-          username = if (isAnonymous) "" else username.trim(),
-          password = if (isAnonymous) "" else password,
-          path = path.trim().ifBlank { "/" },
-          isAnonymous = isAnonymous,
-          useHttps = (protocol == NetworkProtocol.WEBDAV || protocol == NetworkProtocol.DLNA) && useHttps,
+          name = name.trim().ifBlank { "${effectiveProtocol.displayName} - ${resolvedAddress.host}" },
+          protocol = effectiveProtocol,
+          host = resolvedAddress.host,
+          port = resolvedAddress.port,
+          username = if (anonymous) "" else username.trim(),
+          password = if (anonymous) "" else password,
+          path = requireNotNull(savedPath),
+          isAnonymous = anonymous,
+          useHttps = resolvedAddress.useHttps,
         ),
-        isAnonymous || clearPassword,
+        // Blank password keeps the saved one (see NetworkRepository.updateConnection), even when
+        // the host/IP/port changes: the connection is the same saved entry (#1126). Clearing
+        // stays possible via the explicit clear-password toggle in the form.
+        anonymous || clearPassword,
       )
     }
   }
 
-  ModalBottomSheet(
+  ResponsiveBottomSheet(
     onDismissRequest = dismiss,
     modifier = modifier,
-    sheetState = sheetState,
+    title = title,
+    leadingIcon = Icons.RoundedFilled.BringYourOwnIp,
     containerColor = MaterialTheme.colorScheme.surfaceContainer,
   ) {
     Column(
@@ -140,15 +182,9 @@ internal fun ConnectionEditorSheet(
           .fillMaxWidth()
           .imePadding()
           .verticalScroll(rememberScrollState())
-          .padding(horizontal = 24.dp, vertical = 8.dp),
+          .padding(horizontal = 16.dp, vertical = 12.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-      Text(
-        text = title,
-        style = MaterialTheme.typography.headlineSmall,
-        fontWeight = FontWeight.SemiBold,
-      )
-
       OutlinedTextField(
         value = name,
         onValueChange = { name = it },
@@ -159,49 +195,54 @@ internal fun ConnectionEditorSheet(
         keyboardActions = KeyboardActions(onNext = { hostFocusRequester.requestFocus() }),
       )
 
-      ExposedDropdownMenuBox(
-        expanded = protocolMenuExpanded,
-        onExpandedChange = { protocolMenuExpanded = it },
+      AppComboBox(
+        options = NetworkProtocol.entries,
+        selected = protocol,
+        onSelect = { selectedProtocol ->
+          protocol = selectedProtocol
+          port = selectedProtocol.defaultPort.toString()
+          if (selectedProtocol != NetworkProtocol.WEBDAV && selectedProtocol != NetworkProtocol.DLNA) useHttps = false
+        },
+        optionLabel = { it.displayName },
+        label = stringResource(R.string.ui_protocol),
         modifier = Modifier.fillMaxWidth(),
-      ) {
-        OutlinedTextField(
-          value = protocol.displayName,
-          onValueChange = {},
-          readOnly = true,
-          label = { FieldLabel(R.string.ui_protocol) },
-          trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = protocolMenuExpanded) },
-          modifier =
-            Modifier
-              .fillMaxWidth()
-              .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
-        )
-        ExposedDropdownMenu(
-          shape = com.quantummpv.app.ui.theme.AppShapeScale.largeIncreased,
-          containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-          expanded = protocolMenuExpanded,
-          onDismissRequest = { protocolMenuExpanded = false },
-        ) {
-          NetworkProtocol.entries.forEachIndexed { index, selectedProtocol ->
-            DropdownMenuItem(index = index, itemCount = NetworkProtocol.entries.size,
-              text = { Text(selectedProtocol.displayName) },
-              onClick = {
-                protocol = selectedProtocol
-                if (selectedProtocol != NetworkProtocol.WEBDAV && selectedProtocol != NetworkProtocol.DLNA) useHttps = false
-                port = if (useHttps) "443" else selectedProtocol.defaultPort.toString()
-                protocolMenuExpanded = false
-              },
-            )
-          }
-        }
-      }
+      )
 
-      OutlinedTextField(
+      NetworkServerField(
         value = host,
-        onValueChange = { host = it },
-        label = { FieldLabel(R.string.ui_host_ip_address) },
+        onValueChange = { input ->
+          val pasted = input.length > host.length + 1
+          host = input
+          // Normalize pasted URLs/UNC paths once, leaving normal hostname typing uninterrupted.
+          val parsed = runCatching { NetworkAddress.parse(input, protocol, useHttps) }.getOrNull()
+          if (pasted &&
+            parsed != null &&
+            ("://" in input || input.startsWith("\\\\") || parsed.port != null || parsed.path != null)
+          ) {
+            host = parsed.host
+            if (parsed.protocol != protocol || parsed.useHttps != useHttps) {
+              port = (if (parsed.useHttps) 443 else parsed.protocol.defaultPort).toString()
+            }
+            protocol = parsed.protocol
+            useHttps = parsed.useHttps
+            parsed.port?.let { port = it.toString() }
+            parsed.path?.let { path = it }
+          }
+        },
+        onSelected = { selected ->
+          host = selected.host
+          selected.protocol?.let {
+            protocol = it
+            useHttps = selected.useHttps
+            port = (selected.port ?: if (selected.useHttps) 443 else it.defaultPort).toString()
+            path = selected.path ?: "/"
+          }
+          if (name.isBlank()) name = selected.name
+        },
+        savedServers = savedConnections.filter { it.id != initialConnection.id }.mapNotNull(ServerSuggestion::saved),
+        label = stringResource(R.string.ui_host_ip_address),
         modifier = Modifier.fillMaxWidth().focusRequester(hostFocusRequester),
-        singleLine = true,
-        placeholder = { Text("192.168.1.100", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        isError = host.isNotBlank() && address == null,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
         keyboardActions = KeyboardActions(onNext = { portFocusRequester.requestFocus() }),
       )
@@ -226,23 +267,42 @@ internal fun ConnectionEditorSheet(
       OutlinedTextField(
         value = path,
         onValueChange = { path = it },
-        label = { FieldLabel(R.string.ui_path) },
+        label = {
+          FieldLabel(
+            when (effectiveProtocol) {
+              NetworkProtocol.SMB -> R.string.network_smb_share_folder
+              NetworkProtocol.DLNA -> R.string.network_dlna_description_path
+              else -> R.string.ui_path
+            },
+          )
+        },
         modifier = Modifier.fillMaxWidth().focusRequester(pathFocusRequester),
         singleLine = true,
-        placeholder = { Text("/", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        keyboardOptions = KeyboardOptions(imeAction = if (isAnonymous) ImeAction.Done else ImeAction.Next),
+        placeholder = { Text(if (effectiveProtocol == NetworkProtocol.SMB) "/Media/Movies" else "/", maxLines = 1) },
+        isError = !isPathValid,
+        supportingText =
+          if (effectiveProtocol == NetworkProtocol.SMB) {
+            { Text(stringResource(R.string.network_smb_share_hint)) }
+          } else if (dlna) {
+            { Text(stringResource(R.string.network_dlna_description_hint)) }
+          } else {
+            null
+          },
+        keyboardOptions = KeyboardOptions(imeAction = if (anonymous) ImeAction.Done else ImeAction.Next),
         keyboardActions =
           KeyboardActions(
-            onNext = { usernameFocusRequester.requestFocus() },
+            onNext = { if (anonymous) focusManager.clearFocus() else usernameFocusRequester.requestFocus() },
             onDone = { focusManager.clearFocus() },
           ),
       )
 
-      ConnectionToggle(
-        checked = isAnonymous,
-        onCheckedChange = { isAnonymous = it },
-        label = stringResource(R.string.ui_anonymous_guest_access),
-      )
+      if (!dlna) {
+        ConnectionToggle(
+          checked = isAnonymous,
+          onCheckedChange = { isAnonymous = it },
+          label = stringResource(R.string.ui_anonymous_guest_access),
+        )
+      }
 
       if (protocol == NetworkProtocol.WEBDAV || protocol == NetworkProtocol.DLNA) {
         ConnectionToggle(
@@ -259,75 +319,89 @@ internal fun ConnectionEditorSheet(
         )
       }
 
-      OutlinedTextField(
-        value = username,
-        onValueChange = { username = it },
-        label = { FieldLabel(R.string.ui_username) },
-        modifier = Modifier.fillMaxWidth().focusRequester(usernameFocusRequester),
-        singleLine = true,
-        enabled = !isAnonymous,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-        keyboardActions = KeyboardActions(onNext = { passwordFocusRequester.requestFocus() }),
-      )
-
-      OutlinedTextField(
-        value = password,
-        onValueChange = {
-          password = it
-          if (it.isNotEmpty()) clearPassword = false
-        },
-        label = {
-          FieldLabel(if (isEditing) R.string.ui_new_password_keep_existing else R.string.ui_password)
-        },
-        modifier = Modifier.fillMaxWidth().focusRequester(passwordFocusRequester),
-        singleLine = true,
-        enabled = !isAnonymous && !clearPassword,
-        visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-        trailingIcon = {
-          IconButton(
-            onClick = { passwordVisible = !passwordVisible },
-            enabled = !isAnonymous && !clearPassword,
-          ) {
-            Icon(
-              imageVector =
-                if (passwordVisible) Icons.RoundedFilled.VisibilityOff else Icons.RoundedFilled.Visibility,
-              contentDescription =
-                stringResource(
-                  if (passwordVisible) {
-                    R.string.playlist_xtream_hide_password
-                  } else {
-                    R.string.playlist_xtream_show_password
-                  },
-                ),
-              modifier = Modifier.size(20.dp),
-            )
-          }
-        },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = { save() }),
-      )
-
-      if (isEditing) {
-        ConnectionToggle(
-          checked = clearPassword,
-          onCheckedChange = { clear ->
-            clearPassword = clear
-            if (clear) password = ""
-          },
-          label = stringResource(R.string.ui_clear_saved_password),
+      if (!dlna) {
+        OutlinedTextField(
+          value = username,
+          onValueChange = { username = it },
+          label = { FieldLabel(R.string.ui_username) },
+          modifier = Modifier.fillMaxWidth().focusRequester(usernameFocusRequester),
+          singleLine = true,
           enabled = !isAnonymous,
+          supportingText =
+            if (protocol == NetworkProtocol.SMB && !isAnonymous) {
+              { Text(stringResource(R.string.network_smb_username_hint)) }
+            } else {
+              null
+            },
+          keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+          keyboardActions = KeyboardActions(onNext = { passwordFocusRequester.requestFocus() }),
         )
+
+        AppSecureTextField(
+          value = password,
+          onValueChange = {
+            password = it
+            if (it.isNotEmpty()) clearPassword = false
+          },
+          label = {
+            FieldLabel(
+              if (isEditing) {
+                R.string.ui_new_password_keep_existing
+              } else {
+                R.string.ui_password
+              },
+            )
+          },
+          modifier = Modifier.fillMaxWidth().focusRequester(passwordFocusRequester),
+          enabled = !isAnonymous && !clearPassword,
+          textObfuscationMode =
+            if (passwordVisible) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
+          trailingIcon = {
+            IconButton(
+              onClick = { passwordVisible = !passwordVisible },
+              enabled = !isAnonymous && !clearPassword,
+            ) {
+              Icon(
+                imageVector =
+                  if (passwordVisible) Icons.RoundedFilled.VisibilityOff else Icons.RoundedFilled.Visibility,
+                contentDescription =
+                  stringResource(
+                    if (passwordVisible) {
+                      R.string.playlist_xtream_hide_password
+                    } else {
+                      R.string.playlist_xtream_show_password
+                    },
+                  ),
+                modifier = Modifier.size(20.dp),
+              )
+            }
+          },
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+          keyboardActions = KeyboardActions(onDone = { save() }),
+        )
+
+        if (isEditing) {
+          ConnectionToggle(
+            checked = clearPassword,
+            onCheckedChange = { clear ->
+              clearPassword = clear
+              if (clear) password = ""
+            },
+            label = stringResource(R.string.ui_clear_saved_password),
+            enabled = !isAnonymous,
+          )
+        }
       }
 
-      Row(
-        modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
-        horizontalArrangement = Arrangement.End,
-        verticalAlignment = Alignment.CenterVertically,
+      FlowRow(
+        modifier = Modifier.align(Alignment.End).padding(bottom = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        TextButton(onClick = dismiss) {
+        TextButton(onClick = dismiss, shapes = ButtonDefaults.shapes()) {
           Text(stringResource(R.string.generic_cancel), fontWeight = FontWeight.Medium)
         }
-        Button(onClick = save, enabled = canSave) {
+        Button(onClick = save, enabled = canSave, shapes = ButtonDefaults.shapes()) {
           Text(stringResource(R.string.ui_save), fontWeight = FontWeight.SemiBold)
         }
       }
@@ -355,7 +429,7 @@ private fun ConnectionToggle(
     modifier =
       Modifier
         .fillMaxWidth()
-        .clip(RoundedCornerShape(8.dp))
+        .clip(MaterialTheme.shapes.small)
         .toggleable(
           value = checked,
           enabled = enabled,

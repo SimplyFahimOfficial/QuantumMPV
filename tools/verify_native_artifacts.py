@@ -197,7 +197,8 @@ def verify_aars(manifest: dict) -> None:
 
 def expected_flavor(package_path: Path) -> str:
     name = package_path.name.lower()
-    if "fongmi" in name:
+    # The Google Play flavor is built on the FongMi mpvlib; F-Droid uses the standard one.
+    if "fongmi" in name or "playstore" in name:
         return "fongmi"
     if "novulkan" in name or "no-vulkan" in name:
         return "noVulkan"
@@ -208,8 +209,8 @@ def verify_native_package(manifest: dict, package_path: Path, is_bundle: bool) -
     if not package_path.is_file():
         raise SystemExit(f"Missing {'AAB' if is_bundle else 'APK'}: {package_path}")
     flavor = expected_flavor(package_path)
-    if is_bundle and flavor != "standard":
-        raise SystemExit(f"{package_path}: only the standard flavor is published as an AAB")
+    if is_bundle and "playstore" not in package_path.name.lower():
+        raise SystemExit(f"{package_path}: only the playstore flavor is published as an AAB")
     spec = manifest["artifacts"][flavor]
     module_prefix = "base/" if is_bundle else ""
     lib_root = f"{module_prefix}lib/"
@@ -272,7 +273,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--download", action="store_true", help="download exact manifest artifacts")
     parser.add_argument("--apk", action="append", type=Path, help="verify a final APK; may be repeated")
-    parser.add_argument("--aab", action="append", type=Path, help="verify a standard App Bundle; may be repeated")
+    parser.add_argument("--aab", action="append", type=Path, help="verify a Google Play App Bundle; may be repeated")
     args = parser.parse_args()
     manifest = load_manifest()
     if args.download:

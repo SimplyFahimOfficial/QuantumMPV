@@ -7,32 +7,23 @@
  * (at your option) any later version.
  */
 
-@file:Suppress("LocalContextGetResourceValueCall")
-
 package com.quantummpv.app.ui.browser.dialogs
 
-import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,15 +36,21 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import com.quantummpv.app.R
+import com.quantummpv.app.data.network.XtreamServerAddress
+import com.quantummpv.app.presentation.components.AppAlertDialog
+import com.quantummpv.app.presentation.components.AppComboBoxMenu
+import com.quantummpv.app.presentation.components.AppComboBoxOption
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
 import kotlinx.coroutines.launch
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import com.quantummpv.app.presentation.components.AppComboBoxAnchor as ExposedDropdownMenuBox
+import com.quantummpv.app.presentation.components.AppDialogTextButton as TextButton
+import com.quantummpv.app.presentation.components.AppSecureTextField
+import com.quantummpv.app.presentation.components.AppTextField as OutlinedTextField
+import com.quantummpv.app.ui.components.AppToast as Toast
 
 @Composable
 fun AddXtreamPlaylistDialog(
@@ -61,6 +58,7 @@ fun AddXtreamPlaylistDialog(
   onDismiss: () -> Unit,
   onImported: () -> Unit,
   onCreateXtreamPlaylist: suspend (String, String, String) -> Result<Long>,
+  savedServerUrls: List<String> = emptyList(),
 ) {
   if (!isOpen) return
 
@@ -73,15 +71,14 @@ fun AddXtreamPlaylistDialog(
   var isLoading by remember { mutableStateOf(false) }
   var submitted by remember { mutableStateOf(false) }
   var errorMessage by remember { mutableStateOf<String?>(null) }
+  var serversExpanded by remember { mutableStateOf(false) }
 
-  val parsedServerUrl = serverUrl.trim().toHttpUrlOrNull()
-  val isServerUrlValid =
-    parsedServerUrl != null &&
-      parsedServerUrl.scheme in setOf("http", "https") &&
-      parsedServerUrl.username.isEmpty() &&
-      parsedServerUrl.password.isEmpty() &&
-      parsedServerUrl.query == null &&
-      parsedServerUrl.fragment == null
+  val parsedServerUrl = remember(serverUrl) { runCatching { XtreamServerAddress.parse(serverUrl) }.getOrNull() }
+  val isServerUrlValid = parsedServerUrl != null
+  val serverSuggestions =
+    remember(savedServerUrls) {
+      savedServerUrls.mapNotNull { runCatching { XtreamServerAddress.parse(it).serverUrl }.getOrNull() }.distinct()
+    }
   val showServerUrlError = !isServerUrlValid && (submitted || serverUrl.isNotBlank())
   val canSubmit = isServerUrlValid && username.isNotBlank() && password.isNotBlank() && !isLoading
 
@@ -91,7 +88,7 @@ fun AddXtreamPlaylistDialog(
     if (canSubmit) {
       isLoading = true
       coroutineScope.launch {
-        onCreateXtreamPlaylist(serverUrl.trim(), username, password)
+        onCreateXtreamPlaylist(requireNotNull(parsedServerUrl).serverUrl, username, password)
           .onSuccess {
             Toast
               .makeText(context, context.getString(R.string.playlist_xtream_import_success), Toast.LENGTH_SHORT)
@@ -106,39 +103,82 @@ fun AddXtreamPlaylistDialog(
     }
   }
 
-  Dialog(onDismissRequest = { if (!isLoading) onDismiss() }) {
-    Card(
-      modifier = Modifier.fillMaxWidth().padding(16.dp),
-      shape = MaterialTheme.shapes.extraLarge,
-    ) {
+  AppAlertDialog(
+    onDismissRequest = onDismiss,
+    title = {
+      Text(
+        text = stringResource(R.string.playlist_xtream_add_title),
+        style = MaterialTheme.typography.headlineSmall,
+      )
+    },
+    text = {
       Column(
-        modifier =
-          Modifier
-            .padding(24.dp)
-            .verticalScroll(rememberScrollState()),
+        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(16.dp),
       ) {
-        Text(
-          text = stringResource(R.string.playlist_xtream_add_title),
-          style = MaterialTheme.typography.headlineSmall,
-        )
         Text(
           text = stringResource(R.string.playlist_xtream_add_description),
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
-        OutlinedTextField(
-          value = serverUrl,
-          onValueChange = { serverUrl = it },
-          label = { Text(stringResource(R.string.playlist_xtream_server_url)) },
-          placeholder = { Text(stringResource(R.string.playlist_xtream_server_placeholder)) },
-          singleLine = true,
-          isError = showServerUrlError,
-          enabled = !isLoading,
-          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
-          modifier = Modifier.fillMaxWidth(),
-        )
+        ExposedDropdownMenuBox(
+          expanded = serversExpanded && serverSuggestions.isNotEmpty(),
+          onExpandedChange = { if (!isLoading) serversExpanded = it },
+        ) {
+          OutlinedTextField(
+            value = serverUrl,
+            onValueChange = { input ->
+              val pasted = input.length > serverUrl.length + 1
+              val parsed = runCatching { XtreamServerAddress.parse(input) }.getOrNull()
+              if (pasted && parsed != null) {
+                serverUrl = parsed.serverUrl
+                parsed.username?.let { username = it }
+                parsed.password?.let { password = it }
+              } else {
+                serverUrl = input
+              }
+              errorMessage = null
+            },
+            label = { Text(stringResource(R.string.playlist_xtream_server_url)) },
+            placeholder = { Text(stringResource(R.string.playlist_xtream_server_placeholder)) },
+            singleLine = true,
+            isError = showServerUrlError,
+            enabled = !isLoading,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
+            trailingIcon =
+              if (serverSuggestions.isNotEmpty()) {
+                {
+                  ExposedDropdownMenuDefaults.TrailingIcon(
+                    serversExpanded,
+                    Modifier.menuAnchor(ExposedDropdownMenuAnchorType.SecondaryEditable),
+                  )
+                }
+              } else {
+                null
+              },
+            modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryEditable),
+          )
+          AppComboBoxMenu(
+            expanded = serversExpanded && serverSuggestions.isNotEmpty(),
+            onDismissRequest = { serversExpanded = false },
+          ) {
+            serverSuggestions.forEachIndexed { index, url ->
+              AppComboBoxOption(
+                text = url,
+                selected = url == serverUrl,
+                index = index,
+                itemCount = serverSuggestions.size,
+                trailingContent = { Text("Xtream", style = MaterialTheme.typography.labelSmall) },
+                onClick = {
+                  serverUrl = url
+                  serversExpanded = false
+                  errorMessage = null
+                },
+              )
+            }
+          }
+        }
         OutlinedTextField(
           value = username,
           onValueChange = { username = it },
@@ -149,15 +189,14 @@ fun AddXtreamPlaylistDialog(
           keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
           modifier = Modifier.fillMaxWidth(),
         )
-        OutlinedTextField(
+        AppSecureTextField(
           value = password,
           onValueChange = { password = it },
           label = { Text(stringResource(R.string.playlist_xtream_password)) },
-          singleLine = true,
           isError = submitted && password.isBlank(),
           enabled = !isLoading,
-          visualTransformation =
-            if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+          textObfuscationMode =
+            if (passwordVisible) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
           keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
           keyboardActions = KeyboardActions(onDone = { submit() }),
           trailingIcon = {
@@ -199,21 +238,17 @@ fun AddXtreamPlaylistDialog(
             CircularProgressIndicator(modifier = Modifier.size(32.dp))
           }
         }
-
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.End,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          TextButton(onClick = onDismiss, enabled = !isLoading) {
-            Text(stringResource(R.string.generic_cancel))
-          }
-          Spacer(modifier = Modifier.width(8.dp))
-          Button(onClick = submit, enabled = canSubmit) {
-            Text(stringResource(R.string.playlist_xtream_connect))
-          }
-        }
       }
-    }
-  }
+    },
+    dismissButton = {
+      TextButton(onClick = onDismiss) {
+        Text(stringResource(R.string.generic_cancel))
+      }
+    },
+    confirmButton = {
+      TextButton(onClick = submit, enabled = canSubmit) {
+        Text(stringResource(R.string.playlist_xtream_connect))
+      }
+    },
+  )
 }

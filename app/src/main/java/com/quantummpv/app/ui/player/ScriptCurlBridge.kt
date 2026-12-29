@@ -9,9 +9,9 @@
 
 package com.quantummpv.app.ui.player
 
-import android.util.Log
 import com.quantummpv.app.network.SharedHttpClient
 import com.quantummpv.app.network.awaitResponse
+import com.quantummpv.app.utils.logging.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -47,7 +47,7 @@ class ScriptCurlBridge(
     private const val MAX_BODY_BYTES = 8L * 1024 * 1024
     private const val MAX_CONCURRENT_REQUESTS = 4
     private const val MAX_PENDING_REQUESTS = 32
-    private const val USER_AGENT = "mpvRx-script-curl/1.0"
+    private const val USER_AGENT = "QuantumMPV-script-curl/1.0"
 
     private val ALLOWED_METHODS = setOf("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE")
     private val METHODS_WITH_BODY = setOf("POST", "PUT", "PATCH")
@@ -306,7 +306,8 @@ class ScriptCurlBridge(
       when {
         method !in METHODS_WITH_BODY -> null
         else ->
-          (request.body ?: "").toByteArray()
+          (request.body ?: "")
+            .toByteArray()
             .toRequestBody(request.content_type.ifBlank { null }?.toMediaTypeOrNull())
       }
 

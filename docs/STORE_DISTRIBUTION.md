@@ -2,9 +2,11 @@
 
 ## Google Play
 
-The stable `.github/workflows/release.yml` pipeline builds and signs the Standard-flavor App Bundle as `QuantumMPV-standard-vX.Y.Z.aab`. It uses the same release certificate as the APK variants and verifies that the certificates match. FongMi and No-Vulkan APK variants remain available for direct distribution; the Play listing uses the Standard bundle.
+The stable `.github/workflows/release.yml` pipeline builds and signs the `playstore` flavor App Bundle as `QuantumMPV-playstore-vX.Y.Z.aab`, with the same release certificate as the APKs. It has application ID `com.quantummpv.app` and leaves out what Play does not allow: self-update, `REQUEST_INSTALL_PACKAGES`, `MANAGE_EXTERNAL_STORAGE`, yt-dlp, torrents and donation or payment links. It uses the FongMi native libraries. The Standard, FongMi, No-Vulkan and F-Droid-style APKs are for direct distribution only.
 
-AGP 9.5.1 requires the App Bundle build to run without ABI APK splits (see [issue 402800800](https://issuetracker.google.com/402800800)). For a local unsigned bundle, use `./gradlew -PbundleWithoutAbiSplits=true bundleStandardRelease`; build APKs separately without that property. Release CI checks the AAB package ID, version name/code, all four native ABIs, and native library bytes against the pinned standard AAR before signing.
+The App Bundle build has to run without ABI APK splits (see [issue 402800800](https://issuetracker.google.com/402800800)). For a local unsigned bundle, use `./gradlew -PbundleWithoutAbiSplits=true bundlePlaystoreRelease`; build APKs separately without that property. Release CI checks the AAB package ID, version name/code, forbidden permissions, all four native ABIs, and native library bytes against the pinned FongMi AAR before signing.
+
+Play Console still needs, from the owner: the Data safety form, a privacy policy URL, declarations for the remaining sensitive permissions (for example `SYSTEM_ALERT_WINDOW` and `RECORD_AUDIO`), and a review of the online features (lyrics, subtitle and cover-art lookups) against current store policy.
 
 One-time setup:
 
@@ -50,6 +52,6 @@ Before the first upload, verify in Play Console **App integrity** that the **App
 
 ## F-Droid status
 
-QuantumMPV is not ready for the official F-Droid repository yet. The current build includes Google Cast framework integration and consumes prebuilt native mpv AARs from `app/libs`; additional native artifacts are downloaded by `tools/verify_native_artifacts.py`. F-Droid builds must be reproducible from public source and cannot rely on opaque prebuilt binaries or downloading dependencies during the build.
+The `fdroid` flavor (`./gradlew :app:assembleFdroidRelease`, application ID `com.quantummpv.app`) has no Google Cast or Play services, no self-update, no yt-dlp or torrent code or binaries, and otherwise only open-source Gradle dependencies. GitHub releases attach it as `QuantumMPV-fdroid-vX.Y.Z.apk`, signed with the QuantumMPV release key.
 
-A compliant F-Droid variant will need a no-Google-Play-Services build (including a Cast-free path) and an offline build recipe that compiles the required native code from its licensed source. Only after that source and licensing audit should an F-Droid metadata package be submitted for review. GitHub Actions cannot directly publish an app into the official F-Droid catalogue.
+It is **not** ready for the official F-Droid catalogue. F-Droid builds every native dependency from source, while this build still consumes the prebuilt `mpvlib.aar` (mpv and FFmpeg) that `tools/verify_native_artifacts.py` downloads, and prebuilt native libraries from Maven packages. A submission needs a source-build recipe for those, a licence audit, a tested `fdroiddata` metadata entry and F-Droid maintainer review. GitHub Actions cannot publish to the official catalogue.

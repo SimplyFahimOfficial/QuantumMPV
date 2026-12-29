@@ -9,7 +9,7 @@
 package com.quantummpv.app.ui.player
 
 import android.content.Context
-import android.util.Log
+import com.quantummpv.app.utils.logging.Log
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream

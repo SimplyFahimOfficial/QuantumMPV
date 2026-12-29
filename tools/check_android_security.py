@@ -87,13 +87,35 @@ class Checker:
             return
         self.check_application_flags(app, manifest_rel)
         self.check_backup_references(app, manifest_rel)
-        self.check_exported_components(app, manifest_rel)
-        self.check_permissions(root, manifest_rel)
+        # Flavor manifests add components and permissions of their own, so they are reviewed with the main one.
+        overlays = []
+        for path in sorted((self.root / "app/src").glob("*/AndroidManifest.xml")):
+            rel = path.relative_to(self.root).as_posix()
+            if rel == manifest_rel or self.TEST_SOURCE_SET.match(path.parent.name):
+                continue
+            overlay = self.parse_xml(rel)
+            if overlay is not None:
+                self.drop_removals(overlay)
+                overlays.append((overlay, rel))
+        for overlay, rel in overlays:
+            for overlay_app in overlay.findall("application"):
+                self.check_application_flags(overlay_app, rel, backup=False)
+        self.check_exported_components(app, manifest_rel, overlays)
+        self.check_permissions([root, *(overlay for overlay, _ in overlays)], manifest_rel)
         self.check_file_providers(app, manifest_rel)
         self.check_network_security_reference(app, manifest_rel)
         self.check_backup_rules()
 
-    def check_application_flags(self, app: ElementTree.Element, rel: str) -> None:
+    @staticmethod
+    def drop_removals(element: ElementTree.Element) -> None:
+        """Strip tools:node="remove" entries, which declare nothing."""
+        for child in list(element):
+            if child.get("{http://schemas.android.com/tools}node") == "remove":
+                element.remove(child)
+            else:
+                Checker.drop_removals(child)
+
+    def check_application_flags(self, app: ElementTree.Element, rel: str, backup: bool = True) -> None:
         if is_android_true(app.get(ANDROID + "debuggable")):
             self.add("MAN001", "critical", "android:debuggable=\"true\" is hardcoded in the manifest.", rel)
         if is_android_true(app.get(ANDROID + "usesCleartextTraffic")):
@@ -104,6 +126,8 @@ class Checker:
                 "configure cleartext in network_security_config.xml instead.",
                 rel,
             )
+        if not backup:
+            return
         backup_enabled = is_android_true(app.get(ANDROID + "allowBackup"), default=True)
         backup_rules_set = bool(app.get(ANDROID + "dataExtractionRules")) and bool(app.get(ANDROID + "fullBackupContent"))
         if backup_enabled and not backup_rules_set:
@@ -131,10 +155,17 @@ class Checker:
                     rel,
                 )
 
-    def check_exported_components(self, app: ElementTree.Element, rel: str) -> None:
+    def check_exported_components(
+        self, app: ElementTree.Element, rel: str, overlays: list[tuple[ElementTree.Element, str]]
+    ) -> None:
         """Exported components must match the reviewed allowlist exactly."""
         allowed = self.policy["exported_components"]
         exported = self.collect_exported_components(app, rel)
+        main_names = {component.get(ANDROID + "name", "") for component in app.iter()}
+        for overlay, overlay_rel in overlays:
+            for overlay_app in overlay.findall("application"):
+                # A component the main manifest declares keeps its exported value when an overlay extends it.
+                exported |= self.collect_exported_components(overlay_app, overlay_rel, main_names)
         for name in sorted(exported - allowed.keys()):
             self.add(
                 "MAN002",
@@ -151,13 +182,15 @@ class Checker:
                 rel,
             )
 
-    def collect_exported_components(self, app: ElementTree.Element, rel: str) -> set[str]:
+    def collect_exported_components(
+        self, app: ElementTree.Element, rel: str, merged: frozenset[str] | set[str] = frozenset()
+    ) -> set[str]:
         exported: set[str] = set()
         for tag in ("activity", "activity-alias", "service", "receiver", "provider"):
             for component in app.iter(tag):
                 name = component.get(ANDROID + "name", "")
                 flag = component.get(ANDROID + "exported")
-                if flag is None and component.find("intent-filter") is not None:
+                if flag is None and name not in merged and component.find("intent-filter") is not None:
                     self.add(
                         "MAN002",
                         "high",
@@ -166,15 +199,17 @@ class Checker:
                     )
                 if is_android_true(flag):
                     exported.add(name)
-                    if tag == "provider":
+                    # A DocumentsProvider must be exported; MANAGE_DOCUMENTS is held by the system only.
+                    if tag == "provider" and component.get(ANDROID + "permission") != "android.permission.MANAGE_DOCUMENTS":
                         self.add("MAN004", "high", f"Content provider {name} is exported.", rel)
         return exported
 
-    def check_permissions(self, root: ElementTree.Element, rel: str) -> None:
+    def check_permissions(self, roots: list[ElementTree.Element], rel: str) -> None:
         """Declared permissions must match the reviewed allowlist."""
         allowed = self.policy["permissions"]
         declared = {
             p.get(ANDROID + "name", "")
+            for root in roots
             for p in list(root.iter("uses-permission")) + list(root.iter("uses-permission-sdk-23"))
         }
         for name in sorted(declared - allowed.keys()):

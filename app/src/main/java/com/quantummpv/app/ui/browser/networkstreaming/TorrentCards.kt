@@ -30,8 +30,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -65,6 +63,9 @@ import com.quantummpv.app.domain.torrent.formatTorrentBytes
 import com.quantummpv.app.presentation.components.RemoteImage
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
+import com.quantummpv.app.ui.player.controls.components.tvContextMenu
+import com.quantummpv.app.ui.player.controls.components.tvFocusHighlight
+import com.quantummpv.app.ui.utils.LocalNavigationPageActive
 import com.quantummpv.app.utils.media.MediaInfoParser
 import com.quantummpv.app.utils.media.MediaUtils
 import kotlinx.coroutines.delay
@@ -84,10 +85,11 @@ fun TorrentHeroBanner(
   if (groups.isEmpty()) return
 
   val pagerState = rememberPagerState(pageCount = { groups.size })
+  val isPageActive = LocalNavigationPageActive.current
 
-  // Auto-advance every 6 seconds
-  LaunchedEffect(pagerState.pageCount) {
-    if (groups.size <= 1) return@LaunchedEffect
+  // Auto-advance every 6 seconds while the Network tab is the one being shown.
+  LaunchedEffect(pagerState.pageCount, isPageActive) {
+    if (groups.size <= 1 || !isPageActive) return@LaunchedEffect
     while (true) {
       delay(6000)
       val nextPage = (pagerState.currentPage + 1) % groups.size
@@ -363,7 +365,15 @@ fun TorrentHeroBanner(
             label = "dotWidth",
           )
           val color by animateColorAsState(
-            targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+            targetValue =
+              if (isSelected) {
+                MaterialTheme.colorScheme.primary
+              } else {
+                MaterialTheme.colorScheme.outlineVariant
+                  .copy(
+                    alpha = 0.5f,
+                  )
+              },
             label = "dotColor",
           )
           Box(
@@ -457,6 +467,8 @@ fun TorrentResumeCard(
         .aspectRatio(16f / 9.5f)
         .shadow(6.dp, RoundedCornerShape(18.dp))
         .clip(RoundedCornerShape(18.dp))
+        .tvFocusHighlight(RoundedCornerShape(18.dp), focusedScale = 1.03f)
+        .tvContextMenu(onLongClick)
         .combinedClickable(
           onClick = onClick,
           onLongClick = onLongClick,
@@ -505,7 +517,7 @@ fun TorrentResumeCard(
       // Center Play Pill
       Surface(
         shape = CircleShape,
-        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.9f),
+        color = MaterialTheme.colorScheme.primary,
         modifier =
           Modifier
             .align(Alignment.Center)
@@ -610,6 +622,8 @@ fun TorrentPosterCard(
       modifier
         .width(135.dp)
         .clip(RoundedCornerShape(16.dp))
+        .tvFocusHighlight(RoundedCornerShape(16.dp), focusedScale = 1.03f)
+        .tvContextMenu(onLongClick)
         .combinedClickable(
           onClick = onClick,
           onLongClick = onLongClick,
@@ -690,7 +704,7 @@ fun TorrentPosterCard(
           ) {
             Text(
               text = groupTimestamp,
-              style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+              style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
               fontWeight = FontWeight.Medium,
               color = Color.White,
               modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
@@ -745,46 +759,6 @@ fun TorrentPosterCard(
           style = MaterialTheme.typography.labelSmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           modifier = Modifier.padding(horizontal = 2.dp),
-        )
-      }
-    }
-  }
-}
-
-/**
- * Horizontal scrolling section of Torrent cards with a section header.
- */
-@Composable
-fun TorrentHorizontalSection(
-  title: String,
-  groups: List<TorrentStreamGroup>,
-  onGroupClick: (TorrentStreamGroup) -> Unit,
-  onGroupLongClick: ((TorrentStreamGroup) -> Unit)? = null,
-  modifier: Modifier = Modifier,
-  subtitle: String? = null,
-  onSeeAll: (() -> Unit)? = null,
-) {
-  if (groups.isEmpty()) return
-
-  Column(
-    modifier = modifier.fillMaxWidth(),
-    verticalArrangement = Arrangement.spacedBy(10.dp),
-  ) {
-    TorrentSectionHeader(
-      title = title,
-      subtitle = subtitle,
-      onSeeAll = onSeeAll,
-    )
-
-    LazyRow(
-      horizontalArrangement = Arrangement.spacedBy(12.dp),
-      contentPadding = PaddingValues(horizontal = 16.dp),
-    ) {
-      items(groups, key = { it.id }) { group ->
-        TorrentPosterCard(
-          group = group,
-          onClick = { onGroupClick(group) },
-          onLongClick = onGroupLongClick?.let { { it(group) } },
         )
       }
     }

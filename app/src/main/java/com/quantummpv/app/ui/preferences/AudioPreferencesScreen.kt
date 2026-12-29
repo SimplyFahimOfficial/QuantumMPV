@@ -7,51 +7,31 @@
  * (at your option) any later version.
  */
 
-@file:Suppress("LocalContextGetResourceValueCall")
-
 package com.quantummpv.app.ui.preferences
 
-import android.Manifest
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import com.quantummpv.app.R
 import com.quantummpv.app.data.lyrics.LyricsLanguageOptions
 import com.quantummpv.app.preferences.AudioChannels
@@ -67,403 +47,569 @@ import com.quantummpv.app.preferences.MediaServerPreferences
 import com.quantummpv.app.preferences.MusicSourceProvider
 import com.quantummpv.app.preferences.PlayerPreferences
 import com.quantummpv.app.preferences.preference.collectAsState
-import com.quantummpv.app.presentation.Screen
 import com.quantummpv.app.ui.browser.music.MusicTab
-import com.quantummpv.app.ui.icons.Icon
-import com.quantummpv.app.ui.icons.Icons
 import com.quantummpv.app.ui.preferences.components.SwitchPreference
 import com.quantummpv.app.ui.utils.LocalBackStack
-import com.quantummpv.app.ui.utils.LocalShowSettingsBackArrow
 import com.quantummpv.app.ui.utils.currentMpvConfigOverrideOptions
 import com.quantummpv.app.ui.utils.popSafely
 import com.quantummpv.app.utils.media.MediaLibraryEvents
 import kotlinx.serialization.Serializable
-import me.zhanghai.compose.preference.ListPreference
-import me.zhanghai.compose.preference.ProvidePreferenceLocals
-import me.zhanghai.compose.preference.SliderPreference
-import me.zhanghai.compose.preference.TextFieldPreference
 import org.koin.compose.koinInject
+import kotlin.math.roundToInt
+import com.quantummpv.app.presentation.components.AppSecureTextField
+import com.quantummpv.app.presentation.components.AppTextField as TextField
+import com.quantummpv.app.ui.components.AppSlider as Slider
+import com.quantummpv.app.ui.preferences.components.AppListPreference as ListPreference
+import com.quantummpv.app.ui.preferences.components.AppSliderPreference as SliderPreference
+import com.quantummpv.app.ui.preferences.components.AppTextFieldPreference as TextFieldPreference
 
 @Serializable
-object AudioPreferencesScreen : Screen {
+object AudioPreferencesScreen : ScrollableSettingsScreen {
   @OptIn(ExperimentalMaterial3Api::class)
   @Composable
   override fun Content() {
     val context = LocalContext.current
     val resources = LocalResources.current
     val backstack = LocalBackStack.current
+    val playerPanel = LocalPlayerSettingsPanel.current
     val preferences = koinInject<AudioPreferences>()
     val configOwnedOptions = currentMpvConfigOverrideOptions()
     val browserPreferences = koinInject<BrowserPreferences>()
     val playerPreferences = koinInject<PlayerPreferences>()
-    val notificationPermissionLauncher =
-      rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission(),
-      ) { _ -> }
-
-    var showMusicTabsDialog by remember { mutableStateOf(false) }
 
     Scaffold(
+      contentWindowInsets = settingsContentWindowInsets(),
       topBar = {
-        TopAppBar(
-          title = {
-            Text(
-              text = stringResource(R.string.pref_audio),
-              style = MaterialTheme.typography.headlineSmall,
-              fontWeight = FontWeight.ExtraBold,
-              color = MaterialTheme.colorScheme.primary,
-            )
-          },
-          navigationIcon = {
-            if (LocalShowSettingsBackArrow.current) {
-              IconButton(onClick = { backstack.popSafely() }) {
-                Icon(
-                  Icons.RoundedFilled.ArrowBack,
-                  contentDescription = stringResource(R.string.back),
-                  tint = MaterialTheme.colorScheme.secondary,
-                )
-              }
-            }
-          },
+        SettingsTopAppBar(
+          title = stringResource(R.string.pref_audio),
+          onBack = { backstack.popSafely() },
         )
       },
     ) { padding ->
-      ProvidePreferenceLocals {
+      ProvideExpressivePreferenceLocals {
         val (settingsListState, settingsHighlight) =
           rememberSettingsSearchList(AudioPreferencesScreen, MaterialTheme.colorScheme.primary)
         LazyColumn(
           state = settingsListState,
+          contentPadding = settingsContentPadding(),
           modifier =
             Modifier
               .fillMaxSize()
               .padding(padding)
               .then(settingsHighlight),
         ) {
+          if (!playerPanel) {
+            item {
+              PreferenceSectionHeader(
+                position = PreferenceSectionPosition.First,
+                title = stringResource(R.string.pref_media_library_section),
+                modifier = Modifier.settingsSearchTarget(R.string.pref_audio),
+              )
+            }
+
+            item {
+              PreferenceCard {
+                val includeAudioBrowser by browserPreferences.includeAudioBrowser.collectAsState()
+                SwitchPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.ui_include_audio_files),
+                  value = includeAudioBrowser,
+                  onValueChange = { enabled ->
+                    browserPreferences.includeAudioBrowser.set(enabled)
+                    if (!enabled) {
+                      browserPreferences.mediaLibraryType.set(MediaLibraryType.Video)
+                    }
+                    // Files/folders use the same MediaScanOptions as the rest of the browser.
+                    // Notify active browser screens immediately instead of waiting for a restart.
+                    MediaLibraryEvents.notifyChanged()
+                  },
+                  title = {
+                    Text(
+                      androidx.compose.ui.res
+                        .stringResource(com.quantummpv.app.R.string.ui_include_audio_files),
+                    )
+                  },
+                  summary = {
+                    Text(
+                      androidx.compose.ui.res.stringResource(
+                        com.quantummpv.app.R.string.ui_show_audio_files_in_the_browser,
+                      ),
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                )
+
+                // Minimum duration is a library filter, not a child setting of "Include audio files".
+                // It always applies to the dedicated Music tab, and it also applies to audio shown
+                // alongside videos in Files/Folders whenever that separate switch is enabled.
+                PreferenceDivider()
+                val minimumAudioDurationSeconds by browserPreferences.minimumAudioDurationSeconds.collectAsState()
+                val maxMinimumDurationSeconds = 120f
+                val minimumDurationLabel =
+                  when {
+                    minimumAudioDurationSeconds <= 0 -> "Any duration"
+                    minimumAudioDurationSeconds < 60 -> "${minimumAudioDurationSeconds}s and longer"
+                    minimumAudioDurationSeconds % 60 == 0 -> "${minimumAudioDurationSeconds / 60} min and longer"
+                    else ->
+                      "${minimumAudioDurationSeconds / 60}m ${minimumAudioDurationSeconds % 60}s and longer"
+                  }
+
+                Column(
+                  modifier =
+                    Modifier
+                      .settingsSearchTarget(R.string.ui_minimum_audio_duration)
+                      .fillMaxWidth()
+                      .padding(horizontal = 16.dp, vertical = 12.dp),
+                ) {
+                  Text(
+                    androidx.compose.ui.res
+                      .stringResource(com.quantummpv.app.R.string.ui_minimum_audio_duration),
+                    style = MaterialTheme.typography.bodyLarge,
+                  )
+                  Text(
+                    minimumDurationLabel,
+                    color = MaterialTheme.colorScheme.outline,
+                    style = MaterialTheme.typography.bodyMedium,
+                  )
+                  Slider(
+                    value =
+                      minimumAudioDurationSeconds
+                        .toFloat()
+                        .coerceIn(0f, maxMinimumDurationSeconds),
+                    onValueChange = { minimumSeconds ->
+                      browserPreferences.minimumAudioDurationSeconds.set(
+                        minimumSeconds.toInt().coerceIn(0, maxMinimumDurationSeconds.toInt()),
+                      )
+                    },
+                    onValueChangeFinished = { MediaLibraryEvents.notifyChanged() },
+                    valueRange = 0f..maxMinimumDurationSeconds,
+                    steps = 23,
+                  )
+                  Text(
+                    text =
+                      "Applies to Music and audio in Files • Included: ${
+                        if (minimumAudioDurationSeconds <= 0) {
+                          "0s"
+                        } else {
+                          minimumDurationLabel.removeSuffix(" and longer")
+                        }
+                      } – no limit",
+                    color = MaterialTheme.colorScheme.outline,
+                    style = MaterialTheme.typography.bodySmall,
+                  )
+                }
+
+                PreferenceDivider()
+                val mediaServerPreferences = koinInject<MediaServerPreferences>()
+                val musicSourceProvider by mediaServerPreferences.musicSourceProvider.collectAsState()
+                ExpressivePreferenceItem {
+                  ListPreference(
+                    modifier = Modifier.settingsSearchTarget(R.string.pref_music_player_switch_title),
+                    value = musicSourceProvider,
+                    onValueChange = { mediaServerPreferences.musicSourceProvider.set(it) },
+                    values =
+                      listOf(
+                        MusicSourceProvider.LOCAL,
+                        MusicSourceProvider.JELLYFIN,
+                        MusicSourceProvider.NAVIDROME,
+                        MusicSourceProvider.AUDIOBOOKS,
+                      ),
+                    valueToText = { source ->
+                      AnnotatedString(
+                        when (source) {
+                          MusicSourceProvider.LOCAL -> context.getString(R.string.music_source_local)
+                          MusicSourceProvider.JELLYFIN -> context.getString(R.string.music_source_jellyfin)
+                          MusicSourceProvider.NAVIDROME -> context.getString(R.string.music_source_navidrome)
+                          MusicSourceProvider.AUDIOBOOKS -> context.getString(R.string.audiobooks_title)
+                        },
+                      )
+                    },
+                    title = { Text(stringResource(R.string.pref_music_player_switch_title)) },
+                    summary = {
+                      Text(
+                        text =
+                          when (musicSourceProvider) {
+                            MusicSourceProvider.LOCAL -> stringResource(R.string.music_source_local)
+                            MusicSourceProvider.JELLYFIN -> stringResource(R.string.music_source_jellyfin)
+                            MusicSourceProvider.NAVIDROME -> stringResource(R.string.music_source_navidrome)
+                            MusicSourceProvider.AUDIOBOOKS -> stringResource(R.string.audiobooks_title)
+                          },
+                        color = MaterialTheme.colorScheme.outline,
+                      )
+                    },
+                  )
+                }
+              }
+            }
+
+            item {
+              PreferenceSectionHeader(
+                position = PreferenceSectionPosition.Middle,
+                title = stringResource(R.string.pref_music_tabs_title),
+                modifier = Modifier.settingsSearchTarget(R.string.pref_music_tabs_title),
+              )
+            }
+            item {
+              val enabledMusicTabs by preferences.enabledMusicTabs.collectAsState()
+              val musicTabOrder by preferences.musicTabOrder.collectAsState()
+              val tabMap = MusicTab.entries.associateBy { it.name }
+              val orderedTabs = (musicTabOrder.mapNotNull(tabMap::get) + MusicTab.entries).distinct()
+              ExpressivePreferenceGroup {
+                ReorderableTabPreferences(
+                  tabs =
+                    orderedTabs.map { tab ->
+                      ReorderableTabItem(
+                        id = tab.name,
+                        titleRes = tab.titleRes,
+                        title = stringResource(tab.titleRes),
+                        summary = "",
+                        enabled = tab.name in enabledMusicTabs,
+                      )
+                    },
+                  onEnabledChange = { id, enabled ->
+                    val next = if (enabled) enabledMusicTabs + id else enabledMusicTabs - id
+                    if (next.isNotEmpty()) preferences.enabledMusicTabs.set(next)
+                  },
+                  onMove = { id, destination ->
+                    val next = orderedTabs.map { it.name }.toMutableList()
+                    next.remove(id)
+                    next.add(destination.coerceIn(0, next.size), id)
+                    preferences.musicTabOrder.set(next)
+                  },
+                )
+              }
+            }
+
+            item {
+              PreferenceSectionHeader(
+                position = PreferenceSectionPosition.Middle,
+                title = stringResource(R.string.pref_section_appearance),
+              )
+            }
+
+            item {
+              PreferenceCard {
+                val audioVisualizerStyle by preferences.audioVisualizerStyle.collectAsState()
+                ExpressivePreferenceItem {
+                  ListPreference(
+                    modifier = Modifier.settingsSearchTarget(R.string.pref_audio_visualizer_style_title),
+                    value = audioVisualizerStyle,
+                    onValueChange = { preferences.audioVisualizerStyle.set(it) },
+                    values = AudioVisualizerStyle.entries,
+                    valueToText = { AnnotatedString(resources.getString(it.title)) },
+                    title = { Text(stringResource(R.string.pref_audio_visualizer_style_title)) },
+                    summary = {
+                      Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                          stringResource(audioVisualizerStyle.title),
+                          color = MaterialTheme.colorScheme.outline,
+                        )
+                        if (audioVisualizerStyle == AudioVisualizerStyle.Galaxy ||
+                          audioVisualizerStyle == AudioVisualizerStyle.Cuboid
+                        ) {
+                          Text(
+                            text =
+                              if (audioVisualizerStyle == AudioVisualizerStyle.Cuboid) {
+                                "Inspired by the Cuboid Warptunnel concept by Niklas Knaack"
+                              } else {
+                                stringResource(R.string.pref_audio_visualizer_galaxy_credit)
+                              },
+                            color = MaterialTheme.colorScheme.primary,
+                            style = MaterialTheme.typography.bodySmall,
+                            textDecoration = TextDecoration.Underline,
+                            modifier =
+                              Modifier.clickable {
+                                context.startActivity(
+                                  Intent(
+                                    Intent.ACTION_VIEW,
+                                    Uri.parse(
+                                      if (audioVisualizerStyle == AudioVisualizerStyle.Cuboid) {
+                                        "https://codepen.io/NiklasKnaack/pen/WyWqja"
+                                      } else {
+                                        "https://codepen.io/Zain-Raza-the-sasster/pen/ByBeKqa"
+                                      },
+                                    ),
+                                  ),
+                                )
+                              },
+                          )
+                        }
+                      }
+                    },
+                  )
+                }
+
+                PreferenceDivider()
+                DevicePreference(R.string.pref_audio_orientation_title) {
+                  val audioOrientation by preferences.audioOrientation.collectAsState()
+                  ExpressivePreferenceItem {
+                    ListPreference(
+                      modifier = Modifier.settingsSearchTarget(R.string.pref_audio_orientation_title),
+                      value = audioOrientation,
+                      onValueChange = { preferences.audioOrientation.set(it) },
+                      values = AudioPlayerOrientation.entries,
+                      valueToText = { AnnotatedString(resources.getString(it.titleRes)) },
+                      title = { Text(stringResource(R.string.pref_audio_orientation_title)) },
+                      summary = {
+                        Text(
+                          stringResource(audioOrientation.titleRes),
+                          color = MaterialTheme.colorScheme.outline,
+                        )
+                      },
+                    )
+                  }
+
+                  PreferenceDivider()
+                }
+
+                DevicePreference(R.string.pref_audio_dual_pane_for_tablet_title) {
+                  val dualPaneForTablet by preferences.dualPaneForTablet.collectAsState()
+                  SwitchPreference(
+                    modifier = Modifier.settingsSearchTarget(R.string.pref_audio_dual_pane_for_tablet_title),
+                    value = dualPaneForTablet,
+                    onValueChange = { preferences.dualPaneForTablet.set(it) },
+                    title = { Text(stringResource(R.string.pref_audio_dual_pane_for_tablet_title)) },
+                    summary = {
+                      Text(
+                        stringResource(R.string.pref_audio_dual_pane_for_tablet_summary),
+                        color = MaterialTheme.colorScheme.outline,
+                      )
+                    },
+                  )
+                  PreferenceDivider()
+                }
+
+                val audioAmbientMode by preferences.audioAmbientMode.collectAsState()
+                SwitchPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_audio_ambient_mode_title),
+                  value = audioAmbientMode,
+                  onValueChange = { preferences.audioAmbientMode.set(it) },
+                  title = { Text(stringResource(R.string.pref_audio_ambient_mode_title)) },
+                  summary = {
+                    Text(
+                      stringResource(R.string.pref_audio_ambient_mode_summary),
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                )
+
+                PreferenceDivider()
+                val audioWavySeekbar by preferences.audioWavySeekbar.collectAsState()
+                SwitchPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_audio_wavy_seekbar_title),
+                  value = audioWavySeekbar,
+                  onValueChange = { preferences.audioWavySeekbar.set(it) },
+                  title = { Text(stringResource(R.string.pref_audio_wavy_seekbar_title)) },
+                  summary = {
+                    Text(
+                      stringResource(R.string.pref_audio_wavy_seekbar_summary),
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                )
+
+                PreferenceDivider()
+                val showVolumeSlider by preferences.showVolumeSlider.collectAsState()
+                SwitchPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_audio_volume_slider_title),
+                  value = showVolumeSlider,
+                  onValueChange = { preferences.showVolumeSlider.set(it) },
+                  title = { Text(stringResource(R.string.pref_audio_volume_slider_title)) },
+                  summary = {
+                    Text(
+                      stringResource(R.string.pref_audio_volume_slider_summary),
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                )
+
+                PreferenceDivider()
+                val immersiveArtwork by preferences.immersiveArtwork.collectAsState()
+                SwitchPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_audio_immersive_artwork_title),
+                  value = immersiveArtwork,
+                  onValueChange = { preferences.immersiveArtwork.set(it) },
+                  title = { Text(stringResource(R.string.pref_audio_immersive_artwork_title)) },
+                  summary = {
+                    Text(
+                      stringResource(R.string.pref_audio_immersive_artwork_summary),
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                )
+
+                PreferenceDivider()
+                val highQualityArtwork by preferences.highQualityArtwork.collectAsState()
+                SwitchPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_audio_high_quality_artwork_title),
+                  value = highQualityArtwork,
+                  onValueChange = { preferences.highQualityArtwork.set(it) },
+                  title = { Text(stringResource(R.string.pref_audio_high_quality_artwork_title)) },
+                  summary = {
+                    Text(
+                      stringResource(R.string.pref_audio_high_quality_artwork_summary),
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                )
+
+                PreferenceDivider()
+                val animatedAlbumArtwork by preferences.animatedAlbumArtwork.collectAsState()
+                SwitchPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_audio_animated_artwork_title),
+                  value = animatedAlbumArtwork,
+                  onValueChange = { preferences.animatedAlbumArtwork.set(it) },
+                  title = { Text(stringResource(R.string.pref_audio_animated_artwork_title)) },
+                  summary = {
+                    Text(
+                      stringResource(R.string.pref_audio_animated_artwork_summary),
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                )
+
+                PreferenceDivider()
+                val animatedArtworkAppleMusic by preferences.animatedArtworkAppleMusic.collectAsState()
+                SwitchPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_audio_animated_artwork_apple_music_title),
+                  value = animatedArtworkAppleMusic,
+                  onValueChange = { preferences.animatedArtworkAppleMusic.set(it) },
+                  enabled = animatedAlbumArtwork,
+                  title = { Text(stringResource(R.string.pref_audio_animated_artwork_apple_music_title)) },
+                  summary = {
+                    Text(
+                      stringResource(R.string.pref_audio_animated_artwork_apple_music_summary),
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                )
+
+                PreferenceDivider()
+                val animatedArtworkTidal by preferences.animatedArtworkTidal.collectAsState()
+                SwitchPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_audio_animated_artwork_tidal_title),
+                  value = animatedArtworkTidal,
+                  onValueChange = { preferences.animatedArtworkTidal.set(it) },
+                  enabled = animatedAlbumArtwork,
+                  title = { Text(stringResource(R.string.pref_audio_animated_artwork_tidal_title)) },
+                  summary = {
+                    Text(
+                      stringResource(R.string.pref_audio_animated_artwork_tidal_summary),
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                )
+
+                if (!com.quantummpv.app.BuildConfig.IS_PLAY_STORE_BUILD) {
+                  PreferenceDivider()
+                  val animatedArtworkSpotify by preferences.animatedArtworkSpotify.collectAsState()
+                  val spotifyCookie by preferences.spotifySpDcCookie.collectAsState()
+                  SwitchPreference(
+                    modifier = Modifier.settingsSearchTarget(R.string.pref_audio_animated_artwork_spotify_title),
+                    value = animatedArtworkSpotify,
+                    onValueChange = { preferences.animatedArtworkSpotify.set(it) },
+                    enabled = animatedAlbumArtwork,
+                    title = { Text(stringResource(R.string.pref_audio_animated_artwork_spotify_title)) },
+                    summary = {
+                      Text(
+                        stringResource(
+                          if (spotifyCookie.isNotBlank()) {
+                            R.string.pref_audio_animated_artwork_spotify_summary
+                          } else {
+                            R.string.pref_audio_animated_artwork_spotify_needs_cookie
+                          },
+                        ),
+                        color = MaterialTheme.colorScheme.outline,
+                      )
+                    },
+                  )
+
+                  PreferenceDivider()
+                  ExpressivePreferenceItem {
+                    TextFieldPreference(
+                      modifier = Modifier.settingsSearchTarget(R.string.pref_spotify_sp_dc_cookie),
+                      value = spotifyCookie,
+                      onValueChange = { preferences.spotifySpDcCookie.set(it) },
+                      textToValue = { it.trim() },
+                      enabled = animatedAlbumArtwork && animatedArtworkSpotify,
+                      title = { Text(stringResource(R.string.pref_spotify_sp_dc_cookie)) },
+                      summary = {
+                        Text(
+                          text =
+                            stringResource(
+                              if (spotifyCookie.isBlank()) {
+                                R.string.pref_spotify_cookie_not_set
+                              } else {
+                                R.string.pref_spotify_cookie_set
+                              },
+                            ),
+                          color = MaterialTheme.colorScheme.outline,
+                        )
+                      },
+                      textField = { value, onValueChange, _ ->
+                        Column {
+                          Text(stringResource(R.string.pref_spotify_sp_dc_cookie_dialog_desc))
+                          AppSecureTextField(
+                            value = value,
+                            onValueChange = onValueChange,
+                            modifier = Modifier.fillMaxWidth(),
+                          )
+                        }
+                      },
+                    )
+                  }
+                }
+              }
+            }
+          }
           item {
             PreferenceSectionHeader(
-              title = stringResource(R.string.pref_media_library_section),
-              modifier = Modifier.settingsSearchTarget(R.string.pref_audio),
+              position = PreferenceSectionPosition.Last,
+              title = stringResource(R.string.pref_section_playback),
             )
           }
 
           item {
             PreferenceCard {
-              val includeAudioBrowser by browserPreferences.includeAudioBrowser.collectAsState()
-              SwitchPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.ui_include_audio_files),
-                value = includeAudioBrowser,
-                onValueChange = { enabled ->
-                  browserPreferences.includeAudioBrowser.set(enabled)
-                  if (!enabled) {
-                    browserPreferences.mediaLibraryType.set(MediaLibraryType.Video)
-                  }
-                  // Files/folders use the same MediaScanOptions as the rest of the browser.
-                  // Notify active browser screens immediately instead of waiting for a restart.
-                  MediaLibraryEvents.notifyChanged()
-                },
-                title = {
-                  Text(
-                    androidx.compose.ui.res
-                      .stringResource(com.quantummpv.app.R.string.ui_include_audio_files),
-                  )
-                },
-                summary = {
-                  Text(
-                    androidx.compose.ui.res.stringResource(
-                      com.quantummpv.app.R.string.ui_show_audio_files_in_the_browser,
-                    ),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
-
-              // Minimum duration is a library filter, not a child setting of "Include audio files".
-              // It always applies to the dedicated Music tab, and it also applies to audio shown
-              // alongside videos in Files/Folders whenever that separate switch is enabled.
-              PreferenceDivider()
-              val minimumAudioDurationSeconds by browserPreferences.minimumAudioDurationSeconds.collectAsState()
-              val maxMinimumDurationSeconds = 120f
-              val minimumDurationLabel =
-                when {
-                  minimumAudioDurationSeconds <= 0 -> "Any duration"
-                  minimumAudioDurationSeconds < 60 -> "${minimumAudioDurationSeconds}s and longer"
-                  minimumAudioDurationSeconds % 60 == 0 -> "${minimumAudioDurationSeconds / 60} min and longer"
-                  else ->
-                    "${minimumAudioDurationSeconds / 60}m ${minimumAudioDurationSeconds % 60}s and longer"
-                }
-
-              Column(
-                modifier =
-                  Modifier
-                    .settingsSearchTarget(R.string.ui_minimum_audio_duration)
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-              ) {
-                Text(
-                  androidx.compose.ui.res
-                    .stringResource(com.quantummpv.app.R.string.ui_minimum_audio_duration),
-                  style = MaterialTheme.typography.bodyLarge,
-                )
-                Text(
-                  minimumDurationLabel,
-                  color = MaterialTheme.colorScheme.outline,
-                  style = MaterialTheme.typography.bodyMedium,
-                )
-                RangeSlider(
-                  value =
-                    minimumAudioDurationSeconds
-                      .toFloat()
-                      .coerceIn(0f, maxMinimumDurationSeconds)..maxMinimumDurationSeconds,
-                  onValueChange = { selectedRange ->
-                    // The left thumb is the lower bound; there is intentionally no upper limit.
-                    // Music reacts live via the preference flow. Files/Folders are refreshed once
-                    // the drag finishes so storage is not rescanned for every intermediate step.
-                    browserPreferences.minimumAudioDurationSeconds.set(
-                      selectedRange.start.toInt().coerceIn(0, maxMinimumDurationSeconds.toInt()),
-                    )
+              val preferredLanguages by preferences.preferredLanguages.collectAsState()
+              ExpressivePreferenceItem {
+                TextFieldPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_preferred_languages),
+                  value = preferredLanguages,
+                  enabled = "alang" !in configOwnedOptions,
+                  onValueChange = { preferences.preferredLanguages.set(it) },
+                  textToValue = { input ->
+                    input
+                      .split(",")
+                      .map { it.trim().lowercase() }
+                      .filter { it.isNotEmpty() }
+                      .joinToString(",")
                   },
-                  onValueChangeFinished = { MediaLibraryEvents.notifyChanged() },
-                  valueRange = 0f..maxMinimumDurationSeconds,
-                  steps = 23,
-                )
-                Text(
-                  text =
-                    "Applies to Music and audio in Files • Included: ${
-                      if (minimumAudioDurationSeconds <= 0) {
-                        "0s"
-                      } else {
-                        minimumDurationLabel.removeSuffix(" and longer")
-                      }
-                    } – no limit",
-                  color = MaterialTheme.colorScheme.outline,
-                  style = MaterialTheme.typography.bodySmall,
-                )
-              }
-
-              PreferenceDivider()
-              val enabledMusicTabs by preferences.enabledMusicTabs.collectAsState()
-              val musicTabOrder by preferences.musicTabOrder.collectAsState()
-              val musicTabsSummary = remember(enabledMusicTabs, musicTabOrder) {
-                val tabMap = MusicTab.entries.associateBy { it.name }
-                val orderedTabs = (musicTabOrder.mapNotNull { tabMap[it] } + (MusicTab.entries - musicTabOrder.mapNotNull { tabMap[it] }.toSet())).distinct()
-                val names = orderedTabs.filter { it.name in enabledMusicTabs }.map { it.title }
-                if (names.isEmpty()) "Songs" else names.joinToString(", ")
-              }
-
-              Column(
-                modifier =
-                  Modifier
-                    .settingsSearchTarget(R.string.pref_music_tabs_title)
-                    .fillMaxWidth()
-                    .clickable { showMusicTabsDialog = true }
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-              ) {
-                Text(
-                  text = stringResource(R.string.pref_music_tabs_title),
-                  style = MaterialTheme.typography.bodyLarge,
-                )
-                Text(
-                  text = musicTabsSummary,
-                  color = MaterialTheme.colorScheme.outline,
-                  style = MaterialTheme.typography.bodyMedium,
-                )
-              }
-
-              PreferenceDivider()
-              val mediaServerPreferences = koinInject<MediaServerPreferences>()
-              val musicSourceProvider by mediaServerPreferences.musicSourceProvider.collectAsState()
-              ListPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_music_player_switch_title),
-                value = musicSourceProvider,
-                onValueChange = { mediaServerPreferences.musicSourceProvider.set(it) },
-                values = listOf(MusicSourceProvider.LOCAL, MusicSourceProvider.JELLYFIN, MusicSourceProvider.NAVIDROME),
-                valueToText = { source ->
-                  AnnotatedString(
-                    when (source) {
-                      MusicSourceProvider.LOCAL -> context.getString(R.string.music_source_local)
-                      MusicSourceProvider.JELLYFIN -> context.getString(R.string.music_source_jellyfin)
-                      MusicSourceProvider.NAVIDROME -> context.getString(R.string.music_source_navidrome)
-                    },
-                  )
-                },
-                title = { Text(stringResource(R.string.pref_music_player_switch_title)) },
-                summary = {
-                  Text(
-                    text =
-                      when (musicSourceProvider) {
-                        MusicSourceProvider.LOCAL -> stringResource(R.string.music_source_local)
-                        MusicSourceProvider.JELLYFIN -> stringResource(R.string.music_source_jellyfin)
-                        MusicSourceProvider.NAVIDROME -> stringResource(R.string.music_source_navidrome)
-                      },
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
-            }
-          }
-
-          item {
-            PreferenceSectionHeader(title = stringResource(R.string.pref_section_appearance))
-          }
-
-          item {
-            PreferenceCard {
-              val audioVisualizerStyle by preferences.audioVisualizerStyle.collectAsState()
-              ListPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_audio_visualizer_style_title),
-                value = audioVisualizerStyle,
-                onValueChange = { preferences.audioVisualizerStyle.set(it) },
-                values = AudioVisualizerStyle.entries,
-                valueToText = { AnnotatedString(resources.getString(it.title)) },
-                title = { Text(stringResource(R.string.pref_audio_visualizer_style_title)) },
-                summary = {
-                  Column {
-                    Text(
-                      stringResource(audioVisualizerStyle.title),
-                      color = MaterialTheme.colorScheme.outline,
-                    )
-                    if (audioVisualizerStyle == AudioVisualizerStyle.Galaxy ||
-                      audioVisualizerStyle == AudioVisualizerStyle.Cuboid
-                    ) {
+                  title = { Text(stringResource(R.string.pref_preferred_languages)) },
+                  summary = {
+                    if (preferredLanguages.isNotBlank()) {
                       Text(
-                        text =
-                          if (audioVisualizerStyle == AudioVisualizerStyle.Cuboid) {
-                            "Inspired by the Cuboid Warptunnel concept by Niklas Knaack"
-                          } else {
-                            stringResource(R.string.pref_audio_visualizer_galaxy_credit)
-                          },
-                        color = MaterialTheme.colorScheme.primary,
-                        style = MaterialTheme.typography.bodySmall,
-                        textDecoration = TextDecoration.Underline,
-                        modifier =
-                          Modifier.clickable {
-                            context.startActivity(
-                              Intent(
-                                Intent.ACTION_VIEW,
-                                Uri.parse(
-                                  if (audioVisualizerStyle == AudioVisualizerStyle.Cuboid) {
-                                    "https://codepen.io/NiklasKnaack/pen/WyWqja"
-                                  } else {
-                                    "https://codepen.io/Zain-Raza-the-sasster/pen/ByBeKqa"
-                                  },
-                                ),
-                              ),
-                            )
-                          },
+                        preferredLanguages,
+                        color = MaterialTheme.colorScheme.outline,
+                      )
+                    } else {
+                      Text(
+                        stringResource(R.string.not_set_video_default),
+                        color = MaterialTheme.colorScheme.outline,
                       )
                     }
-                  }
-                },
-              )
-
-              PreferenceDivider()
-              val audioOrientation by preferences.audioOrientation.collectAsState()
-              ListPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_audio_orientation_title),
-                value = audioOrientation,
-                onValueChange = { preferences.audioOrientation.set(it) },
-                values = AudioPlayerOrientation.entries,
-                valueToText = { AnnotatedString(resources.getString(it.titleRes)) },
-                title = { Text(stringResource(R.string.pref_audio_orientation_title)) },
-                summary = {
-                  Text(
-                    stringResource(audioOrientation.titleRes),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
-
-              PreferenceDivider()
-              val dualPaneForTablet by preferences.dualPaneForTablet.collectAsState()
-              SwitchPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_audio_dual_pane_for_tablet_title),
-                value = dualPaneForTablet,
-                onValueChange = { preferences.dualPaneForTablet.set(it) },
-                title = { Text(stringResource(R.string.pref_audio_dual_pane_for_tablet_title)) },
-                summary = {
-                  Text(
-                    stringResource(R.string.pref_audio_dual_pane_for_tablet_summary),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
-
-              PreferenceDivider()
-              val audioAmbientMode by preferences.audioAmbientMode.collectAsState()
-              SwitchPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_audio_ambient_mode_title),
-                value = audioAmbientMode,
-                onValueChange = { preferences.audioAmbientMode.set(it) },
-                title = { Text(stringResource(R.string.pref_audio_ambient_mode_title)) },
-                summary = {
-                  Text(
-                    stringResource(R.string.pref_audio_ambient_mode_summary),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
-
-              PreferenceDivider()
-              val audioWavySeekbar by preferences.audioWavySeekbar.collectAsState()
-              SwitchPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_audio_wavy_seekbar_title),
-                value = audioWavySeekbar,
-                onValueChange = { preferences.audioWavySeekbar.set(it) },
-                title = { Text(stringResource(R.string.pref_audio_wavy_seekbar_title)) },
-                summary = {
-                  Text(
-                    stringResource(R.string.pref_audio_wavy_seekbar_summary),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
-            }
-          }
-
-          item {
-            PreferenceSectionHeader(title = stringResource(R.string.pref_section_playback))
-          }
-
-          item {
-            PreferenceCard {
-              val preferredLanguages by preferences.preferredLanguages.collectAsState()
-              TextFieldPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_preferred_languages),
-                value = preferredLanguages,
-                enabled = "alang" !in configOwnedOptions,
-                onValueChange = { preferences.preferredLanguages.set(it) },
-                textToValue = { input ->
-                  input
-                    .split(",")
-                    .map { it.trim().lowercase() }
-                    .filter { it.isNotEmpty() }
-                    .joinToString(",")
-                },
-                title = { Text(stringResource(R.string.pref_preferred_languages)) },
-                summary = {
-                  if (preferredLanguages.isNotBlank()) {
-                    Text(
-                      preferredLanguages,
-                      color = MaterialTheme.colorScheme.outline,
-                    )
-                  } else {
-                    Text(
-                      stringResource(R.string.not_set_video_default),
-                      color = MaterialTheme.colorScheme.outline,
-                    )
-                  }
-                },
-                textField = { value, onValueChange, _ ->
-                  Column {
-                    Text(stringResource(R.string.pref_audio_preferred_language))
-                    TextField(
-                      value,
-                      onValueChange,
-                      modifier = Modifier.fillMaxWidth(),
-                    )
-                  }
-                },
-              )
+                  },
+                  textField = { value, onValueChange, _ ->
+                    Column {
+                      Text(stringResource(R.string.pref_audio_preferred_language))
+                      TextField(
+                        value,
+                        onValueChange,
+                        modifier = Modifier.fillMaxWidth(),
+                      )
+                    }
+                  },
+                )
+              }
 
               PreferenceDivider()
               val audioPitchCorrection by preferences.audioPitchCorrection.collectAsState()
@@ -514,6 +660,22 @@ object AudioPreferencesScreen : Screen {
               )
 
               PreferenceDivider()
+              val skipSilence by preferences.skipSilence.collectAsState()
+              SwitchPreference(
+                modifier = Modifier.settingsSearchTarget(R.string.pref_audio_skip_silence_title),
+                value = skipSilence,
+                enabled = "af" !in configOwnedOptions,
+                onValueChange = { preferences.skipSilence.set(it) },
+                title = { Text(stringResource(R.string.pref_audio_skip_silence_title)) },
+                summary = {
+                  Text(
+                    stringResource(R.string.pref_audio_skip_silence_summary),
+                    color = MaterialTheme.colorScheme.outline,
+                  )
+                },
+              )
+
+              PreferenceDivider()
               val drcEnabled by preferences.drcEnabled.collectAsState()
               SwitchPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_audio_drc_title),
@@ -545,24 +707,15 @@ object AudioPreferencesScreen : Screen {
               )
 
               PreferenceDivider()
-              val audioBackgroundPlayback by preferences.audioBackgroundPlayback.collectAsState()
+              val keepAudioOnTaskRemoved by preferences.keepAudioOnTaskRemoved.collectAsState()
               SwitchPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_audio_background_playback_title),
-                value = audioBackgroundPlayback,
-                onValueChange = { enabled ->
-                  preferences.audioBackgroundPlayback.set(enabled)
-                  if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
-                      PackageManager.PERMISSION_GRANTED
-                    ) {
-                      notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    }
-                  }
-                },
-                title = { Text(stringResource(R.string.pref_audio_background_playback_title)) },
+                modifier = Modifier.settingsSearchTarget(R.string.pref_audio_keep_on_task_removed_title),
+                value = keepAudioOnTaskRemoved,
+                onValueChange = preferences.keepAudioOnTaskRemoved::set,
+                title = { Text(stringResource(R.string.pref_audio_keep_on_task_removed_title)) },
                 summary = {
                   Text(
-                    stringResource(R.string.pref_audio_background_playback_summary),
+                    stringResource(R.string.pref_audio_keep_on_task_removed_summary),
                     color = MaterialTheme.colorScheme.outline,
                   )
                 },
@@ -588,312 +741,238 @@ object AudioPreferencesScreen : Screen {
               )
 
               PreferenceDivider()
-              val audioOutput by preferences.audioOutput.collectAsState()
-              val audioPassthrough by preferences.audioPassthrough.collectAsState()
-              val passthroughOwnsOutput = audioPassthrough != AudioPassthrough.Off && "audio-spdif" !in configOwnedOptions
-              ListPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_audio_output_title),
-                value = audioOutput,
-                onValueChange = preferences.audioOutput::set,
-                values = AudioOutput.entries,
-                enabled = "ao" !in configOwnedOptions && !passthroughOwnsOutput,
-                valueToText = { AnnotatedString(resources.getString(it.titleRes)) },
-                title = { Text(stringResource(R.string.pref_audio_output_title)) },
-                summary = {
-                  Text(
-                    stringResource(if (passthroughOwnsOutput) R.string.pref_audio_output_passthrough else audioOutput.titleRes),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
-              PreferenceDivider()
-              ListPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_audio_passthrough_title),
-                value = audioPassthrough,
-                onValueChange = preferences.audioPassthrough::set,
-                values = AudioPassthrough.entries,
-                enabled = "audio-spdif" !in configOwnedOptions,
-                valueToText = { AnnotatedString(resources.getString(it.titleRes)) },
-                title = { Text(stringResource(R.string.pref_audio_passthrough_title)) },
-                summary = {
-                  Column {
-                    Text(stringResource(audioPassthrough.titleRes), color = MaterialTheme.colorScheme.outline)
+              val crossfadeSeconds by preferences.crossfadeSeconds.collectAsState()
+              ExpressivePreferenceItem {
+                SliderPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_audio_crossfade_title),
+                  value = crossfadeSeconds.toFloat(),
+                  enabled = "audio-crossfade" !in configOwnedOptions,
+                  onValueChange = { preferences.crossfadeSeconds.set(it.roundToInt()) },
+                  title = { Text(stringResource(R.string.pref_audio_crossfade_title)) },
+                  valueRange = 0f..AudioPreferences.MAX_CROSSFADE_SECONDS.toFloat(),
+                  valueSteps = AudioPreferences.MAX_CROSSFADE_SECONDS - 1,
+                  summary = {
                     Text(
-                      stringResource(R.string.pref_audio_passthrough_summary),
+                      if (crossfadeSeconds == 0) {
+                        stringResource(R.string.generic_disabled)
+                      } else {
+                        stringResource(R.string.pref_audio_crossfade_value, crossfadeSeconds)
+                      },
                       color = MaterialTheme.colorScheme.outline,
-                      style = MaterialTheme.typography.bodySmall,
                     )
-                  }
-                },
-              )
+                  },
+                  onSliderValueChange = { preferences.crossfadeSeconds.set(it.roundToInt()) },
+                  sliderValue = crossfadeSeconds.toFloat(),
+                )
+              }
+
               PreferenceDivider()
               val audioChannel by preferences.audioChannels.collectAsState()
-              ListPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_audio_channels),
-                value = audioChannel,
-                onValueChange = { preferences.audioChannels.set(it) },
-                values = AudioChannels.entries,
-                enabled = setOf("audio-channels", "af").none(configOwnedOptions::contains),
-                valueToText = { AnnotatedString(resources.getString(it.title)) },
-                title = { Text(text = stringResource(id = R.string.pref_audio_channels)) },
-                summary = {
-                  Text(
-                    text = stringResource(audioChannel.title),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
+              ExpressivePreferenceItem {
+                ListPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_audio_channels),
+                  value = audioChannel,
+                  onValueChange = { preferences.audioChannels.set(it) },
+                  values = AudioChannels.entries,
+                  enabled = setOf("audio-channels", "af").none(configOwnedOptions::contains),
+                  valueToText = { AnnotatedString(resources.getString(it.title)) },
+                  title = { Text(text = stringResource(id = R.string.pref_audio_channels)) },
+                  summary = {
+                    Text(
+                      text = stringResource(audioChannel.title),
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                )
+              }
 
               PreferenceDivider()
               val volumeBoostCap by preferences.volumeBoostCap.collectAsState()
-              SliderPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_audio_volume_boost_cap),
-                value = volumeBoostCap.toFloat(),
-                enabled = "volume-max" !in configOwnedOptions,
-                onValueChange = { preferences.volumeBoostCap.set(it.toInt()) },
-                title = { Text(stringResource(R.string.pref_audio_volume_boost_cap)) },
-                valueRange = 0f..200f,
-                summary = {
-                  Text(
-                    if (volumeBoostCap == 0) {
-                      stringResource(R.string.generic_disabled)
-                    } else {
-                      volumeBoostCap.toString()
-                    },
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-                onSliderValueChange = { preferences.volumeBoostCap.set(it.toInt()) },
-                sliderValue = volumeBoostCap.toFloat(),
-              )
+              ExpressivePreferenceItem {
+                SliderPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_audio_volume_boost_cap),
+                  value = volumeBoostCap.toFloat(),
+                  enabled = "volume-max" !in configOwnedOptions,
+                  onValueChange = { preferences.volumeBoostCap.set(it.toInt()) },
+                  title = { Text(stringResource(R.string.pref_audio_volume_boost_cap)) },
+                  valueRange = 0f..200f,
+                  summary = {
+                    Text(
+                      if (volumeBoostCap == 0) {
+                        stringResource(R.string.generic_disabled)
+                      } else {
+                        volumeBoostCap.toString()
+                      },
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                  onSliderValueChange = { preferences.volumeBoostCap.set(it.toInt()) },
+                  sliderValue = volumeBoostCap.toFloat(),
+                )
+              }
 
               PreferenceDivider()
-              Text(
-                text = stringResource(R.string.pref_lyrics_translation_category),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-              )
-
-              val onlineCoverArt by preferences.onlineCoverArt.collectAsState()
-              SwitchPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_online_cover_art),
-                value = onlineCoverArt,
-                onValueChange = { preferences.onlineCoverArt.set(it) },
-                title = { Text(stringResource(R.string.pref_online_cover_art)) },
-                summary = {
-                  Text(
-                    stringResource(R.string.pref_online_cover_art_summary),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
+              val audioOutput by preferences.audioOutput.collectAsState()
+              val audioPassthrough by preferences.audioPassthrough.collectAsState()
+              // Passthrough needs AudioTrack, so it overrides this choice while it's on.
+              val passthroughOwnsOutput =
+                audioPassthrough != AudioPassthrough.Off &&
+                  "audio-spdif" !in configOwnedOptions
+              ExpressivePreferenceItem {
+                ListPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_audio_output_title),
+                  value = audioOutput,
+                  onValueChange = { preferences.audioOutput.set(it) },
+                  values = AudioOutput.entries,
+                  enabled = "ao" !in configOwnedOptions && !passthroughOwnsOutput,
+                  valueToText = { AnnotatedString(resources.getString(it.titleRes)) },
+                  title = { Text(stringResource(R.string.pref_audio_output_title)) },
+                  summary = {
+                    Text(
+                      text =
+                        stringResource(
+                          if (passthroughOwnsOutput && "ao" !in configOwnedOptions) {
+                            R.string.pref_audio_output_passthrough
+                          } else {
+                            audioOutput.titleRes
+                          },
+                        ),
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                )
+              }
 
               PreferenceDivider()
-              val floatingContext = androidx.compose.ui.platform.LocalContext.current
-              val floatingLyrics by preferences.floatingLyricsEnabled.collectAsState()
-              SwitchPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_floating_lyrics),
-                value = floatingLyrics,
-                onValueChange = { on ->
-                  preferences.floatingLyricsEnabled.set(on)
-                  // The grant is made in system settings; without it the overlay simply stays hidden.
-                  if (on && !android.provider.Settings.canDrawOverlays(floatingContext)) {
-                    runCatching {
-                      floatingContext.startActivity(
-                        android.content
-                          .Intent(
-                            android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                            android.net.Uri.parse("package:${floatingContext.packageName}"),
-                          ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+              ExpressivePreferenceItem {
+                ListPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_audio_passthrough_title),
+                  value = audioPassthrough,
+                  onValueChange = { preferences.audioPassthrough.set(it) },
+                  values = AudioPassthrough.entries,
+                  enabled = "audio-spdif" !in configOwnedOptions,
+                  valueToText = { AnnotatedString(resources.getString(it.titleRes)) },
+                  title = { Text(stringResource(R.string.pref_audio_passthrough_title)) },
+                  summary = {
+                    Column {
+                      Text(
+                        text = stringResource(audioPassthrough.titleRes),
+                        color = MaterialTheme.colorScheme.outline,
+                      )
+                      Text(
+                        text = stringResource(R.string.pref_audio_passthrough_summary),
+                        color = MaterialTheme.colorScheme.outline,
+                        style = MaterialTheme.typography.bodySmall,
                       )
                     }
-                  }
-                },
-                title = { Text(stringResource(R.string.pref_floating_lyrics)) },
-                summary = {
-                  Text(
-                    stringResource(R.string.pref_floating_lyrics_summary),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
-
-              PreferenceDivider()
-              val lyricsMoreSources by preferences.lyricsMoreSources.collectAsState()
-              SwitchPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_lyrics_more_sources),
-                value = lyricsMoreSources,
-                onValueChange = { preferences.lyricsMoreSources.set(it) },
-                title = { Text(stringResource(R.string.pref_lyrics_more_sources)) },
-                summary = {
-                  Text(
-                    stringResource(R.string.pref_lyrics_more_sources_summary),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
-
-              PreferenceDivider()
-              val lyricsAutoTranslate by preferences.lyricsAutoTranslate.collectAsState()
-              SwitchPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_lyrics_auto_translate),
-                value = lyricsAutoTranslate,
-                onValueChange = { preferences.lyricsAutoTranslate.set(it) },
-                title = { Text(stringResource(R.string.pref_lyrics_auto_translate)) },
-                summary = {
-                  Text(
-                    stringResource(R.string.pref_lyrics_auto_translate_summary),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
-
-              PreferenceDivider()
-              val lyricsTargetLanguage by preferences.lyricsTargetLanguage.collectAsState()
-              ListPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_lyrics_target_language),
-                value = lyricsTargetLanguage,
-                onValueChange = { preferences.lyricsTargetLanguage.set(it) },
-                values = LyricsLanguageOptions.ALL_LANGUAGES.map { it.code },
-                valueToText = { AnnotatedString(LyricsLanguageOptions.getDisplayName(it)) },
-                title = { Text(stringResource(R.string.pref_lyrics_target_language)) },
-                summary = {
-                  Text(
-                    text = LyricsLanguageOptions.getDisplayName(lyricsTargetLanguage),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
-
-              PreferenceDivider()
-              val lyricsDisplayMode by preferences.lyricsTranslationDisplayMode.collectAsState()
-              ListPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_lyrics_display_mode),
-                value = lyricsDisplayMode,
-                onValueChange = { preferences.lyricsTranslationDisplayMode.set(it) },
-                values = LyricsTranslationDisplayMode.entries,
-                valueToText = { AnnotatedString(resources.getString(it.title)) },
-                title = { Text(stringResource(R.string.pref_lyrics_display_mode)) },
-                summary = {
-                  Text(
-                    text = stringResource(lyricsDisplayMode.title),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
+                  },
+                )
+              }
             }
           }
-        }
-      }
-    }
 
-    if (showMusicTabsDialog) {
-      val enabledMusicTabs by preferences.enabledMusicTabs.collectAsState()
-      val musicTabOrder by preferences.musicTabOrder.collectAsState()
-      val tabMap = remember { MusicTab.entries.associateBy { it.name } }
-      val currentOrderedTabs = remember(musicTabOrder) {
-        (musicTabOrder.mapNotNull { tabMap[it] } + (MusicTab.entries - musicTabOrder.mapNotNull { tabMap[it] }.toSet())).distinct()
-      }
-
-      AlertDialog(
-        onDismissRequest = { showMusicTabsDialog = false },
-        title = { Text(stringResource(R.string.pref_music_tabs_title)) },
-        text = {
-          Column {
-            Text(
-              text = "Toggle tabs or use arrows to rearrange order:",
-              style = MaterialTheme.typography.bodyMedium,
-              color = MaterialTheme.colorScheme.outline,
-              modifier = Modifier.padding(bottom = 8.dp),
+          if (playerPanel) return@LazyColumn
+          item {
+            PreferenceSectionHeader(
+              position = PreferenceSectionPosition.Middle,
+              title = stringResource(R.string.pref_lyrics_sources_category),
             )
-            currentOrderedTabs.forEachIndexed { index, tab ->
-              val isChecked = tab.name in enabledMusicTabs
-              Row(
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .padding(vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                Checkbox(
-                  checked = isChecked,
-                  onCheckedChange = { checked ->
-                    val current = enabledMusicTabs.toMutableSet()
-                    if (!checked) {
-                      if (current.size > 1) {
-                        current.remove(tab.name)
-                        preferences.enabledMusicTabs.set(current)
-                      }
-                    } else {
-                      current.add(tab.name)
-                      preferences.enabledMusicTabs.set(current)
-                    }
+          }
+          item {
+            PreferenceCard {
+              val autoFetchLyricsOnline by preferences.lyricsAutoFetchOnline.collectAsState()
+              SwitchPreference(
+                modifier = Modifier.settingsSearchTarget(R.string.pref_lyrics_auto_fetch_online),
+                value = autoFetchLyricsOnline,
+                onValueChange = preferences.lyricsAutoFetchOnline::set,
+                title = { Text(stringResource(R.string.pref_lyrics_auto_fetch_online)) },
+                summary = {
+                  Text(
+                    stringResource(R.string.pref_lyrics_auto_fetch_online_summary),
+                    color = MaterialTheme.colorScheme.outline,
+                  )
+                },
+              )
+
+              if (!com.quantummpv.app.BuildConfig.IS_PLAY_STORE_BUILD) {
+                PreferenceDivider()
+                val lyricsMoreSources by preferences.lyricsMoreSources.collectAsState()
+                SwitchPreference(
+                  value = lyricsMoreSources,
+                  onValueChange = preferences.lyricsMoreSources::set,
+                  title = { Text(stringResource(R.string.pref_lyrics_more_sources)) },
+                  summary = {
+                    Text(
+                      stringResource(R.string.pref_lyrics_more_sources_summary),
+                      color = MaterialTheme.colorScheme.outline,
+                    )
                   },
                 )
-                Text(
-                  text = tab.title,
-                  style = MaterialTheme.typography.bodyLarge,
-                  modifier = Modifier
-                    .weight(1f)
-                    .clickable {
-                      val current = enabledMusicTabs.toMutableSet()
-                      if (isChecked) {
-                        if (current.size > 1) {
-                          current.remove(tab.name)
-                          preferences.enabledMusicTabs.set(current)
-                        }
-                      } else {
-                        current.add(tab.name)
-                        preferences.enabledMusicTabs.set(current)
-                      }
-                    }
-                    .padding(vertical = 8.dp),
-                )
-                IconButton(
-                  onClick = {
-                    if (index > 0) {
-                      val updatedList = currentOrderedTabs.map { it.name }.toMutableList()
-                      val item = updatedList.removeAt(index)
-                      updatedList.add(index - 1, item)
-                      preferences.musicTabOrder.set(updatedList)
-                    }
+              }
+
+              DevicePreference(R.string.pref_floating_lyrics_title) {
+                PreferenceDivider()
+                FloatingLyricsPreference(preferences)
+              }
+
+              if (!com.quantummpv.app.BuildConfig.IS_PLAY_STORE_BUILD) {
+                PreferenceDivider()
+                val lyricsAutoTranslate by preferences.lyricsAutoTranslate.collectAsState()
+                SwitchPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_lyrics_auto_translate),
+                  value = lyricsAutoTranslate,
+                  onValueChange = { preferences.lyricsAutoTranslate.set(it) },
+                  title = { Text(stringResource(R.string.pref_lyrics_auto_translate)) },
+                  summary = {
+                    Text(
+                      stringResource(R.string.pref_lyrics_auto_translate_summary),
+                      color = MaterialTheme.colorScheme.outline,
+                    )
                   },
-                  enabled = index > 0,
-                ) {
-                  Icon(
-                    imageVector = Icons.RoundedFilled.ExpandLess,
-                    contentDescription = "Move Up",
-                    tint = if (index > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline.copy(alpha = 0.38f),
+                )
+
+                PreferenceDivider()
+                val lyricsTargetLanguage by preferences.lyricsTargetLanguage.collectAsState()
+                ExpressivePreferenceItem {
+                  ListPreference(
+                    modifier = Modifier.settingsSearchTarget(R.string.pref_lyrics_target_language),
+                    value = lyricsTargetLanguage,
+                    onValueChange = { preferences.lyricsTargetLanguage.set(it) },
+                    values = LyricsLanguageOptions.ALL_LANGUAGES.map { it.code },
+                    valueToText = { AnnotatedString(LyricsLanguageOptions.getDisplayName(it)) },
+                    title = { Text(stringResource(R.string.pref_lyrics_target_language)) },
+                    summary = {
+                      Text(
+                        text = LyricsLanguageOptions.getDisplayName(lyricsTargetLanguage),
+                        color = MaterialTheme.colorScheme.outline,
+                      )
+                    },
                   )
                 }
-                IconButton(
-                  onClick = {
-                    if (index < currentOrderedTabs.size - 1) {
-                      val updatedList = currentOrderedTabs.map { it.name }.toMutableList()
-                      val item = updatedList.removeAt(index)
-                      updatedList.add(index + 1, item)
-                      preferences.musicTabOrder.set(updatedList)
-                    }
-                  },
-                  enabled = index < currentOrderedTabs.size - 1,
-                ) {
-                  Icon(
-                    imageVector = Icons.RoundedFilled.ExpandMore,
-                    contentDescription = "Move Down",
-                    tint = if (index < currentOrderedTabs.size - 1) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline.copy(alpha = 0.38f),
+
+                PreferenceDivider()
+                val lyricsDisplayMode by preferences.lyricsTranslationDisplayMode.collectAsState()
+                ExpressivePreferenceItem {
+                  ListPreference(
+                    modifier = Modifier.settingsSearchTarget(R.string.pref_lyrics_display_mode),
+                    value = lyricsDisplayMode,
+                    onValueChange = { preferences.lyricsTranslationDisplayMode.set(it) },
+                    values = LyricsTranslationDisplayMode.entries,
+                    valueToText = { AnnotatedString(resources.getString(it.title)) },
+                    title = { Text(stringResource(R.string.pref_lyrics_display_mode)) },
+                    summary = {
+                      Text(
+                        text = stringResource(lyricsDisplayMode.title),
+                        color = MaterialTheme.colorScheme.outline,
+                      )
+                    },
                   )
                 }
               }
             }
           }
-        },
-        confirmButton = {
-          TextButton(onClick = { showMusicTabsDialog = false }) {
-            Text(stringResource(R.string.generic_ok))
-          }
-        },
-      )
+        }
+      }
     }
   }
 }

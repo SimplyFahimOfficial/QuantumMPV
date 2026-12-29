@@ -1,14 +1,14 @@
 # F-Droid readiness: QuantumMPV
 
-Current standard variant application ID: `com.quantummpv.app`
+Application ID of the `fdroid` flavor: `com.quantummpv.app`
 
 ## Distribution boundary
 
-This repository keeps its existing Google Play and GitHub release variants unchanged. F-Droid must use a dedicated FOSS-only source set/flavor and its own build recipe. Never remove a Play dependency globally to make an F-Droid build compile.
+The `fdroid` flavor compiles Cast stubs (`app/src/fdroid`) instead of the Cast code (`app/src/cast`) and reuses the Play Store stubs for yt-dlp and torrents. Never remove a dependency from another flavor to make the F-Droid build compile.
 
 ## Current blockers
 
-Google Cast framework and prebuilt app/libs mpv AARs/native artifacts. A FOSS variant needs a source-built, licensed mpv/FFmpeg/native dependency pipeline and a Cast-free implementation. Keep current standard/noVulkan/FongMi variants intact for Play/GitHub.
+Prebuilt mpv/FFmpeg AARs in `app/libs` and other prebuilt native artifacts. Official acceptance needs a source-built, licensed native dependency pipeline. See `docs/STORE_DISTRIBUTION.md`.
 
 ## What the workflow does
 
@@ -16,12 +16,10 @@ Google Cast framework and prebuilt app/libs mpv AARs/native artifacts. A FOSS va
 
 ## Required path to official F-Droid
 
-1. Keep the project source public and provide a valid FOSS licence covering the app and redistributable assets.
-2. Create a dedicated FOSS variant with a distinct application ID if required by F-Droid's fork policy. Keep Play/GitHub application IDs and variants untouched.
-3. Remove proprietary SDKs only from that FOSS variant. Replace integrations with FOSS alternatives or disable them cleanly with clear UI behaviour.
-4. Build every native dependency from licensed source; do not consume opaque prebuilt app binaries or download executable artifacts during the build.
-5. Add a pinned, tested `fdroiddata` metadata recipe with exact version name/code, source commit, Gradle task and output APK path. Validate with `fdroid lint` and a real `fdroid build` in the official buildserver.
-6. Submit a merge request to `https://gitlab.com/fdroid/fdroiddata`. GitHub Actions in this app repository cannot add an app to the official F-Droid catalogue by itself.
+1. Keep the project source public with a valid FOSS licence covering the app and redistributable assets.
+2. Build every native dependency from licensed source; no opaque prebuilt binaries or executable downloads during the build.
+3. Add a pinned, tested `fdroiddata` metadata recipe with exact version name/code, source commit, Gradle task (`assembleFdroidRelease`) and output APK path. Validate with `fdroid lint` and a real `fdroid build`.
+4. Submit a merge request to `https://gitlab.com/fdroid/fdroiddata`.
 
 ## Important
 

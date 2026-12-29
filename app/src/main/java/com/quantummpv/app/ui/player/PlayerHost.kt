@@ -51,7 +51,11 @@ interface PlayerHost {
 
   fun isCurrentMediaKnownAudio(): Boolean = false
 
+  fun minimizeToMiniPlayer(): Boolean = false
+
   fun reloadCurrentYtdlFormat(format: String): Boolean = false
+
+  fun reloadCurrentYtdlSubtitles(): Boolean = false
 
   fun playQueueItem(index: Int)
 
@@ -59,6 +63,8 @@ interface PlayerHost {
     from: Int,
     to: Int,
   )
+
+  fun removeQueueItem(index: Int)
 
   fun hasNextQueueItem(): Boolean
 

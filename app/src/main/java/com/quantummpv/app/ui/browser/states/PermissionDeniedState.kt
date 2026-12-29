@@ -15,15 +15,24 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
-import android.os.Environment
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -42,19 +51,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.ClickableText
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -80,69 +87,48 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
+import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.quantummpv.app.BuildConfig
 import com.quantummpv.app.R
+import com.quantummpv.app.domain.download.DownloadLocations
+import com.quantummpv.app.preferences.AdvancedPreferences
 import com.quantummpv.app.preferences.BrowserPreferences
+import com.quantummpv.app.preferences.FoldersPreferences
+import com.quantummpv.app.preferences.SettingsManager
+import com.quantummpv.app.preferences.SubtitlesPreferences
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
 import com.quantummpv.app.ui.player.controls.components.rememberTvInitialFocusRequester
 import com.quantummpv.app.ui.player.controls.components.tvFocusHighlight
 import com.quantummpv.app.ui.player.controls.components.tvInitialFocus
 import com.quantummpv.app.ui.player.visualizer.MpvPcmCapture
+import com.quantummpv.app.ui.theme.AppMotion
 import com.quantummpv.app.ui.theme.AppShapeScale
+import com.quantummpv.app.ui.theme.expressiveDisplayFontForText
 import com.quantummpv.app.utils.device.DeviceFormFactor
-import com.quantummpv.app.utils.permission.PermissionUtils
+import com.quantummpv.app.utils.media.findChildIgnoreCase
+import com.quantummpv.app.utils.permission.PermissionRecovery
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
+import com.quantummpv.app.presentation.components.AppAlertDialog as AlertDialog
+import com.quantummpv.app.presentation.components.AppDialogTextButton as TextButton
 import com.quantummpv.app.ui.utils.NavigationBackHandler as BackHandler
 
-private fun checkFilePermission(context: Context): Boolean {
-  val isPlayStoreBuild = BuildConfig.SCOPED_STORAGE_ONLY
-  return if (!isPlayStoreBuild && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-    Environment.isExternalStorageManager()
-  } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager()) {
-    true
-  } else {
-    ContextCompat.checkSelfPermission(
-      context,
-      PermissionUtils.getStoragePermission(),
-    ) == PackageManager.PERMISSION_GRANTED
-  }
-}
+private fun checkFilePermission(context: Context): Boolean = PermissionRecovery.isStorageGranted(context)
 
-private fun checkNotificationPermission(context: Context): Boolean {
-  return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-    ContextCompat.checkSelfPermission(
-      context,
-      android.Manifest.permission.POST_NOTIFICATIONS,
-    ) == PackageManager.PERMISSION_GRANTED
-  } else {
-    true
-  }
-}
+private fun checkNotificationPermission(context: Context): Boolean = PermissionRecovery.isNotificationGranted(context)
 
-private fun checkAudioPermission(context: Context): Boolean {
-  return ContextCompat.checkSelfPermission(
-    context,
-    android.Manifest.permission.RECORD_AUDIO,
-  ) == PackageManager.PERMISSION_GRANTED
-}
+private fun checkAudioPermission(context: Context): Boolean = PermissionRecovery.isAudioGranted(context)
 
-private fun openStoragePermissionSettings(context: Context): Boolean {
-  val packageUri = Uri.parse("package:${context.packageName}")
-  val intents =
-    listOf(
-      Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply { data = packageUri },
-      Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
-      Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply { data = packageUri },
-    )
-  return intents.any { intent -> runCatching { context.startActivity(intent) }.isSuccess }
-}
+private fun openStoragePermissionSettings(context: Context): Boolean =
+  PermissionRecovery.openAllFilesAccessSettings(context)
 
-private enum class OnboardingStep { STORAGE, NOTIFICATIONS, AUDIO, FINISH }
+private enum class OnboardingStep { STORAGE, CONFIGURATION, NOTIFICATIONS, AUDIO, FINISH }
 
 @SuppressLint("UseKtx")
 @Composable
@@ -154,9 +140,13 @@ fun PermissionDeniedState(
   val context = LocalContext.current
   val lifecycleOwner = LocalLifecycleOwner.current
   val isTelevision = DeviceFormFactor.isTelevision(context)
+  val scope = androidx.compose.runtime.rememberCoroutineScope()
   var showExplanationDialog by remember { mutableStateOf(false) }
 
   val isPlayStoreBuild = remember { BuildConfig.SCOPED_STORAGE_ONLY }
+
+  // Only the visualizers record audio, and FongMi builds hand them mpv's decoded audio instead.
+  val asksForAudio = remember { !BuildConfig.IS_PLAY_STORE_BUILD && !MpvPcmCapture.isBuildSupported }
 
   var isFileGranted by remember { mutableStateOf(checkFilePermission(context)) }
   var isNotificationGranted by remember { mutableStateOf(checkNotificationPermission(context)) }
@@ -171,13 +161,14 @@ fun PermissionDeniedState(
 
   // Re-check permissions whenever activity resumes from system settings or permission dialogs
   DisposableEffect(lifecycleOwner) {
-    val observer = LifecycleEventObserver { _, event ->
-      if (event == Lifecycle.Event.ON_RESUME) {
-        isFileGranted = checkFilePermission(context)
-        isNotificationGranted = checkNotificationPermission(context)
-        isAudioGranted = checkAudioPermission(context)
+    val observer =
+      LifecycleEventObserver { _, event ->
+        if (event == Lifecycle.Event.ON_RESUME) {
+          isFileGranted = checkFilePermission(context)
+          isNotificationGranted = checkNotificationPermission(context)
+          isAudioGranted = checkAudioPermission(context)
+        }
       }
-    }
     lifecycleOwner.lifecycle.addObserver(observer)
     onDispose {
       lifecycleOwner.lifecycle.removeObserver(observer)
@@ -185,44 +176,143 @@ fun PermissionDeniedState(
   }
 
   // Launcher for notification permission prompt
-  val notificationLauncher = rememberLauncherForActivityResult(
-    contract = ActivityResultContracts.RequestPermission(),
-  ) { granted ->
-    isNotificationGranted = granted || checkNotificationPermission(context)
-    if (!granted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-      val activity = context as? Activity
-      if (activity != null && !activity.shouldShowRequestPermissionRationale(android.Manifest.permission.POST_NOTIFICATIONS)) {
-        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-          putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+  val notificationLauncher =
+    rememberLauncherForActivityResult(
+      contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+      isNotificationGranted = granted || checkNotificationPermission(context)
+      if (!granted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        val activity = context as? Activity
+        if (activity != null &&
+          !activity.shouldShowRequestPermissionRationale(android.Manifest.permission.POST_NOTIFICATIONS)
+        ) {
+          val intent =
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+              putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            }
+          val _ = runCatching { context.startActivity(intent) }
         }
-        runCatching { context.startActivity(intent) }
       }
     }
-  }
 
   // Launcher for audio permission prompt
-  val audioLauncher = rememberLauncherForActivityResult(
-    contract = ActivityResultContracts.RequestPermission(),
-  ) { granted ->
-    isAudioGranted = granted || checkAudioPermission(context)
-    if (!granted) {
-      val activity = context as? Activity
-      if (activity != null && !activity.shouldShowRequestPermissionRationale(android.Manifest.permission.RECORD_AUDIO)) {
-        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-          data = Uri.parse("package:${context.packageName}")
+  val audioLauncher =
+    rememberLauncherForActivityResult(
+      contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+      isAudioGranted = granted || checkAudioPermission(context)
+      if (!granted) {
+        val activity = context as? Activity
+        if (activity != null &&
+          !activity.shouldShowRequestPermissionRationale(android.Manifest.permission.RECORD_AUDIO)
+        ) {
+          val intent =
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+              data = Uri.parse("package:${context.packageName}")
+            }
+          val _ = runCatching { context.startActivity(intent) }
         }
-        runCatching { context.startActivity(intent) }
       }
     }
-  }
 
   val browserPreferences = koinInject<BrowserPreferences>()
-  // Only the visualizers record audio, and FongMi builds hand them mpv's decoded audio instead.
-  val asksForAudio = remember { !MpvPcmCapture.isBuildSupported }
+  val advancedPreferences = koinInject<AdvancedPreferences>()
+  val foldersPreferences = koinInject<FoldersPreferences>()
+  val subtitlesPreferences = koinInject<SubtitlesPreferences>()
+  val settingsManager = koinInject<SettingsManager>()
+  val downloadLocations = koinInject<DownloadLocations>()
+  var configurationFolderUri by rememberSaveable { mutableStateOf(advancedPreferences.mpvConfStorageUri.get()) }
+  var configurationMessage by rememberSaveable { mutableStateOf<String?>(null) }
+  var restoredSettings by rememberSaveable { mutableStateOf(false) }
+  var configuringFolder by remember { mutableStateOf(false) }
+  val configurationFolderLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+      if (uri == null) return@rememberLauncherForActivityResult
+      val _ =
+        runCatching {
+          context.contentResolver.takePersistableUriPermission(
+            uri,
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+          )
+        }
+      configuringFolder = true
+      configurationMessage = context.getString(R.string.onboarding_configuration_restoring)
+      scope.launch {
+        val uriString = uri.toString()
+        try {
+          withContext(Dispatchers.IO) {
+            val root = DocumentFile.fromTreeUri(context, uri) ?: error("Configuration folder is unavailable")
+            listOf("Backup", "Downloads", "fonts", "Subtitles", "scripts", "script-opts", "shaders").forEach { name ->
+              val existing = root.findChildIgnoreCase(name)
+              if (existing ==
+                null
+              ) {
+                root.createDirectory(name)
+              } else {
+                require(existing.isDirectory) { "$name is not a folder" }
+              }
+            }
+            check(downloadLocations.prepareLocationUnderTree(uri, "Downloads") != null) {
+              "Downloads folder is not accessible"
+            }
+          }
+          val restored = settingsManager.restoreNewestFromConfiguration(uriString)
+          val previousBaseStorageFolder = foldersPreferences.baseStorageFolder.get()
+          if (subtitlesPreferences.fontsFolder.get() == previousBaseStorageFolder) {
+            subtitlesPreferences.fontsFolder.set("")
+          }
+          foldersPreferences.baseStorageFolder.set(uriString)
+          advancedPreferences.mpvConfStorageUri.set(uriString)
+          subtitlesPreferences.subtitleSaveFolder.set(uriString)
+          check(downloadLocations.setLocationUnderTree(uri, "Downloads") != null) {
+            "Downloads folder is not accessible"
+          }
+          configurationFolderUri = uriString
+          configurationMessage =
+            restored.fold(
+              onSuccess = { result ->
+                if (result == null) {
+                  context.getString(R.string.onboarding_configuration_no_backup)
+                } else {
+                  restoredSettings = true
+                  val skipped = result.importStats.failed
+                  if (skipped > 0) {
+                    context.resources.getQuantityString(
+                      R.plurals.onboarding_configuration_restored_partial,
+                      skipped,
+                      result.fileName,
+                      skipped,
+                    )
+                  } else {
+                    context.getString(R.string.onboarding_configuration_restored, result.fileName)
+                  }
+                }
+              },
+              onFailure = { error ->
+                context.getString(
+                  R.string.onboarding_configuration_restore_failed,
+                  error.message ?: context.getString(R.string.generic_unknown_error),
+                )
+              },
+            )
+        } catch (cancelled: CancellationException) {
+          throw cancelled
+        } catch (error: Exception) {
+          configurationMessage =
+            context.getString(
+              R.string.onboarding_configuration_restore_failed,
+              error.message ?: context.getString(R.string.generic_unknown_error),
+            )
+        } finally {
+          configuringFolder = false
+        }
+      }
+    }
   val steps =
     remember {
       buildList {
         add(OnboardingStep.STORAGE)
+        add(OnboardingStep.CONFIGURATION)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(OnboardingStep.NOTIFICATIONS)
         if (asksForAudio) add(OnboardingStep.AUDIO)
         add(OnboardingStep.FINISH)
@@ -233,10 +323,12 @@ fun PermissionDeniedState(
   val currentStepGranted =
     when (currentStep) {
       OnboardingStep.STORAGE -> isFileGranted
+      OnboardingStep.CONFIGURATION -> configurationFolderUri.isNotBlank() && !configuringFolder
       OnboardingStep.NOTIFICATIONS -> isNotificationGranted
       OnboardingStep.AUDIO -> isAudioGranted
       OnboardingStep.FINISH -> true
     }
+  val reduceMotion = AppMotion.shouldReduceMotion()
   val stepFocusRequester =
     rememberTvInitialFocusRequester(requestKey = currentStep to currentStepGranted)
   val explanationFocusRequester =
@@ -247,7 +339,12 @@ fun PermissionDeniedState(
   val goNext: () -> Unit = { if (stepIndex < steps.lastIndex) stepIndex++ }
   val finishSetup: () -> Unit = {
     browserPreferences.onboardingCompleted.set(true)
-    if (onNext != null) onNext() else onRequestPermission()
+    onNext?.invoke()
+    if (restoredSettings) {
+      (context as? Activity)?.recreate()
+    } else if (onNext == null) {
+      onRequestPermission()
+    }
   }
 
   BackHandler(enabled = isTelevision && stepIndex > 0 && !showExplanationDialog) {
@@ -255,12 +352,13 @@ fun PermissionDeniedState(
   }
 
   Box(
-    modifier = modifier
-      .fillMaxSize()
-      .padding(
-        top = if (isTelevision) 32.dp else 16.dp,
-        bottom = if (isTelevision) 32.dp else 48.dp,
-      ),
+    modifier =
+      modifier
+        .fillMaxSize()
+        .padding(
+          top = if (isTelevision) 32.dp else 16.dp,
+          bottom = if (isTelevision) 32.dp else 48.dp,
+        ),
   ) {
     Surface(
       modifier = Modifier.fillMaxSize(),
@@ -271,14 +369,15 @@ fun PermissionDeniedState(
         contentAlignment = Alignment.Center,
       ) {
         Column(
-          modifier = Modifier
-            .widthIn(max = if (isTelevision) 760.dp else 560.dp)
-            .fillMaxWidth()
-            .fillMaxHeight()
-            .padding(
-              horizontal = if (isTelevision) 48.dp else 24.dp,
-              vertical = 16.dp,
-            ),
+          modifier =
+            Modifier
+              .widthIn(max = if (isTelevision) 760.dp else 560.dp)
+              .fillMaxWidth()
+              .fillMaxHeight()
+              .padding(
+                horizontal = if (isTelevision) 48.dp else 24.dp,
+                vertical = 16.dp,
+              ),
           horizontalAlignment = Alignment.CenterHorizontally,
         ) {
           // Step progress dots
@@ -289,40 +388,83 @@ fun PermissionDeniedState(
           ) {
             steps.forEachIndexed { index, _ ->
               val isCurrent = index == stepIndex
+              val indicatorWidth by
+                animateDpAsState(
+                  targetValue = if (isCurrent) 28.dp else 8.dp,
+                  animationSpec = if (reduceMotion) AppMotion.ReducedDp else AppMotion.Spatial.SnappyDp,
+                  label = "onboarding progress width",
+                )
+              val indicatorColor by
+                animateColorAsState(
+                  targetValue =
+                    if (isCurrent) {
+                      MaterialTheme.colorScheme.primary
+                    } else {
+                      MaterialTheme.colorScheme.surfaceContainerHighest
+                    },
+                  animationSpec = if (reduceMotion) snap() else AppMotion.Effect.Color,
+                  label = "onboarding progress color",
+                )
               Surface(
-                shape = RoundedCornerShape(4.dp),
-                color = if (isCurrent) {
-                  MaterialTheme.colorScheme.primary
-                } else {
-                  MaterialTheme.colorScheme.surfaceContainerHighest
-                },
-                modifier = Modifier
-                  .height(8.dp)
-                  .width(if (isCurrent) 22.dp else 8.dp),
+                shape = AppShapeScale.full,
+                color = indicatorColor,
+                modifier =
+                  Modifier
+                    .height(8.dp)
+                    .width(indicatorWidth),
               ) {}
             }
           }
 
           // One step per page so nothing ever overflows the display
           Column(
-            modifier = Modifier
-              .weight(1f)
-              .fillMaxWidth()
-              .verticalScroll(rememberScrollState()),
+            modifier =
+              Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
           ) {
-            AnimatedContent(targetState = currentStep, label = "onboarding_step") { step ->
+            AnimatedContent(
+              targetState = currentStep,
+              transitionSpec = {
+                if (reduceMotion) {
+                  fadeIn(animationSpec = tween(120)) togetherWith fadeOut(animationSpec = tween(90))
+                } else {
+                  val direction = if (targetState.ordinal >= initialState.ordinal) 1 else -1
+                  (
+                    slideInHorizontally(
+                      animationSpec = tween(360, easing = FastOutSlowInEasing),
+                      initialOffsetX = { width -> direction * width / 4 },
+                    ) +
+                      fadeIn(animationSpec = tween(240, delayMillis = 60)) +
+                      scaleIn(initialScale = 0.97f, animationSpec = tween(360, easing = FastOutSlowInEasing))
+                  ) togetherWith
+                    (
+                      slideOutHorizontally(
+                        animationSpec = tween(240, easing = FastOutSlowInEasing),
+                        targetOffsetX = { width -> -direction * width / 5 },
+                      ) +
+                        fadeOut(animationSpec = tween(150)) +
+                        scaleOut(targetScale = 0.99f, animationSpec = tween(180))
+                    )
+                }
+              },
+              label = "onboarding_step",
+            ) { step ->
               Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
+                horizontalAlignment = if (isTelevision) Alignment.CenterHorizontally else Alignment.Start,
                 modifier = Modifier.fillMaxWidth(),
               ) {
-                val stepIcon = when (step) {
-                  OnboardingStep.STORAGE -> Icons.RoundedFilled.Folder
-                  OnboardingStep.NOTIFICATIONS -> Icons.RoundedFilled.Notifications
-                  OnboardingStep.AUDIO -> Icons.RoundedFilled.Mic
-                  OnboardingStep.FINISH -> Icons.RoundedFilled.CheckCircle
-                }
+                val stepIcon =
+                  when (step) {
+                    OnboardingStep.STORAGE -> Icons.RoundedFilled.Folder
+                    OnboardingStep.CONFIGURATION -> Icons.RoundedFilled.Settings
+                    OnboardingStep.NOTIFICATIONS -> Icons.RoundedFilled.Notifications
+                    OnboardingStep.AUDIO -> Icons.RoundedFilled.Mic
+                    OnboardingStep.FINISH -> Icons.RoundedFilled.CheckCircle
+                  }
 
                 Surface(
                   modifier = Modifier.size(72.dp),
@@ -345,28 +487,43 @@ fun PermissionDeniedState(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
+                val pageTitle =
+                  when (step) {
+                    OnboardingStep.FINISH -> stringResource(R.string.onboarding_all_set_title)
+                    OnboardingStep.CONFIGURATION -> stringResource(R.string.onboarding_configuration_title)
+                    else -> stringResource(R.string.ui_app_permissions)
+                  }
                 Text(
-                  text = if (step == OnboardingStep.FINISH) {
-                    stringResource(R.string.onboarding_all_set_title)
-                  } else {
-                    stringResource(R.string.ui_app_permissions)
-                  },
-                  style = MaterialTheme.typography.headlineMedium,
+                  text = "${steps.indexOf(step) + 1} / ${steps.size}",
+                  style = MaterialTheme.typography.labelLarge,
                   fontWeight = FontWeight.Bold,
-                  textAlign = TextAlign.Center,
+                  color = MaterialTheme.colorScheme.primary,
+                )
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Text(
+                  text = pageTitle,
+                  style =
+                    MaterialTheme.typography.displaySmall.copy(
+                      fontFamily = expressiveDisplayFontForText(pageTitle),
+                      fontWeight = FontWeight.Normal,
+                    ),
+                  textAlign = if (isTelevision) TextAlign.Center else TextAlign.Start,
                   color = MaterialTheme.colorScheme.onSurface,
                 )
 
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
-                  text = if (step == OnboardingStep.FINISH) {
-                    stringResource(R.string.onboarding_all_set_desc)
-                  } else {
-                    stringResource(R.string.ui_permissions_setup_subtitle)
-                  },
-                  style = MaterialTheme.typography.bodyMedium,
-                  textAlign = TextAlign.Center,
+                  text =
+                    when (step) {
+                      OnboardingStep.FINISH -> stringResource(R.string.onboarding_all_set_desc)
+                      OnboardingStep.CONFIGURATION -> stringResource(R.string.onboarding_configuration_desc)
+                      else -> stringResource(R.string.ui_permissions_setup_subtitle)
+                    },
+                  style = MaterialTheme.typography.bodyLarge,
+                  textAlign = if (isTelevision) TextAlign.Center else TextAlign.Start,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
 
@@ -376,15 +533,16 @@ fun PermissionDeniedState(
                   OnboardingStep.STORAGE ->
                     PermissionSectionCard(
                       title = stringResource(R.string.ui_file_permission_title),
-                      description = if (isPlayStoreBuild) {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                          stringResource(R.string.ui_file_permission_desc_playstore_tiramisu)
+                      description =
+                        if (isPlayStoreBuild) {
+                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            stringResource(R.string.ui_file_permission_desc_playstore_tiramisu)
+                          } else {
+                            stringResource(R.string.ui_file_permission_desc_playstore)
+                          }
                         } else {
-                          stringResource(R.string.ui_file_permission_desc_playstore)
-                        }
-                      } else {
-                        stringResource(R.string.ui_file_permission_desc_all_files)
-                      },
+                          stringResource(R.string.ui_file_permission_desc_all_files)
+                        },
                       isGranted = isFileGranted,
                       icon = Icons.RoundedFilled.Folder,
                       modifier =
@@ -406,6 +564,23 @@ fun PermissionDeniedState(
                           }
                         }
                       },
+                    )
+
+                  OnboardingStep.CONFIGURATION ->
+                    PermissionSectionCard(
+                      title = stringResource(R.string.onboarding_configuration_card_title),
+                      description =
+                        configurationMessage
+                          ?: stringResource(R.string.onboarding_configuration_card_desc),
+                      isGranted = configurationFolderUri.isNotBlank() && !configuringFolder,
+                      icon = Icons.RoundedFilled.Folder,
+                      modifier =
+                        if (configurationFolderUri.isBlank() && !configuringFolder) {
+                          Modifier.tvInitialFocus(stepFocusRequester)
+                        } else {
+                          Modifier
+                        },
+                      onClick = { if (!configuringFolder) configurationFolderLauncher.launch(null) },
                     )
 
                   OnboardingStep.NOTIFICATIONS ->
@@ -447,13 +622,16 @@ fun PermissionDeniedState(
                     )
 
                   OnboardingStep.FINISH -> {
-                    val missingPermissions = buildList {
-                      if (!isFileGranted) add(stringResource(R.string.ui_file_permission_title))
-                      if (!isNotificationGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        add(stringResource(R.string.ui_notification_permission_title))
+                    val missingPermissions =
+                      buildList {
+                        if (!isFileGranted) add(stringResource(R.string.ui_file_permission_title))
+                        if (!isNotificationGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                          add(stringResource(R.string.ui_notification_permission_title))
+                        }
+                        if (asksForAudio && !isAudioGranted) {
+                          add(stringResource(R.string.ui_audio_record_permission_title))
+                        }
                       }
-                      if (asksForAudio && !isAudioGranted) add(stringResource(R.string.ui_audio_record_permission_title))
-                    }
                     if (missingPermissions.isNotEmpty()) {
                       val warningColor = Color(0xFFFFB300)
                       Surface(
@@ -505,9 +683,10 @@ fun PermissionDeniedState(
           // Bottom controls: Skip everywhere; Next only unlocks once the step's permission is granted
           Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier
-              .fillMaxWidth()
-              .padding(top = 16.dp),
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .padding(top = 16.dp),
           ) {
             val nextEnabled = currentStepGranted
             Row(
@@ -521,10 +700,11 @@ fun PermissionDeniedState(
                     // Skipping storage skips every permission step
                     if (currentStep == OnboardingStep.STORAGE) stepIndex = steps.lastIndex else goNext()
                   },
-                  modifier = Modifier
-                    .weight(0.35f)
-                    .tvFocusHighlight(AppShapeScale.large, focusedScale = 1.04f)
-                    .height(54.dp),
+                  modifier =
+                    Modifier
+                      .weight(0.35f)
+                      .tvFocusHighlight(AppShapeScale.large, focusedScale = 1.04f)
+                      .height(54.dp),
                   shape = AppShapeScale.large,
                 ) {
                   Text(
@@ -541,35 +721,38 @@ fun PermissionDeniedState(
                   if (currentStep == OnboardingStep.FINISH) finishSetup() else goNext()
                 },
                 enabled = nextEnabled,
-                modifier = Modifier
-                  .weight(1f)
-                  .then(
-                    if (nextEnabled) {
-                      Modifier.tvInitialFocus(stepFocusRequester)
-                    } else {
-                      Modifier
-                    },
-                  ).tvFocusHighlight(AppShapeScale.large, enabled = nextEnabled, focusedScale = 1.04f)
-                  .height(54.dp)
-                  .alpha(if (nextEnabled) 1f else 0.45f),
+                modifier =
+                  Modifier
+                    .weight(1f)
+                    .then(
+                      if (nextEnabled) {
+                        Modifier.tvInitialFocus(stepFocusRequester)
+                      } else {
+                        Modifier
+                      },
+                    ).tvFocusHighlight(AppShapeScale.large, enabled = nextEnabled, focusedScale = 1.04f)
+                    .height(54.dp)
+                    .alpha(if (nextEnabled) 1f else 0.45f),
                 shape = AppShapeScale.large,
-                colors = ButtonDefaults.buttonColors(
-                  containerColor = MaterialTheme.colorScheme.primary,
-                  contentColor = MaterialTheme.colorScheme.onPrimary,
-                  disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                  disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
-                ),
+                colors =
+                  ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                  ),
               ) {
                 Row(
                   verticalAlignment = Alignment.CenterVertically,
                   horizontalArrangement = Arrangement.Center,
                 ) {
                   Text(
-                    text = if (currentStep == OnboardingStep.FINISH) {
-                      stringResource(R.string.onboarding_get_started)
-                    } else {
-                      stringResource(R.string.ui_next)
-                    },
+                    text =
+                      if (currentStep == OnboardingStep.FINISH) {
+                        stringResource(R.string.onboarding_get_started)
+                      } else {
+                        stringResource(R.string.ui_next)
+                      },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                   )
@@ -633,9 +816,10 @@ fun PermissionDeniedState(
       },
       text = {
         Column(
-          modifier = Modifier
-            .heightIn(max = 400.dp)
-            .verticalScroll(rememberScrollState()),
+          modifier =
+            Modifier
+              .heightIn(max = 400.dp)
+              .verticalScroll(rememberScrollState()),
           verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
           if (isPlayStoreBuild) {
@@ -645,11 +829,14 @@ fun PermissionDeniedState(
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-              text = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                "On Android 13 and above, this permission allows the app to read video files from your device's storage, including Downloads, Movies, and DCIM folders."
-              } else {
-                "This permission allows the app to read media files from your device's storage to play videos and audio."
-              },
+              text =
+                stringResource(
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    R.string.permission_video_access_summary
+                  } else {
+                    R.string.permission_media_access_summary
+                  },
+                ),
               style = MaterialTheme.typography.bodyMedium,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -688,22 +875,24 @@ fun PermissionDeniedState(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
 
-          val annotatedString = buildAnnotatedString {
-            pushStringAnnotation(
-              tag = "URL",
-              annotation = githubUrl,
-            )
-            withStyle(
-              style = SpanStyle(
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.Medium,
-                textDecoration = TextDecoration.Underline,
-              ),
-            ) {
-              append(githubUrl)
+          val annotatedString =
+            buildAnnotatedString {
+              pushStringAnnotation(
+                tag = "URL",
+                annotation = githubUrl,
+              )
+              withStyle(
+                style =
+                  SpanStyle(
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Medium,
+                    textDecoration = TextDecoration.Underline,
+                  ),
+              ) {
+                append(githubUrl)
+              }
+              pop()
             }
-            pop()
-          }
 
           ClickableText(
             text = annotatedString,
@@ -741,6 +930,7 @@ fun PermissionDeniedState(
   }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun PermissionSectionCard(
   title: String,
@@ -752,54 +942,58 @@ private fun PermissionSectionCard(
 ) {
   val isTelevision = DeviceFormFactor.isTelevision(LocalContext.current)
   val cardBgColor by animateColorAsState(
-    targetValue = if (isGranted) {
-      MaterialTheme.colorScheme.surfaceContainerLowest
-    } else {
-      MaterialTheme.colorScheme.surfaceContainer
-    },
+    targetValue =
+      if (isGranted) {
+        MaterialTheme.colorScheme.surfaceContainerLowest
+      } else {
+        MaterialTheme.colorScheme.surfaceContainer
+      },
+    animationSpec = if (AppMotion.shouldReduceMotion()) snap() else AppMotion.Effect.Color,
     label = "card_bg",
   )
 
-  val borderModifier = if (!isGranted) {
-    Modifier.border(
-      width = 1.dp,
-      color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-      shape = AppShapeScale.largeIncreased,
-    )
-  } else {
-    Modifier
-  }
+  val borderModifier =
+    if (!isGranted) {
+      Modifier.border(
+        width = 1.dp,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+        shape = AppShapeScale.largeIncreased,
+      )
+    } else {
+      Modifier
+    }
 
   Card(
-    modifier = modifier
-      .fillMaxWidth()
-      .alpha(if (isGranted) 0.65f else 1f)
-      .then(borderModifier)
-      .tvFocusHighlight(
-        AppShapeScale.largeIncreased,
-        enabled = !isGranted,
-        focusedScale = 1.025f,
-      )
-      .clip(AppShapeScale.largeIncreased)
-      .clickable(enabled = !isGranted, onClick = onClick),
+    modifier =
+      modifier
+        .fillMaxWidth()
+        .then(borderModifier)
+        .tvFocusHighlight(
+          AppShapeScale.largeIncreased,
+          enabled = !isGranted,
+          focusedScale = 1.025f,
+        ).clip(AppShapeScale.largeIncreased)
+        .clickable(enabled = !isGranted, onClick = onClick),
     colors = CardDefaults.cardColors(containerColor = cardBgColor),
     shape = AppShapeScale.largeIncreased,
   ) {
     Row(
-      modifier = Modifier
-        .fillMaxWidth()
-        .padding(18.dp),
+      modifier =
+        Modifier
+          .fillMaxWidth()
+          .padding(18.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       // Left Icon Container
       Surface(
         modifier = Modifier.size(44.dp),
-        shape = RoundedCornerShape(12.dp),
-        color = if (isGranted) {
-          MaterialTheme.colorScheme.surfaceVariant
-        } else {
-          MaterialTheme.colorScheme.primaryContainer
-        },
+        shape = MaterialTheme.shapes.medium,
+        color =
+          if (isGranted) {
+            MaterialTheme.colorScheme.surfaceContainerHighest
+          } else {
+            MaterialTheme.colorScheme.primaryContainer
+          },
       ) {
         Box(
           contentAlignment = Alignment.Center,
@@ -809,11 +1003,12 @@ private fun PermissionSectionCard(
             imageVector = icon,
             contentDescription = null,
             modifier = Modifier.size(22.dp),
-            tint = if (isGranted) {
-              MaterialTheme.colorScheme.onSurfaceVariant
-            } else {
-              MaterialTheme.colorScheme.onPrimaryContainer
-            },
+            tint =
+              if (isGranted) {
+                MaterialTheme.colorScheme.onSurfaceVariant
+              } else {
+                MaterialTheme.colorScheme.onPrimaryContainer
+              },
           )
         }
       }
@@ -829,13 +1024,14 @@ private fun PermissionSectionCard(
         ) {
           Text(
             text = title,
-            style = if (isTelevision) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            color = if (isGranted) {
-              MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-            } else {
-              MaterialTheme.colorScheme.onSurface
-            },
+            modifier = Modifier.weight(1f, fill = false),
+            style =
+              if (isTelevision) {
+                MaterialTheme.typography.titleLargeEmphasized
+              } else {
+                MaterialTheme.typography.titleMediumEmphasized
+              },
+            color = MaterialTheme.colorScheme.onSurface,
           )
 
           if (isGranted) {
@@ -885,20 +1081,20 @@ private fun PermissionSectionCard(
   }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun PillBadge(text: String) {
   Box(
-    modifier = Modifier
-      .background(
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
-        shape = RoundedCornerShape(50),
-      )
-      .padding(horizontal = 8.dp, vertical = 2.dp),
+    modifier =
+      Modifier
+        .background(
+          color = MaterialTheme.colorScheme.primaryContainer,
+          shape = AppShapeScale.full,
+        ).padding(horizontal = 8.dp, vertical = 2.dp),
   ) {
     Text(
       text = text,
-      style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-      fontWeight = FontWeight.Bold,
+      style = MaterialTheme.typography.labelSmallEmphasized,
       color = MaterialTheme.colorScheme.onPrimaryContainer,
     )
   }
@@ -922,9 +1118,10 @@ fun StoragePermissionPrompt(
     )
 
   DisposableEffect(lifecycleOwner) {
-    val observer = LifecycleEventObserver { _, event ->
-      if (event == Lifecycle.Event.ON_RESUME) isFileGranted = checkFilePermission(context)
-    }
+    val observer =
+      LifecycleEventObserver { _, event ->
+        if (event == Lifecycle.Event.ON_RESUME) isFileGranted = checkFilePermission(context)
+      }
     lifecycleOwner.lifecycle.addObserver(observer)
     onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
   }
@@ -935,9 +1132,10 @@ fun StoragePermissionPrompt(
   ) {
     Column(
       horizontalAlignment = Alignment.CenterHorizontally,
-      modifier = Modifier
-        .widthIn(max = if (isTelevision) 560.dp else 420.dp)
-        .padding(horizontal = if (isTelevision) 48.dp else 24.dp),
+      modifier =
+        Modifier
+          .widthIn(max = if (isTelevision) 560.dp else 420.dp)
+          .padding(horizontal = if (isTelevision) 48.dp else 24.dp),
     ) {
       Surface(
         modifier = Modifier.size(64.dp),

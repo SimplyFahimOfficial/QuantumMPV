@@ -9,6 +9,8 @@
 
 package com.quantummpv.app.di
 
+import com.quantummpv.app.domain.jellyfin.JellyfinRequestPolicy
+import com.quantummpv.app.utils.CredentialRedaction
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
@@ -21,37 +23,19 @@ import com.quantummpv.app.database.repository.NetworkStreamEntryRepository
 import com.quantummpv.app.database.repository.PlaybackStateRepositoryImpl
 import com.quantummpv.app.database.repository.PlaylistRepository
 import com.quantummpv.app.database.repository.RecentlyPlayedRepositoryImpl
-import com.quantummpv.app.domain.jellyfin.JellyfinRequestPolicy
+import com.quantummpv.app.domain.framecapture.FrameCaptureRepository
+import com.quantummpv.app.domain.framecapture.FrameCaptureRepositoryImpl
+import com.quantummpv.app.domain.network.NetworkImageRepository
 import com.quantummpv.app.domain.playbackstate.repository.PlaybackStateRepository
 import com.quantummpv.app.domain.recentlyplayed.repository.RecentlyPlayedRepository
 import com.quantummpv.app.domain.thumbnail.ThumbnailRepository
-import com.quantummpv.app.preferences.MediaServerPreferences
-import com.quantummpv.app.utils.CredentialRedaction
+import com.quantummpv.app.repository.WatchStatsRepository
 import kotlinx.serialization.json.Json
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.dsl.singleOf
 import org.koin.dsl.bind
 import org.koin.dsl.module
 
-/**
- * Migration from version 1 (v1.0.0) to version 2 (v1.1.0)
- *
- * This is a squashed migration that handles ALL schema changes between v1.0.0 and v1.1.0
- *
- * Version 1 (v1.0.0) had 3 tables:
- * - PlaybackStateEntity (with secondarySid and secondarySubDelay columns, no videoZoom)
- * - RecentlyPlayedEntity (with columns: id, filePath, fileName, timestamp, launchSource)
- * - ExternalSubtitleEntity
- *
- * Version 2 (v1.1.0) changes:
- * - PlaybackStateEntity: Removes secondarySid and secondarySubDelay, adds videoZoom
- * - Removes ExternalSubtitleEntity table
- * - Adds video_metadata_cache table (for MediaInfo caching)
- * - Adds network_connections table (for SMB/FTP/WebDAV)
- * - Adds PlaylistEntity table (for custom playlists)
- * - Adds PlaylistItemEntity table (playlist items with foreign key)
- * - Adds 6 new columns to RecentlyPlayedEntity (videoTitle, duration, fileSize, width, height, playlistId)
- */
 val MIGRATION_1_2 =
   object : Migration(1, 2) {
     override fun migrate(db: SupportSQLiteDatabase) {
@@ -1145,6 +1129,66 @@ private fun SupportSQLiteDatabase.hasColumn(
     false
   }
 
+/**
+ * QuantumMPV 2.x (schema 28) to the mpvRx 3.4.0 base (schema 36). Versions 29-35 never shipped
+ * in QuantumMPV, so this is the only step; it runs upstream's additions on the fork's tables.
+ */
+val MIGRATION_28_36 =
+  object : Migration(28, 36) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+      // Upstream's own 24..28 changes, which the fork's migrations did not include.
+      if (!db.hasColumn("RecentlyPlayedEntity", "artworkUrl")) {
+        db.execSQL("ALTER TABLE `RecentlyPlayedEntity` ADD COLUMN `artworkUrl` TEXT DEFAULT NULL")
+      }
+      if (!db.hasColumn("network_connections", "isDeleted")) {
+        db.execSQL("ALTER TABLE `network_connections` ADD COLUMN `isDeleted` INTEGER NOT NULL DEFAULT 0")
+      }
+      if (!db.hasColumn("PlaylistItemEntity", "fileSize")) {
+        db.execSQL("ALTER TABLE `PlaylistItemEntity` ADD COLUMN `fileSize` INTEGER")
+      }
+      db.execSQL(
+        """CREATE TABLE IF NOT EXISTS `frame_captures` (
+        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+        `imageUri` TEXT,
+        `imagePath` TEXT,
+        `videoUri` TEXT NOT NULL,
+        `videoPath` TEXT,
+        `videoTitle` TEXT NOT NULL,
+        `positionMs` INTEGER NOT NULL,
+        `capturedAt` INTEGER NOT NULL
+      )""",
+      )
+      db.execSQL("CREATE INDEX IF NOT EXISTS `index_frame_captures_capturedAt` ON `frame_captures` (`capturedAt`)")
+      db.execSQL(
+        """CREATE TABLE IF NOT EXISTS `snapshot_folders` (
+        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+        `name` TEXT NOT NULL,
+        `createdAt` INTEGER NOT NULL
+      )""",
+      )
+      db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_snapshot_folders_name` ON `snapshot_folders` (`name`)")
+      db.execSQL("ALTER TABLE `frame_captures` ADD COLUMN `folderId` INTEGER")
+      db.execSQL("CREATE INDEX IF NOT EXISTS `index_frame_captures_folderId` ON `frame_captures` (`folderId`)")
+      db.execSQL("ALTER TABLE `frame_captures` ADD COLUMN `imageWidth` INTEGER")
+      db.execSQL("ALTER TABLE `frame_captures` ADD COLUMN `imageHeight` INTEGER")
+      db.execSQL("ALTER TABLE `PlaybackStateEntity` ADD COLUMN `hasManualAudioSelection` INTEGER NOT NULL DEFAULT 0")
+      db.execSQL("ALTER TABLE `PlaybackStateEntity` ADD COLUMN `manualAudioId` INTEGER NOT NULL DEFAULT -1")
+      // A hand-picked audio track stays hand-picked.
+      db.execSQL(
+        "UPDATE `PlaybackStateEntity` SET `hasManualAudioSelection` = 1, `manualAudioId` = `aid` " +
+          "WHERE `aidManual` != 0 AND `aid` >= 0",
+      )
+      db.execSQL("ALTER TABLE `PlaybackStateEntity` ADD COLUMN `hasManualSubtitleSelection` INTEGER NOT NULL DEFAULT 0")
+      db.execSQL("ALTER TABLE `PlaybackStateEntity` ADD COLUMN `manualSid` INTEGER NOT NULL DEFAULT -1")
+      db.execSQL("ALTER TABLE `PlaybackStateEntity` ADD COLUMN `manualSecondarySid` INTEGER NOT NULL DEFAULT -1")
+      // 2.x kept a file's saved subtitle over the preferred-language pick; without this the pick wins.
+      db.execSQL(
+        "UPDATE `PlaybackStateEntity` SET `hasManualSubtitleSelection` = 1, `manualSid` = `sid`, " +
+          "`manualSecondarySid` = MAX(`secondarySid`, 0) WHERE `sid` > 0",
+      )
+    }
+  }
+
 /** Every migration registered with Room, in registration order. Shared with the migration tests. */
 val DATABASE_MIGRATIONS: Array<Migration> =
   arrayOf(
@@ -1176,6 +1220,7 @@ val DATABASE_MIGRATIONS: Array<Migration> =
     MIGRATION_25_26,
     MIGRATION_26_27,
     MIGRATION_27_28,
+    MIGRATION_28_36,
   )
 
 val DatabaseModule =
@@ -1192,49 +1237,28 @@ val DatabaseModule =
       Room
         .databaseBuilder(context, MpvRxDatabase::class.java, "mpvrx.db")
         .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
-        .addMigrations(*DATABASE_MIGRATIONS)
-        .build()
-    }
-
-    single { get<MpvRxDatabase>().mediaIndexDao() }
-    single { get<MpvRxDatabase>().ytdlpDownloadJobDao() }
-    single { get<MpvRxDatabase>().jellyfinPendingOpDao() }
-
-    // Audiobooks and Audiobookshelf. These definitions were lost when the v2.6.0 port resolved
-    // DatabaseModule conflicts, so every screen creating AudiobookshelfViewModel (Media servers,
-    // Audiobooks) crashed with NoDefinitionFoundException on first injection.
-    single { get<MpvRxDatabase>().audiobookDao() }
-    single { get<MpvRxDatabase>().playbackBookmarkDao() }
-    single { get<MpvRxDatabase>().audiobookshelfServerDao() }
-    single {
-      com.quantummpv.app.data.audiobookshelf.AudiobookshelfClient(
-        httpClient = get(),
-        json = get(),
-      )
-    }
-    single {
-      com.quantummpv.app.repository.AudiobookshelfRepository(
-        dao = get(),
-        client = get(),
-        credentialCipher = get(),
-      )
+        .addMigrations(*DATABASE_MIGRATIONS).build()
     }
 
     singleOf(::PlaybackStateRepositoryImpl).bind(PlaybackStateRepository::class)
-    single {
-      com.quantummpv.app.ui.player.PlaybackStateCoordinator(
-        repository = get(),
-        playerPreferences = get(),
-        browserPreferences = get(),
-      )
-    }
 
     single<RecentlyPlayedRepository> {
       RecentlyPlayedRepositoryImpl(get<MpvRxDatabase>().recentlyPlayedDao())
     }
 
     single { ThumbnailRepository(androidContext()) }
-    single { com.quantummpv.app.repository.WatchStatsRepository(androidContext()) }
+    single { NetworkImageRepository(context = androidContext(), networkRepository = get()) }
+    single { WatchStatsRepository(androidContext()) }
+
+    single { get<MpvRxDatabase>().audiobookDao() }
+    single { get<MpvRxDatabase>().playbackBookmarkDao() }
+    single { get<MpvRxDatabase>().ytdlpDownloadJobDao() }
+    single { get<MpvRxDatabase>().jellyfinPendingOpDao() }
+    single { get<MpvRxDatabase>().mediaIndexDao() }
+    single { get<MpvRxDatabase>().frameCaptureDao() }
+    single { get<MpvRxDatabase>().snapshotFolderDao() }
+
+    singleOf(::FrameCaptureRepositoryImpl).bind(FrameCaptureRepository::class)
 
     single {
       com.quantummpv.app.database.repository.VideoMetadataCacheRepository(
@@ -1270,10 +1294,10 @@ val DatabaseModule =
 
     single {
       com.quantummpv.app.repository.NetworkRepository(
-        dao = get(),
-        credentialCipher = get(),
         sftpKnownHosts = com.quantummpv.app.data.network.client.SharedPreferencesSftpKnownHosts(androidContext()),
         localRoute = com.quantummpv.app.data.network.LocalNetworkRoute(androidContext())::socketFactoryFor,
+        dao = get(),
+        credentialCipher = get(),
       )
     }
 
@@ -1307,7 +1331,7 @@ val DatabaseModule =
       com.quantummpv.app.data.jellyfin.JellyfinClient(
         baseHttpClient = get(),
         json = get(),
-        allowCleartext = get<MediaServerPreferences>().allowJellyfinHttp,
+        allowCleartext = get<com.quantummpv.app.preferences.MediaServerPreferences>().allowJellyfinHttp,
       )
     }
 
@@ -1332,6 +1356,24 @@ val DatabaseModule =
 
     single {
       com.quantummpv.app.repository.NavidromeRepository(
+        dao = get(),
+        client = get(),
+      )
+    }
+
+    single {
+      get<MpvRxDatabase>().audiobookshelfServerDao()
+    }
+
+    single {
+      com.quantummpv.app.data.audiobookshelf.AudiobookshelfClient(
+        httpClient = get(),
+        json = get(),
+      )
+    }
+
+    single {
+      com.quantummpv.app.repository.AudiobookshelfRepository(
         dao = get(),
         client = get(),
       )

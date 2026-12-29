@@ -7,11 +7,10 @@
  * (at your option) any later version.
  */
 
-@file:Suppress("LocalContextGetResourceValueCall")
-
 package com.quantummpv.app.ui.lua
 
-import android.widget.Toast
+import android.content.Context
+import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,9 +21,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -37,19 +34,69 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import androidx.documentfile.provider.DocumentFile
 import com.quantummpv.app.R
+import com.quantummpv.app.preferences.AdvancedPreferences
 import com.quantummpv.app.ui.components.IconSwitch
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
+import com.quantummpv.app.ui.components.AppToast as Toast
+
+private val SUPPORTED_SCRIPT_EXTENSIONS = setOf("lua", "js")
+
+fun resolveLuaScriptsDir(
+  context: Context,
+  storageUri: String,
+): DocumentFile? {
+  if (storageUri.isBlank()) return null
+  val tree = DocumentFile.fromTreeUri(context, storageUri.toUri()) ?: return null
+  if (!tree.exists()) return null
+  return tree.listFiles().firstOrNull {
+    it.isDirectory && it.name?.equals("scripts", ignoreCase = true) == true
+  } ?: tree
+}
+
+fun toggleLuaScriptSelection(
+  preferences: AdvancedPreferences,
+  scriptName: String,
+) {
+  val selected = preferences.selectedLuaScripts.get()
+  preferences.selectedLuaScripts.set(
+    if (scriptName in selected) selected - scriptName else selected + scriptName,
+  )
+}
+
+fun shareLuaScriptFile(
+  context: Context,
+  scriptName: String,
+  cacheFile: File,
+) {
+  val shareUri =
+    FileProvider.getUriForFile(
+      context,
+      "${context.packageName}.provider",
+      cacheFile,
+    )
+  val shareIntent =
+    Intent(Intent.ACTION_SEND).apply {
+      type = "text/plain"
+      putExtra(Intent.EXTRA_STREAM, shareUri)
+      putExtra(Intent.EXTRA_SUBJECT, scriptName)
+      addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+  context.startActivity(Intent.createChooser(shareIntent, "Share $scriptName"))
+}
 
 data class LuaScriptsCatalogState(
   val availableScripts: List<String> = emptyList(),
@@ -61,11 +108,12 @@ fun rememberLuaScriptsCatalog(
   storageUri: String,
   selectedScripts: Set<String>,
   onSelectionPruned: (Set<String>) -> Unit,
+  refreshKey: Any? = Unit,
 ): LuaScriptsCatalogState {
   val context = LocalContext.current
   var state by remember(storageUri) { mutableStateOf(LuaScriptsCatalogState()) }
 
-  LaunchedEffect(storageUri) {
+  LaunchedEffect(storageUri, refreshKey) {
     if (storageUri.isBlank()) {
       state = LuaScriptsCatalogState(availableScripts = emptyList(), isLoading = false)
       return@LaunchedEffect
@@ -77,21 +125,12 @@ fun rememberLuaScriptsCatalog(
       withContext(Dispatchers.IO) {
         runCatching {
           val scripts = mutableListOf<String>()
-          val tree = DocumentFile.fromTreeUri(context, storageUri.toUri())
-          if (tree != null && tree.exists()) {
-            val scriptsDir =
-              tree.listFiles().firstOrNull {
-                it.isDirectory && it.name?.equals("scripts", ignoreCase = true) == true
-              } ?: tree
-            val scriptExtensions = setOf("lua", "js")
-
-            scriptsDir.listFiles().forEach { file ->
-              if (!file.isFile) return@forEach
-              val name = file.name ?: return@forEach
-              val extension = name.substringAfterLast('.', "").lowercase()
-              if (extension in scriptExtensions) {
-                scripts += name
-              }
+          resolveLuaScriptsDir(context, storageUri)?.listFiles()?.forEach { file ->
+            if (!file.isFile) return@forEach
+            val name = file.name ?: return@forEach
+            val extension = name.substringAfterLast('.', "").lowercase()
+            if (extension in SUPPORTED_SCRIPT_EXTENSIONS) {
+              scripts += name
             }
           }
           scripts.sorted()
@@ -131,6 +170,7 @@ fun LuaRuntimeStatusCard(
   availableScriptsCount: Int,
   onEnabledChange: (Boolean) -> Unit,
   modifier: Modifier = Modifier,
+  shape: Shape = MaterialTheme.shapes.extraLargeIncreased,
 ) {
   val colors = MaterialTheme.colorScheme
   val containerColor =
@@ -152,7 +192,8 @@ fun LuaRuntimeStatusCard(
   val summary =
     when {
       !hasStorageLocation -> "Set an MPV config folder in Advanced settings to browse scripts."
-      enabled && availableScriptsCount == 0 -> "Script runtime is on, but no .lua or .js files were found in your scripts folder."
+      enabled && availableScriptsCount == 0 ->
+        "Script runtime is on, but no .lua or .js files were found in your scripts folder."
       enabled && enabledScriptsCount == 0 -> "Script runtime is on. Tap a script below to arm it for playback."
       enabled -> "$enabledScriptsCount of $availableScriptsCount scripts enabled for playback."
       else -> "Script runtime is off. Enabled scripts stay saved and can be reactivated anytime."
@@ -160,7 +201,7 @@ fun LuaRuntimeStatusCard(
 
   Surface(
     modifier = modifier.fillMaxWidth(),
-    shape = MaterialTheme.shapes.extraLarge,
+    shape = shape,
     color = containerColor,
     contentColor = contentColor,
     border = BorderStroke(1.dp, borderColor),
@@ -175,7 +216,7 @@ fun LuaRuntimeStatusCard(
       horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
       Surface(
-        shape = CircleShape,
+        shape = MaterialTheme.shapes.largeIncreased,
         color =
           if (enabled && hasStorageLocation) {
             colors.primary.copy(alpha = 0.14f)
@@ -264,7 +305,7 @@ fun LuaScriptsEmptyState(
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
       Surface(
-        shape = CircleShape,
+        shape = MaterialTheme.shapes.largeIncreased,
         color = MaterialTheme.colorScheme.surfaceVariant,
         tonalElevation = 0.dp,
       ) {
@@ -302,6 +343,7 @@ fun LuaScriptToggleCard(
   onToggle: () -> Unit,
   modifier: Modifier = Modifier,
   trailingContent: (@Composable RowScope.() -> Unit)? = null,
+  shape: Shape = MaterialTheme.shapes.extraLargeIncreased,
 ) {
   val colors = MaterialTheme.colorScheme
   val active = selected && controlsEnabled
@@ -328,9 +370,9 @@ fun LuaScriptToggleCard(
     modifier =
       modifier
         .fillMaxWidth()
-        .clip(MaterialTheme.shapes.large)
+        .clip(shape)
         .clickable(onClick = onToggle),
-    shape = MaterialTheme.shapes.large,
+    shape = shape,
     color = containerColor,
     border = BorderStroke(1.dp, borderColor),
     tonalElevation = 0.dp,
@@ -344,7 +386,7 @@ fun LuaScriptToggleCard(
       horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       Surface(
-        shape = CircleShape,
+        shape = MaterialTheme.shapes.largeIncreased,
         color =
           if (active) {
             colors.primary.copy(alpha = 0.14f)
@@ -406,16 +448,22 @@ fun LuaScriptToggleCard(
 
 @Composable
 fun LuaSelectionFootnote(modifier: Modifier = Modifier) {
-  Text(
-    text =
-      androidx.compose.ui.res.stringResource(
-        com.quantummpv.app.R.string.ui_newly_enabled_scripts_can_load_during_playback_scripts_you_turn,
-      ),
-    style = MaterialTheme.typography.bodySmall,
-    color = MaterialTheme.colorScheme.onSurfaceVariant,
-    modifier =
-      modifier
-        .fillMaxWidth()
-        .padding(horizontal = 4.dp),
-  )
+  Surface(
+    modifier = modifier.fillMaxWidth(),
+    shape = MaterialTheme.shapes.extraLargeIncreased,
+    color = MaterialTheme.colorScheme.surfaceContainerLow,
+  ) {
+    Text(
+      text =
+        androidx.compose.ui.res.stringResource(
+          com.quantummpv.app.R.string.ui_newly_enabled_scripts_can_load_during_playback_scripts_you_turn,
+        ),
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      modifier =
+        modifier
+          .fillMaxWidth()
+          .padding(16.dp),
+    )
+  }
 }

@@ -18,13 +18,14 @@ import android.os.Environment
 import android.os.StatFs
 import android.provider.DocumentsContract
 import android.provider.MediaStore
-import android.util.Log
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.documentfile.provider.DocumentFile
 import com.quantummpv.app.domain.media.model.Video
 import com.quantummpv.app.utils.history.RecentlyPlayedOps
+import com.quantummpv.app.utils.logging.Log
 import com.quantummpv.app.utils.permission.PermissionUtils
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -88,6 +89,28 @@ object CopyPasteOps {
 
   private val isCancelled = AtomicBoolean(false)
 
+  // A folder transfer runs one batch per sub-folder. A Cancel during it has to outlive every batch's reset.
+  private val inTransfer = AtomicBoolean(false)
+  private val transferCancelled = AtomicBoolean(false)
+
+  val isTransferCancelled: Boolean get() = transferCancelled.get()
+
+  /** Brackets a transfer of several batches with [endTransfer]. */
+  fun beginTransfer() {
+    inTransfer.set(true)
+    transferCancelled.set(false)
+    resetOperation()
+  }
+
+  fun endTransfer() {
+    inTransfer.set(false)
+    transferCancelled.set(false)
+  }
+
+  fun ensureTransferNotCancelled() {
+    if (isTransferCancelled) throw IOException("Operation cancelled by user")
+  }
+
   // ============================================================================
   // Permission Check
   // ============================================================================
@@ -96,7 +119,9 @@ object CopyPasteOps {
    * Check if MANAGE_EXTERNAL_STORAGE permission is granted
    */
   fun hasManageStoragePermission(): Boolean =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+    if (com.quantummpv.app.BuildConfig.SCOPED_STORAGE_ONLY && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      false
+    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
       Environment.isExternalStorageManager()
     } else {
       true // Pre-Android 11 devices don't need this permission
@@ -116,63 +141,15 @@ object CopyPasteOps {
    * Cancel the current operation
    */
   fun cancelOperation() {
+    if (inTransfer.get()) transferCancelled.set(true)
     isCancelled.set(true)
-    transferCancelled = true
-  }
-
-  // Each batch's resetOperation() clears isCancelled, so a folder transfer keeps its own cancel across batches.
-  @Volatile private var transferCancelled = false
-
-  /** Starts a folder transfer made of several batches (one per folder level); see [runBatch]. */
-  fun beginTransfer() {
-    transferCancelled = false
-    // A transfer with no batch to run must not show the previous one's cancel or error.
-    resetOperation()
-  }
-
-  /**
-   * One batch of the transfer started by [beginTransfer]. False when it was cancelled before or during the batch, or
-   * failed, so the caller stops: a later batch must neither undo the cancel nor replace the error with a success. A
-   * batch with nothing to transfer (its files gone or already there) is skipped, not a failure.
-   */
-  suspend fun runBatch(batch: suspend () -> Result<Unit>): Boolean {
-    val result = if (transferCancelled) null else batch()
-    if (transferCancelled) {
-      // The dialog shows a completed state before a cancelled one, so completion is cleared too.
-      val progress = _operationProgress.value
-      // A cancel is the dialog's neutral cancelled card, not an error; a real failure before it stays shown.
-      val error = progress.error?.takeUnless { it == "Operation cancelled by user" }
-      _operationProgress.value = progress.copy(isComplete = false, isCancelled = true, error = error)
-      return false
-    }
-    val failure = result?.exceptionOrNull()
-    if (failure != null && failure !is NothingToTransferException) {
-      val progress = _operationProgress.value
-      _operationProgress.value = progress.copy(isComplete = false, error = progress.error ?: failure.message ?: failure.toString())
-      return false
-    }
-    // A batch's completion is not the transfer's: Done must not replace Cancel while later batches remain.
-    _operationProgress.value = _operationProgress.value.copy(isComplete = false)
-    return true
-  }
-
-  /** A batch whose files are all gone or already at the destination; [runBatch] skips it rather than failing. */
-  class NothingToTransferException(
-    message: String,
-  ) : IllegalArgumentException(message)
-
-  /** Ends the transfer started by [beginTransfer] after its last batch; a cancel or error stays shown. */
-  fun finishTransfer() {
-    val progress = _operationProgress.value
-    if (transferCancelled || progress.isCancelled || progress.error != null) return
-    _operationProgress.value = progress.copy(isComplete = true, overallProgress = 1f)
   }
 
   /**
    * Reset the cancellation flag and progress
    */
   fun resetOperation() {
-    isCancelled.set(false)
+    isCancelled.set(transferCancelled.get())
     _operationProgress.value = FileOperationProgress()
   }
 
@@ -192,13 +169,10 @@ object CopyPasteOps {
       try {
         // Validate inputs
         if (videos.isEmpty()) {
-          return@withContext Result.failure(NothingToTransferException("No files to copy"))
+          return@withContext Result.failure(IllegalArgumentException("No files to copy"))
         }
-        // Direct operations check the files they will actually copy, after filtering, below.
-        if (!canUseDirectFileOperations()) {
-          val space = spaceRequirement(videos, destinationPath, OperationType.Copy)
-          if (!space.fits) return@withContext notEnoughSpace(context, space)
-        }
+        val space = spaceRequirement(videos, destinationPath, OperationType.Copy)
+        if (!space.fits) return@withContext notEnoughSpace(context, space)
 
         val copiedFilePaths =
           if (canUseDirectFileOperations()) {
@@ -228,14 +202,11 @@ object CopyPasteOps {
 
             if (validVideos.isEmpty()) {
               return@withContext Result.failure(
-                NothingToTransferException("No valid files to copy"),
+                IllegalArgumentException("No valid files to copy"),
               )
             }
-            val space = spaceRequirement(validVideos, destinationPath, OperationType.Copy)
-            if (!space.fits) return@withContext notEnoughSpace(context, space)
 
             val totalBytes = validVideos.sumOf { it.size }
-
             performCopyOperation(validVideos, destDir, totalBytes)
           } else {
             performScopedCopyOperation(context, videos, destinationPath)
@@ -266,18 +237,17 @@ object CopyPasteOps {
     context: Context,
     videos: List<Video>,
     destinationPath: String,
+    onMoved: (Video) -> Unit = {},
   ): Result<Unit> =
     withContext(Dispatchers.IO) {
+      val completedDirectPaths = mutableListOf<String>()
       try {
         // Validate inputs
         if (videos.isEmpty()) {
-          return@withContext Result.failure(NothingToTransferException("No files to move"))
+          return@withContext Result.failure(IllegalArgumentException("No files to move"))
         }
-        // Direct operations check the files they will actually move, after filtering, below.
-        if (!canUseDirectFileOperations()) {
-          val space = spaceRequirement(videos, destinationPath, OperationType.Move)
-          if (!space.fits) return@withContext notEnoughSpace(context, space)
-        }
+        val space = spaceRequirement(videos, destinationPath, OperationType.Move)
+        if (!space.fits) return@withContext notEnoughSpace(context, space)
 
         val movedFilePaths =
           if (canUseDirectFileOperations()) {
@@ -307,26 +277,23 @@ object CopyPasteOps {
 
             if (validVideos.isEmpty()) {
               return@withContext Result.failure(
-                NothingToTransferException("No valid files to move"),
+                IllegalArgumentException("No valid files to move"),
               )
             }
-            val space = spaceRequirement(validVideos, destinationPath, OperationType.Move)
-            if (!space.fits) return@withContext notEnoughSpace(context, space)
 
-            // Check available disk space (only needed if move crosses filesystems)
             val totalBytes = validVideos.sumOf { it.size }
 
             // Perform move operation
-            val (movedPaths, historyUpdates) = performMoveOperation(validVideos, destDir, totalBytes)
-
-            // Update history for moved files
-            historyUpdates.forEach { (oldPath, newPath) ->
-              RecentlyPlayedOps.onVideoRenamed(oldPath, newPath)
-              PlaybackStateOps.onVideoRenamed(oldPath, newPath)
+            performMoveOperation(validVideos, destDir, totalBytes) { video, newPath ->
+              completedDirectPaths += newPath
+              withContext(NonCancellable) {
+                RecentlyPlayedOps.onVideoRenamed(video.path, newPath)
+                PlaybackStateOps.onVideoRenamed(video.path, newPath)
+              }
+              onMoved(video)
             }
-            movedPaths
           } else {
-            performScopedMoveOperation(context, videos, destinationPath)
+            performScopedMoveOperation(context, videos, destinationPath, onMoved)
           }
 
         MediaLibraryEvents.notifyChanged()
@@ -334,6 +301,10 @@ object CopyPasteOps {
         Log.d(TAG, "Move operation completed successfully. Moved ${movedFilePaths.size} files")
         Result.success(Unit)
       } catch (e: Exception) {
+        if (completedDirectPaths.isNotEmpty()) {
+          MediaLibraryEvents.notifyChanged()
+          triggerMediaScan(context, completedDirectPaths)
+        }
         Log.e(TAG, "Move operation failed: ${e.message}", e)
         _operationProgress.value =
           _operationProgress.value.copy(
@@ -354,7 +325,7 @@ object CopyPasteOps {
     withContext(Dispatchers.IO) {
       try {
         if (videos.isEmpty()) {
-          return@withContext Result.failure(NothingToTransferException("No files to copy"))
+          return@withContext Result.failure(IllegalArgumentException("No files to copy"))
         }
         val space = spaceRequirement(context, videos, destinationTreeUri)
         if (!space.fits) return@withContext notEnoughSpace(context, space)
@@ -381,21 +352,45 @@ object CopyPasteOps {
     context: Context,
     videos: List<Video>,
     destinationTreeUri: Uri,
+    onMoved: (Video) -> Unit = {},
   ): Result<Unit> =
     withContext(Dispatchers.IO) {
       try {
         if (videos.isEmpty()) {
-          return@withContext Result.failure(NothingToTransferException("No files to move"))
+          return@withContext Result.failure(IllegalArgumentException("No files to move"))
         }
         val space = spaceRequirement(context, videos, destinationTreeUri)
         if (!space.fits) return@withContext notEnoughSpace(context, space)
 
         resetOperation()
-        val copiedUris = performTreeCopyOperation(context, videos, destinationTreeUri)
+        val copiedUris =
+          performTreeCopyOperation(
+            context,
+            videos,
+            destinationTreeUri,
+            completeOnCopy = !com.quantummpv.app.BuildConfig.SCOPED_STORAGE_ONLY,
+          )
 
         // Delete all source files in a single batch to show one permission dialog
         checkCancellation()
-        val (deleted, failed) = PermissionUtils.StorageOps.deleteVideos(context, videos)
+        val moved = mutableListOf<Video>()
+        val (deleted, failed) =
+          if (com.quantummpv.app.BuildConfig.SCOPED_STORAGE_ONLY) {
+            PermissionUtils.StorageOps.deleteScopedVideosForMove(context, videos) {
+              moved += it
+              onMoved(it)
+            }
+          } else {
+            PermissionUtils.StorageOps.deleteVideos(context, videos, onMoved)
+          }
+        if (com.quantummpv.app.BuildConfig.SCOPED_STORAGE_ONLY) {
+          moved.forEach { video ->
+            val newUri = copiedUris[videos.indexOf(video)]
+            val newName = DocumentFile.fromSingleUri(context, newUri)?.name ?: video.displayName
+            PlaybackStateOps.onScopedVideoRenamed(video, newUri.toString(), newUri, newName)
+          }
+          MediaLibraryEvents.notifyChanged()
+        }
         if (deleted != videos.size || failed > 0) {
           throw IOException("Failed to delete source files after move: deleted=$deleted, failed=$failed")
         }
@@ -406,12 +401,17 @@ object CopyPasteOps {
           historyUpdates.add(video.path to newPath)
         }
 
-        historyUpdates.forEach { (oldPath, newPath) ->
-          RecentlyPlayedOps.onVideoRenamed(oldPath, newPath)
-          PlaybackStateOps.onVideoRenamed(oldPath, newPath)
+        if (!com.quantummpv.app.BuildConfig.SCOPED_STORAGE_ONLY) {
+          historyUpdates.forEach { (oldPath, newPath) ->
+            RecentlyPlayedOps.onVideoRenamed(oldPath, newPath)
+            PlaybackStateOps.onVideoRenamed(oldPath, newPath)
+          }
         }
 
         MediaLibraryEvents.notifyChanged()
+        if (com.quantummpv.app.BuildConfig.SCOPED_STORAGE_ONLY) {
+          _operationProgress.value = _operationProgress.value.copy(isComplete = true)
+        }
         Log.d(TAG, "Move (tree) completed successfully. Moved ${videos.size} files")
         Result.success(Unit)
       } catch (e: Exception) {
@@ -424,10 +424,7 @@ object CopyPasteOps {
       }
     }
 
-  /**
-   * The folder [names] below the picked [treeUri], each created where missing, for rebuilding a copied folder.
-   * A name that is empty, `.`, `..` or holds a slash, or a same-named file in the way, fails the operation.
-   */
+  /** The folder [names] below [treeUri], created as needed; null, with the error shown, when it cannot be. */
   fun treeSubfolder(
     context: Context,
     treeUri: Uri,
@@ -485,6 +482,7 @@ object CopyPasteOps {
     context: Context,
     videos: List<Video>,
     destinationTreeUri: Uri,
+    completeOnCopy: Boolean = true,
   ): List<Uri> {
     val destinationRoot =
       DocumentFile.fromTreeUri(context, destinationTreeUri)
@@ -559,7 +557,7 @@ object CopyPasteOps {
 
     _operationProgress.value =
       _operationProgress.value.copy(
-        isComplete = true,
+        isComplete = completeOnCopy,
         overallProgress = 1f,
         bytesProcessed = totalBytes,
       )
@@ -643,7 +641,7 @@ object CopyPasteOps {
       }
 
     if (validVideos.isEmpty()) {
-      throw NothingToTransferException("No valid files to copy")
+      throw IllegalArgumentException("No valid files to copy")
     }
 
     val totalBytes = validVideos.sumOf { it.size.coerceAtLeast(0L) }
@@ -741,6 +739,7 @@ object CopyPasteOps {
     context: Context,
     videos: List<Video>,
     destinationPath: String,
+    onMoved: (Video) -> Unit,
   ): List<String> {
     val movedPaths = performScopedCopyOperation(context, videos, destinationPath)
 
@@ -776,11 +775,12 @@ object CopyPasteOps {
       if (!deleted) {
         throw IOException("Failed to delete source after move: ${video.displayName}")
       }
+      onMoved(video)
 
       val newPath = movedPaths.getOrNull(index)
       if (newPath != null) {
         RecentlyPlayedOps.onVideoRenamed(video.path, newPath)
-        PlaybackStateOps.onVideoRenamed(video.path, newPath, video.uri.toString())
+        PlaybackStateOps.onVideoRenamed(video.path, newPath)
       }
     }
 
@@ -815,9 +815,13 @@ object CopyPasteOps {
     }
   }
 
+  // ============================================================================
+  // Space Check
+  // ============================================================================
+
   /**
    * A direct move within one storage volume is a rename and writes nothing. Every other copy or
-   * move writes full copies first (mpvRx 039aaa46).
+   * move writes full copies first; scoped and system-picker moves delete their sources afterwards.
    */
   fun spaceRequirement(
     videos: List<Video>,
@@ -853,12 +857,16 @@ object CopyPasteOps {
     return current
   }
 
-  private fun deviceId(file: File): Long? = runCatching { android.system.Os.stat(file.absolutePath).st_dev }.getOrNull()
+  private fun deviceId(file: File): Long? =
+    runCatching {
+      android.system.Os
+        .stat(file.absolutePath)
+        .st_dev
+    }.getOrNull()
 
   private fun availableBytes(directory: File): Long? =
     runCatching { StatFs(directory.absolutePath).availableBytes }.getOrNull()
 
-  /** Free bytes the provider reports for the picked tree's volume; null when it does not say. */
   private fun availableBytes(
     context: Context,
     treeUri: Uri,
@@ -866,22 +874,28 @@ object CopyPasteOps {
     val authority = treeUri.authority ?: return null
     val rootId =
       runCatching { DocumentsContract.getTreeDocumentId(treeUri).substringBefore(':') }.getOrNull() ?: return null
-    return runCatching {
-      context.contentResolver
-        .query(
-          DocumentsContract.buildRootsUri(authority),
-          arrayOf(DocumentsContract.Root.COLUMN_ROOT_ID, DocumentsContract.Root.COLUMN_AVAILABLE_BYTES),
-          null,
-          null,
-          null,
-        )?.use { cursor ->
-          var bytes: Long? = null
-          while (bytes == null && cursor.moveToNext()) {
-            if (cursor.getString(0) == rootId && !cursor.isNull(1)) bytes = cursor.getLong(1)
+    val reported =
+      runCatching {
+        context.contentResolver
+          .query(
+            DocumentsContract.buildRootsUri(authority),
+            arrayOf(DocumentsContract.Root.COLUMN_ROOT_ID, DocumentsContract.Root.COLUMN_AVAILABLE_BYTES),
+            null,
+            null,
+            null,
+          )?.use { cursor ->
+            var bytes: Long? = null
+            while (bytes == null && cursor.moveToNext()) {
+              if (cursor.getString(0) == rootId && !cursor.isNull(1)) bytes = cursor.getLong(1)
+            }
+            bytes
           }
-          bytes?.takeIf { it >= 0L }
-        }
-    }.getOrNull()
+      }.getOrNull()
+    if (reported != null && reported >= 0L) return reported
+    // Providers that omit the column still expose a real volume for path-based storage.
+    if (!isPathBasedDocumentAuthority(authority)) return null
+    val volumeRoot = if (rootId == "primary") Environment.getExternalStorageDirectory() else File("/storage", rootId)
+    return availableBytes(volumeRoot)
   }
 
   private fun notEnoughSpace(
@@ -965,13 +979,13 @@ object CopyPasteOps {
   // Private Helper - Move Operation
   // ============================================================================
 
-  private fun performMoveOperation(
+  private suspend fun performMoveOperation(
     videos: List<Video>,
     destDir: File,
     totalBytes: Long,
-  ): Pair<List<String>, List<Pair<String, String>>> {
+    onMoved: suspend (Video, String) -> Unit,
+  ): List<String> {
     val movedFilePaths = mutableListOf<String>()
-    val historyUpdates = mutableListOf<Pair<String, String>>()
     var processedBytes = 0L
 
     _operationProgress.value =
@@ -1016,9 +1030,9 @@ object CopyPasteOps {
       if (!finalDestFile.exists()) {
         throw IOException("Move failed: destination file not found for ${video.displayName}")
       }
+      onMoved(video, finalDestFile.absolutePath)
 
       movedFilePaths.add(finalDestFile.absolutePath)
-      historyUpdates.add(sourceFile.absolutePath to finalDestFile.absolutePath)
       processedBytes += video.size
 
       updateProgress(
@@ -1040,7 +1054,7 @@ object CopyPasteOps {
         bytesProcessed = totalBytes,
       )
 
-    return Pair(movedFilePaths, historyUpdates)
+    return movedFilePaths
   }
 
   private fun tryDirectMove(
@@ -1090,9 +1104,9 @@ object CopyPasteOps {
     }
 
     // Delete source
-    if (!source.delete()) {
-      Log.w(TAG, "Failed to delete source file after copy: ${source.absolutePath}")
-      // Don't throw - the file was successfully copied
+    if (!source.delete() && source.exists()) {
+      if (!destination.delete()) Log.w(TAG, "Could not roll back copied file: ${destination.absolutePath}")
+      throw IOException("Could not remove original after copy: ${source.name}; move was not completed")
     }
   }
 
@@ -1170,18 +1184,18 @@ object CopyPasteOps {
   // Private Helper - Progress & State
   // ============================================================================
 
-  internal fun updateProgress(
+  private fun updateProgress(
     currentFile: String,
     currentFileIndex: Int,
     totalFiles: Int,
     currentFileProgress: Float,
     bytesProcessed: Long,
     totalBytes: Long,
-    now: Long = System.nanoTime(),
   ) {
-    // Copies report every 8 KB buffer; publishing each one recomposed the observing screens every frame.
-    // At most every 50 ms, and a new or finished file shows at once (mpvRx 5a4780cd).
+    // Copies report every buffer. Publishing each one allocated a snapshot per 8 KB and recomposed
+    // the screens observing it every frame; a new or finished file still shows at once.
     val published = _operationProgress.value
+    val now = System.nanoTime()
     if (currentFileIndex == published.currentFileIndex &&
       (currentFileProgress < 1f || published.currentFileProgress >= 1f) &&
       now - lastProgressPublishNanos < PROGRESS_PUBLISH_INTERVAL_NANOS

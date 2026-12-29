@@ -9,8 +9,8 @@
 
 package com.quantummpv.app.preferences
 
-import com.quantummpv.app.preferences.preference.PreferenceStore
 import com.quantummpv.app.preferences.preference.encrypted
+import com.quantummpv.app.preferences.preference.PreferenceStore
 
 class SeerrPreferences(
   preferenceStore: PreferenceStore,

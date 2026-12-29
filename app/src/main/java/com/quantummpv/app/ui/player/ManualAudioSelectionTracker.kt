@@ -1,21 +1,38 @@
 /*
  * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published
+ * by the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
  */
 
 package com.quantummpv.app.ui.player
 
 /**
- * In-process record of the audio tracks the user picked by hand, keyed by the playback-state
- * identifier ([PlaybackItem.stableId]). Adapted from mpvRx 1ec7b08b and 134b8e4d.
+ * In-process record of audio selections the user made by hand, keyed by media identifier
+ * (the PlaybackItem stable id that PlaybackStateEntity rows are also keyed by).
  *
- * Only the explicit pick in [PlayerViewModel.selectAudioTrack] creates a mark; mpv's language
- * choice, the automatic correction and the audio paired with a quality change never do, so a save
- * can tell "the user chose this" from "this happened to be playing". A mark holds the picked mpv
- * track id (0 = audio turned off) and the load generation it was made in: across loads the saved
- * record carries the pick, and the mark only stops the automatic correction for its own load.
+ * A mark binds the exact mpv track id the user picked; 0 means the user turned audio off.
+ * Only the explicit pick action in PlayerViewModel creates a mark. Automatic changes —
+ * mpv's preferred-language choice, TrackSelector's correction, the audio track paired with
+ * a video-quality change, a format reload — never create one, so a later state save can
+ * tell "the user chose this" apart from "this happened to be playing". The save path only
+ * persists a mark when the track that is current at save time is still the marked one.
  *
- * A yt-dlp pick reloads the item with a new format selector and the reload renumbers the tracks,
- * so it is recorded as pending and resolved to the track the reload selected.
+ * A mark also records which load the pick was made in (the PlaybackSession generation at
+ * pick time). What carries a pick across loads is the persisted record, applied by the
+ * restore; the in-process mark only closes the "already decided" gate for the load the
+ * pick was made in — a pick made while that load's restore and subtitle autoload were
+ * still running, which the automatic correction must not override. A pick from an
+ * earlier load in the same process must not close the gate: when this load's restore
+ * did not apply the saved record, the automatic rules decide this open.
+ *
+ * A yt-dlp pick is the one case where the picked id cannot be marked directly: picking an
+ * audio track reloads the item with a new format selector, and the reload renumbers the
+ * tracks. Those picks are recorded as reload-pending instead; when the reloaded file has
+ * loaded, the restore path resolves the pending mark to whichever track the reload
+ * selected, which is the track the user's selector asked for.
  */
 internal object ManualAudioSelectionTracker {
   private data class Mark(
@@ -23,79 +40,49 @@ internal object ManualAudioSelectionTracker {
     val generation: Long,
   )
 
-  /**
-   * Files with a mark kept in memory. Every pick is saved with its file's record, and a save
-   * without a mark keeps the saved pick, so dropping the least recently used mark loses nothing
-   * except the automatic-correction guard of a load that ended long ago.
-   */
-  internal const val MAX_MARKS = 64
-
-  private val marks = boundedMap<Mark>()
-  private val reloadPending = boundedMap<Unit>()
-
-  private fun <V> boundedMap(): MutableMap<String, V> =
-    object : LinkedHashMap<String, V>(16, 0.75f, true) {
-      override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, V>): Boolean = size > MAX_MARKS
-    }
+  private val marks = mutableMapOf<String, Mark>()
+  private val reloadPending = mutableSetOf<String>()
 
   @Synchronized
   fun mark(
     identifier: String,
     trackId: Int,
-    generation: Long,
   ) {
     if (identifier.isBlank()) return
-    marks[identifier] = Mark(trackId.coerceAtLeast(0), generation)
+    marks[identifier] = Mark(trackId, PlaybackSession.state.value.generation)
     reloadPending.remove(identifier)
   }
 
   @Synchronized
-  fun markReloadPending(identifier: String) {
-    if (identifier.isNotBlank()) reloadPending[identifier] = Unit
-  }
+  fun markedTrackId(identifier: String): Int? = marks[identifier]?.trackId
 
-  /** Resolves a pending yt-dlp pick to [currentTrackId]; true when there was one. */
-  @Synchronized
-  fun resolveReloadPending(
-    identifier: String,
-    currentTrackId: Int,
-    generation: Long,
-  ): Boolean {
-    if (reloadPending.remove(identifier) == null) return false
-    marks[identifier] = Mark(currentTrackId.coerceAtLeast(0), generation)
-    return true
-  }
-
-  /** True only for a pick made during load [generation] itself. */
+  /**
+   * True only when a pick for [identifier] was made during load [generation] itself.
+   * Marks from earlier loads in this process do not count (see the class doc).
+   */
   @Synchronized
   fun hasMarkForGeneration(
     identifier: String,
     generation: Long,
   ): Boolean = marks[identifier]?.generation == generation
 
+  @Synchronized
+  fun markReloadPending(identifier: String) {
+    if (identifier.isBlank()) return
+    reloadPending.add(identifier)
+  }
+
   /**
-   * The pick to save for [identifier] in load [generation]: the marked track while it is still the
-   * current one, else null (an automatic change after the pick is not the user's choice, nor is an
-   * unknown track). A mark from an earlier load never counts: track ids can be reassigned between
-   * loads, and its pick is already in the saved record, which null keeps.
+   * Resolves a reload-pending pick to [currentTrackId] (0 = audio off, matching
+   * [getTrackSelectionId]). Returns true when a pending pick existed and was resolved.
    */
   @Synchronized
-  fun manualAidToSave(
+  fun resolveReloadPending(
     identifier: String,
-    currentTrackId: Int?,
-    generation: Long,
-  ): Int? =
-    marks[identifier]
-      ?.takeIf { it.generation == generation }
-      ?.trackId
-      ?.takeIf { currentTrackId != null && it == currentTrackId.coerceAtLeast(0) }
-
-  @Synchronized
-  internal fun sizeForTest(): Int = marks.size + reloadPending.size
-
-  @Synchronized
-  internal fun clearForTest() {
-    marks.clear()
-    reloadPending.clear()
+    currentTrackId: Int,
+  ): Boolean {
+    if (!reloadPending.remove(identifier)) return false
+    marks[identifier] = Mark(currentTrackId, PlaybackSession.state.value.generation)
+    return true
   }
 }

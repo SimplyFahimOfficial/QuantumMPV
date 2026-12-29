@@ -10,15 +10,12 @@
 package com.quantummpv.app.ui.player.visualizer
 
 import android.content.Context
-import android.graphics.Color
 import android.opengl.GLES30
-import android.opengl.GLSurfaceView
-import java.util.Random
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.exp
-import kotlin.math.log2
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.pow
 
 internal class ParticleFeedbackRenderer(
@@ -27,29 +24,32 @@ internal class ParticleFeedbackRenderer(
   palette: VisualizerPalette,
   reducedMotion: Boolean,
   private val interaction: VisualizerInteraction,
-) : GLSurfaceView.Renderer {
+) : VsyncRenderer {
   private val audioSmoother = AudioReactiveSmoother()
+  private val voice = VoiceMotion()
 
   @Volatile private var requestedPalette = palette
+
   @Volatile private var reducedMotionEnabled = reducedMotion
 
   private object Cfg {
-    // 384² still provides ~147k particles, but removes ~44% of the simulation/point work compared
-    // with 512². Trails carry most of the perceived density, so the visual difference is tiny on a
-    // phone while GPU bandwidth and the dummy vertex allocation fall substantially.
-    const val SIM_SIZE = 384
+    // 20,736 particles: a modest density increase while keeping simulation and fill cost bounded.
+    const val SIM_SIZE = 144
     const val NUM_PARTICLES = SIM_SIZE * SIM_SIZE
-    const val TRAIL_SCALE = 0.65f
-    const val DECAY = 0.880f // Retention per 1/60 second, not per display frame (mpvRx 51a0df5a).
+    const val TRAIL_SCALE = 0.75f
+    const val MAX_TRAIL_DIMENSION = 1152f
+    const val DECAY = 0.90f // Retention per 1/60 second, not per display frame.
     const val DIFFUSE = 0.004f
-    const val BRIGHT = 0.008f
+
+    // Keep aggregate light comparable as density rises, preserving individual particle detail.
+    const val BRIGHT = 0.18f * 16_384f / NUM_PARTICLES
     const val EXPOSURE = 0.45f
-    const val CHROMATIC_ABERRATION = 0.004f
-    const val GRAIN = 0.015f
-    const val VIGNETTE = 0.0f
   }
 
-  private val random = Random()
+  private var appliedPalette: VisualizerPalette? = null
+  private var primaryRgb = palette.primaryRgb()
+  private var secondaryRgb = palette.secondaryRgb()
+  private var tertiaryRgb = palette.tertiaryRgb()
 
   private var subBassSmoothed = 0.08f
   private var bassSmoothed = 0.10f
@@ -61,9 +61,6 @@ internal class ParticleFeedbackRenderer(
   private var fluxSmoothed = 0.05f
   private var beatSmoothed = 0f
   private var lastBeatNanos = 0L
-  private var hueCurrent = 0.55f
-  private var hueTarget = 0.55f
-  private var flareSmoothed = 0.15f
 
   private var pInit = 0
   private var pSim = 0
@@ -71,8 +68,7 @@ internal class ParticleFeedbackRenderer(
   private var pDecay = 0
   private var pComp = 0
 
-  private var dummyVao = 0
-  private var dummyVbo = 0
+  private var pointVao = 0
 
   private val simTex = IntArray(2)
   private val simFbo = IntArray(2)
@@ -96,9 +92,9 @@ internal class ParticleFeedbackRenderer(
   private var uSimLowMid = -1
   private var uSimMid = -1
   private var uSimHighMid = -1
-  private var uSimHigh = -1
+  private var uSimTreble = -1
   private var uSimPointer = -1
-  private var uPtsTreble = -1
+  private var uSimMotion = -1
   private var uSimBeat = -1
   private var uSimEnergy = -1
   private var uSimFlux = -1
@@ -107,15 +103,18 @@ internal class ParticleFeedbackRenderer(
   private var uPtsSimSize = -1
   private var uPtsAspect = -1
   private var uPtsViewportHeight = -1
-  private var uPtsHue = -1
   private var uPtsEnergy = -1
   private var uPtsBeat = -1
   private var uPtsSubBass = -1
   private var uPtsBass = -1
-  private var uPtsMid = -1
-  private var uPtsHigh = -1
   private var uPtsFlux = -1
+  private var uPtsTime = -1
+  private var uPtsMotion = -1
+  private var uPtsVocal = -1
+  private var uPtsWordAge = -1
+  private var uPtsWordAmp = -1
   private var uPtsBright = -1
+  private var uPtsEmission = -1
 
   private var uDecayTrail = -1
   private var uDecayTexel = -1
@@ -123,105 +122,120 @@ internal class ParticleFeedbackRenderer(
   private var uDecayDiff = -1
 
   private var uCompTrail = -1
-  private var uCompAspect = -1
-  private var uCompFlare = -1
-  private var uCompHue = -1
-  private var uCompFrame = -1
-  private var uCompGrain = -1
-  private var uCompCA = -1
   private var uCompExposure = -1
-  private var uCompVig = -1
-  private var uCompIsDarkTheme = -1
   private var uCompPrimaryColor = -1
   private var uCompSecondaryColor = -1
+  private var uCompVoiceColor = -1
 
   private var previousFrameNanos = 0L
   private var elapsedSeconds = 0f
-  private var frameCounter = 0L
 
   fun updatePalette(palette: VisualizerPalette) {
     requestedPalette = palette
-    updateDynamicPaletteHue()
   }
 
   fun setReducedMotion(reducedMotion: Boolean) {
     reducedMotionEnabled = reducedMotion
   }
 
-  private fun updateDynamicPaletteHue() {
-    val hsv = FloatArray(3)
-    Color.colorToHSV(requestedPalette.primary, hsv)
-    hueTarget = hsv[0] / 360f
+  private fun updatePaletteIfNeeded() {
+    val palette = requestedPalette
+    if (appliedPalette == palette) return
+    primaryRgb = palette.primaryRgb()
+    secondaryRgb = palette.secondaryRgb()
+    tertiaryRgb = palette.tertiaryRgb()
+    appliedPalette = palette
   }
 
-  override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+  override fun onSurfaceCreated(
+    gl: GL10?,
+    config: EGLConfig?,
+  ) {
     GLES30.glDisable(GLES30.GL_CULL_FACE)
     GLES30.glDisable(GLES30.GL_DEPTH_TEST)
     GLES30.glClearColor(0f, 0f, 0f, 0f)
 
-    pInit = GlUtils.createProgram(
-      GlUtils.readAssetText(context, "shaders/visualizer/particle/particle_quad_vertex.glsl"),
-      GlUtils.readAssetText(context, "shaders/visualizer/particle/particle_init_fragment.glsl"),
-    )
-    pSim = GlUtils.createProgram(
-      GlUtils.readAssetText(context, "shaders/visualizer/particle/particle_quad_vertex.glsl"),
-      GlUtils.readAssetText(context, "shaders/visualizer/particle/particle_sim_fragment.glsl"),
-    )
-    pPts = GlUtils.createProgram(
-      GlUtils.readAssetText(context, "shaders/visualizer/particle/particle_point_vertex.glsl"),
-      GlUtils.readAssetText(context, "shaders/visualizer/particle/particle_point_fragment.glsl"),
-    )
-    pDecay = GlUtils.createProgram(
-      GlUtils.readAssetText(context, "shaders/visualizer/particle/particle_quad_vertex.glsl"),
-      GlUtils.readAssetText(context, "shaders/visualizer/particle/particle_decay_fragment.glsl"),
-    )
-    pComp = GlUtils.createProgram(
-      GlUtils.readAssetText(context, "shaders/visualizer/particle/particle_quad_vertex.glsl"),
-      GlUtils.readAssetText(context, "shaders/visualizer/particle/particle_comp_fragment.glsl"),
-    )
+    pInit =
+      GlUtils.createProgram(
+        GlUtils.readAssetText(context, "shaders/visualizer/particle/particle_quad_vertex.glsl"),
+        GlUtils.readAssetText(context, "shaders/visualizer/particle/particle_init_fragment.glsl"),
+      )
+    pSim =
+      GlUtils.createProgram(
+        GlUtils.readAssetText(context, "shaders/visualizer/particle/particle_quad_vertex.glsl"),
+        GlUtils.readAssetText(context, "shaders/visualizer/particle/particle_sim_fragment.glsl"),
+      )
+    pPts =
+      GlUtils.createProgram(
+        GlUtils.readAssetText(context, "shaders/visualizer/particle/particle_point_vertex.glsl"),
+        GlUtils.readAssetText(context, "shaders/visualizer/particle/particle_point_fragment.glsl"),
+      )
+    pDecay =
+      GlUtils.createProgram(
+        GlUtils.readAssetText(context, "shaders/visualizer/particle/particle_quad_vertex.glsl"),
+        GlUtils.readAssetText(context, "shaders/visualizer/particle/particle_decay_fragment.glsl"),
+      )
+    pComp =
+      GlUtils.createProgram(
+        GlUtils.readAssetText(context, "shaders/visualizer/particle/particle_quad_vertex.glsl"),
+        GlUtils.readAssetText(context, "shaders/visualizer/particle/particle_comp_fragment.glsl"),
+      )
 
-    // Names from a retired EGL context must never be deleted in the new one, where they may be the sim textures.
+    // Texture names from a retired EGL context must never be deleted in the new context.
     trailTex.fill(0)
     trailFbo.fill(0)
     cacheUniforms()
-    createDummyVao()
+    createVao()
     createSimPingPong()
-    updateDynamicPaletteHue()
 
     // Initialize particles state
     GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, simFbo[0])
     GLES30.glViewport(0, 0, Cfg.SIM_SIZE, Cfg.SIM_SIZE)
     GLES30.glUseProgram(pInit)
-    GLES30.glBindVertexArray(dummyVao)
+    GLES30.glBindVertexArray(pointVao)
     GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
     GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
 
-    previousFrameNanos = System.nanoTime()
+    previousFrameNanos = 0L
+    simSrc = 0
     elapsedSeconds = 0f
-    frameCounter = 0L
   }
 
-  override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
+  override fun onSurfaceChanged(
+    gl: GL10?,
+    width: Int,
+    height: Int,
+  ) {
     viewportWidth = max(2, width)
     viewportHeight = max(2, height)
-    trailWidth = max(2, (viewportWidth * Cfg.TRAIL_SCALE).toInt())
-    trailHeight = max(2, (viewportHeight * Cfg.TRAIL_SCALE).toInt())
+    // Bound feedback bandwidth on large/high-density displays while preserving the aspect ratio.
+    val scale = min(Cfg.TRAIL_SCALE, Cfg.MAX_TRAIL_DIMENSION / max(viewportWidth, viewportHeight))
+    trailWidth = max(4, (viewportWidth * scale).toInt())
+    trailHeight = max(4, (viewportHeight * scale).toInt())
     allocTrailBuffers()
   }
 
-  override fun onDrawFrame(gl: GL10?) {
-    val nowNanos = System.nanoTime()
-    val dtSeconds = ((nowNanos - previousFrameNanos) / 1_000_000_000f).coerceIn(1f / 240f, 1f / 24f)
-    previousFrameNanos = nowNanos
+  override fun onFrame(frameTimeNanos: Long) {
+    val dtSeconds =
+      if (previousFrameNanos == 0L || frameTimeNanos - previousFrameNanos > 250_000_000L) {
+        1f / 60f
+      } else {
+        ((frameTimeNanos - previousFrameNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+      }
+    previousFrameNanos = frameTimeNanos
     elapsedSeconds += dtSeconds
-    frameCounter++
-    val (decay, emission, diffusion) = trailStep(dtSeconds, Cfg.DECAY, Cfg.DIFFUSE)
+    val frameScale = dtSeconds * 60f
+    val decay = Cfg.DECAY.pow(frameScale)
+    // Scale emission with the amount lost to decay, keeping steady brightness at any refresh rate.
+    val emission = (1f - decay) / (1f - Cfg.DECAY)
+    val diffusion = (1f - (1f - 4f * Cfg.DIFFUSE).pow(frameScale)) * 0.25f
 
+    updatePaletteIfNeeded()
     updateAudioAnalysis(dtSeconds, elapsedSeconds)
     interaction.advance(dtSeconds)
     val aspect = viewportWidth.toFloat() / viewportHeight.toFloat()
 
-    GLES30.glBindVertexArray(dummyVao)
+    GLES30.glBindVertexArray(pointVao)
     GLES30.glDisable(GLES30.GL_BLEND)
 
     // 1. Simulate
@@ -234,14 +248,14 @@ internal class ParticleFeedbackRenderer(
     GLES30.glUniform1i(uSimState, 0)
     GLES30.glUniform1f(uSimTime, elapsedSeconds)
     GLES30.glUniform1f(uSimDt, dtSeconds)
+    GLES30.glUniform3f(uSimPointer, interaction.x * aspect, interaction.y, interaction.strength)
+    GLES30.glUniform1f(uSimMotion, if (reducedMotionEnabled) 0.2f else 1f)
     GLES30.glUniform1f(uSimSubBass, subBassSmoothed)
     GLES30.glUniform1f(uSimBass, bassSmoothed)
     GLES30.glUniform1f(uSimLowMid, lowMidSmoothed)
     GLES30.glUniform1f(uSimMid, midSmoothed)
     GLES30.glUniform1f(uSimHighMid, highMidSmoothed)
-    GLES30.glUniform1f(uSimHigh, highSmoothed)
-    // Reduced motion: the particles keep drifting with the music but no longer chase a finger.
-    GLES30.glUniform3f(uSimPointer, interaction.x * aspect, interaction.y, if (reducedMotionEnabled) 0f else interaction.strength)
+    GLES30.glUniform1f(uSimTreble, highSmoothed)
     GLES30.glUniform1f(uSimBeat, beatSmoothed)
     GLES30.glUniform1f(uSimEnergy, energySmoothed)
     GLES30.glUniform1f(uSimFlux, fluxSmoothed)
@@ -271,76 +285,67 @@ internal class ParticleFeedbackRenderer(
     GLES30.glUniform1i(uPtsSimSize, Cfg.SIM_SIZE)
     GLES30.glUniform1f(uPtsAspect, aspect)
     GLES30.glUniform1f(uPtsViewportHeight, trailHeight.toFloat())
-    GLES30.glUniform1f(uPtsHue, hueCurrent)
     GLES30.glUniform1f(uPtsEnergy, energySmoothed)
     GLES30.glUniform1f(uPtsBeat, beatSmoothed)
     GLES30.glUniform1f(uPtsSubBass, subBassSmoothed)
     GLES30.glUniform1f(uPtsBass, bassSmoothed)
-    GLES30.glUniform1f(uPtsMid, midSmoothed)
-    GLES30.glUniform1f(uPtsHigh, highSmoothed)
     GLES30.glUniform1f(uPtsFlux, fluxSmoothed)
-    GLES30.glUniform1f(uPtsTreble, highSmoothed)
+    GLES30.glUniform1f(uPtsTime, elapsedSeconds)
+    GLES30.glUniform1f(uPtsMotion, if (reducedMotionEnabled) 0.2f else 1f)
+    GLES30.glUniform1f(uPtsVocal, voice.level)
+    GLES30.glUniform4fv(uPtsWordAge, 2, voice.ages, 0)
+    GLES30.glUniform4fv(uPtsWordAmp, 2, voice.amplitudes, 0)
     GLES30.glUniform1f(uPtsBright, Cfg.BRIGHT * emission)
+    GLES30.glUniform1f(uPtsEmission, emission)
     GLES30.glDrawArrays(GLES30.GL_POINTS, 0, Cfg.NUM_PARTICLES)
     GLES30.glDisable(GLES30.GL_BLEND)
     trailSrc = nextTrail
 
-    // 4. Bloom mip levels, every frame: every other frame only ever refreshed one of the two
-    // alternating trails, so bloom flickered between fresh and stale data (mpvRx 51a0df5a).
+    // Refresh both alternating buffers. Updating every other frame only ever refreshed one of
+    // them, making bloom alternate between fresh and stale/empty data. Only three levels exist.
     GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
     GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
     GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, trailTex[trailSrc])
     GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
 
-    // 5. Composite Pass to Screen with Dynamic Colors & Theme Adaptation
-    val primaryRgb = requestedPalette.primaryRgb()
-    val secondaryRgb = requestedPalette.secondaryRgb()
-    val bgRgb = requestedPalette.backgroundRgb()
-    val bgLuminance = 0.299f * bgRgb[0] + 0.587f * bgRgb[1] + 0.114f * bgRgb[2]
-    val isDarkTheme = if (bgLuminance < 0.5f) 1.0f else 0.0f
-
+    // Composite the palette-colored trail with bounded opacity.
     GLES30.glViewport(0, 0, viewportWidth, viewportHeight)
     GLES30.glClearColor(0f, 0f, 0f, 0f)
     GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
 
     GLES30.glEnable(GLES30.GL_BLEND)
-    GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+    GLES30.glBlendFuncSeparate(
+      GLES30.GL_SRC_ALPHA,
+      GLES30.GL_ONE_MINUS_SRC_ALPHA,
+      GLES30.GL_ONE,
+      GLES30.GL_ONE_MINUS_SRC_ALPHA,
+    )
 
     GLES30.glUseProgram(pComp)
     GLES30.glUniform1i(uCompTrail, 0)
-    GLES30.glUniform1f(uCompAspect, aspect)
-    GLES30.glUniform1f(uCompFlare, flareSmoothed)
-    GLES30.glUniform1f(uCompHue, hueCurrent)
-    GLES30.glUniform1f(uCompFrame, (frameCounter % 1024).toFloat())
-    GLES30.glUniform1f(uCompGrain, Cfg.GRAIN)
-    GLES30.glUniform1f(uCompCA, Cfg.CHROMATIC_ABERRATION)
     GLES30.glUniform1f(uCompExposure, Cfg.EXPOSURE)
-    GLES30.glUniform1f(uCompVig, Cfg.VIGNETTE)
-    GLES30.glUniform1f(uCompIsDarkTheme, isDarkTheme)
     GLES30.glUniform3f(uCompPrimaryColor, primaryRgb[0], primaryRgb[1], primaryRgb[2])
     GLES30.glUniform3f(uCompSecondaryColor, secondaryRgb[0], secondaryRgb[1], secondaryRgb[2])
+    // The voice's color leans to the secondary color for dark vowels, the tertiary for bright ones.
+    val voiceMix = 0.55f + 0.45f * voice.tone
+    GLES30.glUniform3f(
+      uCompVoiceColor,
+      secondaryRgb[0] + (tertiaryRgb[0] - secondaryRgb[0]) * voiceMix,
+      secondaryRgb[1] + (tertiaryRgb[1] - secondaryRgb[1]) * voiceMix,
+      secondaryRgb[2] + (tertiaryRgb[2] - secondaryRgb[2]) * voiceMix,
+    )
     GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
 
     GLES30.glDisable(GLES30.GL_BLEND)
     GLES30.glBindVertexArray(0)
   }
 
-  private fun updateAudioAnalysis(dt: Float, nowSec: Float) {
-    val audio = audioSmoother.update(
-      AudioFeatureFrame(
-        energy = sourceAudio.scaledEnergy(),
-        subBass = sourceAudio.scaledSubBass(),
-        bass = sourceAudio.scaledBass(),
-        lowMid = sourceAudio.scaledLowMid(),
-        mid = sourceAudio.scaledMid(),
-        highMid = sourceAudio.scaledHighMid(),
-        treble = sourceAudio.scaledTreble(),
-        centroid = sourceAudio.scaledCentroid(),
-        beat = sourceAudio.scaledBeat(),
-        spectralFlux = sourceAudio.scaledSpectralFlux(),
-      ),
-      dt,
-    )
+  private fun updateAudioAnalysis(
+    dt: Float,
+    nowSec: Float,
+  ) {
+    val audio = audioSmoother.update(sourceAudio.scaledFrame(), dt)
+    voice.advance(sourceAudio, dt, active = sourceAudio.active)
 
     if (sourceAudio.active) {
       val subBassTarget = (audio.subBass * 1.5f).coerceAtMost(1f)
@@ -381,34 +386,24 @@ internal class ParticleFeedbackRenderer(
     }
 
     beatSmoothed *= exp(-dt * 5.5f)
-    var dh = hueTarget - hueCurrent
-    if (dh > 0.5f) dh -= 1f
-    if (dh < -0.5f) dh += 1f
-    hueCurrent = (hueCurrent + dh * (1f - exp(-dt * 1.2f)) + 1f) % 1f
-    flareSmoothed = 0.15f + 1.1f * bassSmoothed.pow(1.4f) + 0.7f * beatSmoothed
   }
 
-  private fun smoothVal(cur: Float, target: Float, dt: Float, upRate: Float, dnRate: Float): Float {
+  private fun smoothVal(
+    cur: Float,
+    target: Float,
+    dt: Float,
+    upRate: Float,
+    dnRate: Float,
+  ): Float {
     val rate = if (target > cur) upRate else dnRate
     return cur + (target - cur) * (1f - exp(-dt * rate))
   }
 
-  private fun createDummyVao() {
+  private fun createVao() {
     val vaos = IntArray(1)
-    val vbos = IntArray(1)
     GLES30.glGenVertexArrays(1, vaos, 0)
-    GLES30.glGenBuffers(1, vbos, 0)
-    dummyVao = vaos[0]
-    dummyVbo = vbos[0]
-
-    GLES30.glBindVertexArray(dummyVao)
-    GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, dummyVbo)
-    // Attribute 0 consumes one float per point. The previous 4-float allocation was never read.
-    val dummyData = FloatArray(Cfg.NUM_PARTICLES)
-    GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, dummyData.size * Float.SIZE_BYTES, GlUtils.floatBuffer(dummyData), GLES30.GL_STATIC_DRAW)
-    GLES30.glEnableVertexAttribArray(0)
-    GLES30.glVertexAttribPointer(0, 1, GLES30.GL_FLOAT, false, 0, 0)
-    GLES30.glBindVertexArray(0)
+    pointVao = vaos[0]
+    // Both shaders use gl_VertexID; no per-particle dummy vertex buffer is needed.
   }
 
   private fun createSimPingPong() {
@@ -423,7 +418,13 @@ internal class ParticleFeedbackRenderer(
       GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
 
       GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, simFbo[i])
-      GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, simTex[i], 0)
+      GLES30.glFramebufferTexture2D(
+        GLES30.GL_FRAMEBUFFER,
+        GLES30.GL_COLOR_ATTACHMENT0,
+        GLES30.GL_TEXTURE_2D,
+        simTex[i],
+        0,
+      )
       GlUtils.checkFramebuffer("SimFbo[$i]")
     }
     GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
@@ -438,19 +439,26 @@ internal class ParticleFeedbackRenderer(
     }
     GLES30.glGenTextures(2, trailTex, 0)
     GLES30.glGenFramebuffers(2, trailFbo, 0)
-    // Bloom/feedback is intentionally rendered below display resolution and upscaled in the final
-    // composite. At 0.65x this cuts trail FBO pixels by ~58% while the soft feedback hides scaling.
-    val levels = max(1, log2(max(trailWidth, trailHeight).toDouble()).toInt() + 1)
+    // The composite samples only levels 0 and 2, so do not allocate a full mip chain.
+    val levels = 3
+    trailSrc = 0
     for (i in 0 until 2) {
       GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, trailTex[i])
       GLES30.glTexStorage2D(GLES30.GL_TEXTURE_2D, levels, GLES30.GL_RGBA16F, trailWidth, trailHeight)
       GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR_MIPMAP_LINEAR)
+      GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAX_LEVEL, levels - 1)
       GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
       GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
       GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
 
       GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, trailFbo[i])
-      GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, trailTex[i], 0)
+      GLES30.glFramebufferTexture2D(
+        GLES30.GL_FRAMEBUFFER,
+        GLES30.GL_COLOR_ATTACHMENT0,
+        GLES30.GL_TEXTURE_2D,
+        trailTex[i],
+        0,
+      )
       GlUtils.checkFramebuffer("TrailFbo[$i]")
 
       GLES30.glClearColor(0f, 0f, 0f, 0f)
@@ -470,10 +478,9 @@ internal class ParticleFeedbackRenderer(
     uSimLowMid = GLES30.glGetUniformLocation(pSim, "uLowMid")
     uSimMid = GLES30.glGetUniformLocation(pSim, "uMid")
     uSimHighMid = GLES30.glGetUniformLocation(pSim, "uHighMid")
-    // The shaders name this uniform uTreble; asking for uHigh found nothing, so treble never reached them.
-    uSimHigh = GLES30.glGetUniformLocation(pSim, "uTreble")
+    uSimTreble = GLES30.glGetUniformLocation(pSim, "uTreble")
     uSimPointer = GLES30.glGetUniformLocation(pSim, "uPointer")
-    uPtsTreble = GLES30.glGetUniformLocation(pPts, "uTreble")
+    uSimMotion = GLES30.glGetUniformLocation(pSim, "uMotion")
     uSimBeat = GLES30.glGetUniformLocation(pSim, "uBeat")
     uSimEnergy = GLES30.glGetUniformLocation(pSim, "uEnergy")
     uSimFlux = GLES30.glGetUniformLocation(pSim, "uFlux")
@@ -482,15 +489,18 @@ internal class ParticleFeedbackRenderer(
     uPtsSimSize = GLES30.glGetUniformLocation(pPts, "uSimSize")
     uPtsAspect = GLES30.glGetUniformLocation(pPts, "uAspect")
     uPtsViewportHeight = GLES30.glGetUniformLocation(pPts, "uViewportHeight")
-    uPtsHue = GLES30.glGetUniformLocation(pPts, "uHue")
     uPtsEnergy = GLES30.glGetUniformLocation(pPts, "uEnergy")
     uPtsBeat = GLES30.glGetUniformLocation(pPts, "uBeat")
     uPtsSubBass = GLES30.glGetUniformLocation(pPts, "uSubBass")
     uPtsBass = GLES30.glGetUniformLocation(pPts, "uBass")
-    uPtsMid = GLES30.glGetUniformLocation(pPts, "uMid")
-    uPtsHigh = GLES30.glGetUniformLocation(pPts, "uHigh")
     uPtsFlux = GLES30.glGetUniformLocation(pPts, "uFlux")
+    uPtsTime = GLES30.glGetUniformLocation(pPts, "uTime")
+    uPtsMotion = GLES30.glGetUniformLocation(pPts, "uMotion")
+    uPtsVocal = GLES30.glGetUniformLocation(pPts, "uVocal")
+    uPtsWordAge = GLES30.glGetUniformLocation(pPts, "uWordAge")
+    uPtsWordAmp = GLES30.glGetUniformLocation(pPts, "uWordAmp")
     uPtsBright = GLES30.glGetUniformLocation(pPts, "uBright")
+    uPtsEmission = GLES30.glGetUniformLocation(pPts, "uEmission")
 
     uDecayTrail = GLES30.glGetUniformLocation(pDecay, "uTrail")
     uDecayTexel = GLES30.glGetUniformLocation(pDecay, "uTexel")
@@ -498,30 +508,9 @@ internal class ParticleFeedbackRenderer(
     uDecayDiff = GLES30.glGetUniformLocation(pDecay, "uDiff")
 
     uCompTrail = GLES30.glGetUniformLocation(pComp, "uTrail")
-    uCompAspect = GLES30.glGetUniformLocation(pComp, "uAspect")
-    uCompFlare = GLES30.glGetUniformLocation(pComp, "uFlare")
-    uCompHue = GLES30.glGetUniformLocation(pComp, "uHue")
-    uCompFrame = GLES30.glGetUniformLocation(pComp, "uFrame")
-    uCompGrain = GLES30.glGetUniformLocation(pComp, "uGrain")
-    uCompCA = GLES30.glGetUniformLocation(pComp, "uCA")
     uCompExposure = GLES30.glGetUniformLocation(pComp, "uExposure")
-    uCompVig = GLES30.glGetUniformLocation(pComp, "uVig")
-    uCompIsDarkTheme = GLES30.glGetUniformLocation(pComp, "uIsDarkTheme")
     uCompPrimaryColor = GLES30.glGetUniformLocation(pComp, "uPrimaryColor")
     uCompSecondaryColor = GLES30.glGetUniformLocation(pComp, "uSecondaryColor")
+    uCompVoiceColor = GLES30.glGetUniformLocation(pComp, "uVoiceColor")
   }
-}
-
-/**
- * Decay, emission scale and diffusion for one frame of [dtSeconds], from per-1/60 s values (mpvRx 51a0df5a).
- * Trails then last as long at 90 or 120 Hz as at 60 Hz, and emission tracks what decay removes, so brightness holds.
- */
-internal fun trailStep(
-  dtSeconds: Float,
-  decayPer60: Float,
-  diffusePer60: Float,
-): Triple<Float, Float, Float> {
-  val frameScale = dtSeconds * 60f
-  val decay = decayPer60.pow(frameScale)
-  return Triple(decay, (1f - decay) / (1f - decayPer60), (1f - (1f - 4f * diffusePer60).pow(frameScale)) * 0.25f)
 }

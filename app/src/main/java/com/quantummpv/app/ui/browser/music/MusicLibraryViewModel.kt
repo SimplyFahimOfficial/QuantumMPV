@@ -4,20 +4,14 @@
 
 package com.quantummpv.app.ui.browser.music
 
+import com.quantummpv.app.ui.player.InternalPlayerLaunch
 import android.content.Context
 import android.content.Intent
-import android.database.ContentObserver
-import android.net.Uri
-import android.os.Handler
-import android.os.Looper
-import android.provider.MediaStore
-import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.quantummpv.app.database.entities.PlaylistEntity
 import com.quantummpv.app.database.repository.PlaylistRepository
 import com.quantummpv.app.ui.player.PlaybackItem
-import com.quantummpv.app.ui.player.PlaybackSession
 import com.quantummpv.app.ui.player.PlayerActivity
 import com.quantummpv.app.ui.player.PreparedPlaybackLaunchStore
 import com.quantummpv.app.utils.history.RecentlyPlayedOps
@@ -34,7 +28,6 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -42,47 +35,39 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
+import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
 
-class MusicLibraryViewModel : ViewModel(), KoinComponent {
-  private companion object {
-    const val TAG = "MusicLibraryViewModel"
-  }
-
+class MusicLibraryViewModel :
+  ViewModel(),
+  KoinComponent {
   private val context: Context by inject()
   private val playlistRepository: PlaylistRepository by inject()
   private val browserPreferences: com.quantummpv.app.preferences.BrowserPreferences by inject()
   private val audioPreferences: com.quantummpv.app.preferences.AudioPreferences by inject()
   private val foldersPreferences: com.quantummpv.app.preferences.FoldersPreferences by inject()
-  private val mediaStoreHandler = Handler(Looper.getMainLooper())
-  private var pendingMediaStoreScan: Runnable? = null
-  private val mediaStoreObserver =
-    object : ContentObserver(mediaStoreHandler) {
-      override fun onChange(
-        selfChange: Boolean,
-        uri: Uri?,
-      ) {
-        pendingMediaStoreScan?.let(mediaStoreHandler::removeCallbacks)
-        val scan = Runnable { scanLibrary() }
-        pendingMediaStoreScan = scan
-        mediaStoreHandler.postDelayed(scan, MEDIA_STORE_SCAN_DEBOUNCE_MS)
-      }
-    }
+  private val audiobookDao: com.quantummpv.app.database.dao.AudiobookDao by inject()
 
-  val visibleTabs: StateFlow<List<MusicTab>> = combine(
-    audioPreferences.musicTabOrder.changes(),
-    audioPreferences.enabledMusicTabs.changes(),
-  ) { orderList, enabledSet ->
-    val tabMap = MusicTab.entries.associateBy { it.name }
-    val orderedTabs = (orderList.mapNotNull { tabMap[it] } + (MusicTab.entries - orderList.mapNotNull { tabMap[it] }.toSet())).distinct()
-    val filtered = orderedTabs.filter { it.name in enabledSet }
-    if (filtered.isEmpty()) listOf(MusicTab.SONGS) else filtered
-  }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), MusicTab.entries.toList())
+  val visibleTabs: StateFlow<List<MusicTab>> =
+    combine(
+      audioPreferences.musicTabOrder.changes(),
+      audioPreferences.enabledMusicTabs.changes(),
+    ) { orderList, enabledSet ->
+      val tabMap = MusicTab.entries.associateBy { it.name }
+      val orderedTabs =
+        (
+          orderList.mapNotNull { tabMap[it] } +
+            (MusicTab.entries - orderList.mapNotNull { tabMap[it] }.toSet())
+        ).distinct()
+      val filtered = orderedTabs.filter { it.name in enabledSet }
+      if (filtered.isEmpty()) listOf(MusicTab.SONGS) else filtered
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), MusicTab.entries.toList())
 
   // Keep the unfiltered MediaStore result so changing the minimum-duration preference can update
   // Songs, Albums and Artists immediately without rescanning storage on every slider movement.
-  private val allSongs = MutableStateFlow<List<MusicSong>>(emptyList())
-  private val scanMutex = Mutex()
+  private val allSongsState = MutableStateFlow<List<MusicSong>>(emptyList())
   private val filterMutex = Mutex()
+  private val refreshMutex = Mutex()
 
   private val _songs = MutableStateFlow<List<MusicSong>>(emptyList())
   val songs: StateFlow<List<MusicSong>> = _songs.asStateFlow()
@@ -93,18 +78,30 @@ class MusicLibraryViewModel : ViewModel(), KoinComponent {
   private val _artists = MutableStateFlow<List<MusicArtist>>(emptyList())
   val artists: StateFlow<List<MusicArtist>> = _artists.asStateFlow()
 
-  val playlists: StateFlow<List<PlaylistEntity>> =
-    playlistRepository.observeAllPlaylists(isAudio = true)
-      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
   private val _selectedTab = MutableStateFlow(MusicTab.SONGS)
   val selectedTab: StateFlow<MusicTab> = _selectedTab.asStateFlow()
 
   private val _searchQuery = MutableStateFlow("")
   val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
-  val sortField: StateFlow<MusicSortField> = browserPreferences.musicSortField.stateIn(viewModelScope)
+  val sortField: StateFlow<MusicSortField> =
+    combine(
+      browserPreferences.musicSortField.changes(),
+      selectedTab,
+    ) { field, tab ->
+      field.takeIf { it in tab.availableSortFields } ?: MusicSortField.TITLE
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), MusicSortField.TITLE)
   val sortOrder: StateFlow<MusicSortOrder> = browserPreferences.musicSortOrder.stateIn(viewModelScope)
+
+  val playlists: StateFlow<List<PlaylistEntity>> =
+    combine(
+      playlistRepository.observeAllPlaylists(isAudio = true),
+      sortOrder,
+    ) { items, order ->
+      val sorted = items.sortedByLowercase { it.name }
+      if (order == MusicSortOrder.DESCENDING) sorted.reversed() else sorted
+    }.flowOn(Dispatchers.Default)
+      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
   val viewMode: StateFlow<MusicViewMode> = browserPreferences.musicViewMode.stateIn(viewModelScope)
 
@@ -114,130 +111,145 @@ class MusicLibraryViewModel : ViewModel(), KoinComponent {
   private val _selectedArtist = MutableStateFlow<MusicArtist?>(null)
   val selectedArtist: StateFlow<MusicArtist?> = _selectedArtist.asStateFlow()
 
-  private val _isLoading = MutableStateFlow(false)
+  // Starts true: the library is only read once the Music page shows it, and until then that page
+  // must show its loading state rather than an empty library.
+  private val _isLoading = MutableStateFlow(true)
   val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
+  // MainScreen creates this ViewModel on every launch, also for users who never open Music, so the
+  // first MediaStore scan (and album-tag probing) waits until the library is actually requested.
+  private val libraryLoadRequested = AtomicBoolean(false)
+
   val recentlyPlayedFilePath: StateFlow<String?> =
-    RecentlyPlayedOps.observeLastPlayedPath()
+    RecentlyPlayedOps
+      .observeLastPlayedPath(_songs, MusicSong::path, MusicSong::uri)
       .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
-  val isPlaybackActive: StateFlow<Boolean> =
-    PlaybackSession.state
-      .map { session -> session.currentItem != null }
-      .distinctUntilChanged()
-      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
-
   init {
-    context.applicationContext.contentResolver.registerContentObserver(
-      MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-      true,
-      mediaStoreObserver,
-    )
     viewModelScope.launch {
       playlistRepository.getOrCreateFavoritesPlaylist(isAudio = true)
     }
     viewModelScope.launch {
       combine(
         browserPreferences.minimumAudioDurationSeconds.changes(),
-        foldersPreferences.blacklistedAudioFolders.changes()
+        foldersPreferences.blacklistedAudioFolders.changes(),
       ) { minimumSeconds, blacklist ->
         Pair(minimumSeconds, blacklist)
-      }
-        .distinctUntilChanged()
+      }.distinctUntilChanged()
         .collect { applyFilters() }
     }
     viewModelScope.launch {
       MediaLibraryEvents.changes.collectLatest {
-        refreshLibrary(context)
+        // An unread library has nothing stale to refresh; it is read in full when first shown.
+        if (libraryLoadRequested.get()) refreshLibrary(context)
       }
-    }
-    viewModelScope.launch {
-      refreshLibrary(context)
     }
   }
 
-  val filteredSongs: StateFlow<List<MusicSong>> = combine(
-    _songs, _searchQuery, sortField, sortOrder
-  ) { songList, query, field, order ->
-    var result = songList
-    if (query.isNotBlank()) {
-      val q = query.trim().lowercase()
-      result = result.filter {
-        it.title.lowercase().contains(q) ||
-          it.artist.lowercase().contains(q) ||
-          it.album.lowercase().contains(q)
-      }
-    }
-    val sorted = when (field) {
-      MusicSortField.TITLE -> result.sortedByLowercase { it.title }
-      MusicSortField.ARTIST -> result.sortedByLowercase { it.artist }
-      MusicSortField.ALBUM -> result.sortedByLowercase { it.album }
-      MusicSortField.DURATION -> result.sortedBy { it.durationMs }
-      MusicSortField.DATE_ADDED -> result.sortedBy { it.dateAdded }
-      MusicSortField.TRACK_COUNT, MusicSortField.YEAR -> result.sortedBy { it.year }
-    }
-    if (order == MusicSortOrder.DESCENDING) sorted.reversed() else sorted
-  }.flowOn(Dispatchers.Default)
-    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-  val filteredAlbums: StateFlow<List<MusicAlbum>> = combine(
-    _albums, _searchQuery, sortField, sortOrder
-  ) { albumList, query, field, order ->
-    var result = albumList
-    if (query.isNotBlank()) {
-      val q = query.trim().lowercase()
-      result = result.filter {
-        it.title.lowercase().contains(q) || it.artist.lowercase().contains(q)
-      }
-    }
-    val sorted = when (field) {
-      MusicSortField.TITLE, MusicSortField.ALBUM -> result.sortedByLowercase { it.title }
-      MusicSortField.ARTIST -> result.sortedByLowercase { it.artist }
-      MusicSortField.TRACK_COUNT -> result.sortedBy { it.songCount }
-      MusicSortField.YEAR -> result.sortedBy { it.year }
-      else -> result.sortedByLowercase { it.title }
-    }
-    if (order == MusicSortOrder.DESCENDING) sorted.reversed() else sorted
-  }.flowOn(Dispatchers.Default)
-    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-  val filteredArtists: StateFlow<List<MusicArtist>> = combine(
-    _artists, _searchQuery, sortField, sortOrder
-  ) { artistList, query, field, order ->
-    var result = artistList
-    if (query.isNotBlank()) {
-      val q = query.trim().lowercase()
-      result = result.filter { it.name.lowercase().contains(q) }
-    }
-    val sorted = when (field) {
-      MusicSortField.TRACK_COUNT -> result.sortedBy { it.songCount }
-      else -> result.sortedByLowercase { it.name }
-    }
-    if (order == MusicSortOrder.DESCENDING) sorted.reversed() else sorted
-  }.flowOn(Dispatchers.Default)
-    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-  /**
-   * Pull-to-refresh entry. The scan runs in [viewModelScope] because it flips [isLoading], which can
-   * remove the pulled page from composition and would otherwise cancel the scan with it.
-   */
-  suspend fun refreshLibraryFromPull(context: Context) {
-    viewModelScope.launch { refreshLibrary(context.applicationContext) }.join()
+  /** Reads the library the first time a screen needs it. Later calls are no-ops. */
+  fun ensureLibraryLoaded() {
+    if (!libraryLoadRequested.compareAndSet(false, true)) return
+    viewModelScope.launch { refreshLibrary(context) }
   }
+
+  val filteredSongs: StateFlow<List<MusicSong>> =
+    combine(
+      _songs,
+      _searchQuery,
+      sortField,
+      sortOrder,
+    ) { songList, query, field, order ->
+      var result = songList
+      if (query.isNotBlank()) {
+        val tokens = searchTokens(query)
+        result = result.filter { matchesSearchTokens(tokens, it.title, it.artist, it.album) }
+      }
+      val sorted =
+        when (field) {
+          MusicSortField.TITLE -> result.sortedByLowercase { it.title }
+          MusicSortField.ARTIST -> result.sortedByLowercase { it.artist }
+          MusicSortField.ALBUM -> result.sortedByLowercase { it.album }
+          MusicSortField.DURATION -> result.sortedBy { it.durationMs }
+          MusicSortField.DATE_ADDED -> result.sortedBy { it.dateAdded }
+          MusicSortField.YEAR -> result.sortedBy { it.year }
+          MusicSortField.TRACK_COUNT -> result.sortedByLowercase { it.title }
+        }
+      if (order == MusicSortOrder.DESCENDING) sorted.reversed() else sorted
+    }.flowOn(Dispatchers.Default)
+      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+  val filteredAlbums: StateFlow<List<MusicAlbum>> =
+    combine(
+      _albums,
+      _searchQuery,
+      sortField,
+      sortOrder,
+    ) { albumList, query, field, order ->
+      var result = albumList
+      if (query.isNotBlank()) {
+        val tokens = searchTokens(query)
+        result = result.filter { matchesSearchTokens(tokens, it.title, it.artist) }
+      }
+      val sorted =
+        when (field) {
+          MusicSortField.TITLE, MusicSortField.ALBUM -> result.sortedByLowercase { it.title }
+          MusicSortField.ARTIST -> result.sortedByLowercase { it.artist }
+          MusicSortField.TRACK_COUNT -> result.sortedBy { it.songCount }
+          MusicSortField.YEAR -> result.sortedBy { it.year }
+          else -> result.sortedByLowercase { it.title }
+        }
+      if (order == MusicSortOrder.DESCENDING) sorted.reversed() else sorted
+    }.flowOn(Dispatchers.Default)
+      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+  val filteredArtists: StateFlow<List<MusicArtist>> =
+    combine(
+      _artists,
+      _searchQuery,
+      sortField,
+      sortOrder,
+    ) { artistList, query, field, order ->
+      var result = artistList
+      if (query.isNotBlank()) {
+        val tokens = searchTokens(query)
+        result = result.filter { matchesSearchTokens(tokens, it.name) }
+      }
+      val sorted =
+        when (field) {
+          MusicSortField.TRACK_COUNT -> result.sortedBy { it.songCount }
+          else -> result.sortedByLowercase { it.name }
+        }
+      if (order == MusicSortOrder.DESCENDING) sorted.reversed() else sorted
+    }.flowOn(Dispatchers.Default)
+      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
   suspend fun refreshLibrary(context: Context) {
-    scanMutex.withLock {
-      _isLoading.value = true
-      try {
-        allSongs.value = MusicLibraryScanner.scanSongs(context)
-        applyFilters()
-      } catch (e: CancellationException) {
-        throw e
-      } catch (e: Exception) {
-        Log.e(TAG, "Failed to refresh music library", e)
-      } finally {
-        _isLoading.value = false
+    libraryLoadRequested.set(true)
+    refreshMutex.withLock { refreshLibraryLocked(context) }
+  }
+
+  private suspend fun refreshLibraryLocked(context: Context) {
+    _isLoading.value = true
+    try {
+      withContext(Dispatchers.IO) {
+        com.quantummpv.app.domain.audiobook.AudiobookMarkerUtils
+          .syncKnownAudiobooks(context, audiobookDao)
       }
+      allSongsState.value =
+        MusicLibraryScanner.scanSongs(context) { indexedSongs ->
+          if (allSongsState.value.isEmpty()) {
+            allSongsState.value = indexedSongs
+            applyFilters()
+          }
+          _isLoading.value = false
+        }
+      applyFilters()
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      e.printStackTrace()
+    } finally {
+      _isLoading.value = false
     }
   }
 
@@ -246,37 +258,48 @@ class MusicLibraryViewModel : ViewModel(), KoinComponent {
    * selects 30 seconds, every 30s, 3min, 30min, or multi-hour audio file remains in the library.
    * Also filters out songs whose path starts with any blacklisted audio folder path.
    */
-  private suspend fun applyFilters() = filterMutex.withLock {
-    // A scan and a preference change can arrive together. Serialize publication and take the
-    // latest inputs inside the lock so an older background calculation cannot win the race.
-    val allSongs = allSongs.value
-    val minimumSeconds = browserPreferences.minimumAudioDurationSeconds.get()
-    val blacklist = foldersPreferences.blacklistedAudioFolders.get()
-    val (visibleSongs, albums, artists) = withContext(Dispatchers.Default) {
-      val minimumMs = minimumSeconds.coerceAtLeast(0).toLong() * 1000L
-      val visible = allSongs.filter { song ->
-        val meetsDuration = (minimumMs == 0L || song.durationMs >= minimumMs)
-        val isNotBlacklisted = blacklist.none { folderPath ->
-          song.path.equals(folderPath, ignoreCase = true) ||
-            song.path.startsWith(if (folderPath.endsWith("/")) folderPath else "$folderPath/", ignoreCase = true)
+  private suspend fun applyFilters() =
+    filterMutex.withLock {
+      // A scan and a preference change can arrive together. Serialize publication and take the
+      // latest inputs inside the lock so an older background calculation cannot win the race.
+      val allSongs = allSongsState.value
+      val minimumSeconds = browserPreferences.minimumAudioDurationSeconds.get()
+      val blacklist = foldersPreferences.blacklistedAudioFolders.get()
+      val (visibleSongs, albums, artists) =
+        withContext(Dispatchers.Default) {
+          val minimumMs = minimumSeconds.coerceAtLeast(0).toLong() * 1000L
+          val visible =
+            allSongs.filter { song ->
+              val meetsDuration = (song.durationMs <= 0L || minimumMs == 0L || song.durationMs >= minimumMs)
+              val isNotBlacklisted =
+                blacklist.none { folderPath ->
+                  song.path.equals(folderPath, ignoreCase = true) ||
+                    song.path.startsWith(
+                      if (folderPath.endsWith("/")) folderPath else "$folderPath/",
+                      ignoreCase = true,
+                    )
+                }
+              val isNotAudiobook =
+                !com.quantummpv.app.domain.audiobook.AudiobookMarkerUtils
+                  .isAudiobookMediaFile(song.path)
+              meetsDuration && isNotBlacklisted && isNotAudiobook
+            }
+          Triple(visible, buildAlbums(visible), buildArtists(visible))
         }
-        meetsDuration && isNotBlacklisted
-      }
-      Triple(visible, buildAlbums(visible), buildArtists(visible))
+
+      _songs.value = visibleSongs
+      _albums.value = albums
+      _artists.value = artists
+
+      // Never leave the detail screen pointing at an album/artist that was completely filtered out.
+      _selectedAlbum.value = _selectedAlbum.value?.takeIf { selected -> _albums.value.any { it.id == selected.id } }
+      _selectedArtist.value = _selectedArtist.value?.takeIf { selected -> _artists.value.any { it.id == selected.id } }
     }
-
-    _songs.value = visibleSongs
-    _albums.value = albums
-    _artists.value = artists
-
-    // Never leave the detail screen pointing at an album/artist that was completely filtered out.
-    _selectedAlbum.value = _selectedAlbum.value?.takeIf { selected -> _albums.value.any { it.id == selected.id } }
-    _selectedArtist.value = _selectedArtist.value?.takeIf { selected -> _artists.value.any { it.id == selected.id } }
-  }
 
   private fun buildAlbums(songs: List<MusicSong>): List<MusicAlbum> =
     songs
-      .groupBy { song -> if (song.albumId > 0) song.albumId else song.album.hashCode().toLong() }
+      .filter { it.hasAlbumTag }
+      .groupBy { requireNotNull(it.albumKey) }
       .map { (albumId, albumSongs) ->
         val firstSong = albumSongs.first()
         MusicAlbum(
@@ -286,9 +309,9 @@ class MusicLibraryViewModel : ViewModel(), KoinComponent {
           songCount = albumSongs.size,
           year = albumSongs.maxOfOrNull { it.year } ?: 0,
           albumArtUri = firstSong.albumArtUri,
+          artworkSong = firstSong,
         )
-      }
-      .sortedByLowercase { it.title }
+      }.sortedByLowercase { it.title }
 
   private fun buildArtists(songs: List<MusicSong>): List<MusicArtist> =
     songs
@@ -299,10 +322,9 @@ class MusicLibraryViewModel : ViewModel(), KoinComponent {
           id = firstSong.artist.hashCode().toLong(),
           name = firstSong.artist,
           songCount = artistSongs.size,
-          albumCount = artistSongs.map { it.albumId }.distinct().size,
+          albumCount = artistSongs.mapNotNull { it.albumKey }.distinct().size,
         )
-      }
-      .sortedByLowercase { it.name }
+      }.sortedByLowercase { it.name }
 
   fun scanLibrary(context: Context? = null) {
     viewModelScope.launch {
@@ -310,11 +332,21 @@ class MusicLibraryViewModel : ViewModel(), KoinComponent {
     }
   }
 
-  override fun onCleared() {
-    context.applicationContext.contentResolver.unregisterContentObserver(mediaStoreObserver)
-    pendingMediaStoreScan?.let(mediaStoreHandler::removeCallbacks)
-    pendingMediaStoreScan = null
-    super.onCleared()
+  internal suspend fun saveSongMetadata(
+    song: MusicSong,
+    match: SongMetadataMatch,
+  ) {
+    refreshMutex.withLock {
+      val songs = allSongsState.value
+      val current =
+        songs.firstOrNull { it.uri == song.uri && it.size == song.size && it.dateModified == song.dateModified }
+          ?: throw IOException("The selected song changed")
+      val filled = match.fillMissing(current)
+      if (filled == current) throw IOException("The selected song has no remaining fields to fill")
+      withContext(Dispatchers.IO) { SongMetadataAutofill.save(context, filled) }
+      allSongsState.value = songs.map { if (it.uri == current.uri) filled else it }
+      applyFilters()
+    }
   }
 
   fun setTab(tab: MusicTab) {
@@ -329,22 +361,8 @@ class MusicLibraryViewModel : ViewModel(), KoinComponent {
     browserPreferences.musicSortField.set(field)
   }
 
-  fun toggleSortOrder() {
-    val nextOrder = if (sortOrder.value == MusicSortOrder.ASCENDING) {
-      MusicSortOrder.DESCENDING
-    } else {
-      MusicSortOrder.ASCENDING
-    }
-    browserPreferences.musicSortOrder.set(nextOrder)
-  }
-
   fun setSortOrder(order: MusicSortOrder) {
     browserPreferences.musicSortOrder.set(order)
-  }
-
-  fun toggleViewMode() {
-    val nextMode = if (viewMode.value == MusicViewMode.GRID) MusicViewMode.LIST else MusicViewMode.GRID
-    browserPreferences.musicViewMode.set(nextMode)
   }
 
   fun setViewMode(mode: MusicViewMode) {
@@ -359,72 +377,100 @@ class MusicLibraryViewModel : ViewModel(), KoinComponent {
     _selectedArtist.value = artist
   }
 
-  fun playSong(context: Context, song: MusicSong, songList: List<MusicSong> = _songs.value) {
+  fun playSong(
+    context: Context,
+    song: MusicSong,
+    songList: List<MusicSong> = _songs.value,
+  ) {
     if (songList.isEmpty()) return
     val index = songList.indexOfFirst { it.id == song.id }.coerceAtLeast(0)
 
-    val queueItems = songList.map { item ->
-      PlaybackItem.fromUri(
-        uri = item.uri.toString(),
-        title = item.title,
-        artist = item.artist,
-        mimeType = "audio/*",
-        artworkUri = item.albumArtUri?.toString(),
-      )
+    val queueItems =
+      songList.map { item ->
+        PlaybackItem.fromUri(
+          uri = item.uri.toString(),
+          title = item.title,
+          artist = item.artist,
+          mimeType = "audio/*",
+          artworkUri = item.albumArtUri?.toString(),
+          durationSeconds = (item.durationMs / 1000L).toInt().takeIf { it > 0 },
+        )
+      }
+    if (MediaUtils.shouldPlayInMiniPlayerOnly(isAudio = true)) {
+      MediaUtils.playInMiniPlayer(context, queueItems, index)
+      return
     }
-    val launchToken = PreparedPlaybackLaunchStore.stage(
-      items = queueItems,
-      currentIndex = index,
-      isExplicitQueue = true,
-    )
 
-    val intent = Intent(Intent.ACTION_VIEW, song.uri).apply {
-      setClass(context, PlayerActivity::class.java)
-      addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-      putExtra("internal_launch", true).also { com.quantummpv.app.ui.player.InternalPlayerLaunch.mark(it) }
-      putExtra(PlayerActivity.EXTRA_PREPARED_PLAYBACK_QUEUE, true)
-      putExtra(PlayerActivity.EXTRA_PREPARED_PLAYBACK_TOKEN, launchToken)
-      putExtra("playlist_index", index)
-      putExtra("launch_source", "music_library")
-      putExtra("media_library_audio", true)
-      putExtra("is_audio", true)
-      putExtra("title", song.title)
-    }
+    val launchToken =
+      PreparedPlaybackLaunchStore.stage(
+        items = queueItems,
+        currentIndex = index,
+        isExplicitQueue = true,
+      )
+
+    val intent =
+      Intent(Intent.ACTION_VIEW, song.uri).apply {
+        setClass(context, PlayerActivity::class.java)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        putExtra("internal_launch", true)
+        InternalPlayerLaunch.mark(this)
+        putExtra(PlayerActivity.EXTRA_PREPARED_PLAYBACK_QUEUE, true)
+        putExtra(PlayerActivity.EXTRA_PREPARED_PLAYBACK_TOKEN, launchToken)
+        putExtra("playlist_index", index)
+        putExtra("launch_source", "music_library")
+        putExtra("media_library_audio", true)
+        putExtra("is_audio", true)
+        putExtra("title", song.title)
+      }
     MediaUtils.startPlayer(context, intent)
   }
 
-  fun playAllSongs(context: Context, songsToPlay: List<MusicSong>, shuffle: Boolean = false) {
+  fun playAllSongs(
+    context: Context,
+    songsToPlay: List<MusicSong>,
+    shuffle: Boolean = false,
+  ) {
     if (songsToPlay.isEmpty()) return
     val list = if (shuffle) songsToPlay.shuffled() else songsToPlay
     val firstSong = list.first()
 
-    val queueItems = list.map { item ->
-      PlaybackItem.fromUri(
-        uri = item.uri.toString(),
-        title = item.title,
-        artist = item.artist,
-        mimeType = "audio/*",
-        artworkUri = item.albumArtUri?.toString(),
-      )
+    val queueItems =
+      list.map { item ->
+        PlaybackItem.fromUri(
+          uri = item.uri.toString(),
+          title = item.title,
+          artist = item.artist,
+          mimeType = "audio/*",
+          artworkUri = item.albumArtUri?.toString(),
+          durationSeconds = (item.durationMs / 1000L).toInt().takeIf { it > 0 },
+        )
+      }
+    if (MediaUtils.shouldPlayInMiniPlayerOnly(isAudio = true)) {
+      MediaUtils.playInMiniPlayer(context, queueItems, 0)
+      return
     }
-    val launchToken = PreparedPlaybackLaunchStore.stage(
-      items = queueItems,
-      currentIndex = 0,
-      isExplicitQueue = true,
-    )
 
-    val intent = Intent(Intent.ACTION_VIEW, firstSong.uri).apply {
-      setClass(context, PlayerActivity::class.java)
-      addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-      putExtra("internal_launch", true).also { com.quantummpv.app.ui.player.InternalPlayerLaunch.mark(it) }
-      putExtra(PlayerActivity.EXTRA_PREPARED_PLAYBACK_QUEUE, true)
-      putExtra(PlayerActivity.EXTRA_PREPARED_PLAYBACK_TOKEN, launchToken)
-      putExtra("playlist_index", 0)
-      putExtra("launch_source", if (shuffle) "music_shuffle" else "music_play_all")
-      putExtra("media_library_audio", true)
-      putExtra("is_audio", true)
-      putExtra("title", firstSong.title)
-    }
+    val launchToken =
+      PreparedPlaybackLaunchStore.stage(
+        items = queueItems,
+        currentIndex = 0,
+        isExplicitQueue = true,
+      )
+
+    val intent =
+      Intent(Intent.ACTION_VIEW, firstSong.uri).apply {
+        setClass(context, PlayerActivity::class.java)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        putExtra("internal_launch", true)
+        InternalPlayerLaunch.mark(this)
+        putExtra(PlayerActivity.EXTRA_PREPARED_PLAYBACK_QUEUE, true)
+        putExtra(PlayerActivity.EXTRA_PREPARED_PLAYBACK_TOKEN, launchToken)
+        putExtra("playlist_index", 0)
+        putExtra("launch_source", if (shuffle) "music_shuffle" else "music_play_all")
+        putExtra("media_library_audio", true)
+        putExtra("is_audio", true)
+        putExtra("title", firstSong.title)
+      }
     MediaUtils.startPlayer(context, intent)
   }
 
@@ -443,42 +489,65 @@ class MusicLibraryViewModel : ViewModel(), KoinComponent {
     }
   }
 
-  suspend fun deleteSongs(context: Context, songsToDelete: List<MusicSong>): Pair<Int, Int> {
-    val videos = songsToDelete.map { song ->
-      com.quantummpv.app.domain.media.model.Video(
-        id = song.id,
-        title = song.title,
-        displayName = song.title,
-        path = song.path,
-        uri = song.uri,
-        duration = song.durationMs,
-        durationFormatted = android.text.format.DateUtils.formatElapsedTime(song.durationMs / 1000),
-        size = 0L,
-        sizeFormatted = "",
-        dateModified = song.dateAdded,
-        dateAdded = song.dateAdded,
-        mimeType = "audio/*",
-        bucketId = "",
-        bucketDisplayName = "",
-        width = 0,
-        height = 0,
-        fps = 0f,
-        resolution = "",
-        isAudio = true
+  suspend fun deleteSongs(
+    context: Context,
+    songsToDelete: List<MusicSong>,
+  ): Pair<Int, Int> {
+    val videos =
+      songsToDelete.map { song ->
+        com.quantummpv.app.domain.media.model.Video(
+          id = song.id,
+          title = song.title,
+          displayName = song.title,
+          path = song.path,
+          uri = song.uri,
+          duration = song.durationMs,
+          durationFormatted =
+            android.text.format.DateUtils
+              .formatElapsedTime(song.durationMs / 1000),
+          size = 0L,
+          sizeFormatted = "",
+          dateModified = song.dateAdded,
+          dateAdded = song.dateAdded,
+          mimeType = "audio/*",
+          bucketId = "",
+          bucketDisplayName = "",
+          width = 0,
+          height = 0,
+          fps = 0f,
+          resolution = "",
+          isAudio = true,
+        )
+      }
+    val result =
+      com.quantummpv.app.utils.permission.PermissionUtils.StorageOps.deleteVideos(
+        context.applicationContext as android.app.Application,
+        videos,
       )
-    }
-    val result = com.quantummpv.app.utils.permission.PermissionUtils.StorageOps.deleteVideos(context.applicationContext as android.app.Application, videos)
     refreshLibrary(context)
     return result
   }
 }
 
-private const val MEDIA_STORE_SCAN_DEBOUNCE_MS = 500L
+/**
+ * [sortedBy] a lowercase key, computing each key once. Lowercasing inside the comparator allocated
+ * two strings per comparison, about 2 n log n of them on every search keystroke or library refresh.
+ * Both sorts are stable, so the order is the same.
+ */
+private inline fun <T> List<T>.sortedByLowercase(crossinline key: (T) -> String): List<T> =
+  map { it to key(it).lowercase() }.sortedBy { it.second }.map { it.first }
+
+/** Splits a search query into its whitespace-separated keywords, lowercased for matching. */
+private fun searchTokens(query: String): List<String> =
+  query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
 
 /**
- * [sortedBy] a lowercase key, computing each key once instead of twice per comparison, which allocated
- * about 2 n log n strings on every search keystroke or library refresh (mpvRx 3c54fb11). Stable, so the
- * order is unchanged.
+ * Keyword search: every token must appear somewhere in [fields], in any order and with words
+ * skipped in between. A single token behaves exactly like the previous whole-phrase `contains`
+ * search. The fields are joined with a space first, so a token can match in any field but never
+ * accidentally span two fields.
  */
-internal inline fun <T> List<T>.sortedByLowercase(crossinline key: (T) -> String): List<T> =
-  map { it to key(it).lowercase() }.sortedBy { it.second }.map { it.first }
+private fun matchesSearchTokens(tokens: List<String>, vararg fields: String): Boolean {
+  val haystack = fields.joinToString(" ").lowercase()
+  return tokens.all { haystack.contains(it) }
+}

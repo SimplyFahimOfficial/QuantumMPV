@@ -4,9 +4,9 @@ import android.content.Context
 import androidx.preference.PreferenceManager
 import androidx.room.Room
 import com.quantummpv.app.database.MpvRxDatabase
-import com.quantummpv.app.preferences.SettingsBackupPolicy.ImportDecision
+import com.quantummpv.app.domain.network.NetworkConnection
+import com.quantummpv.app.domain.network.NetworkProtocol
 import com.quantummpv.app.preferences.preference.AndroidPreferenceStore
-import com.quantummpv.app.preferences.preference.PreferenceValueType
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -46,6 +46,8 @@ class SettingsBackupTest {
       SettingsManager(context, store, database) {
         AiPreferences(store)
         SubtitlesPreferences(store)
+        AdvancedPreferences(store)
+        YtdlPreferences(store)
       }
   }
 
@@ -70,6 +72,7 @@ class SettingsBackupTest {
     val stats =
       import(
         settingsFile(
+          """<preference key="save_position" type="boolean" value="false" />""",
           """<preference key="secure_folder_pin_hash" type="string" value="attacker-hash" />""",
           """<preference key="secure_folder_pin_salt" type="string" value="attacker-salt" />""",
           """<preference key="secure_folder_biometric_enabled" type="boolean" value="false" />""",
@@ -77,8 +80,8 @@ class SettingsBackupTest {
       )
 
     assertTrue(secureFolder.verifyPin("482913"))
-    assertEquals(0, stats.imported)
-    assertEquals(3, stats.skipped)
+    assertEquals(1, stats.imported)
+    assertEquals(3, stats.failed)
   }
 
   @Test
@@ -97,7 +100,7 @@ class SettingsBackupTest {
     assertFalse(xml.contains("api_key"))
     assertFalse(xml.contains("mpvrx-credential"))
     assertTrue(xml.contains("save_position"))
-    assertTrue(xml.contains("format=\"${SettingsBackupPolicy.FORMAT_VERSION}\""))
+    assertTrue(xml.contains("formatVersion=\"2\""))
   }
 
   @Test
@@ -107,39 +110,72 @@ class SettingsBackupTest {
         settingsFile(
           """<preference key="save_position" type="boolean" value="false" />""",
           """<preference key="save_position_typo" type="boolean" value="true" />""",
-          """<preference key="player_time_to_disappear" type="string" value="9000" />""",
+          """<preference key="player_time_to_disappear" type="string" value="soon" />""",
         ),
       )
 
     assertFalse(player.savePositionOnQuit.get())
     assertEquals(1, stats.imported)
-    assertEquals(2, stats.skipped)
-    assertTrue(stats.skippedKeys.any { it.startsWith("save_position_typo") })
+    assertEquals(2, stats.failed)
+    assertTrue(stats.errors.any { "save_position_typo" in it })
   }
 
   @Test
-  fun invalidNumbersAreRejectedInsteadOfBecomingZero() {
-    val before = player.playerTimeToDisappear.get()
-    val stats = import(settingsFile("""<preference key="player_time_to_disappear" type="int" value="soon" />"""))
+  fun ciphertextIsNeverImportedAndSecretKeysAreRecognised() {
+    player.savePositionOnQuit.set(true)
+    val stats =
+      import(
+        settingsFile(
+          """<preference key="save_position" type="boolean" value="false" />""",
+          """<preference key="custom_intro_keywords" type="string" value="mpvrx-credential:v1:a.b" />""",
+        ),
+      )
 
-    assertEquals(before, player.playerTimeToDisappear.get())
-    assertEquals(1, stats.skipped)
-  }
-
-  @Test
-  fun policyRejectsCiphertextAndNonFiniteValues() {
-    assertTrue(
-      SettingsBackupPolicy.decideImport("some_text", PreferenceValueType.STRING, "mpvrx-credential:v1:a.b", PreferenceValueType.STRING, "|||")
-        is ImportDecision.Skip,
-    )
-    assertTrue(
-      SettingsBackupPolicy.decideImport("some_float", PreferenceValueType.FLOAT, "NaN", PreferenceValueType.FLOAT, "|||") is ImportDecision.Skip,
-    )
-    assertEquals(
-      ImportDecision.Accept(setOf("a", "b")),
-      SettingsBackupPolicy.decideImport("some_set", PreferenceValueType.STRING_SET, "a|||b", PreferenceValueType.STRING_SET, "|||"),
-    )
+    assertEquals(1, stats.imported)
+    assertEquals(1, stats.failed)
     assertTrue(SettingsBackupPolicy.isProtectedKey("wyzie_api_key"))
+    assertTrue(SettingsBackupPolicy.isProtectedKey("spotify_sp_dc_cookie"))
     assertFalse(SettingsBackupPolicy.isProtectedKey("pinned_folders"))
   }
+
+  @Test
+  fun aQuantumMpv2BackupKeepsItsRetiredSettings() {
+    PreferenceManager.getDefaultSharedPreferences(context).edit().putBoolean("audio_high_quality_artwork", true).commit()
+    val xml =
+      settingsFile(
+        """<preference key="audio_eq5_enabled" type="boolean" value="true"/>""",
+        """<preference key="audio_eq5_preset" type="string" value="ROCK"/>""",
+        """<preference key="profile_layout" type="string" value="RECENTS,-PLAYLISTS"/>""",
+        """<preference key="enabled_stats_page" type="int" value="6"/>""",
+        """<preference key="ytdl_prefer_h264" type="boolean" value="true"/>""",
+        """<preference key="online_cover_art" type="boolean" value="false"/>""",
+      ).replace("""version="1.4.5"""", """version="2.0.0"""")
+
+    val stats = import(xml)
+
+    assertEquals(stats.errors.toString(), 0, stats.failed)
+    val saved = PreferenceManager.getDefaultSharedPreferences(context)
+    assertTrue(saved.getBoolean("audio_equalizer_enabled", false))
+    assertEquals("RECENTS,PLAYLISTS", saved.getString("profile_section_order", null))
+    assertEquals(7, saved.getInt("enabled_stats_page", -1))
+    assertFalse(saved.contains("audio_eq5_enabled"))
+    assertFalse(saved.contains("profile_layout"))
+    assertEquals("H264", saved.getString("ytdl_codec_preference", null))
+    assertFalse(saved.getBoolean("audio_high_quality_artwork", true))
+  }
+
+  @Test
+  fun restoringADeletedShareRevivesItsRow() =
+    runBlocking {
+      val dao = database.networkConnectionDao()
+      val share = NetworkConnection(name = "nas", protocol = NetworkProtocol.SMB, host = "nas", port = 445, username = "me", password = "secret")
+      val id = dao.insert(share)
+      val backup = ByteArrayOutputStream().also { manager.writeSettingsToXml(it) }.toByteArray()
+      dao.markDeleted(id)
+      assertEquals("", dao.getDeletedConnections().single().password)
+
+      manager.readSettingsFromXml(backup.inputStream())
+
+      assertEquals(listOf(id), dao.getAllConnectionsList().map { it.id })
+    }
 }

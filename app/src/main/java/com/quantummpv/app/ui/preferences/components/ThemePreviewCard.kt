@@ -9,9 +9,13 @@
 
 package com.quantummpv.app.ui.preferences.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,6 +56,8 @@ import androidx.compose.ui.unit.sp
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
 import com.quantummpv.app.ui.player.controls.components.tvFocusHighlight
+import com.quantummpv.app.ui.theme.AppMotion
+import com.quantummpv.app.ui.theme.appPressFeedback
 import com.quantummpv.app.utils.device.DeviceFormFactor
 
 /**
@@ -72,10 +78,15 @@ fun ThemePreviewCard(
   val isTelevision = DeviceFormFactor.isTelevision(LocalContext.current)
   // Use the current MaterialTheme primary for selection to ensure visibility
   val selectionColor = MaterialTheme.colorScheme.primary
+  val interactionSource = remember { MutableInteractionSource() }
 
   val borderWidth = if (isSelected) 3.dp else 1.dp
 
-  val borderColor = if (isSelected) selectionColor else Color.Transparent
+  val borderColor by animateColorAsState(
+    targetValue = if (isSelected) selectionColor else Color.Transparent,
+    animationSpec = AppMotion.spatial(AppMotion.Effect.Color, snap()),
+    label = "themeSelectionOutline",
+  )
 
   val elevation = if (isSelected) 8.dp else 2.dp
 
@@ -83,6 +94,7 @@ fun ThemePreviewCard(
     modifier =
       modifier
         .width(100.dp)
+        .appPressFeedback(interactionSource, enabled, pressedScale = 0.96f)
         .semantics { selected = isSelected }
         .onGloballyPositioned {
           val bounds = it.boundsInWindow()
@@ -93,9 +105,9 @@ fun ThemePreviewCard(
           } else if (isTelevision) {
             Modifier
               .tvFocusHighlight(RoundedCornerShape(12.dp), focusedScale = 1.05f)
-              .clickable { onClick(cardCenter) }
+              .clickable(interactionSource, LocalIndication.current) { onClick(cardCenter) }
           } else {
-            Modifier.clickable { onClick(cardCenter) }
+            Modifier.clickable(interactionSource, LocalIndication.current) { onClick(cardCenter) }
           },
         ),
     horizontalAlignment = Alignment.CenterHorizontally,
@@ -182,14 +194,14 @@ fun ThemePreviewCard(
           }
         }
 
-        // Bottom section - button simulation
+        // Bottom section - filled button simulation
         Box(
           modifier =
             Modifier
               .fillMaxWidth()
               .height(14.dp)
               .clip(RoundedCornerShape(4.dp))
-              .background(colorScheme.surfaceVariant),
+              .background(colorScheme.primaryContainer),
         )
 
         // Bottom accent dot

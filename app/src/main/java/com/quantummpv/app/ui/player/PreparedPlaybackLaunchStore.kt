@@ -20,7 +20,9 @@ internal data class PreparedPlaybackLaunch(
 )
 
 internal sealed interface PreparedPlaybackLaunchResult {
-  data class Accepted(val launch: PreparedPlaybackLaunch) : PreparedPlaybackLaunchResult
+  data class Accepted(
+    val launch: PreparedPlaybackLaunch,
+  ) : PreparedPlaybackLaunchResult
 
   data object Missing : PreparedPlaybackLaunchResult
 
@@ -54,6 +56,11 @@ internal object PreparedPlaybackLaunchStore {
       return token
     }
   }
+
+  fun pendingMediaKind(): DeclaredPlaybackMediaKind? =
+    synchronized(lock) {
+      pending?.let { launch -> launch.items.getOrNull(launch.currentIndex)?.declaredMediaKind() }
+    }
 
   fun consume(token: Long): PreparedPlaybackLaunchResult {
     if (token <= 0L) return PreparedPlaybackLaunchResult.Missing

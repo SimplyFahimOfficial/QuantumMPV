@@ -9,6 +9,9 @@
 
 package com.quantummpv.app.presentation.components.pullrefresh
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -25,33 +28,30 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.pulltorefresh.pullToRefresh
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
+import com.quantummpv.app.ui.tv.TvRefreshContainer
+import com.quantummpv.app.ui.tv.isTelevision
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 /**
  * A reusable Box that wraps content with pull-to-refresh functionality.
+ *
+ * On TV there is no pull gesture: the content gets a D-pad reachable Refresh button and the
+ * remote's Refresh key instead (see [TvRefreshContainer]).
  *
  * @param isRefreshing Tracks refresh state.
  * @param onRefresh Invoked when refresh is triggered.
@@ -76,30 +76,44 @@ fun PullRefreshBox(
   delayAfterRefresh: Long = 800L,
   content: @Composable BoxScope.() -> Unit,
 ) {
+  if (isTelevision()) {
+    TvPullRefreshBox(isRefreshing, onRefresh, modifier, enabled, delayAfterRefresh, content)
+    return
+  }
   val coroutineScope = rememberCoroutineScope()
   val state = rememberPullToRefreshState()
   val density = LocalDensity.current
 
   val maxTranslationPx = with(density) { refreshThreshold.toPx() }
 
-  val singleFlight = remember { SingleFlight() }
+  val activeJob = remember { mutableStateOf<Job?>(null) }
 
-  // The pull state already follows the finger and animates itself to the threshold while refreshing
-  // and back to zero afterwards, so content and indicator read it directly in the draw phase:
-  // 1:1 with the finger, no second spring lagging behind, and no recomposition per frame.
-  fun contentTranslation(): Float = rubberBandedPull(state.distanceFraction, maxTranslationPx)
-  fun indicatorProgress(): Float = state.distanceFraction.coerceIn(0f, 1f)
+  val targetTranslationY =
+    if (isRefreshing.value) {
+      maxTranslationPx
+    } else {
+      (state.distanceFraction * maxTranslationPx).coerceAtLeast(0f)
+    }
 
-  // One tick at the moment a release would refresh, so the commit point can be felt.
-  val haptics = LocalHapticFeedback.current
-  val latestIsRefreshing by rememberUpdatedState(isRefreshing.value)
-  LaunchedEffect(state, enabled) {
-    if (!enabled) return@LaunchedEffect
-    snapshotFlow { state.distanceFraction >= 1f }
-      .distinctUntilChanged()
-      .drop(1)
-      .collect { armed -> if (armed && !latestIsRefreshing) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick) }
-  }
+  val animatedTranslationY by animateFloatAsState(
+    targetValue = targetTranslationY,
+    animationSpec =
+      spring(
+        dampingRatio = Spring.DampingRatioMediumBouncy,
+        stiffness = Spring.StiffnessMediumLow,
+      ),
+    label = "content_translationY",
+  )
+
+  val indicatorScale by animateFloatAsState(
+    targetValue = if (isRefreshing.value) 1f else state.distanceFraction.coerceIn(0f, 1f),
+    animationSpec =
+      spring(
+        dampingRatio = Spring.DampingRatioLowBouncy,
+        stiffness = Spring.StiffnessMedium,
+      ),
+    label = "indicator_scale",
+  )
 
   val expressivePolygons =
     remember {
@@ -119,16 +133,18 @@ fun PullRefreshBox(
         isRefreshing = isRefreshing.value,
         state = state,
         enabled = enabled,
-        threshold = refreshThreshold,
         onRefresh = {
-          singleFlight.launch(
-            scope = coroutineScope,
-            onStart = { isRefreshing.value = true },
-            onEnd = { isRefreshing.value = false },
-          ) {
-            onRefresh()
-            delay(delayAfterRefresh)
-          }
+          activeJob.value?.cancel()
+          isRefreshing.value = true
+          activeJob.value =
+            coroutineScope.launch {
+              try {
+                onRefresh()
+                delay(delayAfterRefresh)
+              } finally {
+                isRefreshing.value = false
+              }
+            }
         },
       ),
   ) {
@@ -136,7 +152,7 @@ fun PullRefreshBox(
       modifier =
         Modifier
           .matchParentSize()
-          .graphicsLayer { translationY = contentTranslation() },
+          .graphicsLayer { translationY = animatedTranslationY },
     ) {
       content()
     }
@@ -146,11 +162,10 @@ fun PullRefreshBox(
         Modifier
           .align(Alignment.TopCenter)
           .graphicsLayer {
-            val progress = indicatorProgress()
-            translationY = (contentTranslation() / 2f) - (indicatorSizePx / 2f)
-            scaleX = progress
-            scaleY = progress
-            alpha = progress
+            translationY = (animatedTranslationY / 2f) - (indicatorSizePx / 2f)
+            scaleX = indicatorScale
+            scaleY = indicatorScale
+            alpha = indicatorScale
           }.shadow(elevation = 4.dp, shape = CircleShape, clip = false)
           .size(indicatorSize)
           .clip(CircleShape)
@@ -174,46 +189,35 @@ fun PullRefreshBox(
   }
 }
 
-/**
- * Runs at most one refresh at a time. A second request while one is in flight is ignored, so a late
- * release can neither cancel the running refresh nor let its completion clear a newer one.
- * [onEnd] runs from the job's completion handler, which also fires when the scope is cancelled
- * before the body ever started (e.g. the screen leaves composition right after the gesture).
- */
-internal class SingleFlight {
-  private var current: Job? = null
-
-  fun launch(
-    scope: CoroutineScope,
-    onStart: () -> Unit,
-    onEnd: () -> Unit,
-    body: suspend () -> Unit,
-  ): Boolean {
-    if (current != null) return false
-    onStart()
-    val job = scope.launch(start = CoroutineStart.LAZY) { body() }
-    current = job
-    job.invokeOnCompletion {
-      current = null
-      onEnd()
-    }
-    job.start()
-    return true
-  }
-}
-
-/**
- * Pull distance in px for [fraction] of the threshold [thresholdPx]. Up to the threshold the content
- * follows 1:1; past it, resistance grows progressively (rubber band) instead of either stopping hard
- * or tracking without limit.
- */
-internal fun rubberBandedPull(
-  fraction: Float,
-  thresholdPx: Float,
-  constant: Float = 0.55f,
-): Float {
-  if (!fraction.isFinite() || fraction <= 0f || thresholdPx <= 0f) return 0f
-  if (fraction <= 1f) return fraction * thresholdPx
-  val overshoot = (fraction - 1f) * thresholdPx
-  return thresholdPx + (overshoot * thresholdPx * constant) / (thresholdPx + constant * overshoot)
+/** Same refresh bookkeeping as the pull gesture, triggered by a focusable button on TV. */
+@Composable
+private fun TvPullRefreshBox(
+  isRefreshing: MutableState<Boolean>,
+  onRefresh: suspend () -> Unit,
+  modifier: Modifier,
+  enabled: Boolean,
+  delayAfterRefresh: Long,
+  content: @Composable BoxScope.() -> Unit,
+) {
+  val coroutineScope = rememberCoroutineScope()
+  val activeJob = remember { mutableStateOf<Job?>(null) }
+  TvRefreshContainer(
+    isRefreshing = isRefreshing.value,
+    onRefresh = {
+      activeJob.value?.cancel()
+      isRefreshing.value = true
+      activeJob.value =
+        coroutineScope.launch {
+          try {
+            onRefresh()
+            delay(delayAfterRefresh)
+          } finally {
+            isRefreshing.value = false
+          }
+        }
+    },
+    modifier = modifier,
+    enabled = enabled,
+    content = content,
+  )
 }

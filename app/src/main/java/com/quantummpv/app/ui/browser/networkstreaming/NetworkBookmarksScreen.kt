@@ -38,12 +38,13 @@ import com.quantummpv.app.domain.network.NetworkConnection
 import com.quantummpv.app.preferences.NetworkBookmarkPreferences
 import com.quantummpv.app.preferences.NetworkFolderBookmark
 import com.quantummpv.app.preferences.preference.collectAsState
-import com.quantummpv.app.presentation.Screen
 import com.quantummpv.app.repository.NetworkRepository
+import com.quantummpv.app.ui.browser.LocalNavigationBarHeight
 import com.quantummpv.app.ui.browser.components.BrowserTopBar
 import com.quantummpv.app.ui.browser.states.EmptyState
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
+import com.quantummpv.app.ui.utils.BottomOverlayAwareScreen
 import com.quantummpv.app.ui.utils.LocalBackStack
 import com.quantummpv.app.ui.utils.navigateTo
 import com.quantummpv.app.ui.utils.popSafely
@@ -156,7 +157,7 @@ private fun BookmarkQuickCard(
 }
 
 @Serializable
-object NetworkBookmarksScreen : Screen {
+object NetworkBookmarksScreen : BottomOverlayAwareScreen {
   @Composable
   override fun Content() {
     val backstack = LocalBackStack.current
@@ -165,11 +166,15 @@ object NetworkBookmarksScreen : Screen {
     val bookmarks by bookmarkPreferences.bookmarks.collectAsState()
     val connectionFlow = remember(networkRepository) { networkRepository.getAllConnections() }
     val connections by connectionFlow.collectAsState(initial = emptyList())
-    val resolvedBookmarks = remember(bookmarks, connections) {
-      resolveNetworkFolderBookmarks(bookmarks, connections)
-    }
+    val resolvedBookmarks =
+      remember(bookmarks, connections) {
+        resolveNetworkFolderBookmarks(bookmarks, connections)
+      }
 
     Scaffold(
+      containerColor =
+        com.quantummpv.app.ui.theme
+          .wallpaperAwareBackgroundColor(),
       topBar = {
         BrowserTopBar(
           title = stringResource(R.string.network_bookmarks_title),
@@ -195,7 +200,8 @@ object NetworkBookmarksScreen : Screen {
       } else {
         LazyColumn(
           modifier = Modifier.fillMaxSize().padding(padding),
-          contentPadding = PaddingValues(16.dp),
+          contentPadding =
+            PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = LocalNavigationBarHeight.current + 16.dp),
           verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
           items(resolvedBookmarks, key = ResolvedNetworkFolderBookmark::stableKey) { bookmark ->
@@ -207,6 +213,7 @@ object NetworkBookmarksScreen : Screen {
                     connectionId = bookmark.connection.id,
                     connectionName = bookmark.connection.name,
                     currentPath = bookmark.bookmark.path,
+                    currentFolderName = bookmark.bookmark.folderName,
                   ),
                 )
               },
@@ -226,7 +233,8 @@ private fun BookmarkManageCard(
   onRemove: () -> Unit,
 ) {
   Card(
-    modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen),
+    onClick = onOpen,
+    modifier = Modifier.fillMaxWidth(),
     shape = RoundedCornerShape(8.dp),
     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
   ) {

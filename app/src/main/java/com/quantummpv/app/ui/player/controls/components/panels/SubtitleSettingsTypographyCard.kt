@@ -9,7 +9,6 @@
 
 package com.quantummpv.app.ui.player.controls.components.panels
 
-import android.annotation.SuppressLint
 import androidx.annotation.StringRes
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -37,17 +36,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
-import com.github.k1rakishou.fsaf.FileManager
 import com.quantummpv.app.R
+import com.quantummpv.app.domain.fonts.GoogleFontsRepository
+import com.quantummpv.app.preferences.AppearancePreferences
 import com.quantummpv.app.preferences.DEFAULT_SUBTITLE_FONT_FAMILY
+import com.quantummpv.app.preferences.LEGACY_DEFAULT_SUBTITLE_FONT_FAMILY
 import com.quantummpv.app.preferences.SubtitleJustification
 import com.quantummpv.app.preferences.SubtitlesPreferences
 import com.quantummpv.app.preferences.preference.deleteAndGet
+import com.quantummpv.app.presentation.components.AppComboBox
 import com.quantummpv.app.presentation.components.ExpandableCard
 import com.quantummpv.app.presentation.components.ExposedTextDropDownMenu
 import com.quantummpv.app.presentation.components.SliderItem
@@ -57,27 +58,28 @@ import com.quantummpv.app.ui.player.PlaybackSession
 import com.quantummpv.app.ui.player.PlayerViewModel
 import com.quantummpv.app.ui.player.controls.CARDS_MAX_WIDTH
 import com.quantummpv.app.ui.player.controls.panelCardsColors
+import com.quantummpv.app.ui.player.defaultSubtitleFontDisplayName
+import com.quantummpv.app.ui.theme.AppConnectedShapeTokens
 import com.quantummpv.app.ui.theme.spacing
 import com.quantummpv.app.ui.utils.currentMpvConfigOverrideOptions
-import com.yubyf.truetypeparser.TTFFile
+import com.quantummpv.app.utils.media.SubtitleFontChoice
+import com.quantummpv.app.utils.media.loadCustomFontEntries
+import com.quantummpv.app.utils.media.subtitleFontChoices
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import me.zhanghai.compose.preference.ListPreference
-import me.zhanghai.compose.preference.ListPreferenceType
-import me.zhanghai.compose.preference.ProvidePreferenceLocals
-import me.zhanghai.compose.preference.preferenceTheme
 import org.koin.compose.koinInject
 
-@SuppressLint("MutableCollectionMutableState")
 @Composable
 fun SubtitleSettingsTypographyCard(
   viewModel: PlayerViewModel,
   modifier: Modifier = Modifier,
+  shape: Shape = MaterialTheme.shapes.large,
 ) {
   val context = LocalContext.current
-  val resources = LocalResources.current
   val preferences = koinInject<SubtitlesPreferences>()
+  val appearancePreferences = koinInject<AppearancePreferences>()
+  val googleFontsRepository = koinInject<GoogleFontsRepository>()
   val configOwnedOptions = currentMpvConfigOverrideOptions()
   val ownsAny: (Set<String>) -> Boolean = { options -> options.any(configOwnedOptions::contains) }
   val boldOptions = setOf("sub-bold")
@@ -86,15 +88,18 @@ fun SubtitleSettingsTypographyCard(
   val fontOptions = setOf("sub-font")
   val fontSizeOptions = setOf("sub-font-size")
   val borderStyleOptions = setOf("sub-border-style")
-  val borderSizeOptions = setOf("sub-border-size", "sub-outline-size")
+  val borderSizeOptions =
+    setOf("sub-border-size", "sub-outline-size")
   val shadowOffsetOptions = setOf("sub-shadow-offset")
   val backgroundRadiusOptions = setOf("sub-back-radius")
   val typographyOptions =
     boldOptions + italicOptions + justifyOptions + fontOptions + fontSizeOptions +
       borderStyleOptions + borderSizeOptions + shadowOffsetOptions + backgroundRadiusOptions
-  val fileManager = koinInject<FileManager>()
   var isExpanded by remember { mutableStateOf(true) }
-  val fonts by remember { mutableStateOf(mutableListOf<String>("Default")) }
+  val effectiveDefaultFont = DEFAULT_SUBTITLE_FONT_FAMILY
+  var fonts by remember { mutableStateOf(listOf("Default")) }
+  var fontChoices by remember { mutableStateOf<List<SubtitleFontChoice>>(emptyList()) }
+  var preferredFontLabel by remember { mutableStateOf("") }
   var fontsLoadingIndicator: (@Composable () -> Unit)? by remember {
     val indicator: (@Composable () -> Unit) = {
       CircularProgressIndicator(Modifier.size(32.dp))
@@ -102,25 +107,23 @@ fun SubtitleSettingsTypographyCard(
     mutableStateOf(indicator)
   }
   LaunchedEffect(Unit) {
-    withContext(Dispatchers.IO) {
-      val fontsDir = fileManager.fromPath(context.filesDir.path + "/fonts")
-      if (fileManager.exists(fontsDir)) {
-        fonts.addAll(
-          fileManager
-            .listFiles(fontsDir)
-            .filter { fileManager.isFile(it) && fileManager.getName(it).lowercase().matches(".*\\.[ot]tf$".toRegex()) }
-            .mapNotNull {
-              runCatching {
-                TTFFile
-                  .open(fileManager.getInputStream(it) ?: return@mapNotNull null)
-                  .families.values
-                  .first()
-              }.getOrNull()
-            }.distinct(),
-        )
+    fontChoices =
+      withContext(Dispatchers.IO) {
+        val downloaded =
+          googleFontsRepository
+            .installedFonts(appearancePreferences.googleFontFamily.get())
+            .map { it.family }
+        val custom =
+          loadCustomFontEntries(context)
+            .filterNot { googleFontsRepository.isManagedMpvFont(it.file) }
+        subtitleFontChoices(downloaded, custom)
+          .filter {
+            it.familyName != DEFAULT_SUBTITLE_FONT_FAMILY &&
+              it.familyName != LEGACY_DEFAULT_SUBTITLE_FONT_FAMILY
+          }
       }
-      fontsLoadingIndicator = null
-    }
+    fonts = listOf("Default") + fontChoices.map { it.label }
+    fontsLoadingIndicator = null
   }
 
   ExpandableCard(
@@ -136,8 +139,9 @@ fun SubtitleSettingsTypographyCard(
     },
     modifier = modifier.widthIn(max = CARDS_MAX_WIDTH),
     colors = panelCardsColors(),
+    shape = shape,
   ) {
-    Column {
+    Column(verticalArrangement = Arrangement.spacedBy(AppConnectedShapeTokens.spacing)) {
       AssOverrideWarningBanner(viewModel = viewModel, preferences = preferences)
 
       val isBold by PlaybackSession.propBoolean["sub-bold"].collectAsState()
@@ -160,196 +164,244 @@ fun SubtitleSettingsTypographyCard(
       var localShadowOffset by remember(shadowOffset) {
         mutableStateOf(shadowOffset ?: preferences.shadowOffset.get())
       }
-      Row(
-        Modifier
-          .fillMaxWidth()
-          .horizontalScroll(rememberScrollState())
-          .padding(start = MaterialTheme.spacing.extraSmall, end = MaterialTheme.spacing.medium),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        IconToggleButton(
-          checked = isBold == true,
-          enabled = !ownsAny(boldOptions),
-          onCheckedChange = {
-            preferences.bold.set(it)
-            PlaybackSession.setPropertyBoolean("sub-bold", it)
-          },
+      val backgroundRadius by PlaybackSession.propInt["sub-back-radius"].collectAsState()
+      // The radius only shapes the background box, so it shows with that style alone.
+      val showBackgroundRadius = borderStyle == SubtitlesBorderStyle.BackgroundBox
+      val tileCount = if (showBackgroundRadius) 7 else 6
+      PanelConnectedTile(index = 0, itemCount = tileCount) {
+        Row(
+          Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(start = MaterialTheme.spacing.extraSmall, end = MaterialTheme.spacing.medium),
+          verticalAlignment = Alignment.CenterVertically,
         ) {
-          Icon(
-            Icons.RoundedFilled.FormatBold,
-            null,
-            modifier = Modifier.size(32.dp),
-          )
-        }
-        IconToggleButton(
-          checked = isItalic == true,
-          enabled = !ownsAny(italicOptions),
-          onCheckedChange = {
-            preferences.italic.set(it)
-            PlaybackSession.setPropertyBoolean("sub-italic", it)
-          },
-        ) {
-          Icon(
-            Icons.RoundedFilled.FormatItalic,
-            null,
-            modifier = Modifier.size(32.dp),
-          )
-        }
-        SubtitleJustification.entries.minus(SubtitleJustification.Auto).forEach { justification ->
           IconToggleButton(
-            checked = justify == justification,
-            enabled = !ownsAny(justifyOptions),
+            checked = isBold == true,
+            enabled = !ownsAny(boldOptions),
             onCheckedChange = {
-              PlaybackSession.setPropertyBoolean("sub-ass-justify", it)
-              if (it) {
-                preferences.justification.set(justification)
-                PlaybackSession.setPropertyString("sub-justify", justification.value)
-              } else {
-                preferences.justification.set(SubtitleJustification.Auto)
-                PlaybackSession.setPropertyString("sub-justify", SubtitleJustification.Auto.value)
-              }
+              preferences.bold.set(it)
+              PlaybackSession.setPropertyBoolean("sub-bold", it)
             },
           ) {
-            Icon(justification.icon, null)
+            Icon(
+              Icons.RoundedFilled.FormatBold,
+              null,
+              modifier = Modifier.size(32.dp),
+            )
           }
-        }
-        Spacer(Modifier.weight(1f))
-        TextButton(
-          enabled = !ownsAny(typographyOptions),
-          onClick = { resetTypography(preferences) },
-        ) {
-          Row(
-            horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall),
-            verticalAlignment = Alignment.CenterVertically,
+          IconToggleButton(
+            checked = isItalic == true,
+            enabled = !ownsAny(italicOptions),
+            onCheckedChange = {
+              preferences.italic.set(it)
+              PlaybackSession.setPropertyBoolean("sub-italic", it)
+            },
           ) {
-            Icon(Icons.RoundedFilled.FormatClear, null)
-            Text(stringResource(R.string.generic_reset))
+            Icon(
+              Icons.RoundedFilled.FormatItalic,
+              null,
+              modifier = Modifier.size(32.dp),
+            )
+          }
+          SubtitleJustification.entries.minus(SubtitleJustification.Auto).forEach { justification ->
+            IconToggleButton(
+              checked = justify == justification,
+              enabled = !ownsAny(justifyOptions),
+              onCheckedChange = {
+                PlaybackSession.setPropertyBoolean("sub-ass-justify", it)
+                if (it) {
+                  preferences.justification.set(justification)
+                  PlaybackSession.setPropertyString("sub-justify", justification.value)
+                } else {
+                  preferences.justification.set(SubtitleJustification.Auto)
+                  PlaybackSession.setPropertyString("sub-justify", SubtitleJustification.Auto.value)
+                }
+              },
+            ) {
+              Icon(justification.icon, null)
+            }
+          }
+          Spacer(Modifier.weight(1f))
+          TextButton(
+            enabled = !ownsAny(typographyOptions),
+            onClick = { resetTypography(preferences, effectiveDefaultFont) },
+          ) {
+            Row(
+              horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Icon(Icons.RoundedFilled.FormatClear, null)
+              Text(stringResource(R.string.generic_reset))
+            }
           }
         }
       }
-      Row(
-        modifier = Modifier.padding(horizontal = MaterialTheme.spacing.medium),
-        horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.medium),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Icon(
-          Icons.RoundedFilled.BrandFamily,
-          null,
-          modifier = Modifier.size(32.dp),
-        )
-        ExposedTextDropDownMenu(
-          selectedValue = font?.takeUnless { it == DEFAULT_SUBTITLE_FONT_FAMILY }.orEmpty().ifEmpty { "Default" },
-          options = fonts.toImmutableList(),
-          label = stringResource(R.string.player_sheets_sub_typography_font),
-          onValueChangedEvent = {
-            val storedFont = if (it == "Default") "" else it
-            val actualFont = storedFont.ifBlank { DEFAULT_SUBTITLE_FONT_FAMILY }
-            preferences.font.set(storedFont)
-            PlaybackSession.setPropertyString("sub-font", actualFont)
-          },
-          leadingIcon = fontsLoadingIndicator,
-          enabled = !ownsAny(fontOptions),
-        )
+      PanelConnectedTile(index = 1, itemCount = tileCount) {
+        Row(
+          modifier = Modifier.padding(horizontal = MaterialTheme.spacing.medium),
+          horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.medium),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Icon(
+            Icons.RoundedFilled.BrandFamily,
+            null,
+            modifier = Modifier.size(32.dp),
+          )
+          ExposedTextDropDownMenu(
+            selectedValue =
+              run {
+                val family =
+                  font
+                    ?.takeUnless {
+                      it == effectiveDefaultFont || it == LEGACY_DEFAULT_SUBTITLE_FONT_FAMILY
+                    }.orEmpty()
+                preferredFontLabel.takeIf { selected ->
+                  fontChoices.any { it.label == selected && it.familyName == family }
+                } ?: fontChoices.firstOrNull { it.familyName == family }?.label
+                  ?: family.ifEmpty { defaultSubtitleFontDisplayName(effectiveDefaultFont) }
+              },
+            options = fonts.toImmutableList(),
+            label = stringResource(R.string.player_sheets_sub_typography_font),
+            onValueChangedEvent = { selected ->
+              preferredFontLabel = selected
+              val storedFont =
+                if (selected ==
+                  "Default"
+                ) {
+                  ""
+                } else {
+                  fontChoices.firstOrNull { it.label == selected }?.familyName ?: selected
+                }
+              val actualFont = storedFont.ifBlank { effectiveDefaultFont }
+              preferences.font.set(storedFont)
+              PlaybackSession.setPropertyString("sub-font", actualFont)
+            },
+            leadingIcon = fontsLoadingIndicator,
+            enabled = !ownsAny(fontOptions),
+          )
+        }
       }
-      SliderItem(
-        label = stringResource(R.string.player_sheets_sub_typography_font_size),
-        max = 100,
-        min = 1,
-        value = fontSize ?: preferences.fontSize.get(),
-        valueText = fontSize.toString(),
-        onChange = {
-          preferences.fontSize.set(it)
-          PlaybackSession.setPropertyInt("sub-font-size", it)
-        },
-        enabled = !ownsAny(fontSizeOptions),
-      ) {
-        Icon(Icons.RoundedFilled.FormatSize, null)
-      }
-      ProvidePreferenceLocals(
-        theme = preferenceTheme(iconContainerMinWidth = 64.dp),
-      ) {
-        ListPreference(
-          borderStyle,
-          onValueChange = {
-            preferences.borderStyle.set(it)
-            PlaybackSession.setPropertyString("sub-border-style", it.value)
-          },
-          title = { Text(stringResource(R.string.player_sheets_subtitles_border_style)) },
-          valueToText = { AnnotatedString(resources.getString(it.titleRes)) },
-          values = SubtitlesBorderStyle.entries,
-          enabled = !ownsAny(borderStyleOptions),
-          type = ListPreferenceType.DROPDOWN_MENU,
-          summary = { Text(stringResource(borderStyle.titleRes)) },
-          icon = { Icon(Icons.RoundedFilled.BorderStyle, null) },
-        )
-      }
-      SliderItem(
-        stringResource(R.string.player_sheets_sub_typography_border_size),
-        value = borderSize ?: preferences.borderSize.get(),
-        valueText = (borderSize ?: preferences.borderSize.get()).toString(),
-        onChange = {
-          preferences.borderSize.set(it)
-          PlaybackSession.setPropertyInt("sub-border-size", it)
-          PlaybackSession.setPropertyInt("sub-outline-size", it)
-        },
-        max = 20,
-        enabled = !ownsAny(borderSizeOptions),
-        icon = { Icon(Icons.RoundedFilled.BorderColor, null) },
-      )
-      SliderItem(
-        stringResource(R.string.player_sheets_subtitles_shadow_offset),
-        value = localShadowOffset.coerceIn(-20, 20),
-        valueText =
-          localShadowOffset.coerceIn(-20, 20).let {
-            if (it > 0) "+$it" else it.toString()
-          },
-        onChange = {
-          localShadowOffset = it
-          preferences.shadowOffset.set(it)
-          PlaybackSession.setPropertyInt("sub-shadow-offset", it)
-        },
-        min = -20,
-        max = 20,
-        enabled = !ownsAny(shadowOffsetOptions),
-        icon = { Icon(Icons.RoundedFilled.Shadow, null) },
-      )
-      // The radius only shapes the background box, so it shows with that style alone.
-      if (borderStyle == SubtitlesBorderStyle.BackgroundBox) {
-        val backgroundRadius by PlaybackSession.propInt["sub-back-radius"].collectAsState()
-        val radius = (backgroundRadius ?: preferences.backgroundRadius.get()).coerceIn(0, 40)
+      PanelConnectedTile(index = 2, itemCount = tileCount) {
         SliderItem(
-          stringResource(R.string.player_sheets_subtitles_background_radius),
-          value = radius,
-          valueText = radius.toString(),
+          label = stringResource(R.string.player_sheets_sub_typography_font_size),
+          max = 100,
+          min = 1,
+          value = fontSize ?: preferences.fontSize.get(),
+          valueText = fontSize.toString(),
           onChange = {
-            preferences.backgroundRadius.set(it)
-            PlaybackSession.setPropertyInt("sub-back-radius", it)
+            preferences.fontSize.set(it)
+            PlaybackSession.setPropertyInt("sub-font-size", it)
           },
-          max = 40,
-          enabled = !ownsAny(backgroundRadiusOptions),
-          icon = { Icon(Icons.RoundedFilled.RoundedCorner, null) },
+          enabled = !ownsAny(fontSizeOptions),
+        ) {
+          Icon(Icons.RoundedFilled.FormatSize, null)
+        }
+      }
+      PanelConnectedTile(index = 3, itemCount = tileCount) {
+        Row(
+          modifier =
+            Modifier.padding(
+              horizontal = MaterialTheme.spacing.medium,
+              vertical = MaterialTheme.spacing.small,
+            ),
+          horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.medium),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Icon(
+            Icons.RoundedFilled.BorderStyle,
+            null,
+            modifier = Modifier.size(32.dp),
+          )
+          AppComboBox(
+            options = SubtitlesBorderStyle.entries,
+            selected = borderStyle,
+            onSelect = {
+              preferences.borderStyle.set(it)
+              PlaybackSession.setPropertyString("sub-border-style", it.value)
+            },
+            optionLabel = { stringResource(it.titleRes) },
+            label = stringResource(R.string.player_sheets_subtitles_border_style),
+            enabled = !ownsAny(borderStyleOptions),
+          )
+        }
+      }
+      PanelConnectedTile(index = 4, itemCount = tileCount) {
+        SliderItem(
+          stringResource(R.string.player_sheets_sub_typography_border_size),
+          value = borderSize ?: preferences.borderSize.get(),
+          valueText = (borderSize ?: preferences.borderSize.get()).toString(),
+          onChange = {
+            preferences.borderSize.set(it)
+            PlaybackSession.setPropertyInt("sub-border-size", it)
+            PlaybackSession.setPropertyInt("sub-outline-size", it)
+          },
+          max = 20,
+          enabled = !ownsAny(borderSizeOptions),
+          icon = { Icon(Icons.RoundedFilled.BorderColor, null) },
         )
+      }
+      PanelConnectedTile(index = 5, itemCount = tileCount) {
+        SliderItem(
+          stringResource(R.string.player_sheets_subtitles_shadow_offset),
+          value = localShadowOffset.coerceIn(-20, 20),
+          valueText =
+            localShadowOffset.coerceIn(-20, 20).let {
+              if (it > 0) "+$it" else it.toString()
+            },
+          onChange = {
+            localShadowOffset = it
+            preferences.shadowOffset.set(it)
+            PlaybackSession.setPropertyInt("sub-shadow-offset", it)
+          },
+          min = -20,
+          max = 20,
+          enabled = !ownsAny(shadowOffsetOptions),
+          icon = { Icon(Icons.RoundedFilled.Shadow, null) },
+        )
+      }
+      if (showBackgroundRadius) {
+        PanelConnectedTile(index = 6, itemCount = tileCount) {
+          val radius = (backgroundRadius ?: preferences.backgroundRadius.get()).coerceIn(0, 40)
+          SliderItem(
+            stringResource(R.string.player_sheets_subtitles_background_radius),
+            value = radius,
+            valueText = radius.toString(),
+            onChange = {
+              preferences.backgroundRadius.set(it)
+              PlaybackSession.setPropertyInt("sub-back-radius", it)
+            },
+            max = 40,
+            enabled = !ownsAny(backgroundRadiusOptions),
+            icon = { Icon(Icons.RoundedFilled.RoundedCorner, null) },
+          )
+        }
       }
     }
   }
 }
 
-fun resetTypography(preferences: SubtitlesPreferences) {
+fun resetTypography(
+  preferences: SubtitlesPreferences,
+  effectiveDefaultFont: String = DEFAULT_SUBTITLE_FONT_FAMILY,
+) {
   val bold = preferences.bold.deleteAndGet()
   val italic = preferences.italic.deleteAndGet()
   val justify = preferences.justification.deleteAndGet().value
-  val font = preferences.font.deleteAndGet().ifBlank { DEFAULT_SUBTITLE_FONT_FAMILY }
+  val font = preferences.font.deleteAndGet().ifBlank { effectiveDefaultFont }
   val fontSize = preferences.fontSize.deleteAndGet()
   val borderSize = preferences.borderSize.deleteAndGet()
   val shadowOffset = preferences.shadowOffset.deleteAndGet()
   val backgroundRadius = preferences.backgroundRadius.deleteAndGet()
   val borderStyle = preferences.borderStyle.deleteAndGet().value
 
+  PlaybackSession.setPropertyInt("sub-font-size", fontSize)
+  // Secondary subtitles share the primary style in mpv (no secondary-sub-* style
+  // options exist for font/bold/italic/justify/border/shadow) — only set sub-*.
   PlaybackSession.setPropertyBoolean("sub-bold", bold)
   PlaybackSession.setPropertyBoolean("sub-italic", italic)
   PlaybackSession.setPropertyString("sub-justify", justify)
   PlaybackSession.setPropertyString("sub-font", font)
-  PlaybackSession.setPropertyInt("sub-font-size", fontSize)
   PlaybackSession.setPropertyInt("sub-border-size", borderSize)
   PlaybackSession.setPropertyInt("sub-outline-size", borderSize)
   PlaybackSession.setPropertyInt("sub-shadow-offset", shadowOffset)

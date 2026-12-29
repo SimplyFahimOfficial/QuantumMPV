@@ -7,8 +7,6 @@
  * (at your option) any later version.
  */
 
-@file:Suppress("LocalContextGetResourceValueCall")
-
 package com.quantummpv.app.ui.preferences
 
 import android.content.Intent
@@ -23,17 +21,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,7 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -51,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import com.quantummpv.app.BuildConfig
 import com.quantummpv.app.R
 import com.quantummpv.app.domain.anime4k.Anime4KManager
+import com.quantummpv.app.domain.motion.MotionInterpolation
 import com.quantummpv.app.preferences.AdvancedPreferences
 import com.quantummpv.app.preferences.AppearancePreferences
 import com.quantummpv.app.preferences.DecoderPreferences
@@ -59,31 +54,33 @@ import com.quantummpv.app.preferences.MpvConfigControlledFeatures
 import com.quantummpv.app.preferences.MpvConfigOverride
 import com.quantummpv.app.preferences.VulkanFrameImport
 import com.quantummpv.app.preferences.preference.collectAsState
-import com.quantummpv.app.presentation.Screen
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
 import com.quantummpv.app.ui.player.Debanding
 import com.quantummpv.app.ui.player.DolbyVisionDirect
+import com.quantummpv.app.ui.player.FongMiMpv
+import com.quantummpv.app.ui.player.HwPlusGuard
 import com.quantummpv.app.ui.player.MPVProfile
-import com.quantummpv.app.ui.player.MediaCodecEmbed
-import com.quantummpv.app.ui.player.MotionAvailability
-import com.quantummpv.app.ui.player.MotionInterpolation
+import com.quantummpv.app.ui.player.PlaybackSession
+import com.quantummpv.app.ui.player.RendererBackendPolicy
+import com.quantummpv.app.ui.player.shouldUseTextureRendering
 import com.quantummpv.app.ui.preferences.components.SwitchPreference
 import com.quantummpv.app.ui.utils.LocalBackStack
-import com.quantummpv.app.ui.utils.LocalShowSettingsBackArrow
 import com.quantummpv.app.ui.utils.popSafely
 import com.quantummpv.app.utils.device.VulkanCapabilities
 import kotlinx.serialization.Serializable
-import me.zhanghai.compose.preference.ListPreference
-import me.zhanghai.compose.preference.ProvidePreferenceLocals
 import org.koin.compose.koinInject
+import com.quantummpv.app.presentation.components.AppAlertDialog as AlertDialog
+import com.quantummpv.app.presentation.components.AppDialogTextButton as TextButton
+import com.quantummpv.app.ui.preferences.components.AppListPreference as ListPreference
 
 @Serializable
-object DecoderPreferencesScreen : Screen {
+object DecoderPreferencesScreen : ScrollableSettingsScreen {
   @OptIn(ExperimentalMaterial3Api::class)
   @Composable
   override fun Content() {
     val preferences = koinInject<DecoderPreferences>()
+    val embeddedInPlayer = LocalPlayerSettingsPanel.current
     val advancedPreferences = koinInject<AdvancedPreferences>()
     val storedConfigOverrides by advancedPreferences.mpvConfOverrides.collectAsState()
     val configOwnedOptions =
@@ -96,7 +93,11 @@ object DecoderPreferencesScreen : Screen {
       setOf("vf", "deband", "deband-iterations", "deband-threshold", "deband-range", "deband-grain")
         .any(configOwnedOptions::contains)
     val yuv420ConfigOwned = "vf" in configOwnedOptions
-    val dolbyVisionConfigOwned = MpvConfigControlledFeatures.DOLBY_VISION_DIRECT.any(configOwnedOptions::contains)
+    val dolbyVisionConfigOwned = "android-dolby-vision-output" in configOwnedOptions
+    val doviProfile7ConfigOwned = "demuxer-dovi-profile7" in configOwnedOptions
+    val vulkanFrameImportConfigOwned = "android-vulkan-aimagereader-backend" in configOwnedOptions
+    // Its decoder and output are fixed, so mpv.conf owning either keeps it off.
+    val mediaCodecEmbedConfigOwned = "vo" in configOwnedOptions || decoderConfigOwned
     val backstack = LocalBackStack.current
     val context = LocalContext.current
     val isDeviceVulkanSupported = remember { VulkanCapabilities.isDeviceSupported(context) }
@@ -104,78 +105,111 @@ object DecoderPreferencesScreen : Screen {
     var showGpuNextWarning by remember { mutableStateOf(false) }
     var anime4kExpanded by remember { mutableStateOf(false) }
     Scaffold(
+      contentWindowInsets = settingsContentWindowInsets(),
       topBar = {
-        TopAppBar(
-          title = {
-            Text(
-              text = stringResource(R.string.pref_decoder),
-              style = MaterialTheme.typography.headlineSmall,
-              fontWeight = FontWeight.ExtraBold,
-              color = MaterialTheme.colorScheme.primary,
-            )
-          },
-          navigationIcon = {
-            if (LocalShowSettingsBackArrow.current) {
-              IconButton(onClick = { backstack.popSafely() }) {
-                Icon(
-                  Icons.RoundedFilled.ArrowBack,
-                  contentDescription = stringResource(R.string.back),
-                  tint = MaterialTheme.colorScheme.secondary,
-                )
-              }
-            }
-          },
+        SettingsTopAppBar(
+          title = stringResource(R.string.pref_decoder),
+          onBack = { backstack.popSafely() },
         )
       },
     ) { padding ->
-      ProvidePreferenceLocals {
+      ProvideExpressivePreferenceLocals {
         val (settingsListState, settingsHighlight) =
           rememberSettingsSearchList(DecoderPreferencesScreen, MaterialTheme.colorScheme.primary)
         LazyColumn(
           state = settingsListState,
+          contentPadding = settingsContentPadding(),
           modifier =
             Modifier
               .fillMaxSize()
               .padding(padding)
               .then(settingsHighlight),
         ) {
-          item {
-            PreferenceSectionHeader(
-              title = stringResource(R.string.pref_decoder),
-              modifier = Modifier.settingsSearchTarget(R.string.pref_decoder),
-            )
+          if (!embeddedInPlayer) {
+            item {
+              PreferenceSectionHeader(
+                position = PreferenceSectionPosition.Single,
+                title = stringResource(R.string.pref_decoder),
+                modifier = Modifier.settingsSearchTarget(R.string.pref_decoder),
+              )
+            }
           }
 
           item {
             PreferenceCard {
               val profile by preferences.profile.collectAsState()
               val currentProfile = MPVProfile.fromValue(profile)
-              ListPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_decoder_profile_title),
-                value = currentProfile,
-                onValueChange = { preferences.profile.set(it.value) },
-                values = MPVProfile.entries,
-                enabled = !profileConfigOwned,
-                title = { Text(stringResource(R.string.pref_decoder_profile_title)) },
-                summary = {
-                  Text(
-                    currentProfile.displayName,
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
+              ExpressivePreferenceItem {
+                ListPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_decoder_profile_title),
+                  value = currentProfile,
+                  onValueChange = { preferences.profile.set(it.value) },
+                  values = MPVProfile.entries,
+                  enabled = !profileConfigOwned,
+                  title = { Text(stringResource(R.string.pref_decoder_profile_title)) },
+                  summary = {
+                    Text(
+                      currentProfile.displayName,
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                )
+              }
 
               PreferenceDivider()
 
               val tryHWDecoding by preferences.tryHWDecoding.collectAsState()
+              val mediaCodecEmbed by preferences.mediaCodecEmbed.collectAsState()
+              val forcedOnByMediaCodecEmbed: @Composable () -> Unit = {
+                MediaCodecEmbedNote(R.string.pref_decoder_mediacodec_embed_forced_on)
+              }
               SwitchPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_decoder_try_hw_dec_title),
-                value = tryHWDecoding,
-                enabled = !decoderConfigOwned,
+                value = tryHWDecoding || mediaCodecEmbed,
+                enabled = !decoderConfigOwned && !mediaCodecEmbed,
                 onValueChange = {
                   preferences.tryHWDecoding.set(it)
+                  if (embeddedInPlayer) {
+                    val usesVulkan =
+                      PlaybackSession.getPropertyString("gpu-api") == "vulkan" || preferences.useVulkan.get()
+                    PlaybackSession.setPropertyString(
+                      "hwdec",
+                      RendererBackendPolicy.preferredHwdecMode(
+                        hardwareDecodingEnabled = it,
+                        usesVulkan = usesVulkan,
+                        buildSupportsMediaCodecVulkan = BuildConfig.MPV_SUPPORTS_MEDIACODEC_VULKAN,
+                      ),
+                    )
+                  }
                 },
                 title = { Text(stringResource(R.string.pref_decoder_try_hw_dec_title)) },
+                summary = forcedOnByMediaCodecEmbed.takeIf { mediaCodecEmbed },
+              )
+
+              PreferenceDivider()
+
+              SwitchPreference(
+                modifier = Modifier.settingsSearchTarget(R.string.pref_decoder_mediacodec_embed_title),
+                value = mediaCodecEmbed,
+                enabled = !mediaCodecEmbedConfigOwned,
+                onValueChange = { preferences.mediaCodecEmbed.set(it) },
+                title = { Text(stringResource(R.string.pref_decoder_mediacodec_embed_title)) },
+                summary = {
+                  Column {
+                    Text(
+                      stringResource(R.string.pref_decoder_mediacodec_embed_summary),
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                    // Only FongMi's mpv draws subtitles and OSD beside this output.
+                    if (!DolbyVisionDirect.isBuildSupported) {
+                      Text(
+                        stringResource(R.string.pref_decoder_mediacodec_embed_no_subtitles),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                      )
+                    }
+                  }
+                },
               )
 
               PreferenceDivider()
@@ -184,7 +218,8 @@ object DecoderPreferencesScreen : Screen {
               val useVulkan by preferences.useVulkan.collectAsState() // Added to check Vulkan state
               SwitchPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_decoder_gpu_next_title),
-                value = gpuNext,
+                value = gpuNext && !mediaCodecEmbed,
+                enabled = !mediaCodecEmbed,
                 onValueChange = { enabled ->
                   if (enabled && !gpuNext && !useVulkan) { // Only show warning if Vulkan is disabled
                     showGpuNextWarning = true
@@ -197,10 +232,14 @@ object DecoderPreferencesScreen : Screen {
                 },
                 title = { Text(stringResource(R.string.pref_decoder_gpu_next_title)) },
                 summary = {
-                  Text(
-                    stringResource(R.string.pref_decoder_gpu_next_summary),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
+                  if (mediaCodecEmbed) {
+                    MediaCodecEmbedNote(R.string.pref_decoder_mediacodec_embed_blocks)
+                  } else {
+                    Text(
+                      stringResource(R.string.pref_decoder_gpu_next_summary),
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  }
                 },
               )
 
@@ -253,7 +292,7 @@ object DecoderPreferencesScreen : Screen {
 
               SwitchPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_decoder_vulkan_experimental_title),
-                value = useVulkan && isVulkanSupported,
+                value = useVulkan && isVulkanSupported && !mediaCodecEmbed,
                 onValueChange = { enabled ->
                   if (isVulkanSupported) {
                     preferences.useVulkan.set(enabled)
@@ -268,20 +307,25 @@ object DecoderPreferencesScreen : Screen {
                     }
                   }
                 },
-                enabled = isVulkanSupported && !rendererBackendConfigOwned,
+                enabled = isVulkanSupported && !rendererBackendConfigOwned && !mediaCodecEmbed,
                 title = { Text(stringResource(R.string.pref_decoder_vulkan_experimental_title)) },
                 summary = {
                   Text(
-                    stringResource(
-                      when {
-                        !BuildConfig.MPV_SUPPORTS_VULKAN && isDeviceVulkanSupported ->
-                          R.string.pref_decoder_vulkan_excluded_supported_device
-                        !BuildConfig.MPV_SUPPORTS_VULKAN ->
-                          R.string.pref_decoder_vulkan_excluded_unsupported_device
-                        isDeviceVulkanSupported -> R.string.pref_decoder_vulkan_summary
-                        else -> R.string.pref_decoder_vulkan_not_supported
-                      },
-                    ),
+                    when {
+                      mediaCodecEmbed && isVulkanSupported ->
+                        stringResource(R.string.pref_decoder_mediacodec_embed_blocks)
+                      !BuildConfig.MPV_SUPPORTS_VULKAN && isDeviceVulkanSupported ->
+                        stringResource(R.string.pref_decoder_vulkan_excluded_supported_device)
+                      !BuildConfig.MPV_SUPPORTS_VULKAN ->
+                        stringResource(R.string.pref_decoder_vulkan_excluded_unsupported_device)
+                      isDeviceVulkanSupported -> stringResource(R.string.pref_decoder_vulkan_summary)
+                      else ->
+                        stringResource(
+                          R.string.pref_decoder_vulkan_not_supported,
+                          VulkanCapabilities.requiredAndroidRelease,
+                          VulkanCapabilities.requiredVulkanVersion,
+                        )
+                    },
                     color =
                       if (isVulkanSupported) {
                         MaterialTheme.colorScheme.outline
@@ -292,124 +336,122 @@ object DecoderPreferencesScreen : Screen {
                 },
               )
 
-              PreferenceDivider()
-
-              if (BuildConfig.MPV_SUPPORTS_FONGMI_EXTENSIONS) {
-                if (isVulkanSupported) {
-                  val frameImport by preferences.vulkanFrameImport.collectAsState()
+              if (FongMiMpv.isBuildSupported && isVulkanSupported) {
+                PreferenceDivider()
+                // How MediaCodec frames reach Vulkan; a forced mode helps when one path misrenders.
+                val vulkanFrameImport by preferences.vulkanFrameImport.collectAsState()
+                ExpressivePreferenceItem {
                   ListPreference(
                     modifier = Modifier.settingsSearchTarget(R.string.pref_decoder_vulkan_import_title),
-                    value = frameImport,
-                    onValueChange = preferences.vulkanFrameImport::set,
+                    value = vulkanFrameImport,
+                    onValueChange = {
+                      preferences.vulkanFrameImport.set(it)
+                      // The next hardware decoder picks it up.
+                      if (embeddedInPlayer) {
+                        PlaybackSession.setPropertyString("android-vulkan-aimagereader-backend", it.mpvValue)
+                      }
+                    },
                     values = VulkanFrameImport.entries,
-                    enabled = useVulkan && "android-vulkan-aimagereader-backend" !in configOwnedOptions,
                     valueToText = { AnnotatedString(stringResource(it.titleRes)) },
+                    enabled = useVulkan && !vulkanFrameImportConfigOwned && !mediaCodecEmbed,
                     title = { Text(stringResource(R.string.pref_decoder_vulkan_import_title)) },
-                    summary = { Text(stringResource(frameImport.titleRes), color = MaterialTheme.colorScheme.outline) },
+                    summary = {
+                      Text(
+                        stringResource(vulkanFrameImport.titleRes),
+                        color = MaterialTheme.colorScheme.outline,
+                      )
+                    },
                   )
-                  PreferenceDivider()
                 }
-                MotionInterpolationPreferences(preferences, configOwnedOptions)
-                val profile7 by preferences.doviProfile7.collectAsState()
-                ListPreference(
-                  modifier = Modifier.settingsSearchTarget(R.string.pref_decoder_dovi_p7_title),
-                  value = profile7,
-                  onValueChange = preferences.doviProfile7::set,
-                  values = DolbyVisionProfile7.entries,
-                  enabled = "demuxer-dovi-profile7" !in configOwnedOptions,
-                  valueToText = { AnnotatedString(stringResource(it.titleRes)) },
-                  title = { Text(stringResource(R.string.pref_decoder_dovi_p7_title)) },
-                  summary = { Text(stringResource(profile7.titleRes), color = MaterialTheme.colorScheme.outline) },
-                )
-                PreferenceDivider()
               }
 
+              PreferenceDivider()
+
               val debanding by preferences.debanding.collectAsState()
-              ListPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_decoder_debanding_title),
-                value = debanding,
-                onValueChange = { preferences.debanding.set(it) },
-                values = Debanding.entries,
-                enabled = !debandingConfigOwned,
-                title = { Text(stringResource(R.string.pref_decoder_debanding_title)) },
-                summary = {
-                  Text(
-                    debanding.name,
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
+              ExpressivePreferenceItem {
+                ListPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_decoder_debanding_title),
+                  value = debanding,
+                  onValueChange = {
+                    val select: () -> Unit = {
+                      preferences.debanding.set(it)
+                      if (embeddedInPlayer) PlaybackSession.applyDebanding(it)
+                    }
+                    val blocked =
+                      embeddedInPlayer &&
+                        it == Debanding.CPU &&
+                        HwPlusGuard.blocks(context, R.string.player_hwplus_cpu_deband, select)
+                    if (!blocked) select()
+                  },
+                  values = Debanding.entries,
+                  enabled = !debandingConfigOwned && !mediaCodecEmbed,
+                  title = { Text(stringResource(R.string.pref_decoder_debanding_title)) },
+                  summary = {
+                    if (mediaCodecEmbed) {
+                      MediaCodecEmbedNote(R.string.pref_decoder_mediacodec_embed_blocks)
+                    } else {
+                      Text(
+                        debanding.name,
+                        color = MaterialTheme.colorScheme.outline,
+                      )
+                    }
+                  },
+                )
+              }
 
               PreferenceDivider()
 
               val useYUV420p by preferences.useYUV420P.collectAsState()
               SwitchPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_decoder_yuv420p_title),
-                value = useYUV420p,
-                enabled = !yuv420ConfigOwned,
+                value = useYUV420p && !mediaCodecEmbed,
+                enabled = !yuv420ConfigOwned && !mediaCodecEmbed,
                 onValueChange = {
                   preferences.useYUV420P.set(it)
                 },
                 title = { Text(stringResource(R.string.pref_decoder_yuv420p_title)) },
                 summary = {
-                  Text(
-                    stringResource(R.string.pref_decoder_yuv420p_summary),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
+                  if (mediaCodecEmbed) {
+                    MediaCodecEmbedNote(R.string.pref_decoder_mediacodec_embed_blocks)
+                  } else {
+                    Text(
+                      stringResource(R.string.pref_decoder_yuv420p_summary),
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  }
                 },
               )
 
-              if (MediaCodecEmbed.isBuildSupported) {
+              if (DolbyVisionDirect.isBuildSupported) {
                 PreferenceDivider()
-
-                val mediaCodecEmbed by preferences.mediaCodecEmbed.collectAsState()
-                val hardwareDecoding by preferences.tryHWDecoding.collectAsState()
-                SwitchPreference(
-                  modifier = Modifier.settingsSearchTarget(R.string.pref_decoder_mediacodec_embed_title),
-                  value = mediaCodecEmbed,
-                  // Off is always reachable.
-                  enabled = mediaCodecEmbed || (hardwareDecoding && !decoderConfigOwned),
-                  onValueChange = { preferences.mediaCodecEmbed.set(it) },
-                  title = { Text(stringResource(R.string.pref_decoder_mediacodec_embed_title)) },
-                  summary = {
-                    Column {
-                      Text(
-                        stringResource(R.string.pref_decoder_mediacodec_embed_summary),
-                        color = MaterialTheme.colorScheme.outline,
-                      )
-                      if (!hardwareDecoding) {
-                        Text(
-                          stringResource(R.string.pref_decoder_mediacodec_embed_needs_hw),
-                          color = MaterialTheme.colorScheme.error,
-                          style = MaterialTheme.typography.bodySmall,
-                        )
-                      }
-                    }
-                  },
-                )
-              }
-
-              if (DolbyVisionDirect.isSupported) {
-                PreferenceDivider()
-
                 val dolbyVisionDirect by preferences.dolbyVisionDirect.collectAsState()
                 val appearancePreferences = koinInject<AppearancePreferences>()
-                val playerGlass by appearancePreferences.liquidGlassPlayerEnabled.collectAsState()
+                val liquidGlass by appearancePreferences.liquidGlassEnabled.collectAsState()
+                val liquidGlassInHdr by appearancePreferences.liquidGlassInHdr.collectAsState()
+                val hdrOutput by preferences.hdrScreenOutput.collectAsState()
+                // The subtitle overlay needs the native SurfaceView renderer.
+                val textureRendering =
+                  shouldUseTextureRendering(liquidGlass, hdrOutput, liquidGlassInHdr, mediaCodecEmbed)
                 SwitchPreference(
                   modifier = Modifier.settingsSearchTarget(R.string.pref_decoder_dolby_vision_direct_title),
-                  value = dolbyVisionDirect,
-                  enabled = !dolbyVisionConfigOwned,
+                  // MediaCodec embed already sends every video, Dolby Vision included, straight to the screen.
+                  value = dolbyVisionDirect || mediaCodecEmbed,
+                  enabled = !dolbyVisionConfigOwned && !mediaCodecEmbed,
                   onValueChange = { preferences.dolbyVisionDirect.set(it) },
                   title = { Text(stringResource(R.string.pref_decoder_dolby_vision_direct_title)) },
                   summary = {
                     Column {
-                      Text(
-                        stringResource(R.string.pref_decoder_dolby_vision_direct_summary),
-                        color = MaterialTheme.colorScheme.outline,
-                      )
-                      if (dolbyVisionDirect && playerGlass) {
+                      if (mediaCodecEmbed) {
+                        MediaCodecEmbedNote(R.string.pref_decoder_mediacodec_embed_forced_on)
+                      } else {
                         Text(
-                          stringResource(R.string.pref_decoder_dolby_vision_direct_glass_note),
+                          stringResource(R.string.pref_decoder_dolby_vision_direct_summary),
+                          color = MaterialTheme.colorScheme.outline,
+                        )
+                      }
+                      if (dolbyVisionDirect && textureRendering) {
+                        Text(
+                          stringResource(R.string.pref_decoder_dolby_vision_direct_needs_surface),
                           color = MaterialTheme.colorScheme.error,
                           style = MaterialTheme.typography.bodySmall,
                         )
@@ -417,6 +459,30 @@ object DecoderPreferencesScreen : Screen {
                     }
                   },
                 )
+
+                PreferenceDivider()
+                val doviProfile7 by preferences.doviProfile7.collectAsState()
+                ExpressivePreferenceItem {
+                  ListPreference(
+                    modifier = Modifier.settingsSearchTarget(R.string.pref_decoder_dovi_p7_title),
+                    value = doviProfile7,
+                    onValueChange = {
+                      preferences.doviProfile7.set(it)
+                      // The demuxer reads it when the next video opens.
+                      PlaybackSession.applyDolbyVisionProfile7()
+                    },
+                    values = DolbyVisionProfile7.entries,
+                    valueToText = { AnnotatedString(stringResource(it.titleRes)) },
+                    enabled = !doviProfile7ConfigOwned,
+                    title = { Text(stringResource(R.string.pref_decoder_dovi_p7_title)) },
+                    summary = {
+                      Text(
+                        stringResource(doviProfile7.titleRes),
+                        color = MaterialTheme.colorScheme.outline,
+                      )
+                    },
+                  )
+                }
               }
 
               PreferenceDivider()
@@ -424,8 +490,8 @@ object DecoderPreferencesScreen : Screen {
               val enableAnime4K by preferences.enableAnime4K.collectAsState()
               SwitchPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_anime4k_title),
-                value = enableAnime4K,
-                enabled = !shadersConfigOwned,
+                value = enableAnime4K && !mediaCodecEmbed,
+                enabled = !shadersConfigOwned && !mediaCodecEmbed,
                 onValueChange = { enabled ->
                   preferences.enableAnime4K.set(enabled)
                   if (enabled && !useVulkan) {
@@ -437,11 +503,15 @@ object DecoderPreferencesScreen : Screen {
                 },
                 title = { Text(stringResource(R.string.pref_anime4k_title)) },
                 summary = {
-                  Column {
-                    Text(
-                      stringResource(R.string.pref_anime4k_summary),
-                      color = MaterialTheme.colorScheme.outline,
-                    )
+                  Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (mediaCodecEmbed) {
+                      MediaCodecEmbedNote(R.string.pref_decoder_mediacodec_embed_blocks)
+                    } else {
+                      Text(
+                        stringResource(R.string.pref_anime4k_summary),
+                        color = MaterialTheme.colorScheme.outline,
+                      )
+                    }
                     Text(
                       text =
                         androidx.compose.ui.res
@@ -459,7 +529,7 @@ object DecoderPreferencesScreen : Screen {
                 },
               )
 
-              if (enableAnime4K && !shadersConfigOwned) {
+              if (!embeddedInPlayer && enableAnime4K && !shadersConfigOwned && !mediaCodecEmbed) {
                 val rotationState by animateFloatAsState(
                   targetValue = if (anime4kExpanded) 180f else 0f,
                   label = "anime4k_chevron_rotation",
@@ -472,7 +542,9 @@ object DecoderPreferencesScreen : Screen {
                     Modifier
                       .fillMaxWidth()
                       .padding(horizontal = 8.dp, vertical = 4.dp),
-                  shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                  shape =
+                    androidx.compose.foundation.shape
+                      .RoundedCornerShape(12.dp),
                   color = MaterialTheme.colorScheme.surfaceContainerLow,
                 ) {
                   Column {
@@ -498,7 +570,7 @@ object DecoderPreferencesScreen : Screen {
                         Icons.RoundedFilled.KeyboardArrowDown,
                         contentDescription = if (anime4kExpanded) "Collapse" else "Expand",
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.rotate(rotationState),
+                        modifier = Modifier.graphicsLayer { rotationZ = rotationState },
                       )
                     }
 
@@ -506,6 +578,7 @@ object DecoderPreferencesScreen : Screen {
                       Column {
                         val anime4kIn4k by preferences.anime4kIn4k.collectAsState()
                         SwitchPreference(
+                          modifier = Modifier.settingsSearchTarget(R.string.pref_anime4k_in_4k_title),
                           value = anime4kIn4k,
                           onValueChange = { preferences.anime4kIn4k.set(it) },
                           title = { Text(stringResource(R.string.pref_anime4k_in_4k_title)) },
@@ -520,24 +593,28 @@ object DecoderPreferencesScreen : Screen {
                         PreferenceDivider()
 
                         val anime4kQuality by preferences.anime4kQuality.collectAsState()
-                        ListPreference(
-                          value = anime4kQuality,
-                          onValueChange = { preferences.anime4kQuality.set(it) },
-                          values = Anime4KManager.Quality.entries,
-                          valueToText = { AnnotatedString(context.getString(it.titleRes)) },
-                          title = { Text(stringResource(R.string.pref_anime4k_quality_title)) },
-                          summary = {
-                            Text(
-                              stringResource(anime4kQuality.titleRes),
-                              color = MaterialTheme.colorScheme.outline,
-                            )
-                          },
-                        )
+                        ExpressivePreferenceItem {
+                          ListPreference(
+                            modifier = Modifier.settingsSearchTarget(R.string.pref_anime4k_quality_title),
+                            value = anime4kQuality,
+                            onValueChange = { preferences.anime4kQuality.set(it) },
+                            values = Anime4KManager.Quality.entries,
+                            valueToText = { AnnotatedString(context.getString(it.titleRes)) },
+                            title = { Text(stringResource(R.string.pref_anime4k_quality_title)) },
+                            summary = {
+                              Text(
+                                stringResource(anime4kQuality.titleRes),
+                                color = MaterialTheme.colorScheme.outline,
+                              )
+                            },
+                          )
+                        }
 
                         PreferenceDivider()
 
                         val anime4kDarken by preferences.anime4kDarken.collectAsState()
                         SwitchPreference(
+                          modifier = Modifier.settingsSearchTarget(R.string.pref_anime4k_darken_title),
                           value = anime4kDarken,
                           onValueChange = { preferences.anime4kDarken.set(it) },
                           title = { Text(stringResource(R.string.pref_anime4k_darken_title)) },
@@ -553,6 +630,7 @@ object DecoderPreferencesScreen : Screen {
 
                         val anime4kThin by preferences.anime4kThin.collectAsState()
                         SwitchPreference(
+                          modifier = Modifier.settingsSearchTarget(R.string.pref_anime4k_thin_title),
                           value = anime4kThin,
                           onValueChange = { preferences.anime4kThin.set(it) },
                           title = { Text(stringResource(R.string.pref_anime4k_thin_title)) },
@@ -568,6 +646,7 @@ object DecoderPreferencesScreen : Screen {
 
                         val anime4kDeblur by preferences.anime4kDeblur.collectAsState()
                         SwitchPreference(
+                          modifier = Modifier.settingsSearchTarget(R.string.pref_anime4k_deblur_title),
                           value = anime4kDeblur,
                           onValueChange = { preferences.anime4kDeblur.set(it) },
                           title = { Text(stringResource(R.string.pref_anime4k_deblur_title)) },
@@ -585,68 +664,35 @@ object DecoderPreferencesScreen : Screen {
               }
             }
           }
+
+          if (MotionInterpolation.isBuildSupported) {
+            if (!embeddedInPlayer) {
+              item {
+                PreferenceSectionHeader(
+                  position = PreferenceSectionPosition.Single,
+                  title = stringResource(R.string.motion_title),
+                )
+              }
+            }
+
+            item {
+              MotionInterpolationPreferences(
+                preferences = preferences,
+                rendererConfigOwned = rendererBackendConfigOwned,
+              )
+            }
+          }
         }
       }
     }
   }
 }
 
-/**
- * GPU motion interpolation (FongMi build). An open player applies every change immediately;
- * switching on waits until GPU Next + Vulkan is selected on a Vulkan device.
- */
+/** Why a decoder setting is fixed while MediaCodec embed is on. */
 @Composable
-private fun MotionInterpolationPreferences(
-  preferences: DecoderPreferences,
-  configOwnedOptions: Set<String>,
-) {
-  val context = LocalContext.current
-  val enabled by preferences.motionInterpolation.collectAsState()
-  val gpuNext by preferences.gpuNext.collectAsState()
-  val useVulkan by preferences.useVulkan.collectAsState()
-  val storedTarget by preferences.motionInterpolationTargetFps.collectAsState()
-  val target = MotionInterpolation.targetChoice(storedTarget)
-  val configOwned = MotionInterpolation.OPTION in configOwnedOptions
-  val barrier =
-    if (configOwned) {
-      MotionAvailability.CONFIG_OWNED
-    } else {
-      remember(gpuNext, useVulkan) { MotionInterpolation.barrier(context, preferences) }
-    }
-  val canEnable = !configOwned && !barrier.blocksEnabling
-
-  SwitchPreference(
-    modifier = Modifier.settingsSearchTarget(R.string.motion_title),
-    value = enabled && canEnable,
-    onValueChange = preferences.motionInterpolation::set,
-    // Off is always reachable; on waits for the requirement named below.
-    enabled = !configOwned && (enabled || canEnable),
-    title = { Text(stringResource(R.string.motion_title)) },
-    summary = {
-      Column {
-        Text(stringResource(R.string.motion_summary), color = MaterialTheme.colorScheme.outline)
-        barrier.messageRes?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
-      }
-    },
+private fun MediaCodecEmbedNote(textRes: Int) {
+  Text(
+    stringResource(textRes),
+    color = MaterialTheme.colorScheme.outline,
   )
-  PreferenceDivider()
-  ListPreference(
-    modifier = Modifier.settingsSearchTarget(R.string.motion_target_title),
-    value = target,
-    onValueChange = preferences.motionInterpolationTargetFps::set,
-    values = MotionInterpolation.TARGET_CHOICES,
-    enabled = canEnable,
-    valueToText = { AnnotatedString(motionTargetLabel(it)) },
-    title = { Text(stringResource(R.string.motion_target_title)) },
-    summary = { Text(motionTargetLabel(target), color = MaterialTheme.colorScheme.outline) },
-  )
-  PreferenceDivider()
 }
-
-@Composable
-private fun motionTargetLabel(fps: Int): String =
-  if (fps == MotionInterpolation.AUTO_TARGET) {
-    stringResource(R.string.motion_target_auto)
-  } else {
-    stringResource(R.string.motion_fps_value, fps)
-  }

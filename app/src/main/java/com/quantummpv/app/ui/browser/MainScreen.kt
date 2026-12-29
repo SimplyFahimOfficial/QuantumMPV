@@ -10,164 +10,189 @@
 package com.quantummpv.app.ui.browser
 
 import android.annotation.SuppressLint
-import android.content.res.Configuration
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarDefaults
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.ripple
+import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.navigation3.ui.LocalNavAnimatedContentScope
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.highlight.Highlight
+import com.kyant.backdrop.shadow.Shadow
 import com.quantummpv.app.R
 import com.quantummpv.app.preferences.AppearancePreferences
 import com.quantummpv.app.preferences.MediaServerPreferences
-import com.quantummpv.app.preferences.MoreMenuShortcut
 import com.quantummpv.app.preferences.MusicSourceProvider
 import com.quantummpv.app.preferences.PlayerPreferences
 import com.quantummpv.app.preferences.preference.collectAsState
 import com.quantummpv.app.presentation.Screen
-import com.quantummpv.app.ui.browser.components.FloatingSearchButtonSize
-import com.quantummpv.app.ui.browser.components.ServerSetupAction
-import com.quantummpv.app.ui.browser.components.ServerSetupCard
+import com.quantummpv.app.presentation.components.ProvideLiquidGlassBackdrop
+import com.quantummpv.app.ui.browser.fab.LocalFabTrailingInset
 import com.quantummpv.app.ui.browser.folderlist.FolderListScreen
 import com.quantummpv.app.ui.browser.music.MusicLibraryContent
+import com.quantummpv.app.ui.browser.music.MusicLibraryViewModel
+import com.quantummpv.app.ui.browser.music.MusicTab
 import com.quantummpv.app.ui.browser.networkstreaming.NetworkStreamingScreen
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
-import com.quantummpv.app.ui.liquidglass.ProvideLiquidGlassBackdrop
-import com.quantummpv.app.ui.liquidglass.captureLiquidGlass
-import com.quantummpv.app.ui.liquidglass.rememberLiquidGlassCapture
-import com.quantummpv.app.ui.player.NavigationAnimStyle
+import com.quantummpv.app.ui.liquidglass.drawShapeTint
+import com.quantummpv.app.ui.liquidglass.liquidGlassEffects
+import com.quantummpv.app.ui.liquidglass.rememberLiquidGlassSettings
+import com.quantummpv.app.ui.player.BackAnimationStyle
 import com.quantummpv.app.ui.player.controls.components.rememberTvInitialFocusRequester
 import com.quantummpv.app.ui.player.controls.components.tvFocusHighlight
 import com.quantummpv.app.ui.player.controls.components.tvInitialFocus
+import com.quantummpv.app.ui.theme.AppMotion
+import com.quantummpv.app.ui.theme.LocalAppBackgroundBackdrop
+import com.quantummpv.app.ui.theme.wallpaperAwareBackgroundColor
+import com.quantummpv.app.ui.tv.RegisterTvContentFocus
+import com.quantummpv.app.ui.tv.TvEdgeToEdgeScreen
+import com.quantummpv.app.ui.tv.TvFocusMemory
+import com.quantummpv.app.ui.tv.TvSafeArea
+import com.quantummpv.app.ui.tv.tryRequestFocus
 import com.quantummpv.app.ui.utils.LocalBackStack
 import com.quantummpv.app.ui.utils.LocalSharedTransitionScope
+import com.quantummpv.app.ui.utils.NavigationBackHandler as BackHandler
+import com.quantummpv.app.ui.utils.NavigationPageRetention
 import com.quantummpv.app.ui.utils.NavigationPager
-import com.quantummpv.app.ui.utils.SEARCH_MORPH_KEY
-import com.quantummpv.app.ui.utils.inlineSearchMorphKey
+import com.quantummpv.app.ui.utils.NavigationPredictiveBackHandler
+import com.quantummpv.app.ui.utils.WindowBounds
+import com.quantummpv.app.ui.utils.applyTabRevealMotion
+import com.quantummpv.app.ui.utils.backDirection
+import com.quantummpv.app.ui.utils.clipToDisplayCorners
 import com.quantummpv.app.ui.utils.navigateTo
 import com.quantummpv.app.ui.utils.navigationDurationMillis
-import com.quantummpv.app.ui.utils.rememberMorphingCornerShape
-import com.quantummpv.app.ui.utils.rememberSearchMorphModifier
+import com.quantummpv.app.ui.utils.navigationTabAnimationSpec
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import org.koin.compose.koinInject
 
-private val DockHorizontalMargin = 16.dp
-private val DockItemGap = 8.dp
-private val DockBottomPadding = 10.dp
-
-// Compact pill: 48 dp tab targets keep their full touch size; the pill hugs them with a 2 dp inset
-// on every side so the selected indicator (radius 24) stays concentric with the pill (radius 26).
-private val NavigationDockHeight = 52.dp
-private val NavigationItemSize = 48.dp
-private val NavigationItemSpacing = 4.dp
-private val NavigationContentPadding = 2.dp
-private val NavigationVerticalPadding = 2.dp
-private val SideBySideMiniPlayerGap = 12.dp
-private val SideBySideMiniPlayerEndPadding = 12.dp
-private val PreferredMenuWidth = 208.dp
-private val MinimumCompactDockWidth =
-  NavigationItemSize +
-    com.quantummpv.app.ui.browser.components.FloatingMenuButtonSize +
-    FloatingSearchButtonSize +
-    DockItemGap
-private val MinimumSideBySideMiniPlayerWindowWidth =
-  DockHorizontalMargin +
-    MinimumCompactDockWidth +
-    SideBySideMiniPlayerGap +
-    SideBySideMiniPlayerEndPadding +
-    NavigationBarState.landscapeMiniPlayerMinimumWidth
-
-private const val NEIGHBOUR_TAB_PREFETCH_DELAY_MS = 1_500L
-
 @Serializable
-object MainScreen : Screen {
+object MainScreen : Screen, TvEdgeToEdgeScreen {
   internal enum class MainTab {
     HOME,
     MUSIC,
@@ -210,114 +235,200 @@ object MainScreen : Screen {
     NavigationBarState.updateBottomBarVisibility(shouldShow)
   }
 
-  /**
-   * Displays the main browser tabs and navigation using the current appearance preferences.
-   * Enables glass navigation for glass surface styles or the legacy glass navigation toggle.
-   */
   @SuppressLint("ComposableNaming")
   @Composable
   override fun Content() {
     val backStack = LocalBackStack.current
-    // Shared-element scopes for the Search button → Search bar morph.
-    val sharedTransitionScope = LocalSharedTransitionScope.current
-    val animatedVisibilityScope = LocalNavAnimatedContentScope.current
     val appearancePreferences = koinInject<AppearancePreferences>()
-    val context = androidx.compose.ui.platform.LocalContext.current
     val playerPreferences = koinInject<PlayerPreferences>()
-    val navStyle by playerPreferences.appNavStyle.collectAsState()
+    val navStyle by playerPreferences.appBackStyle.collectAsState()
     val animSpeed by playerPreferences.animationSpeed.collectAsState()
     val duration = navigationDurationMillis(animSpeed)
-    val mainSearchController = remember { MainSearchActionController() }
-    var menuButtonCenter by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
-    var menuExpanded by rememberSaveable { mutableStateOf(false) }
-    var persistentSelectedTab by rememberSaveable { mutableStateOf(MainTab.HOME) }
+    val reduceMotion = AppMotion.shouldReduceMotion()
     val mediaServerPreferences = koinInject<MediaServerPreferences>()
     val musicSourceProvider by mediaServerPreferences.musicSourceProvider.collectAsState()
+    val musicLibraryViewModel: MusicLibraryViewModel =
+      androidx.lifecycle.viewmodel.compose
+        .viewModel()
+    val localMusicTabs by musicLibraryViewModel.visibleTabs.collectAsStateWithLifecycle()
     val showMusicTab by appearancePreferences.showMusicTab.collectAsState()
     val showProfileTab by appearancePreferences.showProfileTab.collectAsState()
-    val moreMenuShortcutNames by appearancePreferences.moreMenuShortcuts.collectAsState()
-    val moreMenuShortcuts = remember(moreMenuShortcutNames) { MoreMenuShortcut.resolve(moreMenuShortcutNames) }
-    val showMoreMenuSettings by appearancePreferences.showMoreMenuSettings.collectAsState()
-    val showMoreMenuSupport by appearancePreferences.showMoreMenuSupport.collectAsState()
-    val showMoreMenuButtonPref by appearancePreferences.showMoreMenuButton.collectAsState()
-    // A button that opens an empty menu is useless, so it also hides when every row has been removed.
-    val showMenuButton =
-      showMoreMenuButtonPref && MoreMenuShortcut.hasItems(showMoreMenuSettings, showMoreMenuSupport, moreMenuShortcutNames)
     val showNetworkTab by appearancePreferences.showNetworkTab.collectAsState()
     val showJellyfinTab by appearancePreferences.showJellyfinTab.collectAsState()
-    // Experimental Liquid Glass: record the page content for the dock to refract. The dock is glass only
-    // while it is on; the selectable surface styles are gone, so there is no other glass source.
-    val liquidGlassCapture = rememberLiquidGlassCapture()
-    val glassDock = liquidGlassCapture != null
+    val liquidGlassEnabled by appearancePreferences.liquidGlassEnabled.collectAsState()
+    val legacyNavigationBar by appearancePreferences.legacyNavigationBar.collectAsState()
+    val appBackgroundBackdrop = LocalAppBackgroundBackdrop.current
+    val backdropBackgroundColor = MaterialTheme.colorScheme.background
+    val liquidLayerBackdrop =
+      rememberLayerBackdrop {
+        // Previews or other hosts without a background capture still need an opaque source.
+        if (appBackgroundBackdrop == null) drawRect(backdropBackgroundColor)
+        drawContent()
+      }
+    // Transparent pages contain text without the wallpaper behind it. Composite the real
+    // background before blur/refraction so the original sharp text cannot show through.
+    val liquidNavigationBackdrop =
+      if (appBackgroundBackdrop != null) {
+        rememberCombinedBackdrop(appBackgroundBackdrop, liquidLayerBackdrop)
+      } else {
+        liquidLayerBackdrop
+      }
     val hideNavigationBar = NavigationBarState.shouldHideNavigationBar
     val isPermissionDenied = NavigationBarState.isPermissionDenied
     val isDualPaneFolderSelected = NavigationBarState.isDualPaneFolderSelected
     val isMiniPlayerVisible = NavigationBarState.isMiniPlayerVisible
 
+    val bottomNavigationOrder by appearancePreferences.bottomNavigationOrder.collectAsState()
     val visibleTabs =
-      remember(
-        showMusicTab,
-        showProfileTab,
-        showNetworkTab,
-        showJellyfinTab,
-      ) {
-        buildList {
-          // Home is the permanent root so Back never exits directly from another tab.
-          add(MainTab.HOME)
-          if (showMusicTab) add(MainTab.MUSIC)
-          if (showNetworkTab) add(MainTab.NETWORK)
-          if (showJellyfinTab) add(MainTab.JELLYFIN)
-          // Last, next to the overflow button, as in mpvRx. Recents and Playlists live inside it.
-          if (showProfileTab) add(MainTab.PROFILE)
-        }
+      remember(showMusicTab, showProfileTab, showNetworkTab, showJellyfinTab, bottomNavigationOrder) {
+        mainNavigationTabs(
+          showMusic = showMusicTab,
+          showProfile = showProfileTab,
+          showNetwork = showNetworkTab,
+          showJellyfin = showJellyfinTab,
+          order = bottomNavigationOrder,
+        )
       }
-
-    val showDock = !hideNavigationBar && visibleTabs.isNotEmpty() && !isPermissionDenied
+    val navigationTabs = visibleTabs.takeIf { it.size > 1 }.orEmpty()
+    // Fresh starts open on the first tab in the user's order; a tab the user has actually
+    // visited is restored across recreation via rememberSaveable.
+    var persistentSelectedTab by
+      rememberSaveable { mutableStateOf(visibleTabs.firstOrNull() ?: MainTab.HOME) }
+    val isTelevision =
+      com.quantummpv.app.utils.device.DeviceFormFactor.isTelevision(
+        androidx.compose.ui.platform.LocalContext.current,
+      )
+    // The legacy bar spans the bottom edge, so it would ride on top of the keyboard while typing.
+    // It leaves as soon as the keyboard starts to open and returns once it has fully closed.
+    val density = LocalDensity.current
+    val imeInsets = WindowInsets.ime
+    val isImeOpen by remember(imeInsets, density) { derivedStateOf { imeInsets.getBottom(density) > 0 } }
+    val showBottomNavigation =
+      !isTelevision &&
+        !hideNavigationBar &&
+        navigationTabs.isNotEmpty() &&
+        !isPermissionDenied &&
+        !(legacyNavigationBar && isImeOpen)
+    val showTvRail = isTelevision && visibleTabs.isNotEmpty() && !isPermissionDenied
+    // Search and More sit beside the floating pill; the legacy bar and TV rail keep the top-bar actions.
+    val showDockActions = showBottomNavigation && !legacyNavigationBar
+    val mainSearchController = remember { MainSearchActionController() }
+    val showMoreMenuButton by appearancePreferences.showMoreMenuButton.collectAsState()
+    val showMoreMenuSettings by appearancePreferences.showMoreMenuSettings.collectAsState()
+    val showMoreMenuSupport by appearancePreferences.showMoreMenuSupport.collectAsState()
+    val showMoreMenuCustomize by appearancePreferences.showMoreMenuCustomize.collectAsState()
+    val moreInPill by appearancePreferences.moreMenuInNavigationBar.collectAsState()
+    val moreMenuShortcuts by appearancePreferences.moreMenuShortcuts.collectAsState()
+    // A button that opens an empty menu is useless, so it also hides when every row has been removed.
+    val showMenuButton =
+      showMoreMenuButton &&
+        com.quantummpv.app.preferences.MoreMenuShortcut
+          .hasItems(showMoreMenuSettings, showMoreMenuSupport, moreMenuShortcuts, showMoreMenuCustomize)
+    val tvRailFocusRequester =
+      remember {
+        androidx.compose.ui.focus
+          .FocusRequester()
+      }
+    // TV: follows the settled tab page, so the rail and the screen host can send focus into it.
+    val tvContentFocusRequester =
+      remember {
+        androidx.compose.ui.focus
+          .FocusRequester()
+      }
+    var isTvRailFocused by remember { mutableStateOf(false) }
+    var isTvScreenFocused by remember { mutableStateOf(false) }
+    RegisterTvContentFocus(tvContentFocusRequester)
+    // The exact card that was left when focus went to the rail, else the current tab's first item.
+    val focusTvContent: () -> Boolean = {
+      TvFocusMemory.restore(MainScreen) || tvContentFocusRequester.tryRequestFocus()
+    }
 
     // Track whether the floating pill nav bar is on screen so the mini player can
     // sit at the very bottom when navigating to screens without it.
     DisposableEffect(Unit) {
       onDispose {
         NavigationBarState.isNavBarVisible = false
-        NavigationBarState.isMiniPlayerStackedAboveDock = false
+        NavigationBarState.isDualPaneLayout = false
+        NavigationBarState.dockBackdrop = null
       }
     }
     SideEffect {
-      NavigationBarState.isNavBarVisible =
-        backStack.lastOrNull() == MainScreen && showDock
+      NavigationBarState.isNavBarVisible = backStack.lastOrNull() == MainScreen && showBottomNavigation
+      NavigationBarState.dockBackdrop = liquidLayerBackdrop
+      NavigationBarState.navigationBarBottomSpacing =
+        if (legacyNavigationBar) 0.dp else NavigationBarState.floatingBarSpacing
     }
 
     val coroutineScope = rememberCoroutineScope()
-    val disablePagerMotion = com.quantummpv.app.ui.theme.AppMotion.shouldDisableAnimations()
 
     val initialPageIndex =
       remember(visibleTabs) {
         visibleTabs.indexOf(persistentSelectedTab).coerceAtLeast(0)
       }
 
+    // The page count and key provider must belong to the same tab snapshot. Reusing the old
+    // PagerState while tabs are removed lets its key-index map request an already-removed page.
     val pagerState =
-      rememberPagerState(
-        initialPage = initialPageIndex,
-        pageCount = { visibleTabs.size },
-      )
-    // Neighbouring tabs compose after the first screen has settled; Music starts a library scan when composed.
-    val mainPageSwipesEnabled by koinInject<com.quantummpv.app.preferences.GesturePreferences>().mainPageSwipesEnabled.collectAsState()
-    var prefetchNeighbourTabs by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-      kotlinx.coroutines.delay(NEIGHBOUR_TAB_PREFETCH_DELAY_MS)
-      prefetchNeighbourTabs = true
-    }
+      key(visibleTabs) {
+        rememberPagerState(
+          initialPage = initialPageIndex,
+          pageCount = { visibleTabs.size },
+        )
+      }
     var tabNavigationJob by remember { mutableStateOf<Job?>(null) }
-    // Dock taps fade through (out 90 ms, in 210 ms with 0.92 -> 1 scale); swipes keep the pager.
-    val tabFadeOut = remember { androidx.compose.animation.core.Animatable(1f) }
-    val tabFadeIn = remember { androidx.compose.animation.core.Animatable(1f) }
-    val tabReduceMotion = com.quantummpv.app.ui.theme.LocalReduceMotion.current
-    // The tapped tab, while its fade-through runs, so the pill starts sliding on the tap itself.
-    var fadeThroughTarget by remember { mutableStateOf<Int?>(null) }
+    val tabContentAlpha = remember { Animatable(1f) }
+    val tabBackPreview = remember { Animatable(0f) }
+    val tabPagerBounds = remember { WindowBounds() }
+    val view = LocalView.current
+    var tabBackDirection by remember { mutableIntStateOf(1) }
+    var tabJumpDirection by remember { mutableIntStateOf(1) }
+    val readingDirection = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
+    var isDirectTabJumpInProgress by remember { mutableStateOf(false) }
+    // The tab a navigation-bar tap is heading to, shown as selected before the pager gets there.
+    var pendingTab by remember { mutableStateOf<MainTab?>(null) }
+
+    // Tabs stay composed once they have been shown, so returning to one never rebuilds it.
+    val pageRetention = remember(visibleTabs) { NavigationPageRetention() }
+    // Neighbouring tabs are composed ahead of a swipe, but only while the user is idle: composing
+    // them in the same frame as a swipe or tab change stalled it on slower devices. Startup waits
+    // longer, because composing Music beside Home doubled first-frame work and started its library
+    // scan and cover decoding while Home was being scrolled.
+    var startupTabWarmupDone by rememberSaveable { mutableStateOf(false) }
+    var composeNeighbourTabs by remember { mutableStateOf(false) }
+    LaunchedEffect(pagerState, pageRetention, isTelevision) {
+      if (isTelevision) return@LaunchedEffect
+      if (!startupTabWarmupDone) {
+        delay(ADJACENT_TAB_WARMUP_DELAY_MS)
+        startupTabWarmupDone = true
+      }
+      snapshotFlow { pagerState.settledPage }.collectLatest { page ->
+        val neighbours = listOf(page - 1, page + 1).mapNotNull { visibleTabs.getOrNull(it)?.name }
+        delay(ADJACENT_TAB_IDLE_MS)
+        while (!neighbours.all(pageRetention::isRetained)) {
+          while (true) {
+            tabNavigationJob?.join()
+            snapshotFlow { pagerState.isScrollInProgress }.first { !it }
+            val idleFor = android.os.SystemClock.uptimeMillis() - NavigationBarState.lastContentScrollUptimeMs
+            if (idleFor >= ADJACENT_TAB_IDLE_MS && tabNavigationJob?.isActive != true) break
+            delay((ADJACENT_TAB_IDLE_MS - idleFor).coerceAtLeast(1L))
+          }
+          composeNeighbourTabs = true
+          try {
+            // Composed tabs pin themselves; after that the pager window can shrink back. A tab
+            // change clears the flag first, and the neighbours are then retried once idle again.
+            snapshotFlow { !composeNeighbourTabs || neighbours.all(pageRetention::isRetained) }.first { it }
+          } finally {
+            composeNeighbourTabs = false
+          }
+        }
+      }
+    }
 
     LaunchedEffect(pagerState, visibleTabs) {
       tabNavigationJob?.cancelAndJoin()
       tabNavigationJob = null
+      tabContentAlpha.snapTo(1f)
+      isDirectTabJumpInProgress = false
       if (visibleTabs.isEmpty()) {
         persistentSelectedTab = MainTab.HOME
         return@LaunchedEffect
@@ -335,6 +446,10 @@ object MainScreen : Screen {
       snapshotFlow { pagerState.settledPage }
         .collect { page ->
           visibleTabs.getOrNull(page)?.let { settledTab ->
+            // Returning from a child route can recompose Music without switching main tabs.
+            if (settledTab == MainTab.MUSIC && persistentSelectedTab != settledTab) {
+              musicLibraryViewModel.setTab(localMusicTabs.firstOrNull() ?: MusicTab.SONGS)
+            }
             persistentSelectedTab = settledTab
             if (settledTab != MainTab.HOME) {
               NavigationBarState.isDualPaneFolderSelected = false
@@ -343,8 +458,14 @@ object MainScreen : Screen {
         }
     }
 
-    val targetPage = (fadeThroughTarget ?: pagerState.targetPage).coerceIn(0, (visibleTabs.size - 1).coerceAtLeast(0))
+    val targetPage = pagerState.targetPage.coerceIn(0, (visibleTabs.size - 1).coerceAtLeast(0))
     val selectedTab = visibleTabs.getOrNull(targetPage) ?: visibleTabs.firstOrNull() ?: MainTab.HOME
+    val moreMenu = remember { MoreMenuState() }
+    // The menu belongs to the dock button: it goes when the tab changes, the dock hides or the screen turns.
+    val orientation = androidx.compose.ui.platform.LocalConfiguration.current.orientation
+    LaunchedEffect(selectedTab, showBottomNavigation, orientation, showMenuButton, moreInPill) { moreMenu.close() }
+    // Navigation bars highlight a tapped tab at once; layout still follows the pager.
+    val navigationSelectedTab = pendingTab?.takeIf { it in visibleTabs } ?: selectedTab
 
     val onTabSelected: (MainScreen.MainTab) -> Unit = { tab ->
       val targetIndex = visibleTabs.indexOf(tab)
@@ -353,41 +474,89 @@ object MainScreen : Screen {
           pagerState.settledPage == targetIndex &&
           !pagerState.isScrollInProgress &&
           pagerState.currentPageOffsetFraction == 0f
-      if (targetIndex >= 0) {
-        val previousTabJob = tabNavigationJob
-        previousTabJob?.cancel()
-        if (!isAlreadySettled) {
-          // Dock taps fade through: the content fades out, the pager jumps with scrollToPage (no
-          // traversal of intermediate pages), then the new page fades and scales in. The indicator
-          // springs to the destination on its own. Swipes keep the live pager motion.
-          tabNavigationJob =
-            coroutineScope.launch {
-              // Let the cancelled switch run its cleanup first so it can't cancel this one's animation.
-              previousTabJob?.join()
-              if (navStyle == NavigationAnimStyle.None || disablePagerMotion) {
-                pagerState.scrollToPage(targetIndex)
-              } else {
+      if (isAlreadySettled) {
+        // Tapping the shown tab again abandons a tab change that has not moved the pager yet.
+        tabNavigationJob?.cancel()
+      } else if (targetIndex >= 0) {
+        pendingTab = tab
+        // Only the destination is composed during the change; its neighbours wait until idle.
+        composeNeighbourTabs = false
+        // Bottom-nav taps are destination changes, not a request to visibly traverse every
+        // intermediate tab. Keep the native pager animation for adjacent destinations, but
+        // fade through long jumps so heavyweight Music/Network pages are never animated across.
+        val previousJob = tabNavigationJob
+        previousJob?.cancel()
+        tabNavigationJob =
+          coroutineScope.launch {
+            try {
+              previousJob?.join()
+
+              val currentIndex = pagerState.currentPage.coerceIn(0, (visibleTabs.size - 1).coerceAtLeast(0))
+              val isLongJump = abs(targetIndex - currentIndex) > 1
+
+              tabContentAlpha.stop()
+              tabContentAlpha.snapTo(1f)
+
+              if (reduceMotion) {
+                isDirectTabJumpInProgress = true
                 try {
-                  fadeThroughTarget = targetIndex
-                  val timing = com.quantummpv.app.ui.theme.AppMotion.Timing
-                  val outMillis = if (tabReduceMotion) timing.FADE_THROUGH_OUT / 2 else timing.FADE_THROUGH_OUT
-                  val inMillis = if (tabReduceMotion) com.quantummpv.app.ui.theme.AppMotion.Duration.MICRO else timing.FADE_THROUGH_IN
-                  tabFadeOut.animateTo(0f, tween(outMillis, easing = androidx.compose.animation.core.FastOutLinearInEasing))
-                  tabFadeIn.snapTo(0f)
-                  tabFadeOut.snapTo(1f)
                   pagerState.scrollToPage(targetIndex)
-                  tabFadeIn.animateTo(1f, tween(inMillis, easing = androidx.compose.animation.core.LinearOutSlowInEasing))
                 } finally {
-                  // A cancelled switch must never leave the content invisible.
-                  fadeThroughTarget = null
-                  kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-                    tabFadeOut.snapTo(1f)
-                    tabFadeIn.snapTo(1f)
+                  tabContentAlpha.snapTo(1f)
+                  isDirectTabJumpInProgress = false
+                }
+              } else if (!isLongJump) {
+                pagerState.animateScrollToPage(
+                  page = targetIndex,
+                  animationSpec = navigationTabAnimationSpec(navStyle, animSpeed),
+                )
+              } else {
+                isDirectTabJumpInProgress = true
+                tabJumpDirection =
+                  when {
+                    tab == MainTab.HOME && tabBackPreview.value > 0f -> tabBackDirection
+                    targetIndex > currentIndex -> -readingDirection
+                    else -> readingDirection
                   }
+                try {
+                  if (pageRetention.isRetained(tab.name)) {
+                    // Fade the current destination out first. The pager jump happens while
+                    // content is hidden, then the already composed destination fades in.
+                    tabContentAlpha.animateTo(
+                      targetValue = 0f,
+                      animationSpec =
+                        tween(
+                          durationMillis = navigationDurationMillis(animSpeed, 85),
+                          easing = FastOutSlowInEasing,
+                        ),
+                    )
+                  } else {
+                    // A tab that was never composed is built during the jump. Fading out first
+                    // only delayed that and then left a blank screen while it was built, so jump
+                    // right after the frame that shows the new selection.
+                    withFrameNanos { }
+                    tabContentAlpha.snapTo(0f)
+                  }
+                  pagerState.scrollToPage(targetIndex)
+                  tabJumpDirection = -tabJumpDirection
+                  withFrameNanos { }
+                  tabContentAlpha.animateTo(
+                    targetValue = 1f,
+                    animationSpec =
+                      tween(
+                        durationMillis = navigationDurationMillis(animSpeed, 145),
+                        easing = FastOutSlowInEasing,
+                      ),
+                  )
+                } finally {
+                  tabContentAlpha.snapTo(1f)
+                  isDirectTabJumpInProgress = false
                 }
               }
+            } finally {
+              if (tabNavigationJob === coroutineContext.job) pendingTab = null
             }
-        }
+          }
       }
     }
 
@@ -396,29 +565,113 @@ object MainScreen : Screen {
         pagerState.settledPage != 0 || pagerState.currentPage != 0 || pagerState.isScrollInProgress
       }
     }
+
+    fun settleTabBack() {
+      coroutineScope.launch {
+        tabBackPreview.animateTo(0f, spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow))
+      }
+    }
     // Register before page content: selection, search and nested navigation handle Back first.
-    BackHandler(enabled = backStack.lastOrNull() == MainScreen && shouldReturnHome) {
-      onTabSelected(MainTab.HOME)
+    NavigationPredictiveBackHandler(
+      enabled = backStack.lastOrNull() == MainScreen && shouldReturnHome,
+      onProgress = { event ->
+        if (!reduceMotion) {
+          tabBackDirection = backDirection(event.swipeEdge, readingDirection)
+          tabBackPreview.snapTo(event.progress)
+        }
+      },
+      onCancel = { settleTabBack() },
+      onBack = {
+        settleTabBack()
+        // Back returns to the root tab (first in the user's order), whichever tab that is.
+        onTabSelected(visibleTabs.firstOrNull() ?: MainTab.HOME)
+      },
+    )
+    // TV: Back from page content first moves focus to the side rail (NuvioTV behaviour); once the
+    // rail owns focus, Back falls through to the return-home handler above and then exits.
+    BackHandler(enabled = showTvRail && backStack.lastOrNull() == MainScreen && !isTvRailFocused) {
+      val _ = runCatching { tvRailFocusRequester.requestFocus() }
+    }
+    val onTvTabSelected: (MainTab) -> Unit = { tab ->
+      onTabSelected(tab)
+      val pendingJob = tabNavigationJob
+      coroutineScope.launch {
+        pendingJob?.join()
+        // The new tab may still be loading. Retry briefly; if it never gets anything focusable,
+        // or the user moves on first, focus simply stays where it is.
+        repeat(TV_TAB_FOCUS_ATTEMPTS) {
+          withFrameNanos { }
+          if (!isTvRailFocused || tvContentFocusRequester.tryRequestFocus()) return@launch
+          delay(TV_TAB_FOCUS_RETRY_MS)
+        }
+      }
+    }
+    // Focus must never be left on nothing: if a tab change took the focused item with it, move
+    // into the tab that is now showing. Opening the screen is left to the screen host.
+    LaunchedEffect(isTelevision, pagerState) {
+      if (!isTelevision) return@LaunchedEffect
+      snapshotFlow { pagerState.settledPage }
+        .drop(1)
+        .collect {
+          withFrameNanos { }
+          if (!isTvScreenFocused && !isTvRailFocused && backStack.lastOrNull() == MainScreen) {
+            val _ = focusTvContent()
+          }
+        }
     }
 
     val mainNavBar = @Composable { modifier: Modifier ->
-      ExpressivePillNavigationBar(
-        visibleTabs = visibleTabs,
-        selectedTab = selectedTab,
-        onTabSelected = onTabSelected,
-        pagerState = pagerState,
-        glass = glassDock,
-        showMenuButton = showMenuButton,
-        modifier = modifier,
-      )
+      if (legacyNavigationBar) {
+        LegacyMaterialNavigationBar(
+          visibleTabs = navigationTabs,
+          selectedTab = navigationSelectedTab,
+          onTabSelected = onTabSelected,
+          modifier = modifier,
+        )
+      } else {
+        ExpressivePillNavigationBar(
+          visibleTabs = navigationTabs,
+          selectedTab = navigationSelectedTab,
+          onTabSelected = onTabSelected,
+          pagerState = pagerState,
+          kyantBackdrop = liquidNavigationBackdrop,
+          liquidGlassEnabled = liquidGlassEnabled,
+          modifier = modifier,
+        )
+      }
     }
 
-    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
-
-    val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
-    val isTablet = configuration.smallestScreenWidthDp >= 600
-    val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-
+    val isDualPaneLayout =
+      !legacyNavigationBar &&
+        !isPermissionDenied &&
+        isDualPaneFolderSelected &&
+        selectedTab == MainTab.HOME
+    SideEffect {
+      NavigationBarState.isDualPaneLayout = backStack.lastOrNull() == MainScreen && isDualPaneLayout
+    }
+    val contentBottomPadding =
+      when {
+        // Lists still scroll to the screen edge, but their last row rests above the overscan
+        // margin, the selection bar and the mini player card.
+        isTelevision -> TvSafeArea.Vertical + NavigationBarState.bottomOverlayClearance
+        isDualPaneLayout -> NavigationBarState.bottomBarClearance
+        else -> NavigationBarState.bottomOverlayClearance
+      }
+    // TV: reserve the rail on the start edge, but avoid wasting a full overscan gutter on
+    // the trailing edge. TV lists reserve their own clearance for scaled focus highlights.
+    val tvTrailingPadding = 12.dp
+    val fabTrailingInset = if (isTelevision) TvSafeArea.Horizontal - tvTrailingPadding else 0.dp
+    val tvContentPadding =
+      if (isTelevision) {
+        PaddingValues(
+          start = if (showTvRail) TvSideNavigationDefaults.CollapsedWidth else TvSafeArea.Horizontal,
+          top = TvSafeArea.Vertical,
+          end = tvTrailingPadding,
+        )
+      } else {
+        PaddingValues(0.dp)
+      }
+    val context = androidx.compose.ui.platform.LocalContext.current
     val jellyfinViewModel: com.quantummpv.app.ui.browser.jellyfin.JellyfinViewModel =
       androidx.lifecycle.viewmodel.compose.viewModel(
         factory =
@@ -433,1141 +686,1029 @@ object MainScreen : Screen {
             context.applicationContext as android.app.Application,
           ),
       )
-
     // Scaffold with bottom navigation bar
     Scaffold(
       modifier = Modifier.fillMaxSize(),
-    ) { _ ->
-      BoxWithConstraints(
-        modifier =
-          Modifier
-            .fillMaxSize(),
-      ) {
-        // One width source decides whether the mini player sits beside or above the dock. The
-        // content clearance, overflow menu and MainActivity's mini player all reuse this result.
-        val containerWidth = maxWidth
-        val miniPlayerStacksAboveDock =
-          (isLandscape || isTablet) &&
-            !isDualPaneFolderSelected &&
-            shouldStackMiniPlayerAboveDock(containerWidth)
-        val stackedMiniPlayer = isMiniPlayerVisible && miniPlayerStacksAboveDock
-        val portraitMiniPlayerAboveDock = isMiniPlayerVisible && isPortrait && !isTablet
-        SideEffect {
-          NavigationBarState.isMiniPlayerStackedAboveDock = miniPlayerStacksAboveDock
-        }
-        // Portrait and stacked mini players sit above the pill nav bar, so screens/FABs must clear them.
-        val miniPlayerNavClearance = if (portraitMiniPlayerAboveDock || stackedMiniPlayer) 96.dp else 0.dp
-        val contentBottomPadding = (if (visibleTabs.isEmpty()) 0.dp else 88.dp) + miniPlayerNavClearance
-
-        if (visibleTabs.isEmpty()) {
-          CompositionLocalProvider(
-            LocalNavigationBarHeight provides contentBottomPadding,
-            LocalMainNavigationBar provides mainNavBar,
-            LocalMainSearchActionController provides mainSearchController,
-            LocalMainSearchDockVisible provides showDock,
-            LocalMainSearchTab provides MainTab.HOME,
-            LocalIsMainTabPage provides true,
-          ) {
-            FolderListScreen.Content()
-          }
-        } else {
-          CompositionLocalProvider(
-            LocalNavigationBarHeight provides contentBottomPadding,
-            LocalMainNavigationBar provides mainNavBar,
-            LocalMainSearchActionController provides mainSearchController,
-            LocalMainSearchDockVisible provides showDock,
-          ) {
-            NavigationPager(
-              state = pagerState,
-              modifier =
-                Modifier
-                  .fillMaxSize()
-                  .clipToBounds()
-                  .graphicsLayer {
-                    val incoming = tabFadeIn.value
-                    alpha = tabFadeOut.value * incoming
-                    if (!tabReduceMotion) {
-                      val scale =
-                        com.quantummpv.app.ui.theme.AppMotion.Timing.FADE_THROUGH_SCALE +
-                          (1f - com.quantummpv.app.ui.theme.AppMotion.Timing.FADE_THROUGH_SCALE) * incoming
-                      scaleX = scale
-                      scaleY = scale
-                    }
-                  }.captureLiquidGlass(liquidGlassCapture),
-              key = { page -> visibleTabs.getOrNull(page)?.name ?: page },
-              beyondViewportPageCount = if (prefetchNeighbourTabs) 1 else 0,
-              userScrollEnabled = !isPermissionDenied && mainPageSwipesEnabled,
-            ) { page ->
-              val tab = visibleTabs.getOrNull(page) ?: return@NavigationPager
-              CompositionLocalProvider(
-                LocalMainSearchTab provides tab,
-                LocalIsMainTabPage provides true,
-              ) {
-                MainTabContent(
-                  tab = tab,
-                  musicSourceProvider = musicSourceProvider,
-                  jellyfinViewModel = jellyfinViewModel,
-                  navidromeViewModel = navidromeViewModel,
-                  onConfigureMediaServers = {
-                    backStack.navigateTo(com.quantummpv.app.ui.preferences.MediaServersPreferencesScreen)
-                  },
-                  onUseLocalMusic = { mediaServerPreferences.musicSourceProvider.set(MusicSourceProvider.LOCAL) },
-                )
-              }
-            }
-          }
-        }
-
-        val sideBySideDockLimit =
-          maxWidth -
-            DockHorizontalMargin -
-            SideBySideMiniPlayerGap -
-            SideBySideMiniPlayerEndPadding -
-            NavigationBarState.landscapeMiniPlayerMinimumWidth
-        val reserveLandscapeMiniPlayer =
-          isMiniPlayerVisible &&
-            (isLandscape || isTablet) &&
-            !isDualPaneFolderSelected &&
-            !miniPlayerStacksAboveDock
-        val dockMeasure =
-          measureNavigationDock(
-            containerWidth = maxWidth,
-            tabs = visibleTabs,
-            maximumDockWidth = if (reserveLandscapeMiniPlayer) sideBySideDockLimit else maxWidth,
-            showMenuButton = showMenuButton,
-          )
-        val navWidth = dockMeasure.navWidth
-        val dockWidth = dockMeasure.dockWidth
-        val horizontalMargin = dockMeasure.horizontalMargin
-        val showNavLabels = dockMeasure.showLabels
-        val centerFraction by animateFloatAsState(
-          targetValue = when {
-            isDualPaneFolderSelected && selectedTab == MainTab.HOME -> 0.2f
-            isMiniPlayerVisible && (isLandscape || isTablet) -> 0f
-            else -> 0.5f
-          },
-          animationSpec =
-            if (navStyle == NavigationAnimStyle.None) {
-              snap()
-            } else {
-              com.quantummpv.app.ui.theme.AppMotion.spatial(
-                com.quantummpv.app.ui.theme.AppMotion.Spatial.Standard,
-                com.quantummpv.app.ui.theme.AppMotion.ReducedAlpha,
-              )
-            },
-          label = "dock_alignment",
-        )
-        val maximumStart = (containerWidth - dockWidth - horizontalMargin).coerceAtLeast(horizontalMargin)
-        val dockStart =
-          (containerWidth * centerFraction - dockWidth / 2).coerceIn(horizontalMargin, maximumStart)
-        val menuNeedsMiniPlayerClearance = stackedMiniPlayer || portraitMiniPlayerAboveDock
-        val menuPanelBottomPadding = menuPanelBottomPadding(menuNeedsMiniPlayerClearance)
-        val menuMeasure =
-          measureNavigationMenu(
-            containerWidth = containerWidth,
-            dockStart = dockStart,
-            navigationWidth = navWidth,
-            horizontalMargin = horizontalMargin,
-          )
-        val showContextualSearch =
-          mainSearchController.isAvailable(selectedTab) && !mainSearchController.isSearchActive(selectedTab)
-
-        LaunchedEffect(selectedTab, showDock, showMenuButton) {
-          menuExpanded = false
-        }
-        BackHandler(enabled = menuExpanded && showDock) { menuExpanded = false }
-
-        // Dismissal/scrim is below the dock and its in-window menu, so menu rows remain tappable.
-        AnimatedVisibility(
-          visible = menuExpanded && showDock && showMenuButton,
-          enter = menuScrimEnter(),
-          exit = menuScrimExit(),
-          modifier = Modifier.matchParentSize(),
-        ) {
+      containerColor = wallpaperAwareBackgroundColor(),
+    ) { paddingValues ->
+      SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
+        CompositionLocalProvider(LocalSharedTransitionScope provides this) {
           Box(
             modifier =
               Modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.scrim.copy(alpha = com.quantummpv.app.ui.theme.Dimens.MENU_SCRIM_ALPHA))
-                .clickable(
-                  interactionSource = remember { MutableInteractionSource() },
-                  indication = null,
-                  onClick = { menuExpanded = false },
-                ),
-          )
-        }
-
-        val openFromMenu: (Screen) -> Unit = { screen ->
-          menuExpanded = false
-          backStack.navigateTo(screen)
-        }
-        ProvideLiquidGlassBackdrop(liquidGlassCapture) {
-          com.quantummpv.app.ui.browser.components.FloatingGlassMenuPanel(
-            visible = menuExpanded && showDock && showMenuButton,
-            primaryItems = fixedMoreMenuItems(openFromMenu, showMoreMenuSettings, showMoreMenuSupport),
-            shortcutItems = moreMenuShortcuts.map { moreMenuShortcutItem(it, openFromMenu) },
-            glass = glassDock,
-            anchorCenterInRoot = { menuButtonCenter },
-            // The top safe-area inset and bottom clearance bound the panel's height, so short windows
-            // shrink it to the space left above the dock or stacked mini player and its rows scroll.
-            modifier =
-              Modifier
-                .align(Alignment.BottomStart)
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
-                .navigationBarsPadding()
-                .padding(bottom = menuPanelBottomPadding)
-                .offset(x = menuMeasure.start)
-                .width(menuMeasure.width),
-          )
-        }
-
-        ProvideLiquidGlassBackdrop(liquidGlassCapture) {
-          // One responsive dock: scrollable navigation pill + embedded overflow, then Search.
-          AnimatedVisibility(
-            visible = showDock,
-            enter = navigationDockEnter(navStyle, duration),
-            exit = navigationDockExit(navStyle, duration),
-            modifier =
-              Modifier
-                .fillMaxWidth()
-                .align(Alignment.BottomStart)
-                .navigationBarsPadding()
-                .padding(bottom = DockBottomPadding),
+                .onFocusChanged { isTvScreenFocused = it.hasFocus },
           ) {
-            Box(
+            if (visibleTabs.isEmpty()) {
+              Box(
                 modifier =
                   Modifier
-                    .offset(x = dockStart)
-                    .width(dockWidth)
-                    .height(NavigationDockHeight)
-                    .onGloballyPositioned {
-                      if (!pagerState.isScrollInProgress && pagerState.currentPageOffsetFraction == 0f) {
-                        NavigationBarState.navbarLeftOffset = dockStart
-                        NavigationBarState.navbarWidth = dockWidth
-                      }
-                    },
+                    .fillMaxSize()
+                    .padding(tvContentPadding)
+                    .then(if (liquidGlassEnabled) Modifier.layerBackdrop(liquidLayerBackdrop) else Modifier),
               ) {
-                Row(
-                  modifier = Modifier.fillMaxSize(),
-                  horizontalArrangement = Arrangement.spacedBy(DockItemGap),
-                  verticalAlignment = Alignment.CenterVertically,
+                CompositionLocalProvider(
+                  LocalNavigationBarHeight provides contentBottomPadding,
+                  LocalFabTrailingInset provides fabTrailingInset,
+                  LocalMainNavigationBar provides mainNavBar,
+                  LocalIsMainTabPage provides true,
                 ) {
-                  ExpressivePillNavigationBar(
-                    visibleTabs = visibleTabs,
-                    selectedTab = selectedTab,
-                    onTabSelected = {
-                      menuExpanded = false
-                      onTabSelected(it)
-                    },
-                    pagerState = pagerState,
-                    glass = glassDock,
-                    showLabels = showNavLabels,
-                    showMenuButton = showMenuButton,
-                    menuExpanded = menuExpanded,
-                    onMenuExpandedChange = { menuExpanded = it },
-                    onMenuButtonPositioned = { menuButtonCenter = it },
-                    modifier = Modifier.width(navWidth),
-                  )
-                  Box(
-                    modifier = Modifier.size(FloatingSearchButtonSize),
-                    contentAlignment = Alignment.Center,
-                  ) {
-                    ContextualSearchSlot(
-                      visible = showContextualSearch,
-                      glass = glassDock,
-                      selectedTab = selectedTab,
-                      opensScreen = mainSearchController.opensScreen(selectedTab),
-                      sharedTransitionScope = sharedTransitionScope,
-                      animatedVisibilityScope = animatedVisibilityScope,
-                      onSearchClick = {
-                        menuExpanded = false
-                        // Every tab morphs this button into its search bar: a separate Search screen
-                        // through the navigation transition, an inline bar through DockSearchTopBarSwitcher.
-                        mainSearchController.request(selectedTab)
-                      },
-                    )
+                  FolderListScreen.Content()
+                }
+              }
+            } else {
+              CompositionLocalProvider(
+                LocalNavigationBarHeight provides contentBottomPadding,
+                LocalFabTrailingInset provides fabTrailingInset,
+                LocalMainNavigationBar provides mainNavBar,
+                LocalIsMainTabPage provides true,
+                LocalMainSearchActionController provides mainSearchController,
+                LocalMainSearchDockVisible provides showDockActions,
+              ) {
+                NavigationPager(
+                  state = pagerState,
+                  modifier =
+                    Modifier
+                      .fillMaxSize()
+                      .padding(tvContentPadding)
+                      .clipToBounds()
+                      .onGloballyPositioned { tabPagerBounds.rect = it.boundsInWindow() }
+                      .graphicsLayer {
+                        alpha = tabContentAlpha.value
+                        val backPreview = tabBackPreview.value
+                        if (!reduceMotion) {
+                          if (navStyle == BackAnimationStyle.Peek) {
+                            if (backPreview > 0f) {
+                              applyTabRevealMotion(backPreview, tabBackDirection)
+                              clipToDisplayCorners(view, tabPagerBounds.rect)
+                            } else if (alpha < 1f) {
+                              applyTabRevealMotion(1f - alpha, tabJumpDirection)
+                            }
+                          } else if (backPreview > 0f) {
+                            val scale = 1f - 0.08f * backPreview
+                            scaleX = scale
+                            scaleY = scale
+                            transformOrigin = TransformOrigin(if (tabBackDirection > 0) 0.9f else 0.1f, 0.5f)
+                            shape = RoundedCornerShape(24.dp.toPx() * backPreview)
+                            clip = true
+                          }
+                        }
+                      }.nestedScroll(NavigationBarState.navScrollConnection)
+                      .then(if (liquidGlassEnabled) Modifier.layerBackdrop(liquidLayerBackdrop) else Modifier),
+                  key = { page -> visibleTabs.getOrNull(page)?.name ?: "removed-tab-$page" },
+                  beyondViewportPageCount = if (composeNeighbourTabs) 1 else 0,
+                  userScrollEnabled = !isTelevision && !isPermissionDenied && !isDirectTabJumpInProgress,
+                  isMainNavigation = true,
+                  activePageFocusRequester = tvContentFocusRequester.takeIf { isTelevision },
+                  retention = pageRetention,
+                ) { page ->
+                  val tab = visibleTabs.getOrNull(page) ?: return@NavigationPager
+                  CompositionLocalProvider(LocalMainSearchTab provides tab) {
+                  when (tab) {
+                    MainTab.HOME -> FolderListScreen.Content()
+                    MainTab.MUSIC -> {
+                      if (musicSourceProvider == MusicSourceProvider.JELLYFIN) {
+                        val jellyfinUiState by jellyfinViewModel.uiState.collectAsStateWithLifecycle()
+                        if (jellyfinUiState.activeServer == null) {
+                          Box(
+                            modifier = Modifier.fillMaxSize().padding(24.dp),
+                            contentAlignment = Alignment.Center,
+                          ) {
+                            androidx.compose.material3.Card(
+                              shape = MaterialTheme.shapes.extraLarge,
+                              colors =
+                                androidx.compose.material3.CardDefaults.cardColors(
+                                  containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                ),
+                            ) {
+                              Column(
+                                modifier = Modifier.padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(16.dp),
+                              ) {
+                                androidx.compose.material3.Icon(
+                                  painter = painterResource(R.drawable.ic_jellyfin),
+                                  contentDescription = null,
+                                  modifier = Modifier.size(56.dp),
+                                  tint = MaterialTheme.colorScheme.primary,
+                                )
+                                Text(
+                                  text = stringResource(R.string.music_source_jellyfin),
+                                  style = MaterialTheme.typography.titleLarge,
+                                  fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                  text = stringResource(R.string.pref_jellyfin_no_server),
+                                  style = MaterialTheme.typography.bodyMedium,
+                                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                  textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                )
+                                androidx.compose.material3.FilledTonalButton(
+                                  onClick = {
+                                    backStack.navigateTo(com.quantummpv.app.ui.preferences.MediaServersPreferencesScreen)
+                                  },
+                                ) {
+                                  Text(stringResource(R.string.generic_configure))
+                                }
+                                androidx.compose.material3.TextButton(
+                                  onClick = {
+                                    mediaServerPreferences.musicSourceProvider.set(MusicSourceProvider.LOCAL)
+                                  },
+                                ) {
+                                  Text(stringResource(R.string.music_source_local))
+                                }
+                              }
+                            }
+                          }
+                        } else if (!jellyfinUiState.isLoading &&
+                          !jellyfinUiState.hasMusicLibrary &&
+                          jellyfinUiState.libraries.isNotEmpty()
+                        ) {
+                          Box(
+                            modifier = Modifier.fillMaxSize().padding(24.dp),
+                            contentAlignment = Alignment.Center,
+                          ) {
+                            androidx.compose.material3.Card(
+                              shape = MaterialTheme.shapes.extraLarge,
+                              colors =
+                                androidx.compose.material3.CardDefaults.cardColors(
+                                  containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                ),
+                            ) {
+                              Column(
+                                modifier = Modifier.padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(16.dp),
+                              ) {
+                                androidx.compose.material3.Icon(
+                                  painter = painterResource(R.drawable.ic_jellyfin),
+                                  contentDescription = null,
+                                  modifier = Modifier.size(56.dp),
+                                  tint = MaterialTheme.colorScheme.primary,
+                                )
+                                Text(
+                                  text = stringResource(R.string.music_source_jellyfin),
+                                  style = MaterialTheme.typography.titleLarge,
+                                  fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                  text = stringResource(R.string.jellyfin_no_music_library),
+                                  style = MaterialTheme.typography.bodyMedium,
+                                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                  textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                )
+                                androidx.compose.material3.FilledTonalButton(
+                                  onClick = {
+                                    mediaServerPreferences.musicSourceProvider.set(MusicSourceProvider.LOCAL)
+                                  },
+                                ) {
+                                  Text(stringResource(R.string.music_source_local))
+                                }
+                                androidx.compose.material3.TextButton(
+                                  onClick = {
+                                    backStack.navigateTo(com.quantummpv.app.ui.preferences.MediaServersPreferencesScreen)
+                                  },
+                                ) {
+                                  Text(stringResource(R.string.generic_configure))
+                                }
+                              }
+                            }
+                          }
+                        } else {
+                          LaunchedEffect(jellyfinUiState.libraries) {
+                            jellyfinViewModel.ensureMusicDataLoaded()
+                          }
+                          com.quantummpv.app.ui.browser.jellyfin.JellyfinContent(
+                            viewModel = jellyfinViewModel,
+                            isMusicOnlyMode = true,
+                          )
+                        }
+                      } else if (musicSourceProvider == MusicSourceProvider.NAVIDROME) {
+                        val navidromeUiState by navidromeViewModel.uiState.collectAsStateWithLifecycle()
+                        if (navidromeUiState.activeServer == null) {
+                          Box(
+                            modifier = Modifier.fillMaxSize().padding(24.dp),
+                            contentAlignment = Alignment.Center,
+                          ) {
+                            androidx.compose.material3.Card(
+                              shape = MaterialTheme.shapes.extraLarge,
+                              colors =
+                                androidx.compose.material3.CardDefaults.cardColors(
+                                  containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                ),
+                            ) {
+                              Column(
+                                modifier = Modifier.padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(16.dp),
+                              ) {
+                                androidx.compose.material3.Icon(
+                                  painter = painterResource(R.drawable.ic_navidrome),
+                                  contentDescription = null,
+                                  modifier = Modifier.size(56.dp),
+                                  tint = MaterialTheme.colorScheme.primary,
+                                )
+                                Text(
+                                  text = stringResource(R.string.music_source_navidrome),
+                                  style = MaterialTheme.typography.titleLarge,
+                                  fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                  text = stringResource(R.string.pref_navidrome_no_server),
+                                  style = MaterialTheme.typography.bodyMedium,
+                                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                  textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                )
+                                androidx.compose.material3.FilledTonalButton(
+                                  onClick = {
+                                    backStack.navigateTo(com.quantummpv.app.ui.preferences.MediaServersPreferencesScreen)
+                                  },
+                                ) {
+                                  Text(stringResource(R.string.generic_configure))
+                                }
+                                androidx.compose.material3.TextButton(
+                                  onClick = {
+                                    mediaServerPreferences.musicSourceProvider.set(MusicSourceProvider.LOCAL)
+                                  },
+                                ) {
+                                  Text(stringResource(R.string.music_source_local))
+                                }
+                              }
+                            }
+                          }
+                        } else {
+                          com.quantummpv.app.ui.browser.navidrome.NavidromeContent(
+                            viewModel = navidromeViewModel,
+                            isMusicOnlyMode = true,
+                          )
+                        }
+                      } else if (musicSourceProvider == MusicSourceProvider.AUDIOBOOKS) {
+                        com.quantummpv.app.ui.browser.audiobooks.AudiobookLibraryContent(
+                          isMusicTabMode = true,
+                        )
+                      } else {
+                        MusicLibraryContent(
+                          musicViewModel = musicLibraryViewModel,
+                          navidromeViewModel = navidromeViewModel,
+                        )
+                      }
+                    }
+                    MainTab.NETWORK -> NetworkStreamingScreen.Content()
+                    MainTab.JELLYFIN ->
+                      com.quantummpv.app.ui.browser.jellyfin
+                        .JellyfinContent(viewModel = jellyfinViewModel)
+                    MainTab.PROFILE ->
+                      com.quantummpv.app.ui.browser.profile.ProfileScreen
+                        .Content()
+                  }
                   }
                 }
               }
-          }
-        }
-      }
-    }
-  }
-}
+            }
 
-/**
- * Responsive floating navigation pill. Labels expand when space permits; otherwise the 48dp tab
- * targets remain horizontally scrollable while the overflow trigger stays pinned at the end.
- * [pagerState] is the single source of truth for the travelling selected indicator.
- *
- * The live pager position is read only inside layout and draw lambdas (tab widths, indicator
- * offset and width, label reveal, colour). A pager drag therefore re-runs layout and drawing for
- * the dock but never recomposes it; composition happens only when the selection or drag state
- * changes.
- */
-@Composable
-private fun ExpressivePillNavigationBar(
-  visibleTabs: List<MainScreen.MainTab>,
-  selectedTab: MainScreen.MainTab,
-  onTabSelected: (MainScreen.MainTab) -> Unit,
-  showLabels: Boolean = true,
-  showMenuButton: Boolean = true,
-  menuExpanded: Boolean = false,
-  onMenuExpandedChange: (Boolean) -> Unit = { },
-  onMenuButtonPositioned: (androidx.compose.ui.geometry.Offset) -> Unit = { },
-  modifier: Modifier = Modifier,
-  pagerState: PagerState? = null,
-  glass: Boolean = false,
-) {
-  if (visibleTabs.isEmpty()) return
-  val haptics = LocalHapticFeedback.current
-  val initialFocusRequester = rememberTvInitialFocusRequester(visibleTabs.isNotEmpty())
-  val scrollState = rememberScrollState()
-  val reduceMotion = com.quantummpv.app.ui.theme.AppMotion.shouldReduceMotion()
-  val disableMotion = com.quantummpv.app.ui.theme.AppMotion.shouldDisableAnimations()
-  val selectionScaleSpec =
-    com.quantummpv.app.ui.theme.AppMotion.spatial(
-      com.quantummpv.app.ui.theme.AppMotion.Spatial.Snappy,
-      com.quantummpv.app.ui.theme.AppMotion.ReducedAlpha,
-    )
-  val scrollSpec =
-    com.quantummpv.app.ui.theme.AppMotion.spatial(
-      com.quantummpv.app.ui.theme.AppMotion.Spatial.Standard,
-      com.quantummpv.app.ui.theme.AppMotion.ReducedAlpha,
-    )
+            if (showTvRail) {
+              TvSideNavigation(
+                tabs = visibleTabs,
+                selectedTab = navigationSelectedTab,
+                onTabSelected = onTvTabSelected,
+                onOpenSettings = { backStack.navigateTo(com.quantummpv.app.ui.preferences.PreferencesScreen) },
+                selectedItemFocusRequester = tvRailFocusRequester,
+                onRailFocusChanged = { isTvRailFocused = it },
+                onFocusContent = focusTvContent,
+                modifier = Modifier.align(Alignment.CenterStart),
+              )
+            }
 
-  val selectedTabIndex = visibleTabs.indexOf(selectedTab).coerceAtLeast(0)
-  val maxPosition = (visibleTabs.size - 1).toFloat()
-  // Read lazily: calling this inside layout/draw keeps pager scrolling out of composition.
-  val livePosition: () -> Float =
-    if (pagerState != null) {
-      { (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, maxPosition) }
-    } else {
-      { selectedTabIndex.toFloat() }
-    }
-
-  // While the pager moves (finger drag, the fling after it, or an adjacent tap's animated scroll)
-  // the dock tracks it 1:1, so the pill can never trail or wobble behind the content. Only
-  // non-adjacent jumps (instant scrollToPage) spring the pill to the selected tab.
-  val pagerInteractions = pagerState?.interactionSource ?: remember { MutableInteractionSource() }
-  val isDraggingPager by pagerInteractions.collectIsDraggedAsState()
-  val followPager = isDraggingPager || pagerState?.isScrollInProgress == true || disableMotion
-  val pillSpringDp =
-    com.quantummpv.app.ui.theme.AppMotion.spatial(
-      com.quantummpv.app.ui.theme.AppMotion.Spatial.SnappyDp,
-      com.quantummpv.app.ui.theme.AppMotion.ReducedDp,
-    )
-  val pillSpringFloat =
-    com.quantummpv.app.ui.theme.AppMotion.spatial(
-      com.quantummpv.app.ui.theme.AppMotion.Spatial.Snappy,
-      com.quantummpv.app.ui.theme.AppMotion.ReducedAlpha,
-    )
-
-  fun pagerFraction(
-    index: Int,
-    position: Float,
-  ) = (1f - kotlin.math.abs(position - index)).coerceIn(0f, 1f)
-
-  fun settledFraction(index: Int) = if (index == selectedTabIndex) 1f else 0f
-
-  fun widthFor(
-    index: Int,
-    fraction: Float,
-  ) = if (showLabels) {
-    androidx.compose.ui.unit.lerp(NavigationItemSize, activeTabWidth(visibleTabs[index]), fraction)
-  } else {
-    NavigationItemSize
-  }
-
-  fun offsetFor(
-    index: Int,
-    fractionOf: (Int) -> Float,
-  ): androidx.compose.ui.unit.Dp {
-    var offset = NavigationContentPadding
-    for (j in 0 until index) offset += widthFor(j, fractionOf(j)) + NavigationItemSpacing
-    return offset
-  }
-
-  // Indicator geometry while the pager is driven by the finger: interpolated between the two
-  // tabs under the current position, using the same live widths the tabs are laid out with.
-  fun followIndicatorOffset(position: Float): androidx.compose.ui.unit.Dp {
-    val floor = position.toInt().coerceIn(visibleTabs.indices)
-    val ceil = (floor + 1).coerceIn(visibleTabs.indices)
-    val t = (position - floor).coerceIn(0f, 1f)
-    val fractionOf = { j: Int -> pagerFraction(j, position) }
-    return androidx.compose.ui.unit.lerp(offsetFor(floor, fractionOf), offsetFor(ceil, fractionOf), t)
-  }
-
-  fun followIndicatorWidth(position: Float): androidx.compose.ui.unit.Dp {
-    val floor = position.toInt().coerceIn(visibleTabs.indices)
-    val ceil = (floor + 1).coerceIn(visibleTabs.indices)
-    val t = (position - floor).coerceIn(0f, 1f)
-    return androidx.compose.ui.unit.lerp(
-      widthFor(floor, pagerFraction(floor, position)),
-      widthFor(ceil, pagerFraction(ceil, position)),
-      t,
-    )
-  }
-
-  val settledIndicatorOffset = offsetFor(selectedTabIndex, ::settledFraction)
-  val settledIndicatorWidth = widthFor(selectedTabIndex, 1f)
-
-  // 0 = collapsed icon-only tab, 1 = fully expanded selected tab. Same spring as the pill, so the
-  // tab under the pill always ends up exactly where the pill lands.
-  val fractionAnimations =
-    remember(visibleTabs) { visibleTabs.indices.map { androidx.compose.animation.core.Animatable(settledFraction(it)) } }
-  val indicatorOffsetAnimation =
-    remember {
-      androidx.compose.animation.core.Animatable(
-        settledIndicatorOffset,
-        androidx.compose.ui.unit.Dp.VectorConverter,
-      )
-    }
-  val indicatorWidthAnimation =
-    remember {
-      androidx.compose.animation.core.Animatable(
-        settledIndicatorWidth,
-        androidx.compose.ui.unit.Dp.VectorConverter,
-      )
-    }
-  val wasFollowing = remember { booleanArrayOf(followPager) }
-  LaunchedEffect(followPager, selectedTabIndex, showLabels, visibleTabs, pillSpringDp, pillSpringFloat) {
-    if (followPager) {
-      wasFollowing[0] = true
-      return@LaunchedEffect
-    }
-    // Leaving a drag: start every spring from what is on screen right now, not from a stale value.
-    val seedFromPager = wasFollowing[0]
-    wasFollowing[0] = false
-    val position = livePosition()
-    fractionAnimations.forEachIndexed { index, animation ->
-      launch {
-        if (seedFromPager) animation.snapTo(pagerFraction(index, position))
-        animation.animateTo(settledFraction(index), pillSpringFloat)
-      }
-    }
-    launch {
-      if (seedFromPager) indicatorOffsetAnimation.snapTo(followIndicatorOffset(position))
-      indicatorOffsetAnimation.animateTo(settledIndicatorOffset, pillSpringDp)
-    }
-    launch {
-      if (seedFromPager) indicatorWidthAnimation.snapTo(followIndicatorWidth(position))
-      indicatorWidthAnimation.animateTo(settledIndicatorWidth, pillSpringDp)
-    }
-  }
-
-  val activeFraction: (Int) -> Float =
-    if (followPager) {
-      { index -> pagerFraction(index, livePosition()) }
-    } else {
-      { index -> fractionAnimations[index].value }
-    }
-  val indicatorOffset: () -> androidx.compose.ui.unit.Dp =
-    if (followPager) {
-      { followIndicatorOffset(livePosition()) }
-    } else {
-      { indicatorOffsetAnimation.value }
-    }
-  val indicatorWidth: () -> androidx.compose.ui.unit.Dp =
-    if (followPager) {
-      { followIndicatorWidth(livePosition()) }
-    } else {
-      { indicatorWidthAnimation.value }
-    }
-  val tabsContentWidth: () -> androidx.compose.ui.unit.Dp = {
-    var total = NavigationContentPadding * 2 + NavigationItemSpacing * (visibleTabs.size - 1).coerceAtLeast(0)
-    visibleTabs.indices.forEach { total += widthFor(it, activeFraction(it)) }
-    total
-  }
-
-  val navigationContainer: @Composable (@Composable () -> Unit) -> Unit = { content ->
-    com.quantummpv.app.ui.browser.components.NavigationDockSurface(
-      glass = glass,
-      shape = CircleShape,
-      modifier = modifier.height(NavigationDockHeight),
-      content = content,
-    )
-  }
-
-  navigationContainer {
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-      val density = LocalDensity.current
-      val tabViewportWidth =
-        (maxWidth - if (showMenuButton) com.quantummpv.app.ui.browser.components.FloatingMenuButtonSize else 0.dp)
-          .coerceAtLeast(0.dp)
-      // Keyed on the selection (not settledPage) so the strip starts moving with the tap instead of
-      // after the pager settles.
-      LaunchedEffect(
-        showLabels,
-        tabViewportWidth,
-        selectedTabIndex,
-        followPager,
-        disableMotion,
-        visibleTabs,
-        density,
-      ) {
-        val index = selectedTabIndex.coerceIn(visibleTabs.indices)
-        // Tab widths move during selection and pager animations. Observe their live fractions here
-        // so the centered scroll target follows the actual tab geometry, not a stale pre-animation
-        // center captured when this effect started.
-        snapshotFlow {
-          val fractionOf: (Int) -> Float = { tabIndex -> activeFraction(tabIndex).coerceIn(0f, 1f) }
-          val liveWidths = visibleTabs.indices.map { tabIndex -> widthFor(tabIndex, fractionOf(tabIndex)) }
-          centeredNavigationScrollTarget(index, liveWidths, tabViewportWidth, scrollState.maxValue, density)
-        }.distinctUntilChanged()
-          .collectLatest { target ->
-            if (disableMotion) scrollState.scrollTo(target) else scrollState.animateScrollTo(target, scrollSpec)
-          }
-      }
-
-      Row(modifier = Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-        Box(
-          modifier =
-            Modifier
-              .width(tabViewportWidth)
-              .height(NavigationDockHeight)
-              .horizontalScroll(scrollState),
-        ) {
-          Box(modifier = Modifier.fixedSize({ tabsContentWidth() }, { NavigationDockHeight })) {
-            // Sliding active pill, drawn under the tab row.
-            Box(
-              modifier =
-                Modifier
-                  .offset {
-                    androidx.compose.ui.unit.IntOffset(
-                      indicatorOffset().roundToPx(),
-                      NavigationVerticalPadding.roundToPx(),
-                    )
-                  }.fixedSize(indicatorWidth, { NavigationItemSize })
-                  .clip(CircleShape)
-                  .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f))
-                  .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f), CircleShape),
-            )
-
-            Row(
-              modifier =
-                Modifier
-                  .selectableGroup()
-                  .padding(
-                    start = NavigationContentPadding,
-                    end = NavigationContentPadding,
-                    top = NavigationVerticalPadding,
-                    bottom = NavigationVerticalPadding,
-                  ),
-              horizontalArrangement = Arrangement.spacedBy(NavigationItemSpacing),
-              verticalAlignment = Alignment.CenterVertically,
+            // Animated bottom navigation bar with slide animations
+            ProvideLiquidGlassBackdrop(
+              backdrop = liquidLayerBackdrop,
+              enabled = liquidGlassEnabled,
             ) {
-              val inactiveColor = MaterialTheme.colorScheme.onSurfaceVariant
-              val activeColor = MaterialTheme.colorScheme.primary
-              visibleTabs.forEachIndexed { index, tab ->
-                key(tab) {
-                  val fraction = { activeFraction(index).coerceIn(0f, 1f) }
-                  val selected = tab == selectedTab
-                  val navBounceScale by animateFloatAsState(
-                    targetValue = if (reduceMotion || !selected) 1f else 1.03f,
-                    animationSpec = selectionScaleSpec,
-                    label = "bottom_navigation_selection_scale",
-                  )
-                  val label = mainTabLabel(tab)
-
-                  Box(
+              AnimatedVisibility(
+                visible = showBottomNavigation,
+                enter =
+                  if (reduceMotion) {
+                    EnterTransition.None
+                  } else {
+                    slideInVertically(
+                      animationSpec = tween(duration, easing = FastOutSlowInEasing),
+                      initialOffsetY = { fullHeight -> fullHeight / 2 },
+                    ) + fadeIn(tween((duration * 0.82f).roundToInt()))
+                  },
+                exit =
+                  if (reduceMotion) {
+                    ExitTransition.None
+                  } else {
+                    slideOutVertically(
+                      animationSpec = tween((duration * 0.78f).roundToInt(), easing = FastOutSlowInEasing),
+                      targetOffsetY = { fullHeight -> fullHeight / 2 },
+                    ) + fadeOut(tween((duration * 0.62f).roundToInt()))
+                  },
+                modifier =
+                  Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.BottomStart),
+              ) {
+                Box(Modifier.fillMaxWidth()) {
+                  BoxWithConstraints(
                     modifier =
                       Modifier
-                        .fixedSize({ widthFor(index, fraction()) }, { NavigationItemSize })
-                        .then(if (selected) Modifier.tvInitialFocus(initialFocusRequester) else Modifier)
-                        .tvFocusHighlight(CircleShape, focusedScale = 1.06f)
-                        .clip(CircleShape)
-                        .selectable(
-                          selected = selected,
-                          role = Role.Tab,
-                          interactionSource = remember { MutableInteractionSource() },
-                          indication = ripple(bounded = true),
-                        ) {
-                          if (!selected) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                          onTabSelected(tab)
-                        },
-                    contentAlignment = Alignment.Center,
+                        .fillMaxWidth()
+                        .windowInsetsPadding(
+                          if (legacyNavigationBar) {
+                            WindowInsets(0)
+                          } else {
+                            WindowInsets.systemBars
+                              .union(WindowInsets.displayCutout)
+                              .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+                          },
+                        ).padding(
+                          top = 24.dp,
+                          bottom = if (legacyNavigationBar) 0.dp else NavigationBarState.floatingBarSpacing,
+                        ),
                   ) {
-                    Row(
-                      modifier =
-                        Modifier
-                          .graphicsLayer {
-                            scaleX = navBounceScale
-                            scaleY = navBounceScale
-                            // Offscreen so the tint below recolours only the icon and label pixels.
-                            compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
-                          }.drawWithContent {
-                            drawContent()
-                            drawRect(
-                              color = androidx.compose.ui.graphics.lerp(inactiveColor, activeColor, fraction()),
-                              blendMode = androidx.compose.ui.graphics.BlendMode.SrcIn,
-                            )
-                          }.padding(horizontal = 8.dp),
-                      horizontalArrangement = Arrangement.Center,
-                      verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                      // Drawn opaque white and recoloured above, so the colour can follow the drag.
-                      MainTabIcon(tab, Color.White, label, selected)
-                      if (showLabels) {
-                        NavigationLabelSlot(fraction) {
-                          Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Clip,
-                            // The icon already names the tab; the label is a visual echo only.
-                            modifier =
-                              Modifier
-                                .clearAndSetSemantics { }
-                                .graphicsLayer {
-                                  alpha = ((fraction() - 0.25f) / 0.75f).coerceIn(0f, 1f)
-                                },
-                          )
+                    if (legacyNavigationBar) {
+                      LegacyMaterialNavigationBar(
+                        visibleTabs = navigationTabs,
+                        selectedTab = navigationSelectedTab,
+                        onTabSelected = onTabSelected,
+                        modifier = Modifier.fillMaxWidth(),
+                      )
+                    } else {
+                      val canPlaceMiniPlayerBeside =
+                        isMiniPlayerVisible &&
+                          !(isDualPaneFolderSelected && selectedTab == MainTab.HOME) &&
+                          NavigationBarState.canPlaceMiniPlayerBesideNavigation(maxWidth)
+                      val dockSearch: (() -> Unit)? =
+                        if (mainSearchController.isAvailable(selectedTab) &&
+                          !mainSearchController.isSearchActive(selectedTab)
+                        ) {
+                          { val _ = mainSearchController.request(selectedTab) }
+                        } else {
+                          null
                         }
+                      val menuInPill = showMenuButton && moreInPill
+                      val menuBeside = showMenuButton && !moreInPill
+                      val labels = rememberNavLabelMetrics()
+                      val spacing =
+                        dockSpacing(
+                          availableWidth = maxWidth,
+                          tabCount = navigationTabs.size + if (menuInPill) 1 else 0,
+                          buttonCount = if (menuBeside) 2 else 1,
+                          buttonSize = MainNavigationCollapsedHeight + labels.height,
+                        )
+                      val actionsWidth =
+                        dockActionsWidth(menuBeside, dockSearch != null, spacing.gap, spacing.buttonSize)
+                      SideEffect { NavigationBarState.dockActionsWidth = actionsWidth }
+                      val horizontalMargin by animateDpAsState(
+                        targetValue =
+                          if (NavigationBarState.isMiniPlayerDocked || canPlaceMiniPlayerBeside ||
+                            actionsWidth > 0.dp
+                          ) {
+                            spacing.margin
+                          } else {
+                            NavigationBarState.navigationPillMaxMargin - 30.dp * NavigationBarState.navLabelVisibility
+                          },
+                        animationSpec = if (reduceMotion) snap() else tween(300, easing = NavigationBarEasing),
+                        label = "navigation_margin",
+                      )
+                      val centerFraction =
+                        animateFloatAsState(
+                          targetValue =
+                            when {
+                              isDualPaneFolderSelected && selectedTab == MainTab.HOME -> 0.2f
+                              NavigationBarState.isMiniPlayerDocked -> 0.5f
+                              canPlaceMiniPlayerBeside -> 0f
+                              else -> 0.5f
+                            },
+                          animationSpec =
+                            if (reduceMotion) {
+                              snap()
+                            } else {
+                              tween(navigationDurationMillis(animSpeed, 320), easing = NavigationBarEasing)
+                            },
+                          label = "pill_alignment",
+                        )
+
+                      val navModifier =
+                        Modifier
+                          .layout { measurable, constraints ->
+                            val margin = horizontalMargin.roundToPx()
+                            val paneWidth =
+                              if (isDualPaneFolderSelected && selectedTab == MainTab.HOME) {
+                                (constraints.maxWidth * 0.4f).roundToInt()
+                              } else {
+                                constraints.maxWidth
+                              }
+                            val availableWidth = (paneWidth - margin * 2).coerceAtLeast(0)
+                            val maxNuvioWidth =
+                              minOf((NavigationBarState.navigationPillMaxWidth + actionsWidth).roundToPx(), availableWidth)
+                            val placeable =
+                              measurable.measure(
+                                constraints.copy(minWidth = 0, maxWidth = maxNuvioWidth),
+                              )
+                            layout(constraints.maxWidth, placeable.height) {
+                              val desired =
+                                (constraints.maxWidth * centerFraction.value - placeable.width / 2f)
+                                  .roundToInt()
+                              val maxStart = (paneWidth - margin - placeable.width).coerceAtLeast(margin)
+                              val start = desired.coerceIn(margin, maxStart)
+                              placeable.placeRelative(start, 0)
+                            }
+                          }
+
+                      Row(
+                        modifier =
+                          navModifier.onGloballyPositioned { coordinates ->
+                            // The mini player sits beside or above the whole dock, buttons included.
+                            NavigationBarState.navbarWidth = with(density) { coordinates.size.width.toDp() }
+                            NavigationBarState.navbarLeftOffset =
+                              with(density) { coordinates.positionInRoot().x.toDp() }
+                          },
+                        horizontalArrangement = Arrangement.spacedBy(spacing.gap),
+                        verticalAlignment = Alignment.CenterVertically,
+                      ) {
+                        ExpressivePillNavigationBar(
+                          visibleTabs = navigationTabs,
+                          selectedTab = navigationSelectedTab,
+                          onTabSelected = onTabSelected,
+                          pagerState = pagerState,
+                          kyantBackdrop = liquidNavigationBackdrop,
+                          liquidGlassEnabled = liquidGlassEnabled,
+                          publishBounds = false,
+                          moreMenu = moreMenu.takeIf { menuInPill },
+                          modifier = Modifier.weight(1f),
+                        )
+                        DockActions(
+                          moreMenu = moreMenu,
+                          showMenu = menuBeside,
+                          buttonSize = spacing.buttonSize,
+                          onSearch = dockSearch,
+                          searchTab = selectedTab,
+                          gap = spacing.gap,
+                        )
                       }
                     }
                   }
                 }
               }
+              // Over the whole screen, so a tap anywhere outside closes it.
+              GlassMoreMenu(moreMenu, Modifier.matchParentSize())
             }
           }
         }
+      }
+    }
+  }
+}
 
-        if (showMenuButton) {
-          com.quantummpv.app.ui.browser.components.FloatingMenuButton(
-            expanded = menuExpanded,
-            onExpandedChange = onMenuExpandedChange,
-            onCenterPositioned = onMenuButtonPositioned,
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun ExpressivePillNavigationBar(
+  visibleTabs: List<MainScreen.MainTab>,
+  selectedTab: MainScreen.MainTab,
+  onTabSelected: (MainScreen.MainTab) -> Unit,
+  modifier: Modifier = Modifier,
+  pagerState: PagerState? = null,
+  kyantBackdrop: Backdrop? = null,
+  liquidGlassEnabled: Boolean = false,
+  publishBounds: Boolean = true,
+  /** Non-null adds the More menu as the last item of the pill. It opens the menu and is never selected. */
+  moreMenu: MoreMenuState? = null,
+) {
+  if (visibleTabs.isEmpty()) return
+
+  val itemCount = visibleTabs.size + if (moreMenu != null) 1 else 0
+
+  val glassSettings = rememberLiquidGlassSettings()
+  val initialFocusRequester = rememberTvInitialFocusRequester(visibleTabs.isNotEmpty())
+  val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+  val selectedIndex =
+    pagerState?.targetPage?.takeIf { it in visibleTabs.indices }
+      ?: visibleTabs.indexOf(selectedTab).coerceAtLeast(0)
+  val labels = visibleTabs.map { tab -> mainNavigationLabel(tab) }
+
+  fun visualIndex(index: Int) = if (isRtl) itemCount - 1 - index else index
+  val motion = remember(visibleTabs, itemCount, isRtl) { NavigationJellyMotion(visualIndex(selectedIndex), itemCount) }
+  val reducedMotion = AppMotion.shouldReduceMotion()
+  val density = LocalDensity.current
+  val currentSelectedTab by rememberUpdatedState(selectedTab)
+  val currentOnTabSelected by rememberUpdatedState(onTabSelected)
+  val currentMoreMenu by rememberUpdatedState(moreMenu)
+  val appearancePreferences = koinInject<AppearancePreferences>()
+  val navigationHaptics =
+    com.quantummpv.app.ui.utils
+      .rememberAppHaptics()
+  val glowEnabled by appearancePreferences.navigationBarGlow.collectAsState()
+  val glowStrength by animateFloatAsState(
+    targetValue = if (glowEnabled) 1f else 0f,
+    animationSpec = if (reducedMotion) snap() else tween(420, easing = NavigationBarEasing),
+    label = "navigation_glow",
+  )
+  val compactIcons = androidx.compose.ui.platform.LocalConfiguration.current.smallestScreenWidthDp >= 600
+  val iconSize = mainNavigationIconSize()
+  val labelStyle = if (compactIcons) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium
+  val activeLabelStyle =
+    if (compactIcons) MaterialTheme.typography.labelSmallEmphasized else MaterialTheme.typography.labelMediumEmphasized
+  val labelLineCount = if (density.fontScale > 1f) 2 else 1
+  val labelMetrics = rememberNavLabelMetrics()
+  val labelHeight = labelMetrics.height
+  val labelFraction by labelMetrics.fraction
+  val dockProgress = NavigationBarState.dockProgress
+  // Labels animate on every scroll reversal, so their fraction is read while measuring and drawing.
+  // The shape needs it only part way through docking, which keeps scrolling from recomposing the bar.
+  val navigationShape =
+    remember(labelHeight) {
+      derivedStateOf {
+        val dock = NavigationBarState.dockProgress
+        if (dock <= 0f) {
+          CircleShape
+        } else {
+          val standaloneCorner = (MainNavigationCollapsedHeight + labelHeight * labelFraction) / 2f
+          val joiningCorner = standaloneCorner * (1f - dock) + NavigationBarState.connectedDockCorner * dock
+          val outsideCorner = standaloneCorner * (1f - dock) + 20.dp * dock
+          RoundedCornerShape(
+            topStart = joiningCorner,
+            topEnd = joiningCorner,
+            bottomEnd = outsideCorner,
+            bottomStart = outsideCorner,
+          )
+        }
+      }
+    }.value
+  LaunchedEffect(selectedTab) { NavigationBarState.expandNavLabels() }
+  LaunchedEffect(selectedIndex, motion, reducedMotion) {
+    if (reducedMotion) motion.snapTo(visualIndex(selectedIndex)) else motion.select(visualIndex(selectedIndex))
+  }
+  LaunchedEffect(motion.running, reducedMotion) {
+    if (!motion.running || reducedMotion) return@LaunchedEffect
+    var previousFrame = withFrameNanos { it }
+    while (motion.running) {
+      withFrameNanos { now ->
+        motion.advance((now - previousFrame) / 1_000_000_000.0)
+        previousFrame = now
+      }
+    }
+  }
+
+  val surfaceColor = MaterialTheme.colorScheme.surfaceContainerHigh
+  val accentColor = MaterialTheme.colorScheme.primary
+  val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
+  val selectedSurface = MaterialTheme.colorScheme.secondaryContainer
+  val selectedContent = MaterialTheme.colorScheme.onSecondaryContainer
+
+  val tabRow: @Composable (Boolean) -> Unit = { active ->
+    Row(
+      modifier = Modifier.fillMaxSize().padding(4.dp).clearAndSetSemantics {},
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      val contentColor = if (active) selectedContent else mutedColor
+      val item: @Composable (String, @Composable () -> Unit) -> Unit = { label, icon ->
+        Box(
+          modifier =
+            Modifier
+              .weight(1f)
+              .fillMaxHeight()
+              .graphicsLayer {
+                val contentScale = if (active) motion.frame.contentScale else 1f
+                scaleX = contentScale
+                scaleY = contentScale
+              },
+          contentAlignment = Alignment.Center,
+        ) {
+          Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+          ) {
+            Box(Modifier.size(iconSize).graphicsLayer { translationY = 2.dp.toPx() * labelFraction }) {
+              icon()
+            }
+            Box(
+              Modifier.animatedHeight { labelHeight * labelFraction }.fillMaxWidth().clipToBounds().graphicsLayer {
+                alpha =
+                  labelFraction
+              },
+            ) {
+              Text(
+                text = label,
+                style = if (active) activeLabelStyle else labelStyle,
+                color = contentColor,
+                maxLines = labelLineCount,
+                softWrap = true,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+              )
+            }
+          }
+        }
+      }
+      visibleTabs.forEachIndexed { index, tab ->
+        key(tab) { item(labels[index]) { MainTabIcon(tab, contentColor, null, iconSize) } }
+      }
+      if (moreMenu != null) {
+        item(stringResource(R.string.player_sheets_more_title)) {
+          Icon(
+            Icons.RoundedFilled.MoreVert,
+            contentDescription = null,
+            tint = contentColor,
+            modifier = Modifier.size(iconSize).menuRotation(moreMenu.isOpen),
           )
         }
       }
     }
   }
-}
 
-/** Measures to an exact size read in the layout phase, so animating it never recomposes. */
-private fun Modifier.fixedSize(
-  width: () -> androidx.compose.ui.unit.Dp,
-  height: () -> androidx.compose.ui.unit.Dp,
-): Modifier =
-  layout { measurable, _ ->
-    val w = width().roundToPx().coerceAtLeast(0)
-    val h = height().roundToPx().coerceAtLeast(0)
-    val placeable = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(w, h))
-    layout(w, h) { placeable.place(0, 0) }
-  }
-
-/**
- * A tab's label with its leading gap. Below 5 % expansion it takes no space and is not placed;
- * above, the gap grows to 6 dp and the label gets whatever width remains. Reads [fraction] while
- * measuring so the reveal follows the pager without recomposition.
- */
-@Composable
-private fun NavigationLabelSlot(
-  fraction: () -> Float,
-  content: @Composable () -> Unit,
-) {
-  androidx.compose.ui.layout.Layout(content) { measurables, constraints ->
-    val f = fraction()
-    if (f <= 0.05f) return@Layout layout(0, 0) { }
-    val gap = androidx.compose.ui.unit.lerp(0.dp, 6.dp, f).roundToPx()
-    val placeable =
-      measurables.first().measure(
-        constraints.copy(minWidth = 0, maxWidth = (constraints.maxWidth - gap).coerceAtLeast(0)),
+  val baseModifier =
+    modifier
+      .widthIn(max = NavigationBarState.navigationPillMaxWidth)
+      .fillMaxWidth()
+      .animatedHeight { MainNavigationCollapsedHeight + labelHeight * labelFraction }
+      .onSizeChanged { motion.resize(it.width / density.density, it.height / density.density) }
+      .onGloballyPositioned { coordinates ->
+        // The outer layout fills the screen; measure the real pill for mini-player clearance.
+        NavigationBarState.navigationPillHeight = with(density) { coordinates.size.height.toDp() }
+        if (publishBounds) {
+          NavigationBarState.navbarWidth = with(density) { coordinates.size.width.toDp() }
+          NavigationBarState.navbarLeftOffset = with(density) { coordinates.positionInRoot().x.toDp() }
+        }
+      }.then(
+        if (reducedMotion) {
+          Modifier
+        } else {
+          Modifier.pointerInput(motion, density, isRtl, navigationHaptics) {
+            awaitEachGesture {
+              val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+              motion.begin(down.position.x / density.density, down.position.y / density.density)
+              var claimed = false
+              var finished = false
+              try {
+                while (true) {
+                  val event = awaitPointerEvent(PointerEventPass.Initial)
+                  if (!motion.dragging) {
+                    finished = true
+                    break
+                  }
+                  val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                  if (event.changes.count { it.pressed } > 1) break
+                  val delta = change.position - down.position
+                  if (maxOf(kotlin.math.abs(delta.x), kotlin.math.abs(delta.y)) >
+                    viewConfiguration.touchSlop
+                  ) {
+                    claimed = true
+                  }
+                  if (claimed) change.consume()
+                  awaitPointerEvent(PointerEventPass.Main)
+                  if (!motion.dragging) {
+                    finished = true
+                    break
+                  }
+                  if (change.isConsumed && !claimed) break
+                  motion.drag(delta.x / density.density, delta.y / density.density)
+                  if (!change.pressed) {
+                    val target = motion.finish()
+                    finished = true
+                    val targetTab = visibleTabs.getOrNull(if (isRtl) itemCount - 1 - target else target)
+                    if (targetTab == null) {
+                      // The More item: open the menu and send the pill back to the current tab.
+                      navigationHaptics.selection(true)
+                      currentMoreMenu?.open()
+                      motion.select(visualIndex(visibleTabs.indexOf(currentSelectedTab).coerceAtLeast(0)))
+                    } else {
+                      if (targetTab != currentSelectedTab) navigationHaptics.selection(true)
+                      currentOnTabSelected(targetTab)
+                    }
+                    change.consume()
+                    break
+                  }
+                }
+              } finally {
+                if (!finished) {
+                  val restoreIndex = visualIndex(visibleTabs.indexOf(currentSelectedTab).coerceAtLeast(0))
+                  if (reducedMotion) motion.snapTo(restoreIndex) else motion.select(restoreIndex)
+                }
+              }
+            }
+          }
+        },
       )
-    layout(gap + placeable.width, placeable.height) { placeable.place(gap, 0) }
-  }
-}
 
-@Composable
-private fun MainTabContent(
-  tab: MainScreen.MainTab,
-  musicSourceProvider: MusicSourceProvider,
-  jellyfinViewModel: com.quantummpv.app.ui.browser.jellyfin.JellyfinViewModel,
-  navidromeViewModel: com.quantummpv.app.ui.browser.navidrome.NavidromeViewModel,
-  onConfigureMediaServers: () -> Unit,
-  onUseLocalMusic: () -> Unit,
-) {
-  when (tab) {
-    MainScreen.MainTab.HOME -> FolderListScreen.Content()
-    MainScreen.MainTab.MUSIC ->
-      MusicTabContent(
-        musicSourceProvider = musicSourceProvider,
-        jellyfinViewModel = jellyfinViewModel,
-        navidromeViewModel = navidromeViewModel,
-        onConfigureMediaServers = onConfigureMediaServers,
-        onUseLocalMusic = onUseLocalMusic,
-      )
-    MainScreen.MainTab.PROFILE -> com.quantummpv.app.ui.browser.profile.ProfileScreen.Content()
-    MainScreen.MainTab.NETWORK -> NetworkStreamingScreen.Content()
-    MainScreen.MainTab.JELLYFIN -> com.quantummpv.app.ui.browser.jellyfin.JellyfinContent(viewModel = jellyfinViewModel)
+  val renderLiquidGlass = liquidGlassEnabled && kyantBackdrop != null
+  val pixelsPerDp = density.density
+  val navigationMotionLayer: GraphicsLayerScope.() -> Unit = {
+    val frame = motion.frame
+    val scale = frame.trackScale
+    val stretch = frame.trackScaleX
+    val origin = frame.originX * pixelsPerDp
+    transformOrigin = TransformOrigin.Center
+    scaleX = scale * stretch
+    scaleY = scale
+    translationX = scale * (stretch * frame.panelOffset * pixelsPerDp + (1f - stretch) * (origin - size.width / 2f))
+    translationY = scale * frame.trackOffsetY * pixelsPerDp
   }
-}
+  val navigationMotionModifier = Modifier.graphicsLayer(block = navigationMotionLayer)
 
-@Composable
-private fun MusicTabContent(
-  musicSourceProvider: MusicSourceProvider,
-  jellyfinViewModel: com.quantummpv.app.ui.browser.jellyfin.JellyfinViewModel,
-  navidromeViewModel: com.quantummpv.app.ui.browser.navidrome.NavidromeViewModel,
-  onConfigureMediaServers: () -> Unit,
-  onUseLocalMusic: () -> Unit,
-) {
-  when (musicSourceProvider) {
-    MusicSourceProvider.JELLYFIN -> JellyfinMusicTabContent(jellyfinViewModel, onConfigureMediaServers, onUseLocalMusic)
-    MusicSourceProvider.NAVIDROME -> NavidromeMusicTabContent(navidromeViewModel, onConfigureMediaServers, onUseLocalMusic)
-    else -> MusicLibraryContent(jellyfinViewModel = jellyfinViewModel, navidromeViewModel = navidromeViewModel)
-  }
-}
-
-@Composable
-private fun JellyfinMusicTabContent(
-  viewModel: com.quantummpv.app.ui.browser.jellyfin.JellyfinViewModel,
-  onConfigureMediaServers: () -> Unit,
-  onUseLocalMusic: () -> Unit,
-) {
-  val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-  when {
-    uiState.activeServer == null ->
-      ServerSetupCard(
-        icon = R.drawable.ic_jellyfin,
-        title = stringResource(R.string.music_source_jellyfin),
-        message = stringResource(R.string.pref_jellyfin_no_server),
-        primary = ServerSetupAction(stringResource(R.string.generic_configure), onConfigureMediaServers),
-        secondary = ServerSetupAction(stringResource(R.string.music_source_local), onUseLocalMusic),
-      )
-    !uiState.isLoading && !uiState.hasMusicLibrary && uiState.libraries.isNotEmpty() ->
-      ServerSetupCard(
-        icon = R.drawable.ic_jellyfin,
-        title = stringResource(R.string.music_source_jellyfin),
-        message = stringResource(R.string.jellyfin_no_music_library),
-        primary = ServerSetupAction(stringResource(R.string.music_source_local), onUseLocalMusic),
-        secondary = ServerSetupAction(stringResource(R.string.generic_configure), onConfigureMediaServers),
-      )
-    else -> {
-      LaunchedEffect(uiState.libraries) { viewModel.ensureMusicLibraryOpened() }
-      com.quantummpv.app.ui.browser.jellyfin.JellyfinContent(viewModel = viewModel, isMusicOnlyMode = true)
+  Box(baseModifier) {
+    Box(
+      Modifier.matchParentSize().then(if (renderLiquidGlass) Modifier else navigationMotionModifier),
+    ) {
+      if (renderLiquidGlass) {
+        Box(
+          modifier =
+            Modifier
+              .matchParentSize()
+              .drawBackdrop(
+                backdrop = checkNotNull(kyantBackdrop),
+                shape = { navigationShape },
+                effects = {
+                  liquidGlassEffects(
+                    glassSettings,
+                    8.dp.toPx(),
+                    24.dp.toPx(),
+                    24.dp.toPx(),
+                    vibrant = true,
+                  )
+                },
+                layerBlock = navigationMotionLayer,
+                highlight = {
+                  glassSettings.highlight(Highlight.Ambient.copy(alpha = 0.58f * glowStrength * (1f - dockProgress)))
+                },
+                shadow = {
+                  Shadow(
+                    radius = 8.dp,
+                    color = Color.Black.copy(alpha = 0.14f * glowStrength * (1f - dockProgress)),
+                  )
+                },
+                onDrawSurface = {
+                  drawShapeTint(navigationShape, glassSettings.surfaceColor(surfaceColor.copy(alpha = 0.34f)))
+                },
+              ).navigationGlassRim(
+                glowStrength * glassSettings.highlightStrength.coerceAtMost(1f),
+                navigationShape,
+                dockProgress,
+              ).drawWithContent {
+                drawContent()
+                drawNavigationJellyGlow(motion.frame, accentColor.copy(alpha = glowStrength))
+              },
+        )
+      } else {
+        Box(
+          modifier =
+            Modifier
+              .matchParentSize()
+              .clip(navigationShape)
+              .drawWithContent {
+                drawContent()
+                drawNavigationJellyGlow(motion.frame, accentColor.copy(alpha = glowStrength))
+              },
+        ) {
+          NavigationGlassSurface(
+            surfaceColor,
+            glowStrength,
+            Modifier.matchParentSize(),
+            navigationShape,
+            dockProgress,
+          )
+        }
+      }
+      Box(Modifier.matchParentSize().then(if (renderLiquidGlass) navigationMotionModifier else Modifier)) {
+        Box(
+          Modifier.matchParentSize().drawWithContent {
+            clipPath(navigationJellyPath(motion.frame, itemCount), ClipOp.Difference) {
+              this@drawWithContent.drawContent()
+            }
+          },
+        ) { tabRow(false) }
+        Box(
+          Modifier.matchParentSize().drawWithContent {
+            val pillPath = navigationJellyPath(motion.frame, itemCount)
+            drawPath(pillPath, selectedSurface)
+            clipPath(pillPath) {
+              drawNavigationJellyGlow(motion.frame, accentColor.copy(alpha = glowStrength))
+              this@drawWithContent.drawContent()
+            }
+          },
+        ) { tabRow(true) }
+        // Touch targets use the pill's full width; the drawn tabs are inset by 4dp.
+        Row(Modifier.matchParentSize().selectableGroup()) {
+          visibleTabs.forEachIndexed { index, tab ->
+            Box(
+              Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .then(if (tab == selectedTab) Modifier.tvInitialFocus(initialFocusRequester) else Modifier)
+                .tvFocusHighlight(CircleShape, focusedScale = 1.04f)
+                .clip(CircleShape)
+                .selectable(
+                  selected = tab == selectedTab,
+                  role = Role.Tab,
+                  interactionSource = remember { MutableInteractionSource() },
+                  indication = null,
+                ) {
+                  if (tab != selectedTab) navigationHaptics.selection(true)
+                  if (reducedMotion) motion.snapTo(visualIndex(index)) else motion.select(visualIndex(index))
+                  onTabSelected(tab)
+                }.semantics { contentDescription = labels[index] },
+            )
+          }
+          if (moreMenu != null) {
+            val menuLabel = stringResource(R.string.ui_menu)
+            MoreMenuAnchor(moreMenu, Modifier.weight(1f).fillMaxHeight()) {
+              Box(
+                Modifier
+                  .fillMaxSize()
+                  .tvFocusHighlight(CircleShape, focusedScale = 1.04f)
+                  .clip(CircleShape)
+                  .clickable(
+                    role = Role.Button,
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                  ) {
+                    navigationHaptics.selection(true)
+                    moreMenu.open()
+                  }.semantics { contentDescription = menuLabel },
+              )
+            }
+          }
+        }
+      }
     }
   }
 }
 
+/** An exact height that may change every frame: [height] is read while measuring, not composing. */
+internal fun Modifier.animatedHeight(height: () -> Dp): Modifier =
+  layout { measurable, constraints ->
+    val heightPx = constraints.constrainHeight(height().roundToPx())
+    val placeable = measurable.measure(constraints.copy(minHeight = heightPx, maxHeight = heightPx))
+    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+  }
+
+/** Height of a label under the pill's icons, and how much of it shows: it folds away on scroll. */
+internal class NavLabelMetrics(
+  val height: Dp,
+  val fraction: State<Float>,
+)
+
+/** Shared by the pill and the buttons beside it, so they shrink and grow together. */
 @Composable
-private fun NavidromeMusicTabContent(
-  viewModel: com.quantummpv.app.ui.browser.navidrome.NavidromeViewModel,
-  onConfigureMediaServers: () -> Unit,
-  onUseLocalMusic: () -> Unit,
-) {
-  val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-  if (uiState.activeServer == null) {
-    ServerSetupCard(
-      icon = R.drawable.ic_navidrome,
-      title = stringResource(R.string.music_source_navidrome),
-      message = stringResource(R.string.pref_navidrome_no_server),
-      primary = ServerSetupAction(stringResource(R.string.generic_configure), onConfigureMediaServers),
-      secondary = ServerSetupAction(stringResource(R.string.music_source_local), onUseLocalMusic),
+internal fun rememberNavLabelMetrics(): NavLabelMetrics {
+  val compact = androidx.compose.ui.platform.LocalConfiguration.current.smallestScreenWidthDp >= 600
+  val style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium
+  val density = LocalDensity.current
+  val height = with(density) { style.lineHeight.toDp() } * if (density.fontScale > 1f) 2 else 1
+  val fraction =
+    animateFloatAsState(
+      targetValue = NavigationBarState.navLabelVisibility,
+      animationSpec = if (AppMotion.shouldReduceMotion()) snap() else tween(300, easing = NavigationBarEasing),
+      label = "navigation_labels",
     )
-  } else {
-    com.quantummpv.app.ui.browser.navidrome.NavidromeContent(viewModel = viewModel, isMusicOnlyMode = true)
-  }
+  return NavLabelMetrics(height, fraction)
 }
 
 @Composable
-private fun mainTabLabel(tab: MainScreen.MainTab): String =
-  when (tab) {
-    MainScreen.MainTab.HOME -> stringResource(R.string.ui_home)
-    MainScreen.MainTab.MUSIC -> stringResource(R.string.ui_music)
-    MainScreen.MainTab.PROFILE -> stringResource(R.string.ui_profile)
-    MainScreen.MainTab.NETWORK -> stringResource(R.string.ui_network)
-    MainScreen.MainTab.JELLYFIN -> stringResource(R.string.ui_jellyfin)
-  }
-
-/** Settings and Help & Support: first in the More menu, each removable in Appearance. */
-@Composable
-private fun fixedMoreMenuItems(
-  open: (Screen) -> Unit,
-  showSettings: Boolean,
-  showSupport: Boolean,
-): List<com.quantummpv.app.ui.browser.components.FloatingMenuItem> =
-  buildList {
-    if (showSettings) {
-      add(
-        com.quantummpv.app.ui.browser.components.FloatingMenuItem(
-          key = "settings",
-          icon = Icons.RoundedFilled.Settings,
-          label = stringResource(R.string.ui_settings),
-          onClick = { open(com.quantummpv.app.ui.preferences.PreferencesScreen) },
-        ),
-      )
-    }
-    if (showSupport) {
-      add(
-        com.quantummpv.app.ui.browser.components.FloatingMenuItem(
-          key = "support",
-          icon = Icons.RoundedFilled.HelpOutline,
-          label = stringResource(R.string.help_support_title),
-          onClick = { open(com.quantummpv.app.ui.preferences.HelpSupportScreen) },
-        ),
-      )
-    }
-  }
+internal fun mainNavigationIconSize(): Dp =
+  if (androidx.compose.ui.platform.LocalConfiguration.current.smallestScreenWidthDp >= 600) 24.dp else MainNavigationIconSize
 
 @Composable
-internal fun moreMenuShortcutLabel(shortcut: MoreMenuShortcut): String =
+internal fun mainNavigationLabel(tab: MainScreen.MainTab): String =
   stringResource(
-    when (shortcut) {
-      MoreMenuShortcut.APPEARANCE -> R.string.pref_appearance_title
-      MoreMenuShortcut.PLAYER -> R.string.pref_player
-      MoreMenuShortcut.DECODER -> R.string.pref_decoder
-      MoreMenuShortcut.AUDIO -> R.string.pref_audio
-      MoreMenuShortcut.SUBTITLES -> R.string.pref_subtitles
-      MoreMenuShortcut.GESTURES -> R.string.pref_gesture
-      MoreMenuShortcut.LIBRARY_INSIGHTS -> R.string.library_insights_title
-      MoreMenuShortcut.RECENTS -> R.string.ui_recents
-      MoreMenuShortcut.PLAYLISTS -> R.string.ui_playlists
+    when (tab) {
+      MainScreen.MainTab.HOME -> R.string.ui_home
+      MainScreen.MainTab.MUSIC -> R.string.ui_music
+      MainScreen.MainTab.NETWORK -> R.string.ui_network
+      MainScreen.MainTab.JELLYFIN -> R.string.ui_jellyfin
+      MainScreen.MainTab.PROFILE -> R.string.ui_profile
     },
   )
 
-internal fun moreMenuShortcutIcon(shortcut: MoreMenuShortcut) =
-  when (shortcut) {
-    MoreMenuShortcut.APPEARANCE -> Icons.RoundedFilled.Palette
-    MoreMenuShortcut.PLAYER -> Icons.RoundedFilled.Slideshow
-    MoreMenuShortcut.DECODER -> Icons.RoundedFilled.DeveloperBoard
-    MoreMenuShortcut.AUDIO -> Icons.RoundedFilled.Audiotrack
-    MoreMenuShortcut.SUBTITLES -> Icons.RoundedFilled.Subtitles
-    MoreMenuShortcut.GESTURES -> Icons.RoundedFilled.Gesture
-    MoreMenuShortcut.LIBRARY_INSIGHTS -> Icons.RoundedFilled.Insights
-    MoreMenuShortcut.RECENTS -> Icons.RoundedFilled.History
-    MoreMenuShortcut.PLAYLISTS -> Icons.RoundedFilled.PlaylistPlay
-  }
-
-private fun moreMenuShortcutScreen(shortcut: MoreMenuShortcut): Screen =
-  when (shortcut) {
-    MoreMenuShortcut.APPEARANCE -> com.quantummpv.app.ui.preferences.AppearancePreferencesScreen
-    MoreMenuShortcut.PLAYER -> com.quantummpv.app.ui.preferences.PlayerPreferencesScreen
-    MoreMenuShortcut.DECODER -> com.quantummpv.app.ui.preferences.DecoderPreferencesScreen
-    MoreMenuShortcut.AUDIO -> com.quantummpv.app.ui.preferences.AudioPreferencesScreen
-    MoreMenuShortcut.SUBTITLES -> com.quantummpv.app.ui.preferences.SubtitlesPreferencesScreen
-    MoreMenuShortcut.GESTURES -> com.quantummpv.app.ui.preferences.GesturePreferencesScreen
-    MoreMenuShortcut.LIBRARY_INSIGHTS -> com.quantummpv.app.ui.browser.insights.LibraryInsightsScreen
-    MoreMenuShortcut.RECENTS -> com.quantummpv.app.ui.browser.recentlyplayed.RecentlyPlayedScreen
-    MoreMenuShortcut.PLAYLISTS -> com.quantummpv.app.ui.browser.playlist.PlaylistScreen
-  }
-
 @Composable
-private fun moreMenuShortcutItem(
-  shortcut: MoreMenuShortcut,
-  open: (Screen) -> Unit,
-) = com.quantummpv.app.ui.browser.components.FloatingMenuItem(
-  key = shortcut.name,
-  icon = moreMenuShortcutIcon(shortcut),
-  label = moreMenuShortcutLabel(shortcut),
-  onClick = { open(moreMenuShortcutScreen(shortcut)) },
-)
-
-internal data class NavigationDockMeasure(
-  val horizontalMargin: androidx.compose.ui.unit.Dp,
-  val navWidth: androidx.compose.ui.unit.Dp,
-  val dockWidth: androidx.compose.ui.unit.Dp,
-  val showLabels: Boolean,
-)
-
-/** Centers the selected tab using the current animated widths, clamped to the scrollable range. */
-internal fun centeredNavigationScrollTarget(
-  selectedIndex: Int,
-  tabWidths: List<androidx.compose.ui.unit.Dp>,
-  viewportWidth: androidx.compose.ui.unit.Dp,
-  maxScrollPx: Int,
-  density: androidx.compose.ui.unit.Density,
-): Int {
-  require(selectedIndex in tabWidths.indices) { "selectedIndex must identify a tab" }
-  require(maxScrollPx >= 0) { "maxScrollPx cannot be negative" }
-  var selectedStart = NavigationContentPadding
-  for (index in 0 until selectedIndex) selectedStart += tabWidths[index] + NavigationItemSpacing
-  val selectedCenter = selectedStart + tabWidths[selectedIndex] / 2
-  return with(density) { (selectedCenter - viewportWidth / 2).roundToPx().coerceIn(0, maxScrollPx) }
-}
-
-/**
- * Chooses expanded labels when possible and a scrollable compact viewport otherwise. Margins shrink
- * before a 48 dp tab target, the overflow button, or the separate Search action are compromised.
- */
-internal fun measureNavigationDock(
-  containerWidth: androidx.compose.ui.unit.Dp,
-  tabs: List<MainScreen.MainTab>,
-  maximumDockWidth: androidx.compose.ui.unit.Dp = containerWidth,
-  showMenuButton: Boolean = true,
-): NavigationDockMeasure {
-  val layoutWidth = minOf(containerWidth, maximumDockWidth).coerceAtLeast(0.dp)
-  val horizontalMargin =
-    minOf(
-      DockHorizontalMargin,
-      (layoutWidth - MinimumCompactDockWidth).coerceAtLeast(0.dp) / 2,
-    )
-  val availableDockWidth = (layoutWidth - horizontalMargin * 2).coerceAtLeast(0.dp)
-  val maximumNavWidth = (availableDockWidth - FloatingSearchButtonSize - DockItemGap).coerceAtLeast(0.dp)
-  val expandedNavWidth = expandedNavigationWidth(tabs, showMenuButton)
-  val compactNavWidth = compactNavigationWidth(tabs, showMenuButton)
-  val showLabels = expandedNavWidth <= maximumNavWidth
-  val navWidth = if (showLabels) expandedNavWidth else minOf(compactNavWidth, maximumNavWidth)
-  return NavigationDockMeasure(
-    horizontalMargin = horizontalMargin,
-    navWidth = navWidth,
-    dockWidth = navWidth + DockItemGap + FloatingSearchButtonSize,
-    showLabels = showLabels,
-  )
-}
-
-/**
- * True when a landscape or tablet window is too narrow to keep the largest mini-player layout beside
- * even the compact dock, so the mini player stacks above the dock instead. Wider windows cap the
- * dock in [measureNavigationDock] so the side-by-side mini player keeps its full width.
- */
-internal fun shouldStackMiniPlayerAboveDock(containerWidth: androidx.compose.ui.unit.Dp): Boolean =
-  containerWidth < MinimumSideBySideMiniPlayerWindowWidth
-
-/** Bottom offset that keeps the overflow menu above the dock and any mini player stacked over it. */
-internal fun menuPanelBottomPadding(miniPlayerAboveDock: Boolean): androidx.compose.ui.unit.Dp =
-  if (miniPlayerAboveDock) {
-    maxOf(
-      DockBottomPadding + NavigationDockHeight + DockItemGap,
-      NavigationBarState.navigationBarClearance +
-        NavigationBarState.stackedMiniPlayerMaximumHeight +
-        DockItemGap,
-    )
-  } else {
-    DockBottomPadding + NavigationDockHeight + DockItemGap
-  }
-
-internal data class NavigationMenuMeasure(
-  val start: androidx.compose.ui.unit.Dp,
-  val width: androidx.compose.ui.unit.Dp,
-)
-
-/** Keeps the in-window menu fully reachable even when the dock is narrower than the panel. */
-internal fun measureNavigationMenu(
-  containerWidth: androidx.compose.ui.unit.Dp,
-  dockStart: androidx.compose.ui.unit.Dp,
-  navigationWidth: androidx.compose.ui.unit.Dp,
-  horizontalMargin: androidx.compose.ui.unit.Dp,
-): NavigationMenuMeasure {
-  val maximumWidth = (containerWidth - horizontalMargin * 2).coerceAtLeast(0.dp)
-  val width = minOf(PreferredMenuWidth, maximumWidth)
-  val maximumStart = (containerWidth - horizontalMargin - width).coerceAtLeast(horizontalMargin)
-  val start = (dockStart + navigationWidth - width).coerceIn(horizontalMargin, maximumStart)
-  return NavigationMenuMeasure(start = start, width = width)
-}
-
-private fun activeTabWidth(tab: MainScreen.MainTab) =
-  when (tab) {
-    MainScreen.MainTab.HOME -> 92.dp
-    MainScreen.MainTab.MUSIC -> 92.dp
-    MainScreen.MainTab.PROFILE -> 100.dp
-    MainScreen.MainTab.NETWORK -> 106.dp
-    MainScreen.MainTab.JELLYFIN -> 100.dp
-  }
-
-/** Stable width budget using the widest active label, so selecting a tab never resizes the dock. */
-private fun expandedNavigationWidth(
-  tabs: List<MainScreen.MainTab>,
-  showMenuButton: Boolean,
-) = (tabs.maxOfOrNull { activeTabWidth(it) } ?: 0.dp) +
-  NavigationItemSize * (tabs.size - 1).coerceAtLeast(0) +
-  NavigationItemSpacing * (tabs.size - 1).coerceAtLeast(0) +
-  NavigationContentPadding * 2 +
-  menuButtonWidth(showMenuButton)
-
-private fun compactNavigationWidth(
-  tabs: List<MainScreen.MainTab>,
-  showMenuButton: Boolean,
-) = NavigationItemSize * tabs.size +
-  NavigationItemSpacing * (tabs.size - 1).coerceAtLeast(0) +
-  NavigationContentPadding * 2 +
-  menuButtonWidth(showMenuButton)
-
-private fun menuButtonWidth(show: Boolean) = if (show) com.quantummpv.app.ui.browser.components.FloatingMenuButtonSize else 0.dp
-
-@Composable
-private fun menuScrimEnter(): EnterTransition =
-  when {
-    com.quantummpv.app.ui.theme.AppMotion.shouldDisableAnimations() -> EnterTransition.None
-    com.quantummpv.app.ui.theme.AppMotion.shouldReduceMotion() ->
-      fadeIn(animationSpec = com.quantummpv.app.ui.theme.AppMotion.ReducedAlpha)
-    else -> fadeIn(animationSpec = com.quantummpv.app.ui.theme.AppMotion.Effect.Alpha)
-  }
-
-@Composable
-private fun menuScrimExit(): ExitTransition =
-  when {
-    com.quantummpv.app.ui.theme.AppMotion.shouldDisableAnimations() -> ExitTransition.None
-    com.quantummpv.app.ui.theme.AppMotion.shouldReduceMotion() ->
-      fadeOut(animationSpec = com.quantummpv.app.ui.theme.AppMotion.ReducedAlpha)
-    else -> fadeOut(animationSpec = com.quantummpv.app.ui.theme.AppMotion.Effect.Alpha)
-  }
-
-@Composable
-private fun navigationDockEnter(
-  navStyle: NavigationAnimStyle,
-  duration: Int,
-): EnterTransition =
-  when {
-    navStyle == NavigationAnimStyle.None || com.quantummpv.app.ui.theme.AppMotion.shouldDisableAnimations() ->
-      EnterTransition.None
-    com.quantummpv.app.ui.theme.AppMotion.shouldReduceMotion() ->
-      fadeIn(animationSpec = com.quantummpv.app.ui.theme.AppMotion.ReducedAlpha)
-    else ->
-      slideInVertically(
-        animationSpec = tween(duration, easing = FastOutSlowInEasing),
-        initialOffsetY = { fullHeight -> fullHeight * 2 },
-      ) + fadeIn(tween(duration))
-  }
-
-@Composable
-private fun navigationDockExit(
-  navStyle: NavigationAnimStyle,
-  duration: Int,
-): ExitTransition =
-  when {
-    navStyle == NavigationAnimStyle.None || com.quantummpv.app.ui.theme.AppMotion.shouldDisableAnimations() ->
-      ExitTransition.None
-    com.quantummpv.app.ui.theme.AppMotion.shouldReduceMotion() ->
-      fadeOut(animationSpec = com.quantummpv.app.ui.theme.AppMotion.ReducedAlpha)
-    else ->
-      slideOutVertically(
-        animationSpec = tween(duration, easing = FastOutSlowInEasing),
-        targetOffsetY = { fullHeight -> fullHeight * 2 },
-      ) + fadeOut(tween(duration))
-  }
-
-@Composable
-private fun ContextualSearchSlot(
-  visible: Boolean,
-  glass: Boolean,
+private fun LegacyMaterialNavigationBar(
+  visibleTabs: List<MainScreen.MainTab>,
   selectedTab: MainScreen.MainTab,
-  opensScreen: Boolean,
-  sharedTransitionScope: SharedTransitionScope?,
-  animatedVisibilityScope: AnimatedVisibilityScope,
-  onSearchClick: () -> Unit,
+  onTabSelected: (MainScreen.MainTab) -> Unit,
+  modifier: Modifier = Modifier,
 ) {
-  AnimatedVisibility(
-    visible = visible,
-    enter = contextualSearchEnter(),
-    exit = contextualSearchExit(),
+  val density = LocalDensity.current
+  val containerColor = NavigationBarDefaults.containerColor
+  val barInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+  // Draw one full-width surface behind the controls and system navigation inset.
+  Box(
+    modifier =
+      modifier
+        .fillMaxWidth()
+        .background(containerColor, LegacyNavigationBarShape)
+        .windowInsetsPadding(barInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)),
   ) {
-    // One morph for every tab. A Search destination (Home, Profile) is matched through the
-    // navigation transition that swaps MainScreen for MediaSearchScreen; an inline bar (Music,
-    // Network, ...) is matched through this button's own visibility, which hides in the same frame
-    // the bar appears. Previously only Home morphed and other tabs flew a lone icon while their bar
-    // popped in without any transition.
-    val morphScope = if (opensScreen) animatedVisibilityScope else this
-    com.quantummpv.app.ui.browser.components.FloatingSearchButton(
-      onSearchClick = onSearchClick,
+    NavigationBar(
+      containerColor = Color.Transparent,
+      contentColor = contentColorFor(containerColor),
+      windowInsets = WindowInsets(0),
       modifier =
-        rememberSearchMorphModifier(
-          sharedTransitionScope,
-          morphScope,
-          if (opensScreen) SEARCH_MORPH_KEY else inlineSearchMorphKey(selectedTab.name),
-        ),
-      // Its outline goes from the bar's 24 dp corners back to a full circle as Search closes.
-      shape = morphScope.rememberMorphingCornerShape(visible = FloatingSearchButtonSize / 2, hidden = 24.dp),
-      glass = glass,
-    )
+        Modifier.onGloballyPositioned { coordinates ->
+          NavigationBarState.navbarWidth = with(density) { coordinates.size.width.toDp() }
+          NavigationBarState.navigationPillHeight = with(density) { coordinates.size.height.toDp() }
+          NavigationBarState.navbarLeftOffset = with(density) { coordinates.positionInRoot().x.toDp() }
+        },
+    ) {
+      visibleTabs.forEach { tab ->
+        NavigationBarItem(
+          selected = tab == selectedTab,
+          onClick = { onTabSelected(tab) },
+          icon = {
+            MainTabIcon(
+              tab = tab,
+              tint = LocalContentColor.current,
+              contentDescription = null,
+            )
+          },
+          label = { Text(mainNavigationLabel(tab)) },
+        )
+      }
+    }
   }
 }
 
 @Composable
-private fun contextualSearchEnter(): EnterTransition =
-  when {
-    com.quantummpv.app.ui.theme.AppMotion.shouldDisableAnimations() -> EnterTransition.None
-    com.quantummpv.app.ui.theme.AppMotion.shouldReduceMotion() ->
-      fadeIn(animationSpec = com.quantummpv.app.ui.theme.AppMotion.ReducedAlpha)
-    else ->
-      scaleIn(animationSpec = com.quantummpv.app.ui.theme.AppMotion.Spatial.Snappy, initialScale = 0.9f) +
-        fadeIn(animationSpec = com.quantummpv.app.ui.theme.AppMotion.Effect.Alpha)
-  }
-
-@Composable
-private fun contextualSearchExit(): ExitTransition =
-  when {
-    com.quantummpv.app.ui.theme.AppMotion.shouldDisableAnimations() -> ExitTransition.None
-    com.quantummpv.app.ui.theme.AppMotion.shouldReduceMotion() ->
-      fadeOut(animationSpec = com.quantummpv.app.ui.theme.AppMotion.ReducedAlpha)
-    else ->
-      scaleOut(animationSpec = com.quantummpv.app.ui.theme.AppMotion.Spatial.Snappy, targetScale = 0.9f) +
-        fadeOut(animationSpec = com.quantummpv.app.ui.theme.AppMotion.Effect.Alpha)
-  }
-
-@Composable
-private fun MainTabIcon(
+internal fun MainTabIcon(
   tab: MainScreen.MainTab,
   tint: Color,
   contentDescription: String?,
-  selected: Boolean,
+  iconSize: androidx.compose.ui.unit.Dp = MainNavigationIconSize,
 ) {
-  // Becoming selected pops the icon 0.85 -> 1 with a little overshoot; the first frame never pops.
-  val reduceMotion = com.quantummpv.app.ui.theme.LocalReduceMotion.current
-  val popScale = remember { androidx.compose.animation.core.Animatable(1f) }
-  var wasSelected by remember { mutableStateOf(selected) }
-  LaunchedEffect(selected) {
-    if (selected && !wasSelected && !reduceMotion) {
-      popScale.snapTo(0.85f)
-      popScale.animateTo(1f, com.quantummpv.app.ui.theme.AppMotion.PopSpring)
-    }
-    wasSelected = selected
-  }
-  val iconModifier =
-    Modifier
-      .size(22.dp)
-      .graphicsLayer {
-        scaleX = popScale.value
-        scaleY = popScale.value
-      }
-  // Only these two glyphs differ between outlined and filled; the others are identical shapes.
-  val outlined =
-    when (tab) {
-      MainScreen.MainTab.HOME -> R.drawable.materialsymbols_ic_home_rounded
-      MainScreen.MainTab.NETWORK -> R.drawable.materialsymbols_ic_bring_your_own_ip_rounded
-      else -> null
-    }
-  if (!selected && outlined != null) {
-    androidx.compose.material3.Icon(
-      painter = painterResource(outlined),
-      contentDescription = contentDescription,
+  if (tab == MainScreen.MainTab.PROFILE) {
+    com.quantummpv.app.ui.browser.profile.ProfileAvatar(
+      size = iconSize,
       tint = tint,
-      modifier = iconModifier,
+      contentDescription = contentDescription,
     )
     return
   }
-  val icon = when (tab) {
-    MainScreen.MainTab.HOME -> Icons.RoundedFilled.Home
-    MainScreen.MainTab.MUSIC -> Icons.RoundedFilled.Audiotrack
-    MainScreen.MainTab.PROFILE -> Icons.RoundedFilled.AccountCircle
-    MainScreen.MainTab.NETWORK -> Icons.RoundedFilled.BringYourOwnIp
-    MainScreen.MainTab.JELLYFIN -> null
-  }
+  val icon =
+    when (tab) {
+      MainScreen.MainTab.HOME -> Icons.RoundedFilled.Home
+      MainScreen.MainTab.MUSIC -> Icons.RoundedFilled.Audiotrack
+      MainScreen.MainTab.NETWORK -> Icons.RoundedFilled.BringYourOwnIp
+      MainScreen.MainTab.JELLYFIN -> null
+      MainScreen.MainTab.PROFILE -> Icons.RoundedFilled.AccountCircle
+    }
   if (icon == null) {
     androidx.compose.material3.Icon(
       painter = painterResource(R.drawable.ic_jellyfin),
       contentDescription = contentDescription,
       tint = tint,
-      modifier = iconModifier,
+      modifier = Modifier.size(iconSize),
     )
   } else {
     Icon(
       icon,
       contentDescription = contentDescription,
       tint = tint,
-      modifier = iconModifier,
+      modifier = Modifier.size(iconSize),
     )
   }
 }
 
+private val MainNavigationIconSize = 28.dp
+internal val MainNavigationCollapsedHeight = 48.dp
+private val LegacyNavigationBarShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+private val NavigationBarEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+private const val ADJACENT_TAB_WARMUP_DELAY_MS = 2_500L
+private const val ADJACENT_TAB_IDLE_MS = 1_200L
+private const val TV_TAB_FOCUS_ATTEMPTS = 6
+private const val TV_TAB_FOCUS_RETRY_MS = 100L
+
+/**
+ * Bottom-navigation tab order: the stored [order] is honored as-is (the user can place any tab,
+ * including Home, first), with tabs missing from the stored order appended in their default
+ * positions. The first tab is the root/default destination: Back returns to it instead of
+ * exiting, and a fresh start opens on it. The Profile tab absorbs Recents, Playlists and
+ * Snapshots, which stay reachable from inside it.
+ */
+internal fun mainNavigationTabs(
+  showMusic: Boolean,
+  showProfile: Boolean,
+  showNetwork: Boolean,
+  showJellyfin: Boolean,
+  order: List<String> = emptyList(),
+): List<MainScreen.MainTab> {
+  val available =
+    buildList {
+      add(MainScreen.MainTab.HOME)
+      if (showMusic) add(MainScreen.MainTab.MUSIC)
+      if (showNetwork) add(MainScreen.MainTab.NETWORK)
+      if (showJellyfin) add(MainScreen.MainTab.JELLYFIN)
+      if (showProfile) add(MainScreen.MainTab.PROFILE)
+    }
+  val byName = available.associateBy { it.name }
+  return (order.mapNotNull(byName::get) + available).distinct()
+}
+
+// Content clearance above the visible app bars, excluding system insets.
 val LocalNavigationBarHeight = compositionLocalOf { 0.dp }
 
-/** True for pages hosted by MainScreen's pager; the same screens pushed on the back stack show Back. */
-val LocalIsMainTabPage = staticCompositionLocalOf { false }
+// True for a screen hosted as a bottom-navigation page; false when the same screen is pushed on the back stack.
+val LocalIsMainTabPage = compositionLocalOf { false }
 
 // CompositionLocal for main navigation bar
 val LocalMainNavigationBar =

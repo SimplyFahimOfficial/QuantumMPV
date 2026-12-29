@@ -17,4 +17,8 @@
     <external-cache-path
         name="updates"
         path="updates/" />
+    <!-- Video compressor output saved to Movies/Compressor. -->
+    <external-path
+        name="compressor_output"
+        path="Movies/Compressor/" />
 </paths>

@@ -26,193 +26,142 @@ class PreferenceDefaultsGenerationTest {
     prefs.edit().clear().commit()
   }
 
-  private fun appearance() = AppearancePreferences(AndroidPreferenceStore(context, prefs))
-
-  private fun player() = PlayerPreferences(AndroidPreferenceStore(context, prefs))
+  private fun store() = AndroidPreferenceStore(context, prefs)
 
   @Test
-  fun freshInstallGetsTheFullLayout() {
+  fun freshInstallGetsTheNewDefaults() {
     PreferenceDefaultsGeneration.apply(prefs, hasOtherAppData = false)
 
-    val appearance = appearance()
-    assertEquals(AppearancePreferences.DEFAULT_TOP_RIGHT_CONTROLS, appearance.topRightControls.get())
-    assertEquals(AppearancePreferences.DEFAULT_PORTRAIT_BOTTOM_CONTROLS, appearance.portraitBottomControls.get())
-    assertTrue(player().showControlsDrawer.get())
+    assertEquals(setOf(PreferenceDefaultsGeneration.KEY), prefs.all.keys)
     assertEquals(PreferenceDefaultsGeneration.CURRENT, prefs.getInt(PreferenceDefaultsGeneration.KEY, 0))
   }
 
   @Test
-  fun existingInstallKeepsTheDefaultsItStartedWith() {
-    // Used before, never touched the layout: only an unrelated setting is stored.
-    prefs.edit().putBoolean("amoled_mode", true).commit()
-
-    PreferenceDefaultsGeneration.apply(prefs, hasOtherAppData = true)
-
-    val appearance = appearance()
-    assertEquals(
-      PreferenceDefaultsGeneration.legacyDefault("top_right_controls"),
-      appearance.topRightControls.get(),
-    )
-    assertEquals(
-      PreferenceDefaultsGeneration.legacyDefault("portrait_bottom_controls"),
-      appearance.portraitBottomControls.get(),
-    )
-    assertTrue(player().showControlsDrawer.get())
-  }
-
-  @Test
-  fun automaticQueueFollowsPlaylistModeOrAutoplayPerMediaKind() {
-    val preferences = player()
-    prefs.edit().putBoolean("playlist_mode", false).putBoolean("autoplay_next_video", true).putBoolean("autoplay_next_audio", false).commit()
-    assertTrue(preferences.shouldBuildAutomaticQueue(isAudio = false))
-    assertFalse(preferences.shouldBuildAutomaticQueue(isAudio = true))
-
-    prefs.edit().putBoolean("playlist_mode", true).putBoolean("autoplay_next_video", false).putBoolean("autoplay_next_audio", false).commit()
-    assertTrue(preferences.shouldBuildAutomaticQueue(isAudio = false))
-    assertTrue(preferences.shouldBuildAutomaticQueue(isAudio = true))
-
-    prefs.edit().putBoolean("playlist_mode", false).putBoolean("autoplay_next_video", false).putBoolean("autoplay_next_audio", false).commit()
-    assertFalse(preferences.shouldBuildAutomaticQueue(isAudio = false))
-    assertFalse(preferences.shouldBuildAutomaticQueue(isAudio = true))
-  }
-
-  @Test
-  fun savedLayoutsAreNeverRewritten() {
+  fun upgradedInstallKeepsQuantumMpvDefaultsAndStoredValues() {
     prefs
       .edit()
+      .putInt(PreferenceDefaultsGeneration.KEY, 3)
       .putString("top_right_controls", "SUBTITLES")
-      .putString("portrait_bottom_controls", "AUDIO_TRACK,MORE_OPTIONS")
-      .putBoolean("cast_button_migration_complete", true)
+      .putInt("enabled_stats_page", 6)
       .commit()
 
     PreferenceDefaultsGeneration.apply(prefs, hasOtherAppData = true)
-    val appearance = appearance()
 
-    assertEquals("SUBTITLES", appearance.topRightControls.get())
-    assertEquals("AUDIO_TRACK,MORE_OPTIONS", appearance.portraitBottomControls.get())
-    // Cast and Clip are no longer forced into saved layouts.
+    assertEquals("Dynamic", prefs.getString("app_theme", null))
+    assertEquals("SUBTITLES", prefs.getString("top_right_controls", null))
+    assertTrue("8.0" in prefs.getStringSet("default_speed_presets", emptySet()).orEmpty())
+    assertEquals(7, prefs.getInt("enabled_stats_page", 0))
+    // Cast and Clip are not forced back into a saved layout.
+    val appearance = AppearancePreferences(store(), context)
     assertFalse("CAST" in appearance.topRightControls.get())
-    assertFalse("CLIP" in appearance.portraitBottomControls.get())
-    assertFalse(prefs.contains("cast_button_migration_complete"))
   }
 
   @Test
-  fun emptyPreferencesWithExistingDatabaseCountAsExistingInstall() {
+  fun compactLayoutDroppedByGenerationThreeGetsTheFullLayout() {
+    prefs
+      .edit()
+      .putInt(PreferenceDefaultsGeneration.KEY, 2)
+      .putString("bottom_left_controls", "LOCK_CONTROLS,PLAYBACK_SPEED")
+      .commit()
+
     PreferenceDefaultsGeneration.apply(prefs, hasOtherAppData = true)
 
-    assertEquals(PreferenceDefaultsGeneration.legacyDefault("show_controls_drawer"), player().showControlsDrawer.get())
+    assertEquals(
+      "BACKGROUND_PLAYBACK,LOCK_CONTROLS,SCREEN_ROTATION,PLAYBACK_SPEED,REPEAT_MODE,SHUFFLE,AB_LOOP",
+      prefs.getString("bottom_left_controls", null),
+    )
   }
 
   @Test
-  fun runningAgainChangesNothing() {
-    PreferenceDefaultsGeneration.apply(prefs, hasOtherAppData = false)
-    appearance().topRightControls.set("AUDIO_TRACK")
+  fun quantumMpvProfileLayoutBecomesAnOrderAndAHiddenSet() {
+    prefs
+      .edit()
+      .putInt(PreferenceDefaultsGeneration.KEY, 3)
+      .putString("profile_layout", "PLAYLISTS,-RECENTS,CONTINUE_WATCHING,STATISTICS")
+      .putBoolean("show_recently_added_shelf", true)
+      .commit()
 
-    val from = PreferenceDefaultsGeneration.apply(prefs, hasOtherAppData = true)
-
-    assertEquals(PreferenceDefaultsGeneration.CURRENT, from)
-    assertEquals("AUDIO_TRACK", appearance().topRightControls.get())
-    assertTrue(player().showControlsDrawer.get())
-  }
-
-  @Test
-  fun recommendedPresetReplacesEveryRegionWithTheCompactLayout() {
-    prefs.edit().putBoolean("amoled_mode", true).commit()
     PreferenceDefaultsGeneration.apply(prefs, hasOtherAppData = true)
-    val appearance = appearance()
+    val appearance = AppearancePreferences(store(), context)
 
-    appearance.resetPlayerLayoutToRecommended()
+    assertEquals("PLAYLISTS", appearance.profileSectionOrder.get().first())
+    assertEquals(setOf("RECENTS"), appearance.profileHiddenSections.get())
+    assertFalse(prefs.contains("profile_layout"))
+  }
 
-    assertEquals(AppearancePreferences.COMPACT_TOP_RIGHT_CONTROLS, appearance.topRightControls.get())
-    assertEquals(AppearancePreferences.COMPACT_BOTTOM_RIGHT_CONTROLS, appearance.bottomRightControls.get())
-    assertEquals(AppearancePreferences.COMPACT_BOTTOM_LEFT_CONTROLS, appearance.bottomLeftControls.get())
-    assertEquals(AppearancePreferences.COMPACT_PORTRAIT_BOTTOM_CONTROLS, appearance.portraitBottomControls.get())
+  @Test
+  fun upgradedProfileWithoutASavedLayoutKeepsOptInShelvesOff() {
+    prefs.edit().putInt(PreferenceDefaultsGeneration.KEY, 3).commit()
+
+    PreferenceDefaultsGeneration.apply(prefs, hasOtherAppData = true)
+
+    assertEquals(
+      setOf("CONTINUE_WATCHING", "RECENTLY_ADDED"),
+      AppearancePreferences(store(), context).profileHiddenSections.get(),
+    )
+  }
+
+  @Test
+  fun motionAndImageChoicesMoveToTheirNewKeys() {
+    prefs.edit().putString("motion_style", "OFF").putBoolean("show_images_in_browser", true).commit()
+
+    PreferenceDefaultsGeneration.apply(prefs, hasOtherAppData = true)
+
+    assertTrue(prefs.getBoolean("reduce_motion", false))
+    assertTrue(prefs.getBoolean("include_images_in_browser", false))
+    assertFalse(prefs.contains("motion_style"))
+  }
+
+  @Test
+  fun fiveBandEqualizerBecomesSevenBandsOnce() {
+    prefs
+      .edit()
+      .putInt(PreferenceDefaultsGeneration.KEY, 3)
+      .putBoolean("audio_eq5_enabled", true)
+      .putString("audio_eq5_preset", "CUSTOM")
+      .putString("audio_eq5_bands", "6,x,-15,0,15")
+      .putInt("audio_eq5_volume_boost", 4)
+      .commit()
+
+    PreferenceDefaultsGeneration.apply(prefs, hasOtherAppData = true)
+    val audio = AudioPreferences(store())
+
+    assertTrue(audio.equalizerEnabled.get())
+    assertEquals("MANUAL", audio.equalizerMode.get())
+    assertEquals(4, audio.equalizerVolumeBoost.get())
+    val bands = audio.equalizerBands.get()
+    assertEquals(7, bands.size)
+    assertEquals(6f, bands.first())
+    assertEquals(12f, bands.last())
+    assertFalse(prefs.all.keys.any { it.startsWith("audio_eq5_") })
+  }
+
+  @Test
+  fun flatAndUniformCurvesStayFlatAndUniform() {
+    assertEquals(List(7) { 0f }, PreferenceDefaultsGeneration.toSevenBands(List(5) { 0 }))
+    assertEquals(List(7) { 3f }, PreferenceDefaultsGeneration.toSevenBands(List(5) { 3 }))
+  }
+
+  @Test
+  fun retiredPlayerSettingsAreConvertedOnEveryStart() {
+    prefs
+      .edit()
+      .putInt(PreferenceDefaultsGeneration.KEY, PreferenceDefaultsGeneration.CURRENT)
+      .putBoolean("liquid_glass_player", true)
+      .putBoolean("hide_player_buttons_background", true)
+      .putString("landscape_playback_controls_position", "WithButtons")
+      .commit()
+
+    PreferenceDefaultsGeneration.apply(prefs, hasOtherAppData = true)
+
+    assertTrue(prefs.getBoolean("liquid_glass_enabled", false))
+    assertEquals(0f, prefs.getFloat("player_buttons_background_opacity", 1f))
+    assertEquals("AboveSeekbar", prefs.getString("landscape_playback_controls_placement", null))
+    assertFalse(prefs.contains("liquid_glass_player"))
   }
 
   @Test
   fun generationMarkerIsNotPartOfSettingsBackups() {
     assertTrue(SettingsBackupPolicy.isProtectedKey(PreferenceDefaultsGeneration.KEY))
-  }
-
-  @Test
-  fun resetToDefaultRestoresTheFullLayoutInEveryRegion() {
-    appearance().resetPlayerLayoutToRecommended()
-    val appearance = appearance()
-
-    appearance.resetPlayerLayoutToDefault()
-
-    assertEquals(AppearancePreferences.DEFAULT_TOP_LEFT_CONTROLS, appearance.topLeftControls.get())
-    assertEquals(AppearancePreferences.DEFAULT_TOP_RIGHT_CONTROLS, appearance.topRightControls.get())
-    assertEquals(AppearancePreferences.DEFAULT_BOTTOM_RIGHT_CONTROLS, appearance.bottomRightControls.get())
-    assertEquals(AppearancePreferences.DEFAULT_BOTTOM_LEFT_CONTROLS, appearance.bottomLeftControls.get())
-    assertEquals(AppearancePreferences.DEFAULT_PORTRAIT_BOTTOM_CONTROLS, appearance.portraitBottomControls.get())
-  }
-
-  @Test
-  fun everyDefaultButtonNameExistsAndIsUsedOnceAcrossLandscape() {
-    // A misspelt name is silently dropped from the player, so every token must be a real button.
-    val landscape =
-      listOf(
-        AppearancePreferences.DEFAULT_TOP_LEFT_CONTROLS,
-        AppearancePreferences.DEFAULT_TOP_RIGHT_CONTROLS,
-        AppearancePreferences.DEFAULT_BOTTOM_RIGHT_CONTROLS,
-        AppearancePreferences.DEFAULT_BOTTOM_LEFT_CONTROLS,
-      ).flatMap { it.split(",") }
-    (landscape + AppearancePreferences.DEFAULT_PORTRAIT_BOTTOM_CONTROLS.split(",")).forEach(PlayerButton::valueOf)
-    assertEquals("a button appears in two landscape regions", landscape.size, landscape.toSet().size)
-    val portrait = AppearancePreferences.DEFAULT_PORTRAIT_BOTTOM_CONTROLS.split(",")
-    assertEquals(portrait.size, portrait.toSet().size)
-  }
-
-  @Test
-  fun generationTwoInstallThatNeverCustomizedFollowsTheNewDefault() {
-    // A generation-2 install with the compact layout saved only because the editor was opened and closed.
-    prefs
-      .edit()
-      .putInt(PreferenceDefaultsGeneration.KEY, 2)
-      .putString("top_right_controls", AppearancePreferences.COMPACT_TOP_RIGHT_CONTROLS)
-      .putString("portrait_bottom_controls", AppearancePreferences.COMPACT_PORTRAIT_BOTTOM_CONTROLS)
-      .commit()
-
-    val from = PreferenceDefaultsGeneration.apply(prefs, hasOtherAppData = true)
-
-    assertEquals(2, from)
-    val appearance = appearance()
-    assertEquals(AppearancePreferences.DEFAULT_TOP_RIGHT_CONTROLS, appearance.topRightControls.get())
-    assertEquals(AppearancePreferences.DEFAULT_PORTRAIT_BOTTOM_CONTROLS, appearance.portraitBottomControls.get())
-    assertTrue(player().showControlsDrawer.get())
-    assertEquals(3, prefs.getInt(PreferenceDefaultsGeneration.KEY, 0))
-  }
-
-  @Test
-  fun generationTwoInstallKeepsACustomizedRegionAndMigratesTheRest() {
-    prefs
-      .edit()
-      .putInt(PreferenceDefaultsGeneration.KEY, 2)
-      .putString("top_right_controls", "SUBTITLES,CLIP,MORE_OPTIONS")
-      .putString("bottom_left_controls", AppearancePreferences.COMPACT_BOTTOM_LEFT_CONTROLS)
-      .putBoolean("show_controls_drawer", false)
-      .commit()
-
-    PreferenceDefaultsGeneration.apply(prefs, hasOtherAppData = true)
-
-    val appearance = appearance()
-    assertEquals("SUBTITLES,CLIP,MORE_OPTIONS", appearance.topRightControls.get())
-    assertEquals(AppearancePreferences.DEFAULT_BOTTOM_LEFT_CONTROLS, appearance.bottomLeftControls.get())
-    // An explicit drawer choice is a preference, not a default.
-    assertFalse(player().showControlsDrawer.get())
-  }
-
-  @Test
-  fun legacyInstallStillEndsOnTheFullLayout() {
-    prefs.edit().putBoolean("amoled_mode", true).commit()
-
-    PreferenceDefaultsGeneration.apply(prefs, hasOtherAppData = true)
-
-    assertEquals(AppearancePreferences.DEFAULT_BOTTOM_LEFT_CONTROLS, appearance().bottomLeftControls.get())
-    assertEquals(
-      PreferenceDefaultsGeneration.legacyDefault("bottom_left_controls"),
-      appearance().bottomLeftControls.get(),
-    )
   }
 }

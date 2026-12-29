@@ -1,0 +1,5 @@
+# Public web-client keys that ship in mpvRx's source (Tidal embed player, YouTube web client,
+# Musixmatch web app); none is a QuantumMPV secret. Ignored by exact fingerprint only.
+8a873fd3ece27619809d6d6c150285a40690072e:app/src/main/java/com/quantummpv/app/data/artwork/TidalArtworkRepository.kt:generic-api-key:213
+8a873fd3ece27619809d6d6c150285a40690072e:app/src/main/java/com/quantummpv/app/data/lyrics/providers/YouTubeProvider.kt:gcp-api-key:86
+8a873fd3ece27619809d6d6c150285a40690072e:app/src/main/java/com/quantummpv/app/data/lyrics/providers/MusixmatchProvider.kt:generic-api-key:51

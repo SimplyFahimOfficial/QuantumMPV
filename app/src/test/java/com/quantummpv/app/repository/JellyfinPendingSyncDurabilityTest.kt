@@ -1,5 +1,6 @@
 package com.quantummpv.app.repository
 
+import android.app.Application
 import android.content.Context
 import androidx.room.Room
 import com.quantummpv.app.data.jellyfin.JellyfinClient
@@ -16,7 +17,6 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.async
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -35,7 +35,7 @@ import javax.crypto.KeyGenerator
 
 /** Accepted offline edits must survive outages, restarts and repeated failures; only the user may drop them. */
 @RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE, sdk = [34])
+@Config(application = Application::class, sdk = [34])
 class JellyfinPendingSyncDurabilityTest {
   private val cipher = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey().let { key -> NetworkCredentialCipher { key } }
   private val dbName = "pending-sync-durability.db"
@@ -136,25 +136,6 @@ class JellyfinPendingSyncDurabilityTest {
 
     val rejected = stored(op.opKey)!!
     assertTrue(rejected.rejected)
-    assertEquals(1, runBlocking { repository().observeRejectedPending(server).first() })
-  }
-
-  @Test
-  fun rejectedOperationIsNotReplayedOrOverlaidUntilTheUserRetriesIt() {
-    val op = queueFavorite()
-    coEvery { client.toggleFavorite(any(), any(), any(), any(), any()) } returns Result.failure(IOException("Failed to toggle favorite: HTTP 404"))
-    runBlocking { repository().syncPending(server) }
-    skipBackoff(op.opKey)
-    runBlocking { repository().syncPending(server) }
-    coVerify(exactly = 1) { client.toggleFavorite(any(), any(), any(), any(), any()) }
-
-    val item = JellyfinItem(id = "item", name = "Item", type = "Movie", isFavorite = false)
-    assertFalse(runBlocking { repository().overlayLocalItem(server, item) }!!.isFavorite)
-
-    coEvery { client.toggleFavorite(any(), any(), any(), any(), any()) } returns Result.success(Unit)
-    assertEquals(1, runBlocking { repository().retryRejectedPending(server) })
-    assertEquals(1, runBlocking { repository().syncPending(server) })
-    assertNull(stored(op.opKey))
   }
 
   @Test
@@ -174,27 +155,11 @@ class JellyfinPendingSyncDurabilityTest {
       playedWritten = true
       Result.success(Unit)
     }
-    coEvery { client.reportPlaybackProgress(any(), any(), any(), any(), any()) } returns Result.success(Unit)
+    coEvery { client.syncPlaybackPosition(any(), any(), any(), any()) } returns Result.success(Unit)
 
     assertEquals(2, runBlocking { repository().syncPending(server) })
 
-    coVerify(exactly = 1) { client.reportPlaybackProgress(any(), any(), "item", 9_000L, any()) }
-  }
-
-  @Test
-  fun discardingRejectedChangesRemovesOnlyThisAccountsRejectedOperations() {
-    val mine = queueFavorite()
-    val other = JellyfinPendingOps.pendingOp(JellyfinResourceIdentity(5, "other", "item"), JellyfinPendingOperation.FAVORITE, updatedAt = 100L)
-    runBlocking { db.jellyfinPendingOpDao().upsert(other.copy(rejected = true)) }
-    coEvery { client.toggleFavorite(any(), any(), any(), any(), any()) } returns Result.failure(IOException("Failed to toggle favorite: HTTP 404"))
-    runBlocking { repository().syncPending(server) }
-
-    assertEquals(1, runBlocking { repository().discardRejectedPending(server) })
-
-    assertNull(stored(mine.opKey))
-    assertNotNull("another account's queue is never touched", stored(other.opKey))
-    coVerify(exactly = 1) { client.toggleFavorite(any(), "acct", any(), any(), any()) }
-    coVerify(exactly = 0) { client.toggleFavorite(any(), "other", any(), any(), any()) }
+    coVerify(exactly = 1) { client.syncPlaybackPosition(any(), any(), "item", 9_000L) }
   }
 
   @Test
@@ -288,7 +253,7 @@ class JellyfinPendingSyncDurabilityTest {
       playedWritten = true
       Result.success(Unit)
     }
-    coEvery { client.reportPlaybackProgress(any(), any(), any(), any(), any()) } returns Result.failure(IOException("offline"))
+    coEvery { client.syncPlaybackPosition(any(), any(), any(), any()) } returns Result.failure(IOException("offline"))
 
     assertEquals(1, runBlocking { repository().syncPending(server) })
     assertNotNull("the failed progress stays queued", stored(progress.opKey))
@@ -297,11 +262,11 @@ class JellyfinPendingSyncDurabilityTest {
     // Second pass, even after a restart: the server stamp is our own PLAYED write, not a foreign edit.
     db.close()
     db = openDb()
-    coEvery { client.reportPlaybackProgress(any(), any(), any(), any(), any()) } returns Result.success(Unit)
+    coEvery { client.syncPlaybackPosition(any(), any(), any(), any()) } returns Result.success(Unit)
     assertEquals(1, runBlocking { repository().syncPending(server) })
 
     // one failed send, then one accepted send; the second pass must not drop it as superseded
-    coVerify(exactly = 2) { client.reportPlaybackProgress(any(), any(), "item", 9_000L, any()) }
+    coVerify(exactly = 2) { client.syncPlaybackPosition(any(), any(), "item", 9_000L) }
     assertNull(stored(progress.opKey))
   }
 
@@ -326,7 +291,7 @@ class JellyfinPendingSyncDurabilityTest {
     // Only the snapshot read before the PLAYED write succeeds; the baseline read and the retry read fail.
     coEvery { client.getItem(any(), any(), any(), any()) } answers { if (++reads == 1) itemRead(null) else Result.failure(IOException("offline")) }
     coEvery { client.markPlayed(any(), any(), any(), any()) } returns Result.success(Unit)
-    coEvery { client.reportPlaybackProgress(any(), any(), any(), any(), any()) } returns Result.failure(IOException("offline"))
+    coEvery { client.syncPlaybackPosition(any(), any(), any(), any()) } returns Result.failure(IOException("offline"))
     assertEquals(1, runBlocking { repository().syncPending(server) })
     skipBackoff(progressKey)
     return progressKey
@@ -352,7 +317,7 @@ class JellyfinPendingSyncDurabilityTest {
     assertEquals(1, runBlocking { repository().syncPending(server) })
 
     assertNull("the local position is dropped, not replayed over the remote one", stored(progressKey))
-    coVerify(exactly = 0) { client.reportPlaybackProgress(any(), any(), "item", 9_000L, any()) }
+    coVerify(exactly = 0) { client.syncPlaybackPosition(any(), any(), "item", 9_000L) }
   }
 
   @Test
@@ -364,19 +329,19 @@ class JellyfinPendingSyncDurabilityTest {
     assertEquals(1, runBlocking { repository().syncPending(server) })
 
     assertNull("the stale local position is dropped, not replayed", stored(progressKey))
-    coVerify(exactly = 0) { client.reportPlaybackProgress(any(), any(), "item", 9_000L, any()) }
+    coVerify(exactly = 0) { client.syncPlaybackPosition(any(), any(), "item", 9_000L) }
   }
 
   @Test
   fun unknownBaselineStillSendsWhenTheServerShowsNothingNewerThanTheQueuedPosition() {
     val progressKey = leaveProgressWithUnknownBaseline()
     coEvery { client.getItem(any(), any(), any(), any()) } returns itemRead(null)
-    coEvery { client.reportPlaybackProgress(any(), any(), any(), any(), any()) } returns Result.success(Unit)
+    coEvery { client.syncPlaybackPosition(any(), any(), any(), any()) } returns Result.success(Unit)
 
     assertEquals(1, runBlocking { repository().syncPending(server) })
 
     assertNull(stored(progressKey))
-    coVerify(exactly = 1) { client.reportPlaybackProgress(any(), any(), "item", 9_000L, any()) }
+    coVerify(exactly = 1) { client.syncPlaybackPosition(any(), any(), "item", 9_000L) }
   }
 
   @Test
@@ -391,11 +356,11 @@ class JellyfinPendingSyncDurabilityTest {
 
     // No server date at all: the local position still shows, and a list response records no baseline.
     queueUnknown()
-    assertEquals(9_000L, runBlocking { repository().overlayLocalItem(server, item(null)) }!!.playbackPositionTicks)
+    assertEquals(9_000L, runBlocking { repository().overlayLocalState(server, listOf(item(null))) }.single().playbackPositionTicks)
     assertTrue(stored(progress.opKey)!!.baselineUnknown)
 
     // A date 5 s after our replay is ambiguous, so the possibly remote value wins.
-    assertNull(runBlocking { repository().overlayLocalItem(server, item(since + 5_000L)) }!!.playbackPositionTicks)
+    assertNull(runBlocking { repository().overlayLocalState(server, listOf(item(since + 5_000L))) }.single().playbackPositionTicks)
     assertNull(stored(progress.opKey))
   }
 
@@ -416,21 +381,18 @@ class JellyfinPendingSyncDurabilityTest {
     val (playedKey, progressKey) = queuePlayedThenProgress()
     coEvery { client.getItem(any(), any(), any(), any()) } returns itemRead(null)
     coEvery { client.markPlayed(any(), any(), any(), any()) } returns Result.failure(IOException("offline"))
-    coEvery { client.reportPlaybackProgress(any(), any(), any(), any(), any()) } returns Result.success(Unit)
+    coEvery { client.syncPlaybackPosition(any(), any(), any(), any()) } returns Result.success(Unit)
 
     assertEquals(0, runBlocking { repository().syncPending(server) })
-    coVerify(exactly = 0) { client.reportPlaybackProgress(any(), any(), any(), any(), any()) }
+    coVerify(exactly = 0) { client.syncPlaybackPosition(any(), any(), any(), any()) }
     assertEquals("waiting is not a failed attempt", 0, stored(progressKey)!!.attempts)
-    // The blocked position is due in the table but must not set the wake time: the worker sleeps until the PLAYED retry.
-    assertTrue(stored(progressKey)!!.nextAttemptAt <= System.currentTimeMillis())
-    assertEquals(stored(playedKey)!!.nextAttemptAt, runBlocking { repository().nextPendingAttemptAt(server) })
 
     skipBackoff(playedKey)
     coEvery { client.markPlayed(any(), any(), any(), any()) } returns Result.success(Unit)
     assertEquals(2, runBlocking { repository().syncPending(server) })
     io.mockk.coVerifyOrder {
       client.markPlayed(any(), any(), "item", any())
-      client.reportPlaybackProgress(any(), any(), "item", 9_000L, any())
+      client.syncPlaybackPosition(any(), any(), "item", 9_000L)
     }
   }
 
@@ -454,7 +416,7 @@ class JellyfinPendingSyncDurabilityTest {
     var playedCalls = 0
     coEvery { client.markPlayed(any(), any(), any(), any()) } answers { if (++playedCalls == 1) Result.failure(IOException("offline")) else Result.success(Unit) }
     coEvery { client.markUnplayed(any(), any(), any(), any()) } returns Result.success(Unit)
-    coEvery { client.reportPlaybackProgress(any(), any(), any(), any(), any()) } returns Result.success(Unit)
+    coEvery { client.syncPlaybackPosition(any(), any(), any(), any()) } returns Result.success(Unit)
 
     runBlocking {
       val replay = async(kotlinx.coroutines.Dispatchers.Default) { repository().syncPending(server) }
@@ -466,7 +428,7 @@ class JellyfinPendingSyncDurabilityTest {
     }
 
     // The position from before the newer PLAYED never replays over it, and the stale UNPLAYED is never sent.
-    coVerify(exactly = 0) { client.reportPlaybackProgress(any(), any(), any(), any(), any()) }
+    coVerify(exactly = 0) { client.syncPlaybackPosition(any(), any(), any(), any()) }
     coVerify(exactly = 0) { client.markUnplayed(any(), any(), any(), any()) }
     coVerify(exactly = 2) { client.markPlayed(any(), any(), "item", any()) }
     assertTrue(runBlocking { db.jellyfinPendingOpDao().getForAccount(5, "acct") }.isEmpty())
@@ -479,20 +441,20 @@ class JellyfinPendingSyncDurabilityTest {
     }
     coEvery { client.getItem(any(), any(), any(), any()) } returns itemRead(null)
     coEvery { client.markPlayed(any(), any(), any(), any()) } returns Result.failure(IOException("offline"))
-    coEvery { client.reportPlaybackProgress(any(), any(), any(), any(), any()) } returns Result.failure(IOException("offline"))
+    coEvery { client.syncPlaybackPosition(any(), any(), any(), any()) } returns Result.failure(IOException("offline"))
     val repository = repository()
 
     runBlocking { repository.markPlayed(server, JellyfinItem(id = "item", name = "Item", type = "Movie")) }
     assertNull("older position is retired", stored(JellyfinPendingOps.operationKey(identity, JellyfinPendingOperation.PROGRESS)))
-    runBlocking { repository.reportPlaybackProgress(identity, 7_000L) }
+    runBlocking { repository.syncPlaybackPosition(server, "item", 7_000L) }
     assertNotNull(stored(JellyfinPendingOps.operationKey(identity, JellyfinPendingOperation.PROGRESS)))
 
     coEvery { client.markPlayed(any(), any(), any(), any()) } returns Result.success(Unit)
-    coEvery { client.reportPlaybackProgress(any(), any(), any(), any(), any()) } returns Result.success(Unit)
+    coEvery { client.syncPlaybackPosition(any(), any(), any(), any()) } returns Result.success(Unit)
     assertEquals(2, runBlocking { repository.syncPending(server) })
     io.mockk.coVerifyOrder {
       client.markPlayed(any(), any(), "item", any())
-      client.reportPlaybackProgress(any(), any(), "item", 7_000L, any())
+      client.syncPlaybackPosition(any(), any(), "item", 7_000L)
     }
   }
 }

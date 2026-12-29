@@ -10,7 +10,7 @@ package com.quantummpv.app.ui.player
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.util.Log
+import com.quantummpv.app.utils.logging.Log
 import com.quantummpv.app.R
 import java.io.File
 import java.io.InputStream

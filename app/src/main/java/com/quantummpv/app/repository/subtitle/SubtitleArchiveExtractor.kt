@@ -172,7 +172,7 @@ object SubtitleArchiveExtractor {
       Archive.readOpenMemory(archive, ByteBuffer.wrap(bytes))
       return operation(archive)
     } finally {
-      runCatching { Archive.free(archive) }
+      val _ = runCatching { Archive.free(archive) }
     }
   }
 
@@ -248,8 +248,7 @@ object SubtitleArchiveExtractor {
 
   private fun String.archiveFileName(): String = substringAfterLast('/').substringAfterLast('\\')
 
-  private fun String?.normalizedFileName(): String? =
-    this?.archiveFileName()?.lowercase(Locale.ROOT)
+  private fun String?.normalizedFileName(): String? = this?.archiveFileName()?.lowercase(Locale.ROOT)
 
   private fun archiveEntryScore(
     fileName: String,

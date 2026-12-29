@@ -13,7 +13,6 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
-import androidx.room.Transaction
 import com.quantummpv.app.database.entities.RecentlyPlayedEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -22,11 +21,14 @@ interface RecentlyPlayedDao {
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insert(recentlyPlayed: RecentlyPlayedEntity)
 
-  @Query("DELETE FROM RecentlyPlayedEntity WHERE filePath = :filePath")
-  suspend fun deleteExistingEntriesForFile(filePath: String)
-
   @Query("SELECT * FROM RecentlyPlayedEntity WHERE filePath = :filePath LIMIT 1")
   suspend fun getByFilePath(filePath: String): RecentlyPlayedEntity?
+
+  @Query("UPDATE RecentlyPlayedEntity SET timestamp = :timestamp, launchSource = 'normal' WHERE filePath = :filePath")
+  suspend fun markLastPlayed(
+    filePath: String,
+    timestamp: Long,
+  )
 
   // Existing history rows keep their id when they are replayed, while timestamp is refreshed.
   // Recency must therefore be ordered by timestamp (with id only as a deterministic tie-breaker)
@@ -96,36 +98,11 @@ interface RecentlyPlayedDao {
   @Query("DELETE FROM RecentlyPlayedEntity")
   suspend fun clearAll()
 
-  @Query("DELETE FROM RecentlyPlayedEntity WHERE timestamp < :cutoffTime")
-  suspend fun deleteOlderThan(cutoffTime: Long)
-
   @Query("DELETE FROM RecentlyPlayedEntity WHERE filePath = :filePath")
   suspend fun deleteByFilePath(filePath: String)
 
   @Query("DELETE FROM RecentlyPlayedEntity WHERE playlistId = :playlistId")
   suspend fun deleteByPlaylistId(playlistId: Int)
-
-  @Query("SELECT * FROM RecentlyPlayedEntity WHERE filePath IN (:filePaths)")
-  suspend fun getByFilePaths(filePaths: List<String>): List<RecentlyPlayedEntity>
-
-  @Query("SELECT * FROM RecentlyPlayedEntity WHERE playlistId IN (:playlistIds)")
-  suspend fun getByPlaylistIds(playlistIds: List<Int>): List<RecentlyPlayedEntity>
-
-  /**
-   * Undo for a history removal, in one transaction. A file that was played again after the removal
-   * already has a newer row; that row wins and the saved one is dropped, so one file never ends up
-   * with two history rows. Everything else is restored unchanged.
-   */
-  @Transaction
-  suspend fun restoreEntries(entries: List<RecentlyPlayedEntity>) {
-    if (entries.isEmpty()) return
-    val replayed =
-      entries.map { it.filePath }.distinct().chunked(RESTORE_LOOKUP_CHUNK_SIZE)
-        .flatMap { getByFilePaths(it) }
-        .mapTo(HashSet()) { it.filePath }
-    val toRestore = entries.filter { it.filePath !in replayed }
-    if (toRestore.isNotEmpty()) insertAll(toRestore)
-  }
 
   @Query("UPDATE RecentlyPlayedEntity SET filePath = :newPath, fileName = :newFileName WHERE filePath = :oldPath")
   suspend fun updateFilePath(
@@ -152,43 +129,9 @@ interface RecentlyPlayedDao {
     height: Int,
   )
 
-  @Query(
-    """
-    SELECT DISTINCT playlistId, MAX(timestamp) as timestamp
-    FROM RecentlyPlayedEntity
-    WHERE playlistId IS NOT NULL
-    GROUP BY playlistId
-    ORDER BY timestamp DESC
-    LIMIT :limit
-  """,
-  )
-  suspend fun getRecentlyPlayedPlaylists(limit: Int = 10): List<RecentlyPlayedPlaylistInfo>
-
-  @Query(
-    """
-    SELECT DISTINCT playlistId, MAX(timestamp) as timestamp
-    FROM RecentlyPlayedEntity
-    WHERE playlistId IS NOT NULL
-    GROUP BY playlistId
-    ORDER BY timestamp DESC
-    LIMIT :limit
-  """,
-  )
-  fun observeRecentlyPlayedPlaylists(limit: Int = 50): Flow<List<RecentlyPlayedPlaylistInfo>>
-
-  data class RecentlyPlayedPlaylistInfo(
-    val playlistId: Int,
-    val timestamp: Long,
-  )
-
-  @Query("SELECT * FROM RecentlyPlayedEntity ORDER BY timestamp DESC, id DESC")
-  suspend fun getAllRecentlyPlayed(): List<RecentlyPlayedEntity>
-
   @Query("SELECT COUNT(*) FROM RecentlyPlayedEntity")
   suspend fun getRecentlyPlayedCount(): Int
 
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insertAll(items: List<RecentlyPlayedEntity>)
 }
-
-private const val RESTORE_LOOKUP_CHUNK_SIZE = 500

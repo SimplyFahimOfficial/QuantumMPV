@@ -9,19 +9,20 @@
 
 package com.quantummpv.app.data.jellyfin
 
+import com.quantummpv.app.domain.jellyfin.JellyfinRequestPolicy
+import com.quantummpv.app.preferences.preference.Preference
 import android.content.Context
 import android.net.Uri
 import android.os.Build
-import android.util.Log
 import com.quantummpv.app.BuildConfig
 import com.quantummpv.app.data.network.ServerUrlUtils
 import com.quantummpv.app.domain.jellyfin.JellyfinAuthResult
 import com.quantummpv.app.domain.jellyfin.JellyfinItem
-import com.quantummpv.app.domain.jellyfin.JellyfinRequestPolicy
+import com.quantummpv.app.domain.jellyfin.JellyfinPerson
+import com.quantummpv.app.domain.jellyfin.JellyfinSortOrder
 import com.quantummpv.app.domain.jellyfin.JellyfinUser
 import com.quantummpv.app.network.awaitResponse
-import com.quantummpv.app.preferences.preference.Preference
-import com.quantummpv.app.utils.CredentialRedaction
+import com.quantummpv.app.utils.logging.Log
 import com.quantummpv.app.utils.media.PlaybackSubtitleTrack
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -30,7 +31,6 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -50,6 +50,7 @@ class JellyfinClient(
 ) {
   fun isCleartextAllowed(): Boolean = allowCleartext.get()
 
+  // No redirects: a server must not be able to send the token to another host.
   private val httpClient =
     baseHttpClient
       .newBuilder()
@@ -66,7 +67,7 @@ class JellyfinClient(
   companion object {
     const val TICKS_PER_SECOND = 10_000_000L
     private const val TAG = "JellyfinClient"
-    private const val CLIENT_NAME = "mpvRx"
+    private const val CLIENT_NAME = "QuantumMPV"
     private val DEVICE_NAME: String
       get() {
         val model = Build.MODEL.orEmpty()
@@ -112,8 +113,6 @@ class JellyfinClient(
 
     private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
-    fun isLocalHostOrIp(host: String): Boolean = ServerUrlUtils.isLocalOrPrivateHost(host)
-
     fun normalizeUrlCandidates(rawUrl: String): List<String> =
       ServerUrlUtils.generateCandidateUrls(rawUrl, defaultPort = 8096)
 
@@ -125,10 +124,7 @@ class JellyfinClient(
     ): String {
       val deviceId = getDeviceId(context)
       val base =
-        listOf(
-          "MediaBrowser Client=\"$CLIENT_NAME\", ",
-          "Device=\"$DEVICE_NAME\", DeviceId=\"$deviceId\", Version=\"$VERSION\"",
-        ).joinToString("")
+        "MediaBrowser Client=\"$CLIENT_NAME\", Device=\"$DEVICE_NAME\", DeviceId=\"$deviceId\", Version=\"$VERSION\""
       return if (!token.isNullOrBlank()) "$base, Token=\"$token\"" else base
     }
 
@@ -136,7 +132,7 @@ class JellyfinClient(
       token: String? = null,
       context: Context? = null,
     ): Request.Builder {
-      val auth = authHeader(null, context)
+      val auth = authHeader(token, context)
       header("X-Emby-Authorization", auth)
       header("Authorization", auth)
       if (!token.isNullOrBlank()) {
@@ -149,7 +145,6 @@ class JellyfinClient(
     fun getStreamUrl(
       serverUrl: String,
       itemId: String,
-      @Suppress("UNUSED_PARAMETER") token: String? = null,
       isAudio: Boolean = false,
     ): String {
       val base = normalizeUrl(serverUrl)
@@ -180,6 +175,18 @@ class JellyfinClient(
       val base = normalizeUrl(serverUrl)
       val tagParam = if (!imageTag.isNullOrBlank()) "&tag=$imageTag" else ""
       return "$base/Items/$itemId/Images/Backdrop/0?maxWidth=$maxWidth&quality=80$tagParam"
+    }
+
+    fun getLogoUrl(
+      serverUrl: String,
+      itemId: String,
+      imageTag: String? = null,
+      maxWidth: Int = 800,
+      token: String? = null,
+    ): String {
+      val base = normalizeUrl(serverUrl)
+      val tagParam = if (!imageTag.isNullOrBlank()) "&tag=$imageTag" else ""
+      return "$base/Items/$itemId/Images/Logo?format=png&maxWidth=$maxWidth$tagParam"
     }
   }
 
@@ -399,11 +406,9 @@ class JellyfinClient(
     withContext(Dispatchers.IO) {
       runCatching {
         val base = normalizeUrl(serverUrl)
+        val fetchLimit = (limit * 2).coerceAtLeast(limit)
         val endpoint =
-          listOf(
-            "$base/Users/$userId/Items/Resume?Limit=$limit",
-            "&Fields=Overview,PrimaryImageAspectRatio,UserData,SeriesName,SeriesId,SeriesPrimaryImageTag,SeasonName,IndexNumber,ParentIndexNumber,MediaSources,MediaStreams,Genres,OfficialRating,CommunityRating,CriticRating,ProductionYear,Taglines,PremiereDate,Status",
-          ).joinToString("")
+          "$base/Users/$userId/Items/Resume?Limit=$fetchLimit&MediaTypes=Video&Fields=Overview,PrimaryImageAspectRatio,UserData,SeriesName,SeriesId,SeriesPrimaryImageTag,SeasonName,IndexNumber,ParentIndexNumber,MediaSources,MediaStreams,Genres,OfficialRating,CommunityRating,CriticRating,ProductionYear,Taglines,PremiereDate,Status,People"
         val request =
           Request
             .Builder()
@@ -438,10 +443,7 @@ class JellyfinClient(
         val parentParam = if (!parentId.isNullOrBlank()) "&ParentId=$parentId" else ""
         val groupParam = "&GroupItems=$groupItems"
         val endpoint =
-          listOf(
-            "$base/Users/$userId/Items/Latest?Limit=$limit$parentParam$groupParam",
-            "&Fields=Overview,PrimaryImageAspectRatio,UserData,SeriesName,SeriesId,SeriesPrimaryImageTag,SeasonName,IndexNumber,ParentIndexNumber,MediaSources,MediaStreams,Genres,OfficialRating,CommunityRating,CriticRating,ProductionYear,Taglines,ChildCount,PremiereDate,Status",
-          ).joinToString("")
+          "$base/Users/$userId/Items/Latest?Limit=$limit$parentParam$groupParam&Fields=Overview,PrimaryImageAspectRatio,UserData,SeriesName,SeriesId,SeriesPrimaryImageTag,SeasonName,IndexNumber,ParentIndexNumber,MediaSources,MediaStreams,Genres,OfficialRating,CommunityRating,CriticRating,ProductionYear,Taglines,ChildCount,PremiereDate,Status"
         val request =
           Request
             .Builder()
@@ -477,10 +479,7 @@ class JellyfinClient(
       runCatching {
         val base = normalizeUrl(serverUrl)
         val endpoint =
-          listOf(
-            "$base/Users/$userId/Suggestions?Limit=$limit",
-            "&Fields=Overview,PrimaryImageAspectRatio,UserData,SeriesName,SeriesId,SeriesPrimaryImageTag,SeasonName,IndexNumber,ParentIndexNumber,MediaSources,MediaStreams,Genres,OfficialRating,CommunityRating,CriticRating,ProductionYear,Taglines,ChildCount,PremiereDate,Status",
-          ).joinToString("")
+          "$base/Users/$userId/Suggestions?Limit=$limit&Fields=Overview,PrimaryImageAspectRatio,UserData,SeriesName,SeriesId,SeriesPrimaryImageTag,SeasonName,IndexNumber,ParentIndexNumber,MediaSources,MediaStreams,Genres,OfficialRating,CommunityRating,CriticRating,ProductionYear,Taglines,ChildCount,PremiereDate,Status"
         val request =
           Request
             .Builder()
@@ -517,10 +516,7 @@ class JellyfinClient(
       runCatching {
         val base = normalizeUrl(serverUrl)
         val endpoint =
-          listOf(
-            "$base/Items/$itemId/Similar?UserId=$userId&Limit=$limit",
-            "&Fields=Overview,PrimaryImageAspectRatio,UserData,SeriesName,SeasonName,IndexNumber,ParentIndexNumber,MediaSources,MediaStreams,Genres,OfficialRating,CommunityRating,CriticRating,ProductionYear,Taglines,ChildCount,PremiereDate,Status",
-          ).joinToString("")
+          "$base/Items/$itemId/Similar?UserId=$userId&Limit=$limit&Fields=Overview,PrimaryImageAspectRatio,UserData,SeriesName,SeasonName,IndexNumber,ParentIndexNumber,MediaSources,MediaStreams,Genres,OfficialRating,CommunityRating,CriticRating,ProductionYear,Taglines,ChildCount,PremiereDate,Status,People"
         val request =
           Request
             .Builder()
@@ -551,10 +547,7 @@ class JellyfinClient(
       runCatching {
         val base = normalizeUrl(serverUrl)
         val endpoint =
-          listOf(
-            "$base/Users/$userId/Items/$itemId",
-            "?Fields=Overview,PrimaryImageAspectRatio,UserData,SeriesName,SeriesId,SeriesPrimaryImageTag,SeasonName,IndexNumber,ParentIndexNumber,MediaSources,MediaStreams,Genres,OfficialRating,CommunityRating,CriticRating,ProductionYear,Taglines,ChildCount,PremiereDate,Status,People,RemoteTrailers",
-          ).joinToString("")
+          "$base/Users/$userId/Items/$itemId?Fields=Overview,PrimaryImageAspectRatio,UserData,SeriesName,SeriesId,SeriesPrimaryImageTag,SeasonName,IndexNumber,ParentIndexNumber,MediaSources,MediaStreams,Genres,OfficialRating,CommunityRating,CriticRating,ProductionYear,Taglines,ChildCount,PremiereDate,Status,People,RemoteTrailers"
         val request =
           Request
             .Builder()
@@ -580,10 +573,8 @@ class JellyfinClient(
     parentId: String? = null,
     artistIds: String? = null,
     searchTerm: String? = null,
-    sortBy: com.quantummpv.app.domain.jellyfin.JellyfinSortBy =
-      com.quantummpv.app.domain.jellyfin.JellyfinSortBy.NAME,
-    sortOrder: com.quantummpv.app.domain.jellyfin.JellyfinSortOrder =
-      com.quantummpv.app.domain.jellyfin.JellyfinSortOrder.ASCENDING,
+    sortBy: com.quantummpv.app.domain.jellyfin.JellyfinSortBy = com.quantummpv.app.domain.jellyfin.JellyfinSortBy.NAME,
+    sortOrder: JellyfinSortOrder = JellyfinSortOrder.ASCENDING,
     isPlayed: Boolean? = null,
     isFavorite: Boolean? = null,
     genres: String? = null,
@@ -592,18 +583,20 @@ class JellyfinClient(
     limit: Int = 100,
     token: String,
     studioIds: String? = null,
-    personIds: String? = null,
   ): Result<com.quantummpv.app.domain.jellyfin.JellyfinQueryResult> =
     withContext(Dispatchers.IO) {
       runCatching {
         val base = normalizeUrl(serverUrl)
         val urlBuilder =
           StringBuilder(
-            "$base/Users/$userId/Items?Fields=Overview,PrimaryImageAspectRatio,UserData,ChildCount,MediaSources,MediaStreams,ProductionYear,CommunityRating,CriticRating,Genres,OfficialRating,Taglines,SeriesName,SeriesId,SeriesPrimaryImageTag,SeasonName,IndexNumber,ParentIndexNumber,PremiereDate,Status,RemoteTrailers&StartIndex=$startIndex&Limit=$limit&SortBy=${sortBy.apiValue}&SortOrder=${sortOrder.apiValue}",
+            "$base/Users/$userId/Items?Fields=Overview,PrimaryImageAspectRatio,UserData,ChildCount,CumulativeRunTimeTicks,MediaSources,MediaStreams,ProductionYear,CommunityRating,CriticRating,Genres,OfficialRating,Taglines,SeriesName,SeriesId,SeriesPrimaryImageTag,SeasonName,IndexNumber,ParentIndexNumber,PremiereDate,Status,RemoteTrailers,People&StartIndex=$startIndex&Limit=$limit&SortBy=${sortBy.apiValue}&SortOrder=${sortOrder.apiValue}",
           )
 
         if (!parentId.isNullOrBlank()) {
           urlBuilder.append("&ParentId=$parentId")
+        }
+        if (!studioIds.isNullOrBlank()) {
+          urlBuilder.append("&StudioIds=${java.net.URLEncoder.encode(studioIds, "UTF-8")}&Recursive=true")
         }
         if (!artistIds.isNullOrBlank()) {
           urlBuilder.append("&ArtistIds=${java.net.URLEncoder.encode(artistIds, "UTF-8")}&Recursive=true")
@@ -616,12 +609,6 @@ class JellyfinClient(
         }
         if (!genres.isNullOrBlank()) {
           urlBuilder.append("&Genres=${java.net.URLEncoder.encode(genres, "UTF-8")}")
-        }
-        if (!studioIds.isNullOrBlank()) {
-          urlBuilder.append("&StudioIds=${java.net.URLEncoder.encode(studioIds, "UTF-8")}&Recursive=true")
-        }
-        if (!personIds.isNullOrBlank()) {
-          urlBuilder.append("&PersonIds=${java.net.URLEncoder.encode(personIds, "UTF-8")}&Recursive=true")
         }
         val filters = mutableListOf<String>()
         if (isPlayed != null) {
@@ -666,25 +653,108 @@ class JellyfinClient(
       }
     }
 
-  /** Studios that have movies or series, for the home screen's studio row (mpvRx c2f14860). */
-  suspend fun getStudios(
+  suspend fun getPerson(
     serverUrl: String,
     userId: String,
+    personName: String,
     token: String,
-    limit: Int = 20,
+  ): Result<JellyfinItem> =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        val base = normalizeUrl(serverUrl)
+        val endpoint = "$base/Persons/${java.net.URLEncoder.encode(personName, "UTF-8")}?userId=$userId"
+        val request =
+          Request
+            .Builder()
+            .url(endpoint)
+            .addJellyfinHeaders(token)
+            .get()
+            .build()
+
+        httpClient.newCall(request).awaitResponse().use { response ->
+          if (!response.isSuccessful) {
+            throw IOException("Failed to load person: HTTP ${response.code}")
+          }
+          val bodyStr = response.body.string()
+          val root = json.parseToJsonElement(bodyStr).jsonObject
+          parseItem(root)
+        }
+      }
+    }
+
+  suspend fun getPersonMedia(
+    serverUrl: String,
+    userId: String,
+    personId: String? = null,
+    personName: String? = null,
+    token: String,
+    limit: Int = 100,
+    personTypes: String? = null,
   ): Result<List<JellyfinItem>> =
     withContext(Dispatchers.IO) {
       runCatching {
         val base = normalizeUrl(serverUrl)
-        val url =
-          "$base/Studios?UserId=${java.net.URLEncoder.encode(userId, "UTF-8")}&IncludeItemTypes=Movie,Series" +
-            "&Recursive=true&EnableImages=true&ImageTypeLimit=1&EnableImageTypes=Primary,Thumb&EnableTotalRecordCount=false" +
-            "&SortBy=SortName&Limit=$limit"
-        val request = Request.Builder().url(url).addJellyfinHeaders(token).get().build()
+        val urlBuilder =
+          StringBuilder(
+            "$base/Users/$userId/Items?Recursive=true&IncludeItemTypes=Movie,Series&Fields=Overview,PrimaryImageAspectRatio,UserData,ChildCount,CumulativeRunTimeTicks,MediaSources,MediaStreams,ProductionYear,CommunityRating,CriticRating,Genres,OfficialRating,Taglines,SeriesName,SeriesId,SeriesPrimaryImageTag,SeasonName,IndexNumber,ParentIndexNumber,PremiereDate,Status,RemoteTrailers,People&SortBy=PremiereDate,ProductionYear,SortName&SortOrder=Descending&Limit=$limit",
+          )
+        if (!personId.isNullOrBlank()) {
+          urlBuilder.append("&PersonIds=${java.net.URLEncoder.encode(personId, "UTF-8")}")
+        }
+        if (!personName.isNullOrBlank()) {
+          urlBuilder.append("&Person=${java.net.URLEncoder.encode(personName, "UTF-8")}")
+        }
+        if (!personTypes.isNullOrBlank()) {
+          urlBuilder.append("&PersonTypes=${java.net.URLEncoder.encode(personTypes, "UTF-8")}")
+        }
+
+        val request =
+          Request
+            .Builder()
+            .url(urlBuilder.toString())
+            .addJellyfinHeaders(token)
+            .get()
+            .build()
+
         httpClient.newCall(request).awaitResponse().use { response ->
-          if (!response.isSuccessful) throw IOException("Failed to load studios: HTTP ${response.code}")
-          val root = json.parseToJsonElement(response.body.string()).jsonObject
-          (root["Items"]?.jsonArray ?: JsonArray(emptyList())).map { parseItem(it.jsonObject) }
+          if (!response.isSuccessful) {
+            throw IOException("Failed to load person media: HTTP ${response.code}")
+          }
+          val bodyStr = response.body.string()
+          val root = json.parseToJsonElement(bodyStr).jsonObject
+          val itemsArray = root["Items"]?.jsonArray ?: JsonArray(emptyList())
+          itemsArray.map { parseItem(it.jsonObject) }
+        }
+      }
+    }
+
+  suspend fun getStudios(
+    serverUrl: String,
+    userId: String,
+    token: String,
+    limit: Int = 100,
+  ): Result<List<JellyfinItem>> =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        val base = normalizeUrl(serverUrl)
+        val endpoint =
+          "$base/Studios?UserId=$userId&IncludeItemTypes=Movie,Series&EnableImages=true&ImageTypeLimit=1&EnableImageTypes=Thumb,Primary&EnableTotalRecordCount=false&Limit=$limit"
+        val request =
+          Request
+            .Builder()
+            .url(endpoint)
+            .addJellyfinHeaders(token)
+            .get()
+            .build()
+
+        httpClient.newCall(request).awaitResponse().use { response ->
+          if (!response.isSuccessful) {
+            throw IOException("Failed to load studios: HTTP ${response.code}")
+          }
+          val bodyStr = response.body.string()
+          val root = json.parseToJsonElement(bodyStr).jsonObject
+          val itemsArray = root["Items"]?.jsonArray ?: JsonArray(emptyList())
+          itemsArray.map { parseItem(it.jsonObject) }
         }
       }
     }
@@ -693,10 +763,8 @@ class JellyfinClient(
     serverUrl: String,
     userId: String,
     parentId: String? = null,
-    sortBy: com.quantummpv.app.domain.jellyfin.JellyfinSortBy =
-      com.quantummpv.app.domain.jellyfin.JellyfinSortBy.NAME,
-    sortOrder: com.quantummpv.app.domain.jellyfin.JellyfinSortOrder =
-      com.quantummpv.app.domain.jellyfin.JellyfinSortOrder.ASCENDING,
+    sortBy: com.quantummpv.app.domain.jellyfin.JellyfinSortBy = com.quantummpv.app.domain.jellyfin.JellyfinSortBy.NAME,
+    sortOrder: JellyfinSortOrder = JellyfinSortOrder.ASCENDING,
     startIndex: Int = 0,
     limit: Int = 500,
     token: String,
@@ -750,10 +818,7 @@ class JellyfinClient(
       runCatching {
         val base = normalizeUrl(serverUrl)
         val endpoint =
-          listOf(
-            "$base/Shows/$seriesId/Seasons?UserId=$userId",
-            "&Fields=Overview,PrimaryImageAspectRatio,UserData,ChildCount,ProductionYear,CommunityRating&SortBy=IndexNumber&SortOrder=Ascending",
-          ).joinToString("")
+          "$base/Shows/$seriesId/Seasons?UserId=$userId&Fields=Overview,PrimaryImageAspectRatio,UserData,ChildCount,ProductionYear,CommunityRating&SortBy=IndexNumber&SortOrder=Ascending"
         val request =
           Request
             .Builder()
@@ -785,10 +850,7 @@ class JellyfinClient(
       runCatching {
         val base = normalizeUrl(serverUrl)
         val endpoint =
-          listOf(
-            "$base/Shows/$seriesId/Episodes?SeasonId=$seasonId&UserId=$userId",
-            "&Fields=Overview,PrimaryImageAspectRatio,UserData,MediaSources,MediaStreams,IndexNumber,ParentIndexNumber,CommunityRating,CriticRating,OfficialRating,PremiereDate",
-          ).joinToString("")
+          "$base/Shows/$seriesId/Episodes?SeasonId=$seasonId&UserId=$userId&Fields=Overview,PrimaryImageAspectRatio,UserData,MediaSources,MediaStreams,IndexNumber,ParentIndexNumber,CommunityRating,CriticRating,OfficialRating,PremiereDate"
         val request =
           Request
             .Builder()
@@ -812,9 +874,8 @@ class JellyfinClient(
   fun getStreamUrl(
     serverUrl: String,
     itemId: String,
-    token: String,
     isAudio: Boolean = false,
-  ): String = Companion.getStreamUrl(serverUrl, itemId, token, isAudio)
+  ): String = Companion.getStreamUrl(serverUrl, itemId, isAudio)
 
   fun getImageUrl(
     serverUrl: String,
@@ -883,13 +944,11 @@ class JellyfinClient(
 
             val subUrl =
               if (!deliveryUrl.isNullOrBlank()) {
-                val candidate =
-                  if (deliveryUrl.startsWith("http")) deliveryUrl else "$base$deliveryUrl"
-                val stripped = JellyfinRequestPolicy.stripCredentialQuery(candidate)
-                if (!JellyfinRequestPolicy.sameOrigin(base, stripped)) {
-                  return@mapNotNull null
-                }
-                stripped
+                val candidate = if (deliveryUrl.startsWith("http")) deliveryUrl else "$base$deliveryUrl"
+                // Requests to it carry the token header, so a subtitle may only come from the server itself.
+                if (!JellyfinRequestPolicy.sameOrigin(base, candidate)) return@mapNotNull null
+                // Jellyfin puts api_key in DeliveryUrl.
+                JellyfinRequestPolicy.stripCredentialQuery(candidate)
               } else {
                 "$base/Videos/$itemId/$mediaSourceId/Subtitles/$index/Stream.$codec"
               }
@@ -909,7 +968,7 @@ class JellyfinClient(
     token: String,
     itemId: String,
     positionTicks: Long = 0L,
-  ): Result<Unit> = withContext(Dispatchers.IO) {
+  ) = withContext(Dispatchers.IO) {
     runCatching {
       val base = normalizeUrl(serverUrl)
       val endpoint = "$base/Sessions/Playing"
@@ -930,10 +989,8 @@ class JellyfinClient(
           .post(payload.toRequestBody(JSON_MEDIA_TYPE))
           .build()
 
-      httpClient.newCall(request).awaitResponse().use { response ->
-        if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
-      }
-    }.onFailure { Log.w(TAG, "Failed reporting playback start: ${CredentialRedaction.redactMessage(it.message.orEmpty())}") }
+      httpClient.newCall(request).awaitResponse().close()
+    }.onFailure { Log.w(TAG, "Failed reporting playback start: ${it.message}") }
   }
 
   suspend fun reportPlaybackProgress(
@@ -942,7 +999,7 @@ class JellyfinClient(
     itemId: String,
     positionTicks: Long,
     isPaused: Boolean = false,
-  ): Result<Unit> = withContext(Dispatchers.IO) {
+  ) = withContext(Dispatchers.IO) {
     runCatching {
       val base = normalizeUrl(serverUrl)
       val endpoint = "$base/Sessions/Playing/Progress"
@@ -964,10 +1021,8 @@ class JellyfinClient(
           .post(payload.toRequestBody(JSON_MEDIA_TYPE))
           .build()
 
-      httpClient.newCall(request).awaitResponse().use { response ->
-        if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
-      }
-    }.onFailure { Log.w(TAG, "Failed reporting playback progress: ${CredentialRedaction.redactMessage(it.message.orEmpty())}") }
+      httpClient.newCall(request).awaitResponse().close()
+    }.onFailure { Log.w(TAG, "Failed reporting playback progress: ${it.message}") }
   }
 
   suspend fun reportPlaybackStopped(
@@ -975,7 +1030,7 @@ class JellyfinClient(
     token: String,
     itemId: String,
     positionTicks: Long,
-  ): Result<Unit> = withContext(Dispatchers.IO) {
+  ) = withContext(Dispatchers.IO) {
     runCatching {
       val base = normalizeUrl(serverUrl)
       val endpoint = "$base/Sessions/Playing/Stopped"
@@ -996,11 +1051,58 @@ class JellyfinClient(
           .post(payload.toRequestBody(JSON_MEDIA_TYPE))
           .build()
 
-      httpClient.newCall(request).awaitResponse().use { response ->
-        if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
-      }
-    }.onFailure { Log.w(TAG, "Failed reporting playback stop: ${CredentialRedaction.redactMessage(it.message.orEmpty())}") }
+      httpClient.newCall(request).awaitResponse().close()
+    }.onFailure { Log.w(TAG, "Failed reporting playback stop: ${it.message}") }
   }
+
+  suspend fun syncPlaybackPosition(
+    serverUrl: String,
+    token: String,
+    itemId: String,
+    positionTicks: Long,
+  ): Result<Unit> =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        val base = normalizeUrl(serverUrl)
+        val clampedTicks = positionTicks.coerceAtLeast(0L)
+        val payload =
+          JsonObject(
+            mapOf(
+              "ItemId" to kotlinx.serialization.json.JsonPrimitive(itemId),
+              "PositionTicks" to kotlinx.serialization.json.JsonPrimitive(clampedTicks),
+              "PlayMethod" to kotlinx.serialization.json.JsonPrimitive("DirectPlay"),
+            ),
+          ).toString()
+
+        val startRequest =
+          Request
+            .Builder()
+            .url("$base/Sessions/Playing")
+            .addJellyfinHeaders(token)
+            .addHeader("Content-Type", "application/json")
+            .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        httpClient.newCall(startRequest).awaitResponse().use { response ->
+          if (!response.isSuccessful) {
+            throw IOException("Failed to start offline sync session: HTTP ${response.code}")
+          }
+        }
+
+        val stopRequest =
+          Request
+            .Builder()
+            .url("$base/Sessions/Playing/Stopped")
+            .addJellyfinHeaders(token)
+            .addHeader("Content-Type", "application/json")
+            .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        httpClient.newCall(stopRequest).awaitResponse().use { response ->
+          if (!response.isSuccessful) {
+            throw IOException("Failed to commit offline playback position: HTTP ${response.code}")
+          }
+        }
+      }
+    }
 
   suspend fun markPlayed(
     serverUrl: String,
@@ -1087,7 +1189,8 @@ class JellyfinClient(
     val type = obj["Type"]?.jsonPrimitive?.content ?: obj["CollectionType"]?.jsonPrimitive?.content ?: "Folder"
     val collectionType = obj["CollectionType"]?.jsonPrimitive?.content
     val overview = obj["Overview"]?.jsonPrimitive?.content
-    val runTimeTicks = obj["RunTimeTicks"]?.jsonPrimitive?.longOrNull
+    val runTimeTicks =
+      obj["RunTimeTicks"]?.jsonPrimitive?.longOrNull ?: obj["CumulativeRunTimeTicks"]?.jsonPrimitive?.longOrNull
     val isFolder =
       obj["IsFolder"]?.jsonPrimitive?.booleanOrNull
         ?: (type == "CollectionFolder" || type == "Folder" || type == "Series" || type == "Season")
@@ -1127,6 +1230,15 @@ class JellyfinClient(
 
     val imageTagsObj = obj["ImageTags"]?.jsonObject
     val primaryImageTag = imageTagsObj?.get("Primary")?.jsonPrimitive?.content
+    val thumbImageTag = imageTagsObj?.get("Thumb")?.jsonPrimitive?.content
+    val logoImageTag = imageTagsObj?.get("Logo")?.jsonPrimitive?.content
+    val parentLogoImageTag =
+      obj["ParentLogoImageTag"]?.jsonPrimitive?.content
+        ?: obj["SeriesLogoImageTag"]?.jsonPrimitive?.content
+    val parentLogoItemId =
+      obj["ParentLogoItemId"]?.jsonPrimitive?.content
+        ?: obj["SeriesId"]?.jsonPrimitive?.content
+        ?: obj["ParentId"]?.jsonPrimitive?.content
     val backdropImageTags =
       obj["BackdropImageTags"]
         ?.jsonArray
@@ -1150,6 +1262,10 @@ class JellyfinClient(
     var videoHdrType: String? = null
     var audioCodec: String? = null
     var audioChannels: String? = null
+    var audioCodecProfile: String? = null
+    var audioSampleRate: Int? = null
+    var audioBitDepth: Int? = null
+    var audioBitRate: Long? = null
 
     val mediaStreams = obj["MediaStreams"]?.jsonArray
     if (mediaStreams != null) {
@@ -1181,6 +1297,10 @@ class JellyfinClient(
             }
         } else if (streamType.equals("Audio", ignoreCase = true) && audioCodec == null) {
           val rawAudioCodec = stream["Codec"]?.jsonPrimitive?.content?.uppercase()
+          audioCodecProfile = stream["Profile"]?.jsonPrimitive?.content
+          audioSampleRate = stream["SampleRate"]?.jsonPrimitive?.intOrNull
+          audioBitDepth = stream["BitDepth"]?.jsonPrimitive?.intOrNull
+          audioBitRate = stream["BitRate"]?.jsonPrimitive?.longOrNull
           audioCodec =
             when (rawAudioCodec) {
               "TRUEHD" -> "TrueHD"
@@ -1214,6 +1334,26 @@ class JellyfinClient(
         }
       } ?: obj["RemoteTrailerUrl"]?.jsonPrimitive?.content
 
+    val peopleList =
+      obj["People"]?.jsonArray?.mapNotNull { element ->
+        if (element is JsonObject) {
+          val personId = element["Id"]?.jsonPrimitive?.content ?: return@mapNotNull null
+          val personName = element["Name"]?.jsonPrimitive?.content ?: ""
+          val personRole = element["Role"]?.jsonPrimitive?.content
+          val personType = element["Type"]?.jsonPrimitive?.content
+          val personImageTag = element["PrimaryImageTag"]?.jsonPrimitive?.content
+          JellyfinPerson(
+            id = personId,
+            name = personName,
+            role = personRole,
+            type = personType,
+            primaryImageTag = personImageTag,
+          )
+        } else {
+          null
+        }
+      } ?: emptyList()
+
     return JellyfinItem(
       id = id,
       name = name,
@@ -1238,19 +1378,15 @@ class JellyfinClient(
       genres = genresList,
       isFolder = isFolder,
       primaryImageTag = primaryImageTag,
+      thumbImageTag = thumbImageTag,
       backdropImageTag = backdropImageTags,
+      logoImageTag = logoImageTag,
+      parentLogoImageTag = parentLogoImageTag,
+      parentLogoItemId = parentLogoItemId,
       albumId = albumId,
       albumPrimaryImageTag = albumPrimaryImageTag,
       childCount = childCount,
       container = container,
-      editionId =
-        obj["MediaSources"]
-          ?.jsonArray
-          ?.firstOrNull()
-          ?.jsonObject
-          ?.get("Id")
-          ?.jsonPrimitive
-          ?.contentOrNull,
       videoCodec = videoCodec,
       videoResolution = videoResolution,
       videoHdrType = videoHdrType,
@@ -1261,17 +1397,11 @@ class JellyfinClient(
       lastPlayedDate = lastPlayedDate,
       remoteTrailerUrl = remoteTrailerUrl,
       canDelete = obj["CanDelete"]?.jsonPrimitive?.booleanOrNull ?: true,
-      people =
-        obj["People"]?.jsonArray.orEmpty().mapNotNull { element ->
-          val person = element as? JsonObject ?: return@mapNotNull null
-          com.quantummpv.app.domain.jellyfin.JellyfinPerson(
-            id = person["Id"]?.jsonPrimitive?.content ?: return@mapNotNull null,
-            name = person["Name"]?.jsonPrimitive?.content.orEmpty(),
-            role = person["Role"]?.jsonPrimitive?.contentOrNull,
-            type = person["Type"]?.jsonPrimitive?.contentOrNull,
-            primaryImageTag = person["PrimaryImageTag"]?.jsonPrimitive?.contentOrNull,
-          )
-        },
+      people = peopleList,
+      audioCodecProfile = audioCodecProfile,
+      audioSampleRate = audioSampleRate,
+      audioBitDepth = audioBitDepth,
+      audioBitRate = audioBitRate,
     )
   }
 

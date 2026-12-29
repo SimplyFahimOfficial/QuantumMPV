@@ -12,7 +12,6 @@ package com.quantummpv.app.domain.thumbnail
 import android.content.ContentUris
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.os.CancellationSignal
@@ -21,29 +20,17 @@ import android.provider.MediaStore
 import android.util.Size
 import com.quantummpv.app.domain.media.model.Video
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.resume
 
-/**
- * Asks Android's MediaStore for a thumbnail: the system picks the video frame and serves indexed album art.
- * A missing index entry, a revoked permission or an unsupported codec gives `null`, so the caller can fall back
- * to its own extraction.
- *
- * Adapted from mpvRx's `MediaStoreThumbnailLoader` (4e4c8ed0, 437114fc).
- */
+/** Android owns video frame selection and indexed album art; missing art leaves a placeholder. */
 @Suppress("DEPRECATION")
 internal object MediaStoreThumbnailLoader {
   private val requestSequence = AtomicLong()
-
-  // The cancel runs on whichever thread cancels the job, often Main; on API 28 and older it is a blocking query.
-  private val legacyCancelScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
   suspend fun load(
     context: Context,
@@ -60,23 +47,40 @@ internal object MediaStoreThumbnailLoader {
         continuation.invokeOnCancellation {
           signal.cancel()
           legacyRequest.get()?.let { (videoId, groupId) ->
-            legacyCancelScope.launch {
-              runCatching { MediaStore.Video.Thumbnails.cancelThumbnailRequest(resolver, videoId, groupId) }
-            }
+            val _ = runCatching { MediaStore.Video.Thumbnails.cancelThumbnailRequest(resolver, videoId, groupId) }
           }
         }
         try {
           signal.throwIfCanceled()
           val uri = resolveMediaUri(context, video, localPath, isAudio, signal)
           signal.throwIfCanceled()
-          val size = sizePx.coerceAtLeast(1)
           val bitmap =
             when {
               uri == null -> null
-              Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> resolver.loadThumbnail(uri, Size(size, size), signal)
-              isAudio -> loadLegacyAlbumArt(context, uri, signal)
-              // The legacy helper addresses the external collection only. Never read an internal-volume
-              // row ID as an unrelated external video.
+              Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ->
+                resolver.loadThumbnail(uri, Size(sizePx.coerceAtLeast(1), sizePx.coerceAtLeast(1)), signal)
+              isAudio -> {
+                val albumId =
+                  resolver
+                    .query(
+                      uri,
+                      arrayOf(MediaStore.Audio.Media.ALBUM_ID),
+                      null,
+                      null,
+                      null,
+                      signal,
+                    )?.use { cursor -> if (cursor.moveToFirst()) cursor.getLong(0) else null }
+                signal.throwIfCanceled()
+                albumId?.takeIf { it > 0L }?.let { id ->
+                  val volume = uri.pathSegments.firstOrNull() ?: "external"
+                  val coverUri = ContentUris.withAppendedId(Uri.parse("content://media/$volume/audio/albumart"), id)
+                  resolver.openInputStream(coverUri)?.use { stream ->
+                    android.graphics.BitmapFactory.decodeStream(stream)
+                  }
+                }
+              }
+              // The legacy helper addresses the external collection only. Never interpret an
+              // internal-volume row ID as an unrelated external video.
               uri.pathSegments.firstOrNull() == "external" -> {
                 val videoId = ContentUris.parseId(uri)
                 val groupId = requestSequence.incrementAndGet()
@@ -102,27 +106,11 @@ internal object MediaStoreThumbnailLoader {
         } catch (cancellation: OperationCanceledException) {
           continuation.cancel(cancellation)
         } catch (_: Exception) {
+          // Missing index entries, revoked permissions and unsupported codecs leave a placeholder.
           continuation.resume(null)
         }
       }
     }
-
-  private fun loadLegacyAlbumArt(
-    context: Context,
-    uri: Uri,
-    signal: CancellationSignal,
-  ): Bitmap? {
-    val resolver = context.contentResolver
-    val albumId =
-      resolver
-        .query(uri, arrayOf(MediaStore.Audio.Media.ALBUM_ID), null, null, null, signal)
-        ?.use { cursor -> if (cursor.moveToFirst()) cursor.getLong(0) else null }
-    signal.throwIfCanceled()
-    val id = albumId?.takeIf { it > 0L } ?: return null
-    val volume = uri.pathSegments.firstOrNull() ?: "external"
-    val coverUri = ContentUris.withAppendedId(Uri.parse("content://media/$volume/audio/albumart"), id)
-    return resolver.openInputStream(coverUri)?.use { stream -> BitmapFactory.decodeStream(stream) }
-  }
 
   private fun resolveMediaUri(
     context: Context,
@@ -134,8 +122,8 @@ internal object MediaStoreThumbnailLoader {
     val originalUri = video.uri
     if (originalUri.scheme == "content") {
       if (originalUri.authority == MediaStore.AUTHORITY) {
-        // An album header may carry only the legacy album-art URI. Resolve one indexed song so Android 10+
-        // can use loadThumbnail on a media item, as it does for individual song rows.
+        // Album headers may supply only the legacy album-art URI. Resolve one indexed song so
+        // Android 10+ can use loadThumbnail on a media item, just like individual song rows.
         if (isAudio && "albumart" in originalUri.pathSegments) {
           val albumId = ContentUris.parseId(originalUri)
           val volume = originalUri.pathSegments.firstOrNull() ?: "external"
@@ -166,10 +154,15 @@ internal object MediaStoreThumbnailLoader {
         if (indexedUri != null) return indexedUri
       }
     }
-    // File browsing supplies file:// URIs and filesystem IDs, not MediaStore row IDs, so look the item up by path.
+    // Filesystem browsing supplies file:// URIs and filesystem IDs, not MediaStore row IDs.
+    // Resolve the indexed media by its path rather than trusting filesystem/playlist IDs.
     if (!localPath.startsWith("/")) return null
     val collection =
-      if (isAudio) MediaStore.Audio.Media.EXTERNAL_CONTENT_URI else MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+      if (isAudio) {
+        MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+      } else {
+        MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+      }
     val projection =
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
         arrayOf(MediaStore.Video.Media._ID, MediaStore.Video.Media.VOLUME_NAME)
@@ -177,14 +170,25 @@ internal object MediaStoreThumbnailLoader {
         arrayOf(MediaStore.Video.Media._ID)
       }
     return context.contentResolver
-      .query(collection, projection, "${MediaStore.Video.Media.DATA}=?", arrayOf(localPath), null, signal)
-      ?.use { cursor ->
+      .query(
+        collection,
+        projection,
+        "${MediaStore.Video.Media.DATA}=?",
+        arrayOf(localPath),
+        null,
+        signal,
+      )?.use { cursor ->
         if (!cursor.moveToFirst()) return@use null
         val sourceCollection =
           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             // Keep the physical volume: removable storage must not resolve to another volume's row.
-            val volume = cursor.getString(1)
-            if (isAudio) MediaStore.Audio.Media.getContentUri(volume) else MediaStore.Video.Media.getContentUri(volume)
+            if (isAudio) {
+              MediaStore.Audio.Media.getContentUri(
+                cursor.getString(1),
+              )
+            } else {
+              MediaStore.Video.Media.getContentUri(cursor.getString(1))
+            }
           } else {
             collection
           }

@@ -40,10 +40,6 @@ import java.nio.charset.StandardCharsets
 class SyncplayClient(
   private val resolver: (String) -> List<InetAddress> = { InetAddress.getAllByName(it).toList() },
   private val socketFactory: () -> Socket = { Socket() },
-  private val connectTimeoutMs: Long = CONNECT_TIMEOUT_MS,
-  private val addressTimeoutMs: Int = ADDRESS_TIMEOUT_MS,
-  private val readTimeoutMs: Int = READ_TIMEOUT_MS,
-  private val maxLineLength: Int = MAX_LINE_LENGTH,
 ) {
   private val json =
     Json {
@@ -90,7 +86,7 @@ class SyncplayClient(
               alternate.getOrNull(index)?.let(::add)
             }
           }
-        val deadline = System.nanoTime() + connectTimeoutMs * 1_000_000L
+        val deadline = System.nanoTime() + CONNECT_TIMEOUT_MS * 1_000_000L
         var failure: IOException = SocketTimeoutException("Syncplay connection timed out")
         // InetSocketAddress(host, port) only tries one DNS answer. Try the other family too.
         for (address in addresses) {
@@ -104,10 +100,10 @@ class SyncplayClient(
               checkAttempt(attempt)
               pendingSocket = candidate
             }
-            candidate.connect(InetSocketAddress(address, endpoint.port), minOf(remaining, addressTimeoutMs))
+            candidate.connect(InetSocketAddress(address, endpoint.port), minOf(remaining, ADDRESS_TIMEOUT_MS))
             candidate.keepAlive = true
             candidate.tcpNoDelay = true
-            candidate.soTimeout = readTimeoutMs
+            candidate.soTimeout = READ_TIMEOUT_MS
             val connected =
               Connection(
                 candidate,
@@ -126,7 +122,7 @@ class SyncplayClient(
             failure = error
           } finally {
             if (!accepted) {
-              runCatching { candidate.close() }
+              val _ = runCatching { candidate.close() }
               synchronized(connectionLock) { if (pendingSocket === candidate) pendingSocket = null }
             }
           }
@@ -195,8 +191,8 @@ class SyncplayClient(
   fun disconnect() {
     synchronized(connectionLock) {
       generation++
-      runCatching { pendingSocket?.close() }
-      runCatching { connection?.socket?.close() }
+      val _ = runCatching { pendingSocket?.close() }
+      val _ = runCatching { connection?.socket?.close() }
       pendingSocket = null
       connection = null
     }
@@ -210,7 +206,7 @@ class SyncplayClient(
 
   private fun closeConnection(closing: Connection) {
     synchronized(connectionLock) {
-      runCatching { closing.socket.close() }
+      val _ = runCatching { closing.socket.close() }
       if (connection === closing) connection = null
     }
   }
@@ -224,13 +220,13 @@ class SyncplayClient(
         return null
       }
       if (char == '\n'.code) return line.toString().removeSuffix("\r")
-      if (line.length >= maxLineLength) throw ProtocolException("Syncplay server response is too large")
+      if (line.length >= MAX_LINE_LENGTH) throw ProtocolException("Syncplay server response is too large")
       line.append(char.toChar())
     }
   }
 
   private companion object {
-    const val CONNECT_TIMEOUT_MS = 10_000L
+    const val CONNECT_TIMEOUT_MS = 10_000
     const val ADDRESS_TIMEOUT_MS = 4_000
     const val READ_TIMEOUT_MS = 30_000
     const val MAX_LINE_LENGTH = 65_536

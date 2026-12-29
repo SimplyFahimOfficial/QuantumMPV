@@ -13,10 +13,11 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import androidx.compose.foundation.background
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -31,39 +32,49 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeTopAppBar
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -82,73 +93,119 @@ import com.quantummpv.app.presentation.Screen
 import com.quantummpv.app.ui.icons.AppIcon
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
-import com.quantummpv.app.ui.player.controls.components.rememberTvInitialFocusRequester
 import com.quantummpv.app.ui.player.controls.components.tvFocusGroup
 import com.quantummpv.app.ui.player.controls.components.tvFocusHighlight
-import com.quantummpv.app.ui.player.controls.components.tvInitialFocus
-import com.quantummpv.app.ui.securefolder.SecureFolderGateScreen
+import com.quantummpv.app.ui.remote.RemoteControlScreen
+import com.quantummpv.app.ui.securefolder.SecureFolderSettingsScreen
+import com.quantummpv.app.ui.theme.AppConnectedShapeTokens
+import com.quantummpv.app.ui.theme.ConnectedLayout
 import com.quantummpv.app.ui.theme.LocalEmphasizedTypography
+import com.quantummpv.app.ui.theme.rememberConnectedShape
+import com.quantummpv.app.ui.tv.TvFocusMemory
+import com.quantummpv.app.ui.tv.isTelevision
+import com.quantummpv.app.ui.tv.tryRequestFocus
+import com.quantummpv.app.ui.tv.tvContentFocus
+import com.quantummpv.app.ui.tv.tvFocusMemory
 import com.quantummpv.app.ui.utils.LocalBackStack
 import com.quantummpv.app.ui.utils.LocalShowSettingsBackArrow
+import com.quantummpv.app.ui.utils.LocalTwoPaneSettings
 import com.quantummpv.app.ui.utils.ScreenNavDisplay
-import com.quantummpv.app.ui.utils.appItemMotion
 import com.quantummpv.app.ui.utils.navigateTo
 import com.quantummpv.app.ui.utils.popSafely
-import com.quantummpv.app.ui.utils.sharedNavBounds
-import com.quantummpv.app.ui.utils.staggeredEntrance
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import org.koin.compose.koinInject
+import kotlin.random.Random
 
 private data class SettingsDestination(
   val title: String,
   val summary: String,
   val icon: AppIcon,
   val screen: Screen,
+  val experimental: Boolean = false,
 )
 
 private data class SettingsSection(
   val title: String,
   val tint: Color,
+  val iconContainerColor: Color,
   val items: List<SettingsDestination>,
-  /** Tints the group with the primary container so a section such as Help & Support stands out. */
-  val highlighted: Boolean = false,
 )
 
 @Serializable
-object PreferencesScreen : Screen {
-  @OptIn(ExperimentalMaterial3Api::class)
+object PreferencesScreen : ScrollableSettingsScreen {
+  private var lastIconShapeIndex = -1
+
+  @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
   @Composable
   override fun Content() {
     val backstack = LocalBackStack.current
     val colorScheme = MaterialTheme.colorScheme
-    val sections = settingsSections()
+    val iconShapes =
+      remember {
+        listOf(
+          MaterialShapes.Cookie4Sided,
+          MaterialShapes.Cookie6Sided,
+          MaterialShapes.Clover4Leaf,
+          MaterialShapes.SoftBurst,
+          MaterialShapes.Gem,
+        )
+      }
+    val iconShapeIndex =
+      rememberSaveable {
+        if (lastIconShapeIndex < 0) {
+          Random.nextInt(iconShapes.size)
+        } else {
+          (lastIconShapeIndex + Random.nextInt(1, iconShapes.size)) % iconShapes.size
+        }
+      }
+    SideEffect { lastIconShapeIndex = iconShapeIndex }
+    val iconShape = iconShapes[iconShapeIndex].toShape()
+    val television = isTelevision()
+    val sections =
+      settingsSections().mapNotNull { section ->
+        val items = section.items.filter { !television || TvSettingsPolicy.supportsScreen(it.screen) }
+        section.copy(items = items).takeIf { items.isNotEmpty() }
+      }
 
     val configuration = LocalConfiguration.current
-    val isTablet = configuration.smallestScreenWidthDp >= 600
+    val useTwoPane = television || configuration.screenWidthDp >= 600
+    val categoryPaneFraction = if (!television && configuration.screenWidthDp < 840) 0.5f else 0.4f
 
-    if (isTablet) {
+    if (useTwoPane) {
       @Suppress("UNCHECKED_CAST")
       val detailBackstack = rememberNavBackStack(AppearancePreferencesScreen) as NavBackStack<Screen>
       val selectedScreen = detailBackstack.first()
-      val replaceDetail = { screen: Screen ->
-        // Replace the category atomically without ever exposing an empty stack.
-        Snapshot.withMutableSnapshot {
-          detailBackstack[0] = screen
-          while (detailBackstack.size > 1) detailBackstack.removeAt(detailBackstack.lastIndex)
-        }
+      val categoryFocusRequester = remember { FocusRequester() }
+      var detailFocusRequested by remember { mutableIntStateOf(0) }
+      var detailPaneFocused by remember { mutableStateOf(false) }
+      var detailPaneActivated by remember { mutableStateOf(false) }
+      BackHandler(enabled = television && detailPaneFocused && detailBackstack.size == 1) {
+        if (!TvFocusMemory.restore(PreferencesScreen)) categoryFocusRequester.tryRequestFocus()
       }
-      val selectDetail = { screen: Screen -> if (screen != selectedScreen) replaceDetail(screen) }
       Row(modifier = Modifier.fillMaxSize()) {
-        Box(modifier = Modifier.weight(0.4f).tvFocusGroup()) {
+        Box(modifier = Modifier.weight(categoryPaneFraction).tvFocusGroup()) {
           SettingsPane(
             sections = sections,
+            iconShape = iconShape,
             selectedScreen = selectedScreen,
-            onScreenSelected = selectDetail,
-            onPromoClick = replaceDetail,
+            modifier = Modifier.focusRequester(categoryFocusRequester),
+            onScreenSelected = { screen ->
+              if (screen != selectedScreen || (television && detailBackstack.size > 1)) {
+                // Replace the category atomically without ever exposing an empty stack.
+                Snapshot.withMutableSnapshot {
+                  detailBackstack[0] = screen
+                  while (detailBackstack.size > 1) detailBackstack.removeAt(detailBackstack.lastIndex)
+                }
+              }
+              if (television) {
+                detailPaneActivated = true
+                detailFocusRequested++
+              }
+            },
           )
         }
         VerticalDivider(
@@ -156,9 +213,26 @@ object PreferencesScreen : Screen {
           color = colorScheme.outlineVariant.copy(alpha = 0.5f),
           thickness = 1.dp,
         )
-        Box(modifier = Modifier.weight(0.6f).tvFocusGroup()) {
-          CompositionLocalProvider(LocalBackStack provides detailBackstack) {
-            ScreenNavDisplay(backStack = detailBackstack, modifier = Modifier.fillMaxSize()) { screen ->
+        Box(
+          modifier =
+            Modifier
+              .weight(1f - categoryPaneFraction)
+              .onFocusChanged { focus ->
+                detailPaneFocused = focus.hasFocus
+                if (focus.hasFocus) detailPaneActivated = true
+              }.tvFocusGroup(),
+        ) {
+          CompositionLocalProvider(
+            LocalBackStack provides detailBackstack,
+            LocalTwoPaneSettings provides true,
+          ) {
+            ScreenNavDisplay(
+              backStack = detailBackstack,
+              modifier = Modifier.fillMaxSize(),
+              opaqueBackground = true,
+              tvAutoFocus = !television || detailPaneActivated,
+              tvFocusRequestKey = detailFocusRequested,
+            ) { screen ->
               CompositionLocalProvider(LocalShowSettingsBackArrow provides (screen != selectedScreen)) {
                 screen.Content()
               }
@@ -169,16 +243,9 @@ object PreferencesScreen : Screen {
     } else {
       SettingsPane(
         sections = sections,
+        iconShape = iconShape,
         selectedScreen = null,
-        onScreenSelected = {
-          com.quantummpv.app.ui.utils.SharedNavigation.activeKey = com.quantummpv.app.ui.utils.SharedNavigation.screenKey(it)
-          backstack.navigateTo(it)
-        },
-        onPromoClick = {
-          // Not a tap on the permanent row, so no container transform from it.
-          com.quantummpv.app.ui.utils.SharedNavigation.activeKey = null
-          backstack.navigateTo(it)
-        },
+        onScreenSelected = { backstack.navigateTo(it) },
       )
     }
   }
@@ -187,36 +254,22 @@ object PreferencesScreen : Screen {
   @Composable
   private fun SettingsPane(
     sections: List<SettingsSection>,
+    iconShape: Shape,
     selectedScreen: Screen?,
     onScreenSelected: (Screen) -> Unit,
-    onPromoClick: (Screen) -> Unit,
+    modifier: Modifier = Modifier,
   ) {
     val backstack = LocalBackStack.current
-    val promos = rememberSettingsPromos()
     val colorScheme = MaterialTheme.colorScheme
     val emphasizedTypography = LocalEmphasizedTypography.current
-    val initialFocusRequester = rememberTvInitialFocusRequester(enabled = promos.visible != null)
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    val stagger =
-      com.quantummpv.app.ui.utils.rememberEntranceStagger(
-        key = "settings-root",
-        ready = true,
-        stepMillis = com.quantummpv.app.ui.theme.AppMotion.Timing.SETTINGS_STAGGER_STEP,
-        maxItems = com.quantummpv.app.ui.theme.AppMotion.Timing.SETTINGS_STAGGER_ITEMS,
-        fast = true,
-      )
-    // Global row index per section, so stagger order and tonal colours run across the whole list.
-    val firstRowIndex = sections.runningFold(0) { acc, section -> acc + section.items.size }
 
     Scaffold(
-      modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
       topBar = {
-        LargeTopAppBar(
-          scrollBehavior = scrollBehavior,
+        TopAppBar(
           title = {
             Text(
               text = stringResource(R.string.pref_preferences),
-              fontWeight = emphasizedTypography.headlineSmall.fontWeight,
+              style = emphasizedTypography.titleLarge,
             )
           },
           navigationIcon = {
@@ -231,15 +284,19 @@ object PreferencesScreen : Screen {
         )
       },
     ) { padding ->
-      // Wait for the promo state so a dismissed or expired card never flashes and Appearance never jumps.
-      val visiblePromos = promos.visible ?: return@Scaffold
+      val promos = rememberSettingsPromos()
+      // Play builds show no payment links, so no card may lead to one.
+      val visiblePromos =
+        promos.visible
+          .orEmpty()
+          .filterNot { it == SettingsPromo.SUPPORT && com.quantummpv.app.BuildConfig.IS_PLAY_STORE_BUILD }
       LazyColumn(
         modifier =
-          Modifier
+          modifier
             .fillMaxSize()
-            .tvFocusGroup()
+            .tvContentFocus()
             .padding(padding),
-        contentPadding = PaddingValues(bottom = 28.dp),
+        contentPadding = settingsContentPadding(PaddingValues(bottom = 28.dp)),
         verticalArrangement = Arrangement.spacedBy(4.dp),
       ) {
         item {
@@ -248,7 +305,7 @@ object PreferencesScreen : Screen {
             modifier =
               Modifier
                 .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 18.dp)
-                .tvInitialFocus(initialFocusRequester),
+                .tvFocusMemory("settings-search"),
           )
         }
 
@@ -266,19 +323,18 @@ object PreferencesScreen : Screen {
             dismissLabel = dismissLabel,
             container = container,
             onContainer = onContainer,
-            onOpen = { onPromoClick(destination) },
+            onOpen = { backstack.navigateTo(destination) },
             onDismiss = { promos.dismiss(promo) },
-            modifier = appItemMotion().padding(horizontal = 16.dp),
+            modifier = Modifier.animateItem().padding(horizontal = 16.dp),
           )
         }
 
-        itemsIndexed(sections, key = { _, section -> section.title }) { sectionIndex, section ->
+        items(sections, key = { it.title }) { section ->
           SettingsSectionBlock(
             section = section,
+            iconShape = iconShape,
             selectedScreen = selectedScreen,
             onItemClick = { destination -> onScreenSelected(destination.screen) },
-            firstRowIndex = firstRowIndex[sectionIndex],
-            stagger = stagger,
           )
         }
       }
@@ -288,12 +344,14 @@ object PreferencesScreen : Screen {
   @Composable
   private fun settingsSections(): List<SettingsSection> {
     val colorScheme = MaterialTheme.colorScheme
+    val television = isTelevision()
     val secureFolderPreferences = koinInject<SecureFolderPreferences>()
     val isSecureFolderEntryHidden by secureFolderPreferences.isEntryPointHidden.collectAsState()
-    return listOf(
+    return listOfNotNull(
       SettingsSection(
         title = stringResource(R.string.pref_section_appearance),
-        tint = colorScheme.onSurfaceVariant,
+        tint = colorScheme.onPrimaryContainer,
+        iconContainerColor = colorScheme.primaryContainer,
         items =
           listOf(
             SettingsDestination(
@@ -302,11 +360,24 @@ object PreferencesScreen : Screen {
               icon = Icons.RoundedFilled.Palette,
               screen = AppearancePreferencesScreen,
             ),
+            SettingsDestination(
+              title = stringResource(R.string.pref_appearance_category_liquid_glass),
+              summary =
+                listOf(
+                  stringResource(R.string.pref_liquid_glass_optics),
+                  stringResource(R.string.pref_liquid_glass_colors),
+                  stringResource(R.string.pref_liquid_glass_highlights),
+                ).joinToString(", "),
+              icon = Icons.RoundedFilled.BlurOn,
+              screen = LiquidGlassPreferencesScreen,
+              experimental = true,
+            ),
           ),
       ),
       SettingsSection(
         title = stringResource(R.string.pref_section_playback),
-        tint = colorScheme.onSurfaceVariant,
+        tint = colorScheme.onSecondaryContainer,
+        iconContainerColor = colorScheme.secondaryContainer,
         items =
           listOf(
             SettingsDestination(
@@ -322,12 +393,6 @@ object PreferencesScreen : Screen {
               screen = PlayerPreferencesScreen,
             ),
             SettingsDestination(
-              title = stringResource(R.string.pref_decoder),
-              summary = stringResource(R.string.pref_decoder_summary),
-              icon = Icons.RoundedFilled.DeveloperBoard,
-              screen = DecoderPreferencesScreen,
-            ),
-            SettingsDestination(
               title = stringResource(R.string.pref_audio),
               summary = stringResource(R.string.pref_audio_summary),
               icon = Icons.RoundedFilled.Audiotrack,
@@ -339,30 +404,47 @@ object PreferencesScreen : Screen {
               icon = Icons.RoundedFilled.Subtitles,
               screen = SubtitlesPreferencesScreen,
             ),
+            SettingsDestination(
+              title = stringResource(R.string.pref_decoder),
+              summary = stringResource(R.string.pref_decoder_summary),
+              icon = Icons.RoundedFilled.DeveloperBoard,
+              screen = DecoderPreferencesScreen,
+            ),
           ),
       ),
       SettingsSection(
-        title = stringResource(R.string.pref_section_gestures_controls),
-        tint = colorScheme.onSurfaceVariant,
+        title =
+          stringResource(
+            if (television) R.string.pref_section_display_controls else R.string.pref_section_gestures_controls,
+          ),
+        tint = colorScheme.onTertiaryContainer,
+        iconContainerColor = colorScheme.tertiaryContainer,
         items =
           listOf(
+            SettingsDestination(
+              title =
+                stringResource(
+                  if (television) R.string.pref_section_display_controls else R.string.pref_layout_title,
+                ),
+              summary =
+                stringResource(
+                  if (television) R.string.pref_persistent_status_summary else R.string.pref_layout_summary,
+                ),
+              icon = Icons.RoundedFilled.GridView,
+              screen = PlayerControlsPreferencesScreen,
+            ),
             SettingsDestination(
               title = stringResource(R.string.pref_gesture),
               summary = stringResource(R.string.pref_gesture_summary),
               icon = Icons.RoundedFilled.Gesture,
               screen = GesturePreferencesScreen,
             ),
-            SettingsDestination(
-              title = stringResource(R.string.pref_layout_title),
-              summary = stringResource(R.string.pref_layout_summary),
-              icon = Icons.RoundedFilled.GridView,
-              screen = PlayerControlsPreferencesScreen,
-            ),
           ),
       ),
       SettingsSection(
         title = stringResource(R.string.pref_section_storage),
-        tint = colorScheme.onSurfaceVariant,
+        tint = colorScheme.onPrimaryContainer,
+        iconContainerColor = colorScheme.primaryContainer,
         items =
           listOfNotNull(
             SettingsDestination(
@@ -372,17 +454,17 @@ object PreferencesScreen : Screen {
               screen = FoldersPreferencesScreen,
             ),
             SettingsDestination(
-              title = stringResource(R.string.pref_library_insights_title),
+              title = stringResource(R.string.library_insights_title),
               summary = stringResource(R.string.pref_library_insights_summary),
-              icon = Icons.RoundedFilled.Info,
-              screen = LibraryInsightsScreen,
+              icon = Icons.RoundedFilled.Insights,
+              screen = com.quantummpv.app.ui.browser.insights.LibraryInsightsScreen,
             ),
             if (!isSecureFolderEntryHidden) {
               SettingsDestination(
-                title = stringResource(R.string.secure_folder_title),
-                summary = stringResource(R.string.secure_folder_summary),
+                title = stringResource(R.string.secure_folder_settings_title),
+                summary = stringResource(R.string.secure_folder_settings_summary),
                 icon = Icons.RoundedFilled.Lock,
-                screen = SecureFolderGateScreen,
+                screen = SecureFolderSettingsScreen,
               )
             } else {
               null
@@ -390,10 +472,21 @@ object PreferencesScreen : Screen {
           ),
       ),
       SettingsSection(
-        title = stringResource(R.string.pref_section_network),
-        tint = colorScheme.onSurfaceVariant,
+        title = stringResource(R.string.ui_network),
+        tint = colorScheme.onSecondaryContainer,
+        iconContainerColor = colorScheme.secondaryContainer,
         items =
-          listOf(
+          listOfNotNull(
+            if (com.quantummpv.app.BuildConfig.ENABLE_YTDLP || !com.quantummpv.app.BuildConfig.IS_PLAY_STORE_BUILD) {
+              SettingsDestination(
+                title = stringResource(R.string.ui_network),
+                summary = stringResource(R.string.pref_network_summary),
+                icon = Icons.RoundedFilled.Language,
+                screen = NetworkConfigurationPreferencesScreen,
+              )
+            } else {
+              null
+            },
             SettingsDestination(
               title = stringResource(R.string.pref_media_servers_title),
               summary = stringResource(R.string.pref_media_servers_summary),
@@ -401,19 +494,23 @@ object PreferencesScreen : Screen {
               screen = MediaServersPreferencesScreen,
             ),
             SettingsDestination(
-              title = stringResource(R.string.ui_network),
-              summary = listOf(
-                stringResource(R.string.pref_section_p2p_streaming),
-                stringResource(R.string.ui_yt_dlp_manager),
-              ).joinToString(", "),
-              icon = Icons.RoundedFilled.SignalWifiStatusbarConnectedNoInternet4,
-              screen = NetworkConfigurationPreferencesScreen,
+              title =
+                stringResource(
+                  if (television) R.string.remote_settings_title_tv else R.string.remote_settings_title_phone,
+                ),
+              summary =
+                stringResource(
+                  if (television) R.string.remote_settings_summary_tv else R.string.remote_settings_summary_phone,
+                ),
+              icon = Icons.RoundedFilled.Tv,
+              screen = RemoteControlScreen,
             ),
           ),
       ),
       SettingsSection(
         title = stringResource(R.string.pref_section_ai),
-        tint = colorScheme.onSurfaceVariant,
+        tint = colorScheme.onTertiaryContainer,
+        iconContainerColor = colorScheme.tertiaryContainer,
         items =
           listOf(
             SettingsDestination(
@@ -423,10 +520,11 @@ object PreferencesScreen : Screen {
               screen = AiIntegrationScreen,
             ),
           ),
-      ),
+      ).takeUnless { com.quantummpv.app.BuildConfig.IS_PLAY_STORE_BUILD },
       SettingsSection(
         title = stringResource(R.string.pref_section_advanced),
-        tint = colorScheme.onSurfaceVariant,
+        tint = colorScheme.onPrimaryContainer,
+        iconContainerColor = colorScheme.primaryContainer,
         items =
           listOf(
             SettingsDestination(
@@ -436,7 +534,6 @@ object PreferencesScreen : Screen {
                   stringResource(R.string.pref_section_app_language),
                   stringResource(R.string.pref_section_backup_restore),
                   stringResource(R.string.pref_section_mpv_config),
-                  stringResource(R.string.ui_network),
                 ).joinToString(", "),
               icon = Icons.Alternatives.AdvancedSettings,
               screen = AdvancedPreferencesScreen,
@@ -451,7 +548,8 @@ object PreferencesScreen : Screen {
       ),
       SettingsSection(
         title = stringResource(R.string.pref_section_about),
-        tint = colorScheme.onSurfaceVariant,
+        tint = colorScheme.onTertiaryContainer,
+        iconContainerColor = colorScheme.tertiaryContainer,
         items =
           listOf(
             SettingsDestination(
@@ -460,14 +558,12 @@ object PreferencesScreen : Screen {
               icon = Icons.RoundedFilled.Info,
               screen = AboutScreen,
             ),
-          ),
-      ),
-      SettingsSection(
-        title = stringResource(R.string.pref_section_support),
-        tint = colorScheme.primary,
-        highlighted = true,
-        items =
-          listOf(
+            SettingsDestination(
+              title = stringResource(R.string.pref_hall_of_fame_title),
+              summary = stringResource(R.string.pref_hall_of_fame_summary),
+              icon = Icons.RoundedFilled.Star,
+              screen = HallOfFameScreen,
+            ),
             SettingsDestination(
               title = stringResource(R.string.help_support_title),
               summary = stringResource(R.string.help_support_summary),
@@ -532,10 +628,9 @@ private fun SettingsSearchEntry(
 @Composable
 private fun SettingsSectionBlock(
   section: SettingsSection,
+  iconShape: Shape,
   selectedScreen: Screen?,
   onItemClick: (SettingsDestination) -> Unit,
-  firstRowIndex: Int,
-  stagger: com.quantummpv.app.ui.utils.EntranceStagger,
 ) {
   val emphasizedTypography = LocalEmphasizedTypography.current
 
@@ -550,7 +645,8 @@ private fun SettingsSectionBlock(
     ) {
       Text(
         text = section.title,
-        style = emphasizedTypography.titleLarge,
+        modifier = Modifier.semantics { heading() },
+        style = emphasizedTypography.titleMedium,
         color = MaterialTheme.colorScheme.onSurface,
       )
     }
@@ -559,10 +655,9 @@ private fun SettingsSectionBlock(
 
     SettingsDestinationGroup(
       section = section,
+      iconShape = iconShape,
       selectedScreen = selectedScreen,
       onItemClick = onItemClick,
-      firstRowIndex = firstRowIndex,
-      stagger = stagger,
       modifier = Modifier.padding(horizontal = 16.dp),
     )
   }
@@ -571,33 +666,46 @@ private fun SettingsSectionBlock(
 @Composable
 private fun SettingsDestinationGroup(
   section: SettingsSection,
+  iconShape: Shape,
   selectedScreen: Screen?,
   onItemClick: (SettingsDestination) -> Unit,
-  firstRowIndex: Int,
-  stagger: com.quantummpv.app.ui.utils.EntranceStagger,
   modifier: Modifier = Modifier,
 ) {
-  Surface(
-    modifier = modifier.fillMaxWidth(),
-    shape = MaterialTheme.shapes.extraLargeIncreased,
-    color = if (section.highlighted) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
-    tonalElevation = 1.dp,
-  ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-      section.items.forEachIndexed { index, item ->
-        SettingsDestinationRow(
-          item = item,
-          rowIndex = firstRowIndex + index,
-          isSelected = selectedScreen == item.screen,
-          highlighted = section.highlighted,
-          onClick = { onItemClick(item) },
-          modifier = Modifier.staggeredEntrance(firstRowIndex + index, stagger),
-        )
-        if (index < section.items.lastIndex) {
-          HorizontalDivider(
-            modifier = Modifier.padding(start = 14.dp, end = 18.dp),
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+  BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+    // Keep phones legible; spacious settings panes can show connected 2-column bento tiles.
+    val columns = if (maxWidth >= 560.dp && section.items.size >= 3) 2 else 1
+    Column(verticalArrangement = Arrangement.spacedBy(AppConnectedShapeTokens.spacing)) {
+      section.items.chunked(columns).forEachIndexed { rowIndex, rowItems ->
+        if (columns == 1) {
+          val item = rowItems.first()
+          SettingsDestinationRow(
+            item = item,
+            index = rowIndex,
+            itemCount = section.items.size,
+            tint = section.tint,
+            iconContainerColor = section.iconContainerColor,
+            iconShape = iconShape,
+            isSelected = selectedScreen == item.screen,
+            onClick = { onItemClick(item) },
           )
+        } else {
+          Row(horizontalArrangement = Arrangement.spacedBy(AppConnectedShapeTokens.spacing)) {
+            rowItems.forEachIndexed { columnIndex, item ->
+              SettingsDestinationRow(
+                item = item,
+                index = rowIndex * columns + columnIndex,
+                itemCount = section.items.size,
+                tint = section.tint,
+                iconContainerColor = section.iconContainerColor,
+                iconShape = iconShape,
+                isSelected = selectedScreen == item.screen,
+                onClick = { onItemClick(item) },
+                modifier = Modifier.weight(1f),
+                layout = ConnectedLayout.Grid,
+                columns = columns,
+              )
+            }
+          }
         }
       }
     }
@@ -607,87 +715,122 @@ private fun SettingsDestinationGroup(
 @Composable
 private fun SettingsDestinationRow(
   item: SettingsDestination,
-  rowIndex: Int,
+  index: Int,
+  itemCount: Int,
+  tint: Color,
+  iconContainerColor: Color,
+  iconShape: Shape,
   isSelected: Boolean,
-  highlighted: Boolean,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
+  layout: ConnectedLayout = ConnectedLayout.Vertical,
+  columns: Int = 1,
 ) {
-  // Tonal containers cycle primary -> secondary -> tertiary so the list follows dynamic color.
-  val colors = MaterialTheme.colorScheme
-  val (iconContainer, iconContent) =
-    when {
-      highlighted -> colors.primary to colors.onPrimary
-      rowIndex % 3 == 0 -> colors.primaryContainer to colors.onPrimaryContainer
-      rowIndex % 3 == 1 -> colors.secondaryContainer to colors.onSecondaryContainer
-      else -> colors.tertiaryContainer to colors.onTertiaryContainer
-    }
-  // On the tinted group the text must pair with the primary container, not the plain surface.
-  val titleColor = if (highlighted) colors.onPrimaryContainer else colors.onSurface
-  val summaryColor = if (highlighted) colors.onPrimaryContainer.copy(alpha = 0.8f) else colors.onSurfaceVariant
-  val rowBgColor =
+  val shape =
+    rememberConnectedShape(
+      index = index,
+      itemCount = itemCount,
+      layout = layout,
+      columns = columns,
+    )
+  val containerColor =
     if (isSelected) {
-      MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)
+      MaterialTheme.colorScheme.secondaryContainer
     } else {
-      Color.Transparent
+      MaterialTheme.colorScheme.surfaceContainerLow
     }
-  Row(
+  Surface(
     modifier =
       modifier
         .fillMaxWidth()
-        // Container transform into the sub-screen; the corner radius morphs on the way.
-        .sharedNavBounds(com.quantummpv.app.ui.utils.SharedNavigation.screenKey(item.screen), MaterialTheme.shapes.medium)
-        .tvFocusHighlight(MaterialTheme.shapes.medium, focusedScale = 1.01f)
-        .background(rowBgColor)
-        .clickable(onClick = onClick)
-        .padding(horizontal = 14.dp, vertical = 13.dp),
-    verticalAlignment = Alignment.CenterVertically,
+        .tvFocusMemory(item.screen)
+        .tvFocusHighlight(shape, focusedScale = 1.01f)
+        .clip(shape)
+        .semantics { selected = isSelected }
+        .clickable(onClick = onClick),
+    shape = shape,
+    color = containerColor,
+    tonalElevation = 1.dp,
   ) {
-    Surface(
-      shape = MaterialTheme.shapes.largeIncreased,
-      color = iconContainer,
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp),
+      verticalAlignment = Alignment.CenterVertically,
     ) {
-      Box(
-        modifier = Modifier.size(48.dp),
-        contentAlignment = Alignment.Center,
+      Surface(
+        shape = iconShape,
+        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else iconContainerColor,
       ) {
-        Icon(
-          imageVector = item.icon,
-          contentDescription = null,
-          modifier = Modifier.size(26.dp),
-          tint = iconContent,
+        Box(
+          modifier = Modifier.size(48.dp),
+          contentAlignment = Alignment.Center,
+        ) {
+          Icon(
+            imageVector = item.icon,
+            contentDescription = null,
+            modifier = Modifier.size(26.dp),
+            tint = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else tint,
+          )
+        }
+      }
+
+      Spacer(modifier = Modifier.width(14.dp))
+
+      Column(modifier = Modifier.weight(1f)) {
+        Row(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(
+            text = item.title,
+            modifier = Modifier.weight(1f, fill = false),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color =
+              if (isSelected) {
+                MaterialTheme.colorScheme.onSecondaryContainer
+              } else {
+                MaterialTheme.colorScheme.onSurface
+              },
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+          )
+          if (item.experimental) {
+            Surface(
+              color = MaterialTheme.colorScheme.tertiaryContainer,
+              shape = RoundedCornerShape(50.dp),
+            ) {
+              Text(
+                text = stringResource(R.string.pref_experimental_badge),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+              )
+            }
+          }
+        }
+        Text(
+          text = item.summary,
+          style = MaterialTheme.typography.bodyMedium,
+          color =
+            if (isSelected) {
+              MaterialTheme.colorScheme.onSecondaryContainer
+            } else {
+              MaterialTheme.colorScheme.onSurfaceVariant
+            },
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
         )
       }
-    }
 
-    Spacer(modifier = Modifier.width(14.dp))
+      Spacer(modifier = Modifier.width(10.dp))
 
-    Column(modifier = Modifier.weight(1f)) {
-      Text(
-        text = item.title,
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = if (highlighted) FontWeight.Bold else FontWeight.SemiBold,
-        color = titleColor,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-      )
-      Text(
-        text = item.summary,
-        style = MaterialTheme.typography.bodyMedium,
-        color = summaryColor,
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis,
+      Icon(
+        imageVector = Icons.RoundedFilled.ChevronRight,
+        contentDescription = null,
+        modifier = Modifier.size(24.dp),
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
       )
     }
-
-    Spacer(modifier = Modifier.width(10.dp))
-
-    Icon(
-      imageVector = Icons.RoundedFilled.ChevronRight,
-      contentDescription = null,
-      modifier = Modifier.size(24.dp),
-      tint = if (highlighted) summaryColor else MaterialTheme.colorScheme.outline,
-    )
   }
 }
 
@@ -701,20 +844,23 @@ private data class PromoContent(
 @Composable
 private fun promoContent(promo: SettingsPromo): PromoContent =
   when (promo) {
-    SettingsPromo.HELP_SUPPORT ->
+    SettingsPromo.HELP_SUPPORT -> {
       PromoContent(
         title = stringResource(R.string.help_support_title),
         icon = Icons.RoundedFilled.HelpOutline,
         destination = HelpSupportScreen,
         dismissLabel = stringResource(R.string.settings_promo_dismiss_help_support),
       )
-    SettingsPromo.SUPPORT ->
+    }
+
+    SettingsPromo.SUPPORT -> {
       PromoContent(
         title = stringResource(R.string.support_title),
         icon = Icons.RoundedFilled.Favorite,
         destination = SupportScreen,
         dismissLabel = stringResource(R.string.settings_promo_dismiss_support),
       )
+    }
   }
 
 private class SettingsPromos(

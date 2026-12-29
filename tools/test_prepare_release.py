@@ -15,12 +15,12 @@ import prepare_release as release  # noqa: E402
 
 
 class PrepareReleaseTest(unittest.TestCase):
-    def prepare(self, version: str) -> tuple[str, str]:
+    def prepare(self, version: str, code: int = 10405) -> tuple[str, str]:
         with tempfile.TemporaryDirectory() as directory:
             build_file = Path(directory) / "app" / "build.gradle.kts"
             build_file.parent.mkdir()
             build_file.write_text(
-                'val releaseVersionCode = 10405\nversionName = "1.4.5"\n',
+                f'val releaseVersionCode = {code}\nversionName = "1.4.5"\n',
                 encoding="utf-8",
             )
             output = io.StringIO()
@@ -66,6 +66,13 @@ class PrepareReleaseTest(unittest.TestCase):
         # Preview band for 2.0.0: (20001 * 10000 + 9998) * 10 + ABI digit 4, as in app/build.gradle.kts.
         self.assertEqual(release.max_emitted_version_code(20000), 2_000_199_984)
 
+    def test_3_x_continues_the_2_x_code_range(self) -> None:
+        contents, _ = self.prepare("3.4.0", 20000)
+        self.assertIn("val releaseVersionCode = 20340", contents)
+        for version, message in (("2.0.1", "lower than the current"), ("3.10.0", "below 10")):
+            with self.subTest(version=version), self.assertRaisesRegex(SystemExit, message):
+                self.prepare(version, 20340)
+
     def test_rejects_unconfigured_major_version(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             build_file = Path(directory) / "build.gradle.kts"
@@ -73,8 +80,8 @@ class PrepareReleaseTest(unittest.TestCase):
             build_file.write_text(original, encoding="utf-8")
             with (
                 mock.patch.object(release, "BUILD_FILE", build_file),
-                mock.patch.object(sys, "argv", ["prepare_release.py", "3.0.0"]),
-                self.assertRaisesRegex(SystemExit, "supports the 1.x and 2.x release lines"),
+                mock.patch.object(sys, "argv", ["prepare_release.py", "4.0.0"]),
+                self.assertRaisesRegex(SystemExit, "supports the 1.x, 2.x and 3.x release lines"),
             ):
                 release.main()
             self.assertEqual(build_file.read_text(encoding="utf-8"), original)

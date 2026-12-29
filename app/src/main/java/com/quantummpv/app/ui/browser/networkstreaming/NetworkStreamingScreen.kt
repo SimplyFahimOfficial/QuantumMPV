@@ -7,12 +7,13 @@
  * (at your option) any later version.
  */
 
-@file:Suppress("LocalContextGetResourceValueCall")
-
 package com.quantummpv.app.ui.browser.networkstreaming
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.font.FontFamily
+import com.quantummpv.app.domain.network.SftpHostKeyChallenge
 import android.content.Context
-import android.content.SharedPreferences
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -43,14 +44,12 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -71,7 +70,6 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -83,19 +81,22 @@ import com.quantummpv.app.database.entities.NetworkStreamEntryEntity
 import com.quantummpv.app.database.repository.NetworkStreamEntryRepository
 import com.quantummpv.app.domain.network.ConnectionStatus
 import com.quantummpv.app.domain.network.NetworkConnection
-import com.quantummpv.app.domain.network.SftpHostKeyChallenge
 import com.quantummpv.app.domain.torrent.TorrentStreamingEngine
 import com.quantummpv.app.domain.torrent.isTorrentSource
 import com.quantummpv.app.domain.torrent.normalizeTorrentSource
 import com.quantummpv.app.preferences.NetworkBookmarkPreferences
 import com.quantummpv.app.preferences.YtdlPreferences
 import com.quantummpv.app.preferences.preference.collectAsState
-import com.quantummpv.app.presentation.Screen
 import com.quantummpv.app.repository.wyzie.WyzieSearchRepository
 import com.quantummpv.app.ui.browser.cards.NetworkConnectionCard
+import com.quantummpv.app.ui.browser.components.BrowserHeaderCornerRadius
+import com.quantummpv.app.ui.browser.components.BrowserHeaderShape
 import com.quantummpv.app.ui.browser.components.BrowserTopBar
+import com.quantummpv.app.ui.browser.components.browserHeaderColor
+import com.quantummpv.app.ui.browser.components.browserTopBarColors
 import com.quantummpv.app.ui.browser.dialogs.AddConnectionSheet
 import com.quantummpv.app.ui.browser.dialogs.EditConnectionSheet
+import com.quantummpv.app.ui.browser.fab.FabPlacement
 import com.quantummpv.app.ui.components.InlineSearchBar
 import com.quantummpv.app.ui.icons.AppIcon
 import com.quantummpv.app.ui.icons.Icon
@@ -103,13 +104,17 @@ import com.quantummpv.app.ui.icons.Icons
 import com.quantummpv.app.ui.player.ytdlp.YtdlpInstallProgressDialog
 import com.quantummpv.app.ui.player.ytdlp.YtdlpInstallPromptDialog
 import com.quantummpv.app.ui.player.ytdlp.YtdlpManager
-import com.quantummpv.app.ui.preferences.YtdlpSettingsScreen
+import com.quantummpv.app.ui.preferences.NetworkConfigurationPreferencesScreen
 import com.quantummpv.app.ui.torrent.TorrentSelectionInput
 import com.quantummpv.app.ui.torrent.TorrentSelectionScreen
 import com.quantummpv.app.ui.torrent.TorrentSelectionViewModel
+import com.quantummpv.app.ui.torrent.loadViewedFileIndices
+import com.quantummpv.app.ui.torrent.saveViewedFileIndices
+import com.quantummpv.app.ui.utils.BottomOverlayAwareScreen
 import com.quantummpv.app.ui.utils.LocalBackStack
 import com.quantummpv.app.ui.utils.NavigationPager
 import com.quantummpv.app.ui.utils.navigateTo
+import com.quantummpv.app.ui.utils.popSafely
 import com.quantummpv.app.ui.utils.rememberTabNavigation
 import com.quantummpv.app.utils.media.MediaInfoParser
 import com.quantummpv.app.utils.media.MediaUtils
@@ -119,18 +124,21 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import org.koin.compose.koinInject
+import com.quantummpv.app.presentation.components.AppTextField as OutlinedTextField
 import com.quantummpv.app.ui.utils.NavigationBackHandler as BackHandler
 
 private const val VIEWED_TORRENT_FILES_PREFS = "torrent_viewed_files"
 
-private enum class NetworkTab(val titleResId: Int) {
+private enum class NetworkTab(
+  val titleResId: Int,
+) {
   LOCAL_NETWORK(R.string.ui_local_network),
   MEDIA(R.string.ui_media),
   SYNC_PLAY(R.string.syncplay_title),
 }
 
 @Serializable
-object NetworkStreamingScreen : Screen {
+object NetworkStreamingScreen : BottomOverlayAwareScreen {
   @OptIn(ExperimentalMaterial3Api::class)
   @Composable
   override fun Content() {
@@ -138,23 +146,27 @@ object NetworkStreamingScreen : Screen {
     val context = LocalContext.current
     val viewModel: NetworkStreamingViewModel =
       viewModel(factory = NetworkStreamingViewModel.factory(context.applicationContext as android.app.Application))
-    val torrentStreamingEngine = koinInject<TorrentStreamingEngine>()
-    val streamEntryRepository = koinInject<NetworkStreamEntryRepository>()
     val ytdlPreferences = koinInject<YtdlPreferences>()
     val bookmarkPreferences = koinInject<NetworkBookmarkPreferences>()
-    val wyzieSearchRepository = koinInject<WyzieSearchRepository>()
     val linkDownloadCoordinator = koinInject<com.quantummpv.app.domain.download.LinkDownloadCoordinator>()
-    val torrentPickerViewModel: TorrentSelectionViewModel =
-      viewModel(
-        key = "network_torrent_picker",
-        factory =
-          TorrentSelectionViewModel.factory(
-            torrentStreamingEngine = torrentStreamingEngine,
-            streamEntryRepository = streamEntryRepository,
-            wyzieSearchRepository = wyzieSearchRepository,
-          ),
-      )
-    val torrentPickerState by torrentPickerViewModel.uiState.collectAsState()
+    val torrentPickerViewModel: TorrentSelectionViewModel? =
+      if (com.quantummpv.app.BuildConfig.ENABLE_TORRENT) {
+        val torrentStreamingEngine = koinInject<TorrentStreamingEngine>()
+        val streamEntryRepository = koinInject<NetworkStreamEntryRepository>()
+        val wyzieSearchRepository = koinInject<WyzieSearchRepository>()
+        viewModel(
+          key = "network_torrent_picker",
+          factory =
+            TorrentSelectionViewModel.factory(
+              torrentStreamingEngine = torrentStreamingEngine,
+              streamEntryRepository = streamEntryRepository,
+              wyzieSearchRepository = wyzieSearchRepository,
+            ),
+        )
+      } else {
+        null
+      }
+    val torrentPickerState = torrentPickerViewModel?.uiState?.collectAsState()?.value
     val connections by viewModel.connections.collectAsState()
     val folderBookmarks by bookmarkPreferences.bookmarks.collectAsState()
     val connectionStatuses by viewModel.connectionStatuses.collectAsState()
@@ -164,8 +176,10 @@ object NetworkStreamingScreen : Screen {
     var showAddMediaDialog by remember { mutableStateOf(false) }
     var editingConnection by remember { mutableStateOf<NetworkConnection?>(null) }
     var showTorrentPicker by remember { mutableStateOf(false) }
-    val navigationBarHeight = com.quantummpv.app.ui.browser.LocalNavigationBarHeight.current
     val coroutineScope = rememberCoroutineScope()
+    val navigationHaptics =
+      com.quantummpv.app.ui.utils
+        .rememberAppHaptics()
 
     // yt-dlp install gate for the "paste link -> Play" flow: instead of silently installing
     // yt-dlp in the background while the player buffers on first use, we ask up front.
@@ -210,6 +224,7 @@ object NetworkStreamingScreen : Screen {
     }
 
     LaunchedEffect(torrentPickerViewModel) {
+      if (torrentPickerViewModel == null) return@LaunchedEffect
       torrentPickerViewModel.launches.collect { request ->
         showTorrentPicker = false
         MediaUtils.playFile(
@@ -225,18 +240,9 @@ object NetworkStreamingScreen : Screen {
 
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var isSearching by rememberSaveable { mutableStateOf(false) }
-    val topBarSearchAction =
-      com.quantummpv.app.ui.browser.mainTabSearchAction(isSearching) {
-        isSearching = true
-      }
     val focusRequester = remember { FocusRequester() }
-    val keyboardController = LocalSoftwareKeyboardController.current
-
     LaunchedEffect(isSearching) {
-      if (isSearching) {
-        focusRequester.requestFocus()
-        keyboardController?.show()
-      }
+      if (isSearching) focusRequester.requestFocus()
     }
 
     val filteredConnections =
@@ -300,14 +306,6 @@ object NetworkStreamingScreen : Screen {
         }
       }
 
-    BackHandler(enabled = isSearching) {
-      keyboardController?.hide()
-      isSearching = false
-      searchQuery = ""
-    }
-
-    val pagerState = rememberPagerState { NetworkTab.entries.size }
-
     val pendingHostKey =
       connectionStatuses.values.firstNotNullOfOrNull { status ->
         status.hostKeyChallenge?.let { challenge -> connections.firstOrNull { it.id == status.connectionId }?.let { it to challenge } }
@@ -321,97 +319,103 @@ object NetworkStreamingScreen : Screen {
       )
     }
 
-    val headerContainerColor =
-      if (MaterialTheme.colorScheme.background == Color.Black) Color.Black else MaterialTheme.colorScheme.surfaceContainer
+    BackHandler(enabled = isSearching) {
+      isSearching = false
+      searchQuery = ""
+    }
+
+    val pagerState = rememberPagerState { NetworkTab.entries.size }
 
     Scaffold(
+      contentWindowInsets = FabPlacement.scaffoldInsets(),
+      containerColor =
+        com.quantummpv.app.ui.theme
+          .wallpaperAwareBackgroundColor(),
       modifier = Modifier.fillMaxSize(),
       topBar = {
         Column(
-          modifier =
-            Modifier
-              .fillMaxWidth()
-              .background(headerContainerColor),
+          modifier = Modifier.fillMaxWidth().background(browserHeaderColor(), BrowserHeaderShape),
         ) {
-          com.quantummpv.app.ui.browser.DockSearchTopBarSwitcher(
-            searchActive = isSearching,
-            searchBar = {
-              InlineSearchBar(
-                query = searchQuery,
-                onQueryChange = { searchQuery = it },
-                onSearch = { },
-                modifier =
-                  Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                inputFieldModifier = Modifier.focusRequester(focusRequester),
-                placeholder = {
-                  Text(stringResource(R.string.settings_search_title))
-                },
-                leadingIcon = {
+          if (isSearching) {
+            InlineSearchBar(
+              query = searchQuery,
+              onQueryChange = { searchQuery = it },
+              onSearch = { },
+              modifier =
+                Modifier
+                  .fillMaxWidth()
+                  .padding(horizontal = 16.dp, vertical = 8.dp),
+              inputFieldModifier = Modifier.focusRequester(focusRequester),
+              placeholder = {
+                Text(stringResource(R.string.settings_search_title))
+              },
+              leadingIcon = {
+                Icon(
+                  imageVector = Icons.RoundedFilled.Search,
+                  contentDescription = stringResource(R.string.settings_search_title),
+                )
+              },
+              trailingIcon = {
+                IconButton(
+                  onClick = {
+                    isSearching = false
+                    searchQuery = ""
+                  },
+                ) {
                   Icon(
-                    imageVector = Icons.RoundedFilled.Search,
-                    contentDescription = stringResource(R.string.settings_search_title),
+                    imageVector = Icons.RoundedFilled.Close,
+                    contentDescription = stringResource(R.string.generic_cancel),
                   )
+                }
+              },
+              shape = MaterialTheme.shapes.extraLarge,
+              tonalElevation = 6.dp,
+            )
+          } else {
+            Box {
+              BrowserTopBar(
+                title = stringResource(R.string.ui_network),
+                colors = browserTopBarColors(containerColor = Color.Transparent),
+                isInSelectionMode = false,
+                selectedCount = 0,
+                totalCount = connections.size + recentLinks.size + allMediaGroups.size + resolvedFolderBookmarks.size,
+                onBackClick =
+                  if (com.quantummpv.app.ui.browser.LocalIsMainTabPage.current) {
+                    null
+                  } else {
+                    { backstack.popSafely() }
+                  },
+                onCancelSelection = { },
+                onSortClick = null,
+                onSearchClick = null,
+                onSettingsClick = {
+                  backstack.navigateTo(com.quantummpv.app.ui.preferences.PreferencesScreen)
                 },
-                trailingIcon = {
+                onDeleteClick = null,
+                onRenameClick = null,
+                isSingleSelection = false,
+                onInfoClick = null,
+                onShareClick = null,
+                onPlayClick = null,
+                onSelectAll = null,
+                onInvertSelection = null,
+                onDeselectAll = null,
+                additionalActions = {
                   IconButton(
-                    onClick = {
-                      keyboardController?.hide()
-                      isSearching = false
-                      searchQuery = ""
-                    },
+                    onClick = { backstack.navigateTo(com.quantummpv.app.ui.downloads.DownloadsScreen) },
+                    modifier = Modifier.padding(horizontal = 2.dp),
                   ) {
                     Icon(
-                      imageVector = Icons.RoundedFilled.Close,
-                      contentDescription = stringResource(R.string.generic_cancel),
+                      imageVector = Icons.RoundedFilled.Download,
+                      contentDescription = stringResource(R.string.downloads_open_downloads),
+                      modifier = Modifier.size(24.dp),
+                      tint = MaterialTheme.colorScheme.secondary,
                     )
                   }
                 },
-                shape = RoundedCornerShape(28.dp),
-                tonalElevation = 6.dp,
               )
-            },
-            topBar = {
-              Box {
-                BrowserTopBar(
-                  title = stringResource(R.string.ui_network),
-                  isInSelectionMode = false,
-                  selectedCount = 0,
-                  totalCount = connections.size + recentLinks.size + allMediaGroups.size + resolvedFolderBookmarks.size,
-                  onBackClick = null,
-                  onCancelSelection = { },
-                  onSortClick = null,
-                  onSearchClick = topBarSearchAction,
-                  onSettingsClick = {
-                    backstack.navigateTo(com.quantummpv.app.ui.preferences.PreferencesScreen)
-                  },
-                  onDeleteClick = null,
-                  onRenameClick = null,
-                  isSingleSelection = false,
-                  onInfoClick = null,
-                  onShareClick = null,
-                  onPlayClick = null,
-                  onSelectAll = null,
-                  onInvertSelection = null,
-                  onDeselectAll = null,
-                  additionalActions = {
-                    IconButton(
-                      onClick = { backstack.navigateTo(com.quantummpv.app.ui.downloads.DownloadsScreen) },
-                      modifier = Modifier.padding(horizontal = 2.dp),
-                    ) {
-                      Icon(
-                        imageVector = Icons.RoundedFilled.Download,
-                        contentDescription = stringResource(R.string.downloads_open_downloads),
-                        modifier = Modifier.size(24.dp),
-                        tint = MaterialTheme.colorScheme.secondary,
-                      )
-                    }
-                  },
-                )
-              }
-            },
-          )
+            }
+          }
 
           PrimaryScrollableTabRow(
             selectedTabIndex = pagerState.currentPage.coerceIn(0, (NetworkTab.entries.size - 1).coerceAtLeast(0)),
@@ -425,6 +429,7 @@ object NetworkStreamingScreen : Screen {
               Tab(
                 selected = pagerState.currentPage == index,
                 onClick = {
+                  if (pagerState.currentPage != index) navigationHaptics.selection(true)
                   navigateTab(index)
                 },
                 text = {
@@ -440,7 +445,7 @@ object NetworkStreamingScreen : Screen {
               )
             }
           }
-          HorizontalDivider()
+          HorizontalDivider(Modifier.padding(horizontal = BrowserHeaderCornerRadius))
         }
       },
       floatingActionButton = {
@@ -454,7 +459,7 @@ object NetworkStreamingScreen : Screen {
                   stringResource(R.string.ui_add_connection),
                 )
               },
-              modifier = Modifier.padding(bottom = navigationBarHeight),
+              modifier = FabPlacement.scaffoldButton(),
             )
           }
           NetworkTab.MEDIA.ordinal -> {
@@ -462,7 +467,7 @@ object NetworkStreamingScreen : Screen {
               onClick = { showAddMediaDialog = true },
               icon = { Icon(Icons.RoundedFilled.Add, contentDescription = null) },
               text = { Text("Add Media") },
-              modifier = Modifier.padding(bottom = navigationBarHeight),
+              modifier = FabPlacement.scaffoldButton(),
             )
           }
         }
@@ -481,6 +486,7 @@ object NetworkStreamingScreen : Screen {
               .fillMaxSize(),
           userScrollEnabled = true,
           beyondViewportPageCount = 1,
+          allowNestedSwipes = true,
         ) { page ->
           when (NetworkTab.entries[page]) {
             NetworkTab.LOCAL_NETWORK -> {
@@ -497,7 +503,7 @@ object NetworkStreamingScreen : Screen {
                   val playableSource = normalizeTorrentSource(url) ?: url.trim()
                   if (isTorrentSource(playableSource)) {
                     showTorrentPicker = true
-                    torrentPickerViewModel.open(TorrentSelectionInput(source = playableSource))
+                    torrentPickerViewModel?.open(TorrentSelectionInput(source = playableSource))
                   } else {
                     playLinkGatingYtdlp(playableSource)
                   }
@@ -512,20 +518,27 @@ object NetworkStreamingScreen : Screen {
                   )
                 },
                 onSaveToMedia = { entry ->
-                  val playableSource = normalizeTorrentSource(entry.canonicalSourceUri) ?: entry.canonicalSourceUri.trim()
+                  val playableSource =
+                    normalizeTorrentSource(entry.canonicalSourceUri) ?: entry.canonicalSourceUri.trim()
                   if (isTorrentSource(playableSource)) {
                     showTorrentPicker = true
-                    torrentPickerViewModel.open(TorrentSelectionInput(source = playableSource, title = entry.fileName))
+                    torrentPickerViewModel?.open(TorrentSelectionInput(source = playableSource, title = entry.fileName))
                   } else {
                     when (linkDownloadCoordinator.enqueue(playableSource, entry.fileName)) {
                       com.quantummpv.app.domain.download.LinkDownloadCoordinator.Route.UNSUPPORTED ->
-                        android.widget.Toast
-                          .makeText(context, R.string.downloads_location_invalid, android.widget.Toast.LENGTH_SHORT)
-                          .show()
+                        com.quantummpv.app.ui.components.AppToast
+                          .makeText(
+                            context,
+                            R.string.downloads_location_invalid,
+                            com.quantummpv.app.ui.components.AppToast.LENGTH_SHORT,
+                          ).show()
                       else ->
-                        android.widget.Toast
-                          .makeText(context, R.string.downloads_started, android.widget.Toast.LENGTH_SHORT)
-                          .show()
+                        com.quantummpv.app.ui.components.AppToast
+                          .makeText(
+                            context,
+                            R.string.downloads_started,
+                            com.quantummpv.app.ui.components.AppToast.LENGTH_SHORT,
+                          ).show()
                     }
                   }
                 },
@@ -554,6 +567,7 @@ object NetworkStreamingScreen : Screen {
                       connectionId = item.connection.id,
                       connectionName = item.connection.name,
                       currentPath = item.bookmark.path,
+                      currentFolderName = item.bookmark.folderName,
                     ),
                   )
                 },
@@ -565,7 +579,8 @@ object NetworkStreamingScreen : Screen {
                 mediaGroups = filteredMediaGroups,
                 searchQuery = searchQuery,
                 onPlayMedia = { entry ->
-                  val playableSource = normalizeTorrentSource(entry.canonicalSourceUri) ?: entry.canonicalSourceUri.trim()
+                  val playableSource =
+                    normalizeTorrentSource(entry.canonicalSourceUri) ?: entry.canonicalSourceUri.trim()
                   if (isTorrentSource(playableSource)) {
                     MediaUtils.playFile(
                       source = entry.canonicalSourceUri,
@@ -597,6 +612,7 @@ object NetworkStreamingScreen : Screen {
 
       AddConnectionSheet(
         isOpen = showAddSheet,
+        savedConnections = connections,
         onDismiss = { showAddSheet = false },
         onSave = { connection ->
           viewModel.addConnection(connection)
@@ -633,7 +649,7 @@ object NetworkStreamingScreen : Screen {
         onConfigure = {
           showYtdlpInstallPrompt = false
           pendingYtdlpUrl = null
-          backstack.navigateTo(YtdlpSettingsScreen)
+          backstack.navigateTo(NetworkConfigurationPreferencesScreen)
         },
         onDismiss = {
           showYtdlpInstallPrompt = false
@@ -660,7 +676,7 @@ object NetworkStreamingScreen : Screen {
           val playableSource = normalizeTorrentSource(url) ?: url.trim()
           if (isTorrentSource(playableSource)) {
             showTorrentPicker = true
-            torrentPickerViewModel.open(TorrentSelectionInput(source = playableSource))
+            torrentPickerViewModel?.open(TorrentSelectionInput(source = playableSource))
           } else {
             viewModel.saveLinkToMedia(playableSource)
             MediaUtils.playFile(playableSource, context, "network_stream")
@@ -671,6 +687,7 @@ object NetworkStreamingScreen : Screen {
       editingConnection?.let { connection ->
         EditConnectionSheet(
           connection = connection,
+          savedConnections = connections,
           isOpen = true,
           onDismiss = { editingConnection = null },
           onSave = { updatedConnection, clearPassword ->
@@ -680,7 +697,7 @@ object NetworkStreamingScreen : Screen {
         )
       }
 
-      if (showTorrentPicker) {
+      if (showTorrentPicker && torrentPickerViewModel != null && torrentPickerState != null) {
         TorrentSelectionScreen(
           state = torrentPickerState,
           onBack = {
@@ -696,6 +713,65 @@ object NetworkStreamingScreen : Screen {
 }
 
 @Composable
+private fun SftpHostKeyDialog(
+  connectionName: String,
+  challenge: SftpHostKeyChallenge,
+  onTrust: () -> Unit,
+  onCancel: () -> Unit,
+) {
+  com.quantummpv.app.presentation.components.AppAlertDialog(
+    onDismissRequest = onCancel,
+    icon = {
+      Icon(
+        if (challenge.isChanged) Icons.RoundedFilled.Warning else Icons.RoundedFilled.Key,
+        contentDescription = null,
+        tint = if (challenge.isChanged) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+      )
+    },
+    title = {
+      Text(
+        stringResource(
+          if (challenge.isChanged) R.string.sftp_host_key_changed_title else R.string.sftp_host_key_new_title,
+        ),
+      )
+    },
+    text = {
+      Column(
+        modifier = Modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        Text(
+          stringResource(
+            if (challenge.isChanged) R.string.sftp_host_key_changed_message else R.string.sftp_host_key_new_message,
+            connectionName,
+            challenge.hostPort,
+          ),
+        )
+        challenge.previousFingerprint?.let { previous ->
+          Text(stringResource(R.string.sftp_host_key_previous), style = MaterialTheme.typography.labelMedium)
+          Text(previous, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+        }
+        Text(stringResource(R.string.sftp_host_key_presented), style = MaterialTheme.typography.labelMedium)
+        Text(challenge.fingerprint, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+      }
+    },
+    confirmButton = {
+      com.quantummpv.app.presentation.components.AppDialogTextButton(onClick = onTrust) {
+        Text(
+          stringResource(if (challenge.isChanged) R.string.sftp_host_key_replace else R.string.sftp_host_key_trust),
+          color = if (challenge.isChanged) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+        )
+      }
+    },
+    dismissButton = {
+      com.quantummpv.app.presentation.components.AppDialogTextButton(onClick = onCancel) {
+        Text(stringResource(R.string.generic_cancel))
+      }
+    },
+  )
+}
+
+@Composable
 private fun AddMediaDialog(
   isOpen: Boolean,
   onDismiss: () -> Unit,
@@ -707,21 +783,27 @@ private fun AddMediaDialog(
   val clipboard = androidx.compose.ui.platform.LocalClipboard.current
   val coroutineScope = rememberCoroutineScope()
 
-  androidx.compose.material3.AlertDialog(
+  com.quantummpv.app.presentation.components.AppAlertDialog(
     onDismissRequest = onDismiss,
     title = { Text(stringResource(R.string.ui_saved_media)) },
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        val p2pAvailable = com.quantummpv.app.BuildConfig.ENABLE_TORRENT
         Text(
-          text = "Paste a torrent magnet link, direct video stream (HLS, MP4, MKV), or YouTube URL to save and play.",
+          text =
+            if (p2pAvailable) {
+              "Paste a torrent magnet link, direct video stream (HLS, MP4, MKV), or YouTube URL to save and play."
+            } else {
+              "Paste a direct video stream (HLS, MP4, MKV) to save and play."
+            },
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         OutlinedTextField(
           value = inputUrl,
           onValueChange = { inputUrl = it },
-          label = { Text("Stream or Magnet URL") },
-          placeholder = { Text("magnet:?xt=... or https://...") },
+          label = { Text(if (p2pAvailable) "Stream or Magnet URL" else stringResource(R.string.ui_stream_url)) },
+          placeholder = { Text(if (p2pAvailable) "magnet:?xt=... or https://..." else "https://...") },
           modifier = Modifier.fillMaxWidth(),
           singleLine = true,
           trailingIcon = {
@@ -731,7 +813,12 @@ private fun AddMediaDialog(
                   coroutineScope.launch {
                     val clipData = clipboard.getClipEntry()?.clipData
                     if (clipData != null && clipData.itemCount > 0) {
-                      val clip = clipData.getItemAt(0).coerceToText(context)?.toString()?.trim()
+                      val clip =
+                        clipData
+                          .getItemAt(0)
+                          .coerceToText(context)
+                          ?.toString()
+                          ?.trim()
                       if (!clip.isNullOrBlank()) inputUrl = clip
                     }
                   }
@@ -762,7 +849,7 @@ private fun AddMediaDialog(
       }
     },
     dismissButton = {
-      androidx.compose.material3.TextButton(onClick = onDismiss) {
+      com.quantummpv.app.presentation.components.AppDialogTextButton(onClick = onDismiss) {
         Text(stringResource(R.string.generic_cancel))
       }
     },
@@ -789,23 +876,33 @@ private fun LocalNetworkContent(
   onOpenBookmark: (ResolvedNetworkFolderBookmark) -> Unit,
   onManageBookmarks: () -> Unit,
 ) {
-  val navBarHeight = com.quantummpv.app.ui.browser.LocalNavigationBarHeight.current.takeIf { it > 0.dp } ?: 88.dp
+  val navBarHeight = com.quantummpv.app.ui.browser.LocalNavigationBarHeight.current
+  val bottomOverlayClearance = navBarHeight
+  // With a remote, the first D-pad stop is a saved connection (or bookmark) to browse rather than
+  // the stream URL field; the field moves below them (#1035).
+  val streamLinkLast =
+    com.quantummpv.app.utils.device.DeviceFormFactor
+      .isTelevision(LocalContext.current) &&
+      (connections.isNotEmpty() || bookmarks.isNotEmpty())
   LazyColumn(
     modifier = Modifier.fillMaxSize(),
-    contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = navBarHeight + 16.dp),
+    contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = bottomOverlayClearance + 16.dp),
     verticalArrangement = Arrangement.spacedBy(16.dp),
   ) {
     // 1. Stream Link Section (URL input & recent streams with Save to Media action)
-    item {
-      StreamLinkSection(
-        recentLinks = recentLinks,
-        isPreparing = isPreparingLink,
-        onPlayLink = onPlayLink,
-        onPlayRecent = onPlayRecent,
-        onSaveToTorrent = onSaveToMedia,
-        onDeleteRecent = onDeleteRecent,
-      )
+    val streamLinkItem: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
+      item(key = "stream_link_section") {
+        StreamLinkSection(
+          recentLinks = recentLinks,
+          isPreparing = isPreparingLink,
+          onPlayLink = onPlayLink,
+          onPlayRecent = onPlayRecent,
+          onSaveToTorrent = onSaveToMedia,
+          onDeleteRecent = onDeleteRecent,
+        )
+      }
     }
+    if (!streamLinkLast) streamLinkItem()
 
     if (bookmarks.isNotEmpty()) {
       item {
@@ -827,7 +924,7 @@ private fun LocalNetworkContent(
         )
       }
     } else {
-      items(connections, key = { it.id }) { connection ->
+      items(connections, key = { it.id }, contentType = { "connection" }) { connection ->
         val status = connectionStatuses[connection.id]
         NetworkConnectionCard(
           connection = connection,
@@ -844,6 +941,8 @@ private fun LocalNetworkContent(
         )
       }
     }
+
+    if (streamLinkLast) streamLinkItem()
   }
 }
 
@@ -867,21 +966,24 @@ private fun MediaContent(
     }
 
   var selectedDetailGroup by remember { mutableStateOf<MediaStreamGroup?>(null) }
-  val navBarHeight = com.quantummpv.app.ui.browser.LocalNavigationBarHeight.current.takeIf { it > 0.dp } ?: 88.dp
+  val navBarHeight = com.quantummpv.app.ui.browser.LocalNavigationBarHeight.current
+  val bottomOverlayClearance = navBarHeight
 
   val heroGroups =
     remember(mediaGroups) {
-      mediaGroups.filter { !it.backdropUrl.isNullOrBlank() || !it.posterUrl.isNullOrBlank() }
+      mediaGroups
+        .filter { !it.backdropUrl.isNullOrBlank() || !it.posterUrl.isNullOrBlank() }
         .ifEmpty { mediaGroups }
     }
 
   val recentViewedFiles =
     remember(mediaGroups) {
-      mediaGroups.flatMap { group ->
-        val infoHash = group.infoHash
-        val viewed = if (infoHash != null) loadViewedFileIndices(viewedPreferences, infoHash) else emptySet()
-        group.files.filter { it.fileIndex in viewed || group.groupType != MediaGroupType.TORRENT }
-      }.sortedByDescending { it.updatedAt }
+      mediaGroups
+        .flatMap { group ->
+          val infoHash = group.infoHash
+          val viewed = if (infoHash != null) loadViewedFileIndices(viewedPreferences, infoHash) else emptySet()
+          group.files.filter { it.fileIndex in viewed || group.groupType != MediaGroupType.TORRENT }
+        }.sortedByDescending { it.updatedAt }
         .distinctBy { it.stableKey }
     }
 
@@ -898,7 +1000,13 @@ private fun MediaContent(
     if (mediaGroups.isEmpty()) {
       LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = navBarHeight + 16.dp),
+        contentPadding =
+          PaddingValues(
+            start = 16.dp,
+            top = 16.dp,
+            end = 16.dp,
+            bottom = bottomOverlayClearance + 16.dp,
+          ),
       ) {
         item {
           EmptyStateCard(
@@ -911,7 +1019,7 @@ private fun MediaContent(
     } else {
       LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = navBarHeight + 24.dp),
+        contentPadding = PaddingValues(bottom = bottomOverlayClearance + 24.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
       ) {
         // 1. Featured Hero Carousel Banner
@@ -941,7 +1049,12 @@ private fun MediaContent(
             ) {
               TorrentSectionHeader(
                 title = "Continue Watching",
-                subtitle = "Resume your recent streams and torrents",
+                subtitle =
+                  if (com.quantummpv.app.BuildConfig.ENABLE_TORRENT) {
+                    "Resume your recent streams and torrents"
+                  } else {
+                    stringResource(R.string.ui_recent_streams)
+                  },
               )
               androidx.compose.foundation.lazy.LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -952,7 +1065,11 @@ private fun MediaContent(
                     entry = entry,
                     onClick = { onPlayWithHistory(entry, entry.infoHash) },
                     onLongClick = {
-                      val group = mediaGroups.find { it.infoHash == entry.infoHash || it.canonicalSourceUri == entry.canonicalSourceUri }
+                      val group =
+                        mediaGroups.find {
+                          it.infoHash == entry.infoHash ||
+                            it.canonicalSourceUri == entry.canonicalSourceUri
+                        }
                       if (group != null) selectedDetailGroup = group
                     },
                   )
@@ -965,7 +1082,12 @@ private fun MediaContent(
         // 3. Saved Links Section Header
         item {
           TorrentSectionHeader(
-            title = if (searchQuery.isNotBlank()) "Search Results (${mediaGroups.size})" else "Saved Links (${mediaGroups.size})",
+            title =
+              if (searchQuery.isNotBlank()) {
+                "Search Results (${mediaGroups.size})"
+              } else {
+                "Saved Links (${mediaGroups.size})"
+              },
             subtitle = if (searchQuery.isNotBlank()) null else "Stream instantly with high-speed hardware acceleration",
           )
         }
@@ -1071,6 +1193,9 @@ private fun StreamLinkSection(
 ) {
   val context = LocalContext.current
   val keyboardController = LocalSoftwareKeyboardController.current
+  val isTelevision =
+    com.quantummpv.app.utils.device.DeviceFormFactor
+      .isTelevision(context)
   val playStreamContentDescription = stringResource(R.string.ui_play_stream)
   var linkUrl by rememberSaveable { mutableStateOf("") }
 
@@ -1174,7 +1299,8 @@ private fun StreamLinkSection(
               focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
               unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             ),
-          keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+          // A remote passing over the field must not raise the keyboard; OK on it still does.
+          keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go, showKeyboardOnFocus = !isTelevision),
           keyboardActions =
             KeyboardActions(
               onGo = { playCurrentLink() },
@@ -1281,7 +1407,6 @@ private fun StreamLinkSection(
               }
               IconButton(
                 onClick = { onSaveToTorrent(entry) },
-                modifier = Modifier.size(32.dp),
               ) {
                 Icon(
                   imageVector = Icons.RoundedFilled.Download,
@@ -1292,7 +1417,6 @@ private fun StreamLinkSection(
               }
               IconButton(
                 onClick = { onDeleteRecent(entry.stableKey) },
-                modifier = Modifier.size(32.dp),
               ) {
                 Icon(
                   imageVector = Icons.RoundedFilled.Delete,
@@ -1303,7 +1427,6 @@ private fun StreamLinkSection(
               }
               IconButton(
                 onClick = { onPlayRecent(entry) },
-                modifier = Modifier.size(32.dp),
               ) {
                 Icon(
                   imageVector = Icons.RoundedFilled.PlayArrow,
@@ -1318,79 +1441,4 @@ private fun StreamLinkSection(
       }
     }
   }
-}
-
-private fun loadViewedFileIndices(
-  preferences: SharedPreferences,
-  infoHash: String,
-): Set<Int> =
-  preferences
-    .getStringSet(infoHash, emptySet())
-    .orEmpty()
-    .mapNotNull(String::toIntOrNull)
-    .toSet()
-
-private fun saveViewedFileIndices(
-  preferences: SharedPreferences,
-  infoHash: String,
-  indices: Set<Int>,
-) {
-  preferences
-    .edit()
-    .putStringSet(infoHash, indices.map(Int::toString).toSet())
-    .apply()
-}
-
-@Composable
-private fun SftpHostKeyDialog(
-  connectionName: String,
-  challenge: SftpHostKeyChallenge,
-  onTrust: () -> Unit,
-  onCancel: () -> Unit,
-) {
-  androidx.compose.material3.AlertDialog(
-    onDismissRequest = onCancel,
-    icon = {
-      Icon(
-        if (challenge.isChanged) Icons.RoundedFilled.Warning else Icons.RoundedFilled.Key,
-        contentDescription = null,
-        tint = if (challenge.isChanged) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-      )
-    },
-    title = {
-      Text(
-        stringResource(
-          if (challenge.isChanged) R.string.sftp_host_key_changed_title else R.string.sftp_host_key_new_title,
-        ),
-      )
-    },
-    text = {
-      Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(
-          stringResource(
-            if (challenge.isChanged) R.string.sftp_host_key_changed_message else R.string.sftp_host_key_new_message,
-            connectionName,
-            challenge.hostPort,
-          ),
-        )
-        challenge.previousFingerprint?.let { previous ->
-          Text(stringResource(R.string.sftp_host_key_previous), style = MaterialTheme.typography.labelMedium)
-          Text(previous, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
-        }
-        Text(stringResource(R.string.sftp_host_key_presented), style = MaterialTheme.typography.labelMedium)
-        Text(challenge.fingerprint, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
-      }
-    },
-    confirmButton = {
-      TextButton(onClick = onTrust) {
-        Text(
-          stringResource(if (challenge.isChanged) R.string.sftp_host_key_replace else R.string.sftp_host_key_trust),
-          color = if (challenge.isChanged) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-        )
-      }
-    },
-    dismissButton = {
-      TextButton(onClick = onCancel) { Text(stringResource(R.string.generic_cancel)) }
-    },
-  )
 }

@@ -1,5 +1,19 @@
 # Changelog
-## Unreleased
+## 3.4.0
+
+### Highlights
+
+- **New base**: QuantumMPV is now built on mpvRx v3.4.0, keeping QuantumMPV's own features, settings and library data.
+- **Store builds**: A Google Play build and a Google-free F-Droid build join the Standard, FongMi and non-Vulkan builds. Neither has self-update, yt-dlp or torrents; the F-Droid build also has no Cast.
+
+### Behaviour changes when updating
+
+- New Secure Folder PINs need 6 digits; existing PINs still work.
+- The video mini player and the music background-playback switch are gone, as in mpvRx.
+- yt-dlp codec, FPS, HDR and container preferences are replaced by the player's quality menu. A saved maximum quality or custom format still applies.
+- Jellyfin over plain HTTP must be allowed for the server before it connects.
+- Casting or external players may not play Jellyfin items, because the sign-in token is no longer put in the address.
+- The media session now uses mpvRx's implementation.
 
 ### Changes
 

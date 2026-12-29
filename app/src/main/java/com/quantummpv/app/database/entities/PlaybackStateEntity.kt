@@ -28,16 +28,34 @@ data class PlaybackStateEntity(
   val externalSubtitles: String = "", // Comma-separated list of external subtitle URIs
   val hasBeenWatched: Boolean = false, // Persistent flag: true if video has ever reached the watched threshold
   val newLabelOverride: Boolean? = null,
-  /** User's subtitle visibility for this file; null = never saved, leave mpv's value alone. */
+  // True only when [manualAudioId] holds a choice the user made by hand for this file.
+  // Selections mpv or the automatic correction produced are never stored as manual: on the
+  // next open they are decided again by the preferred-language rules. Rows written before
+  // this column existed keep the default false, so old saved [aid] values are not manual.
+  val hasManualAudioSelection: Boolean = false,
+  // The hand-picked audio track: >0 is an mpv track id, 0 is audio turned off by hand,
+  // -1 is no manual record (only meaningful while [hasManualAudioSelection] is true).
+  val manualAudioId: Int = -1,
+  // Separator-joined ("|") URIs of external audio tracks added by hand, re-added on the
+  // next open before the manual selection is restored, mirroring [externalSubtitles].
+  val externalAudio: String = "",
+  // Subtitle counterpart of the manual audio record above. [sid]/[secondarySid] hold whatever
+  // tracks were playing at exit (manual or automatic); these columns hold only a choice the
+  // user made by hand for this file, so the automatic preferred-language selection can tell
+  // the two apart and never overrides a hand-made pick on the next open. Rows written before
+  // these columns existed keep the defaults: no manual record, decided automatically again.
+  val hasManualSubtitleSelection: Boolean = false,
+  // The hand-picked primary subtitle track: >0 is an mpv track id, 0 is subtitles turned off
+  // by hand, -1 is no manual record (only meaningful while [hasManualSubtitleSelection]).
+  val manualSid: Int = -1,
+  // The hand-picked secondary subtitle track paired with [manualSid]: >0 is an mpv track id,
+  // 0 is no secondary track in the manual choice, -1 is no manual record.
+  val manualSecondarySid: Int = -1,
+  // QuantumMPV columns carried over from schema 28,
   val subVisibility: Boolean? = null,
-  /** Stable identity of the selected subtitle track (see TrackKey); survives track re-numbering. */
   val sidKey: String? = null,
   val secondarySidKey: String? = null,
   val aidKey: String? = null,
-  /** Last known location (local path or URI) so rows for vanished files can be swept. */
   val mediaLocation: String? = null,
-  /** True when [aid]/[aidKey] record a track the user picked by hand (aid <= 0: audio turned off). */
   val aidManual: Boolean = false,
-  /** '|'-joined URIs of external audio tracks the user added, re-added on the next open. */
-  val externalAudio: String = "",
 )

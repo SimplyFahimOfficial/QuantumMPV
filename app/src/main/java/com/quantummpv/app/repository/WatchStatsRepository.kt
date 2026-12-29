@@ -2,13 +2,12 @@ package com.quantummpv.app.repository
 
 import android.content.Context
 import android.util.AtomicFile
-import android.util.Log
 import com.quantummpv.app.ui.player.DeclaredPlaybackMediaKind
 import com.quantummpv.app.ui.player.PlaybackItem
 import com.quantummpv.app.ui.player.declaredMediaKind
+import com.quantummpv.app.utils.logging.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
@@ -18,9 +17,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
-import java.io.FileOutputStream
 import java.time.Instant
-import java.time.LocalDate
 import java.time.ZoneId
 
 @Serializable
@@ -45,7 +42,9 @@ data class WatchMediaStats(
   val lastWatchedAt: Long = 0,
 )
 
-class WatchStatsRepository(context: Context) {
+class WatchStatsRepository(
+  context: Context,
+) {
   private val file = AtomicFile(File(context.filesDir, "watch_stats.json"))
   private val json = Json { ignoreUnknownKeys = true }
   private val mutex = Mutex()
@@ -58,81 +57,93 @@ class WatchStatsRepository(context: Context) {
   // 15 s; re-reading and decoding the whole file each time was steady garbage during playback.
   private var cached: WatchStatsSnapshot? = null
 
-  suspend fun recordSession(item: PlaybackItem) = update { current ->
-    val key = item.stableId.ifBlank { item.originalUri }
-    val existing = current.media[key]
-    current.copy(
-      sessions = current.sessions + 1,
-      media = (current.media + (key to existingStats(item, existing).copy(
-        sessions = (existing?.sessions ?: 0) + 1,
-        lastWatchedAt = System.currentTimeMillis(),
-      ))).trimMedia(),
-    )
-  }
+  suspend fun recordSession(item: PlaybackItem) =
+    update { current ->
+      val key = item.stableId.ifBlank { item.originalUri }
+      val existing = current.media[key]
+      current.copy(
+        sessions = current.sessions + 1,
+        media =
+          current.media + (
+            key to
+              existingStats(item, existing).copy(
+                sessions = (existing?.sessions ?: 0) + 1,
+                lastWatchedAt = System.currentTimeMillis(),
+              )
+          ),
+      )
+    }
 
-  /** [resetVersion] is checked under the lock, so playback from before a [clear] is dropped. */
-  suspend fun recordPlayback(item: PlaybackItem, seconds: Long, resetVersion: Long) {
+  suspend fun recordPlayback(
+    item: PlaybackItem,
+    seconds: Long,
+  ) {
     if (seconds <= 0) return
-    update(resetVersion) { current ->
+    update { current ->
       val isAudio = item.declaredMediaKind() == DeclaredPlaybackMediaKind.AUDIO
       val key = item.stableId.ifBlank { item.originalUri }
       val existing = current.media[key]
-      val day = Instant.now().atZone(ZoneId.systemDefault()).toLocalDate().toString()
+      val day =
+        Instant
+          .now()
+          .atZone(ZoneId.systemDefault())
+          .toLocalDate()
+          .toString()
       current.copy(
         totalSeconds = current.totalSeconds + seconds,
         audioSeconds = current.audioSeconds + seconds.takeIf { isAudio }.orZero(),
         videoSeconds = current.videoSeconds + seconds.takeUnless { isAudio }.orZero(),
         days = (current.days + (day to ((current.days[day] ?: 0) + seconds))).trimDays(),
-        media = (current.media + (key to existingStats(item, existing).copy(
-          seconds = (existing?.seconds ?: 0) + seconds,
-          lastWatchedAt = System.currentTimeMillis(),
-        ))).trimMedia(),
+        media =
+          (
+            current.media + (
+              key to
+                existingStats(item, existing).copy(
+                  seconds = (existing?.seconds ?: 0) + seconds,
+                  lastWatchedAt = System.currentTimeMillis(),
+                )
+            )
+          ).trimMedia(),
       )
     }
   }
 
-  suspend fun snapshot(): WatchStatsSnapshot =
-    mutex.withLock { withContext(Dispatchers.IO) { readCached().let { it.copy(days = it.days.trimDays()) } } }
+  suspend fun snapshot(): WatchStatsSnapshot = mutex.withLock { withContext(Dispatchers.IO) { readCached() } }
 
-  // NonCancellable: leaving Profile mid-reset must not leave the cache holding the deleted stats.
-  suspend fun clear() = mutex.withLock {
-    withContext(NonCancellable + Dispatchers.IO) {
-      file.delete()
+  suspend fun clear() =
+    mutex.withLock {
+      withContext(Dispatchers.IO) { file.delete() }
       cached = WatchStatsSnapshot()
       _resetVersion.value++
       _revision.value++
     }
-  }
 
-  /** Drops entries for media that left the library; [keys] may be stable ids or source URIs/paths. */
-  suspend fun removeMedia(keys: Set<String>) = update { current ->
-    current.copy(media = current.media.filterNot { (key, stats) -> key in keys || stats.sourceUri in keys })
-  }
+  /** Drops titles from the per-media statistics; [keys] are media ids, paths or URIs. */
+  suspend fun removeMedia(keys: Set<String>) =
+    update { current ->
+      current.copy(media = current.media.filterNot { (key, stats) -> key in keys || stats.sourceUri in keys })
+    }
 
-  private suspend fun update(
-    expectedResetVersion: Long? = null,
-    transform: (WatchStatsSnapshot) -> WatchStatsSnapshot,
-  ) = mutex.withLock {
-    if (expectedResetVersion != null && expectedResetVersion != _resetVersion.value) return@withLock
-    withContext(Dispatchers.IO) {
-      val updated = transform(readCached())
-      // Kept even if the write fails, so the next update persists it instead of losing it.
-      cached = updated
-      var output: FileOutputStream? = null
-      try {
-        output = file.startWrite()
-        output.write(json.encodeToString(updated).toByteArray(Charsets.UTF_8))
-        file.finishWrite(output)
-        _revision.value++
-      } catch (cancelled: CancellationException) {
-        output?.let(file::failWrite)
-        throw cancelled
-      } catch (error: Exception) {
-        output?.let(file::failWrite)
-        Log.e(TAG, "Unable to save watch statistics", error)
+  private suspend fun update(transform: (WatchStatsSnapshot) -> WatchStatsSnapshot) =
+    mutex.withLock {
+      withContext(Dispatchers.IO) {
+        val updated = transform(readCached())
+        // Kept even if the write fails, so the next update persists it instead of losing it.
+        cached = updated
+        val output = file.startWrite()
+        try {
+          output.write(json.encodeToString(updated).toByteArray(Charsets.UTF_8))
+          file.finishWrite(output)
+          _revision.value++
+        } catch (cancelled: CancellationException) {
+          file.failWrite(output)
+          throw cancelled
+        } catch (error: Exception) {
+          file.failWrite(output)
+          Log.e(TAG, "Unable to save watch statistics", error)
+        }
       }
     }
-  }
 
   private fun readCached(): WatchStatsSnapshot = cached ?: read().also { cached = it }
 
@@ -146,7 +157,10 @@ class WatchStatsRepository(context: Context) {
         .getOrDefault(WatchStatsSnapshot())
     }
 
-  private fun existingStats(item: PlaybackItem, existing: WatchMediaStats?): WatchMediaStats =
+  private fun existingStats(
+    item: PlaybackItem,
+    existing: WatchMediaStats?,
+  ): WatchMediaStats =
     WatchMediaStats(
       title = item.title?.takeIf(String::isNotBlank) ?: existing?.title ?: item.originalUri.substringAfterLast('/'),
       artworkUri = item.artworkUri ?: existing?.artworkUri,
@@ -159,16 +173,17 @@ class WatchStatsRepository(context: Context) {
 
   private fun Long?.orZero(): Long = this ?: 0
 
-  // ISO dates compare as strings; the 90-day window is by calendar date, not by entry count.
-  private fun Map<String, Long>.trimDays(): Map<String, Long> {
-    val cutoff = LocalDate.now().minusDays(RETAINED_DAYS - 1).toString()
-    return filterKeys { it >= cutoff }
-  }
+  private fun Map<String, Long>.trimDays(): Map<String, Long> =
+    entries
+      .sortedByDescending {
+        it.key
+      }.take(90)
+      .associate { it.toPair() }
+
   private fun Map<String, WatchMediaStats>.trimMedia(): Map<String, WatchMediaStats> =
     entries.sortedByDescending { it.value.lastWatchedAt }.take(250).associate { it.toPair() }
 
   private companion object {
     const val TAG = "WatchStatsRepository"
-    const val RETAINED_DAYS = 90L
   }
 }

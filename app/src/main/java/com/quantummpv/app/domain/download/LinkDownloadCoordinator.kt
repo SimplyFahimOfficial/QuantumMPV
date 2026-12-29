@@ -10,6 +10,7 @@
 package com.quantummpv.app.domain.download
 
 import android.net.Uri
+import com.quantummpv.app.BuildConfig
 import com.quantummpv.app.ui.player.ytdlp.YtdlpManager
 import com.quantummpv.app.utils.media.HttpUtils
 
@@ -30,8 +31,13 @@ class LinkDownloadCoordinator(
     if (scheme != "http" && scheme != "https") return Route.UNSUPPORTED
     val path = uri.path?.lowercase().orEmpty()
     return when {
-      // Live radio never ends, so it cannot be downloaded as a file.
       HttpUtils.isDirectRadioUrl(uri) -> Route.UNSUPPORTED
+      !BuildConfig.ENABLE_YTDLP ->
+        if (path.endsWith(".m3u8") || path.endsWith(".mpd") || !HttpUtils.isDirectMediaUrl(uri)) {
+          Route.UNSUPPORTED
+        } else {
+          Route.DIRECT
+        }
       // Manifests play directly in mpv but need yt-dlp to be downloaded as one file.
       path.endsWith(".m3u8") || path.endsWith(".mpd") -> Route.YTDLP
       YtdlpManager.requiresYtdlp(url) -> Route.YTDLP
@@ -63,13 +69,24 @@ class LinkDownloadCoordinator(
             ),
         )
       }
-      Route.YTDLP -> ytdlpEngine.enqueue(url = url, title = displayTitle, directory = directory)
+      Route.YTDLP -> {
+        val isYouTube = runCatching { HttpUtils.isYouTubeUrl(Uri.parse(url)) }.getOrDefault(false)
+        ytdlpEngine.enqueue(
+          url = url,
+          title = displayTitle,
+          directory = directory,
+          formatSelector = YOUTUBE_DOWNLOAD_FORMAT.takeIf { isYouTube },
+          mergeSeparateStreams = isYouTube,
+        )
+      }
       Route.UNSUPPORTED -> {}
     }
     return route
   }
 
   companion object {
+    internal const val YOUTUBE_DOWNLOAD_FORMAT =
+      "bestvideo[vcodec^=avc1]/bestvideo,bestaudio[ext=m4a]/bestaudio"
     private val MEDIA_EXTENSION_REGEX = Regex("""\.[a-z0-9]{2,5}$""", RegexOption.IGNORE_CASE)
 
     fun fileNameFromUrl(url: String): String {

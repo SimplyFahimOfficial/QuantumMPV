@@ -9,14 +9,12 @@
 
 package com.quantummpv.app.utils.media
 
-import android.content.Context
-import android.util.Log
-import com.quantummpv.app.database.repository.SecureFolderRepository
 import com.quantummpv.app.domain.network.NetworkPath
 import com.quantummpv.app.preferences.MpvConfigControlledFeatures
 import com.quantummpv.app.preferences.MpvConfigOverridePolicy
 import com.quantummpv.app.repository.NetworkRepository
 import com.quantummpv.app.ui.player.PlaybackSession
+import com.quantummpv.app.utils.logging.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -25,6 +23,9 @@ import kotlinx.coroutines.withContext
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.attribute.BasicFileAttributes
 
 /**
  * Simple utility for automatically loading subtitle files
@@ -33,7 +34,7 @@ import java.io.File
 object SubtitleOps : KoinComponent {
   private const val TAG = "SubtitleOps"
   private val networkRepository: NetworkRepository by inject()
-  private val appContext: Context by inject()
+  private val directoryCache = SubtitleDirectoryCache()
 
   suspend fun autoloadSubtitles(
     videoFilePath: String,
@@ -43,7 +44,11 @@ object SubtitleOps : KoinComponent {
     selectFirst: Boolean = true,
   ) = withContext(Dispatchers.IO) {
     try {
-      if (!isGenerationCurrent(expectedGeneration)) return@withContext
+      if (!isGenerationCurrent(expectedGeneration) ||
+        MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.SUBTITLE_DISCOVERY)
+      ) {
+        return@withContext
+      }
 
       // PlayerActivity is singleTask and its original launch Intent can outlive several queue
       // selections. For a network queue, PlaybackSession is the authoritative source for the item
@@ -51,7 +56,8 @@ object SubtitleOps : KoinComponent {
       // first WebDAV/SMB/FTP item's cached path while discovering external subtitles.
       val activeNetworkSource =
         if (networkConnectionId != -1L) {
-          PlaybackSession.queue.value.currentItem?.networkSource
+          PlaybackSession.queue.value.currentItem
+            ?.networkSource
         } else {
           null
         }
@@ -81,10 +87,6 @@ object SubtitleOps : KoinComponent {
         )
         return@withContext
       }
-
-      // mpv only sees a proxy URL for SMB/WebDAV/FTP, so its own sub-auto cannot replace the scan
-      // above; mpv.conf ownership of subtitle discovery applies to local files only.
-      if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.SUBTITLE_DISCOVERY)) return@withContext
 
       // Check if this is a network stream (http, https, ftp, ftps, smb, webdav, etc.)
       val isNetworkStream = effectiveVideoFilePath.matches(Regex("^[a-zA-Z][a-zA-Z0-9+.-]*://.*"))
@@ -137,6 +139,8 @@ object SubtitleOps : KoinComponent {
           videoPath = normalizedVideoPath.value,
           isCurrent = { isGenerationCurrent(expectedGeneration) },
         ) { path, limit, shouldContinue ->
+          val key = "network:${connection.id}:$path"
+          directoryCache.get(key, null, limit)?.let { return@find it }
           currentCoroutineContext().ensureActive()
           if (!shouldContinue()) return@find SubtitleDiscovery.Listing(emptyList(), complete = false)
           val files =
@@ -148,6 +152,7 @@ object SubtitleOps : KoinComponent {
           val parent = NetworkPath.from(path)
           val entries =
             files.take(limit).map { file ->
+              currentCoroutineContext().ensureActive()
               // DLNA paths contain opaque IDs, not display names. Validate containment without
               // rebuilding the path from the name, which could point at a different remote file.
               val child =
@@ -157,12 +162,13 @@ object SubtitleOps : KoinComponent {
               SubtitleDiscovery.Entry(
                 name = if (child != null) file.name else "",
                 path = child?.value.orEmpty(),
-                // A linked folder can lead outside the video's tree; local discovery does not follow links either.
-                isDirectory = child != null && file.isDirectory && !file.isLink,
+                isDirectory = child != null && file.isDirectory,
                 size = file.size,
               )
             }
-          SubtitleDiscovery.Listing(entries, complete = files.size <= limit)
+          SubtitleDiscovery
+            .Listing(entries, complete = files.size <= limit)
+            .also { directoryCache.put(key, null, it) }
         }
 
       if (subtitles.isEmpty()) {
@@ -241,31 +247,63 @@ object SubtitleOps : KoinComponent {
     expectedGeneration: Long?,
     selectFirst: Boolean,
   ) {
-    // Not canonicalized: a symlinked video must not move the scan into its target's folder.
-    val videoFile = File(videoFilePath).absoluteFile.toPath().normalize().toFile()
-    val videoDirectory = videoFile.parentFile ?: return
-    val secureDirectory =
-      runCatching {
-        File(appContext.filesDir, SecureFolderRepository.SECURE_DIR_NAME).toPath().toRealPath()
-      }.getOrNull()
+    val videoFile = File(videoFilePath)
+    val videoDirectory = videoFile.canonicalFile.parentFile ?: return
 
     val subtitles =
       SubtitleDiscovery.find(
         directoryPath = videoDirectory.path,
         videoFileName = videoFile.name.ifBlank { videoFileName },
-        videoPath = videoFile.path,
+        videoPath = videoFile.canonicalPath,
         isCurrent = { isGenerationCurrent(expectedGeneration) },
       ) { path, limit, shouldContinue ->
-        SubtitleDiscovery.listLocalDirectory(path, limit, shouldContinue, excludedDirectory = secureDirectory)
+        val stamp = File(path).lastModified()
+        directoryCache.get(path, stamp, limit)?.let { return@find it }
+        val entries = mutableListOf<SubtitleDiscovery.Entry>()
+        var complete = true
+        try {
+          // DirectoryStream avoids allocating an unbounded File[] for large download folders.
+          Files.newDirectoryStream(File(path).toPath()).use { children ->
+            for (child in children) {
+              currentCoroutineContext().ensureActive()
+              if (entries.size >= limit || !shouldContinue()) {
+                complete = false
+                break
+              }
+              val attributes =
+                runCatching { Files.readAttributes(child, BasicFileAttributes::class.java, NOFOLLOW_LINKS) }.getOrNull()
+              // Count every directory entry against the budget, but never follow symlinks or
+              // open special files. An empty name makes these entries ineligible for discovery.
+              val name =
+                if (attributes?.isRegularFile == true || attributes?.isDirectory == true) {
+                  child.fileName.toString()
+                } else {
+                  ""
+                }
+              entries.add(
+                SubtitleDiscovery.Entry(
+                  name = name,
+                  path = child.toString(),
+                  isDirectory = attributes?.isDirectory == true,
+                ),
+              )
+            }
+          }
+        } catch (cancellation: CancellationException) {
+          throw cancellation
+        } catch (error: Exception) {
+          complete = false
+          Log.d(TAG, "Cannot list subtitle directory: $path", error)
+        }
+        SubtitleDiscovery.Listing(entries, complete).also { directoryCache.put(path, stamp, it) }
       }
 
     if (subtitles.isNotEmpty()) {
-      // Read here on IO: up to 512 native reads must not queue on the main thread behind the load.
-      val loadedPaths =
-        (0 until (PlaybackSession.getPropertyInt("track-list/count") ?: 0).coerceAtMost(512))
-          .mapNotNullTo(hashSetOf()) { PlaybackSession.getPropertyString("track-list/$it/external-filename") }
       withContext(Dispatchers.Main) {
         if (!isGenerationCurrent(expectedGeneration)) return@withContext
+        val loadedPaths =
+          (0 until (PlaybackSession.getPropertyInt("track-list/count") ?: 0).coerceAtMost(512))
+            .mapNotNullTo(hashSetOf()) { PlaybackSession.getPropertyString("track-list/$it/external-filename") }
         subtitles.forEachIndexed { index, subtitle ->
           currentCoroutineContext().ensureActive()
           if (!isGenerationCurrent(expectedGeneration)) return@forEachIndexed

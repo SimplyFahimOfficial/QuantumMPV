@@ -28,24 +28,31 @@ internal data class PlaybackStateSnapshot(
   val subSpeed: Double,
   val aid: Int,
   val audioDelayMs: Int,
-  /** '|'-joined external subtitle URIs; null when unknown to the writer (keep the saved list). */
-  val externalSubtitles: String?,
-  val isPositionRestorePending: Boolean = false,
-  /** Current `sub-visibility` as chosen by the user; null when unknown (keep the saved value). */
+  val externalSubtitles: String,
+  // Non-null only when the user picked the audio track by hand during this session and the
+  // track current at capture time is still that pick (0 = audio off by hand). Null means
+  // "no manual decision in this snapshot": buildEntity then keeps the stored manual record
+  // untouched, so an automatic track change can never overwrite or erase it.
+  val sessionManualAudioId: Int? = null,
+  // Non-null only when the user picked subtitle tracks by hand during this session and the
+  // pair current at capture time is still that pick ((0, 0) = subtitles off by hand). Both
+  // null means "no manual decision in this snapshot": buildEntity then keeps the stored
+  // manual record untouched, so an automatic track change can never overwrite or erase it.
+  // Subtitle counterpart of [sessionManualAudioId].
+  val sessionManualSid: Int? = null,
+  val sessionManualSecondarySid: Int? = null,
+  // Separator-joined ("|") external audio URIs known to the capturing side. Blank keeps
+  // the stored list, mirroring how the service treats externalSubtitles.
+  val externalAudio: String = "",
+  // Null means "not captured": the stored value is kept while it still describes the saved track.
   val subVisibility: Boolean? = null,
-  /** Stable track keys ([TrackKeys]); null keeps the saved key when the raw id is unchanged. */
   val sidKey: String? = null,
   val secondarySidKey: String? = null,
   val aidKey: String? = null,
-  val mediaLocation: String? = null,
-  /**
-   * The audio track the user picked by hand in this process, when it is still the current one
-   * (0 = audio turned off by hand). Null keeps the saved manual record: what happens to be playing
-   * is mpv's or the automatic correction's choice and must not replace or erase the user's pick.
-   */
-  val manualAid: Int? = null,
-  /** '|'-joined external audio URIs; null when unknown to the writer (keep the saved list). */
-  val externalAudio: String? = null,
+  val isPositionRestorePending: Boolean = false,
+  /** A live stream's position is a moment in a broadcast that will be gone on the next visit. */
+  val isLive: Boolean = false,
+  val isAudio: Boolean = false,
 )
 
 internal object PlaybackStatePersistence {
@@ -56,52 +63,110 @@ internal object PlaybackStatePersistence {
     watchedThreshold: Int,
   ): PlaybackStateEntity {
     val lastPosition =
-      calculateSavePosition(
-        oldState = oldState,
-        currentPosition = snapshot.currentPosition,
-        duration = snapshot.duration,
-        savePositionOnQuit = savePositionOnQuit,
-        isPositionRestorePending = snapshot.isPositionRestorePending,
-      )
+      if (snapshot.isLive) {
+        0
+      } else {
+        calculateSavePosition(
+          oldState = oldState,
+          currentPosition = snapshot.currentPosition,
+          duration = snapshot.duration,
+          savePositionOnQuit = savePositionOnQuit,
+          isPositionRestorePending = snapshot.isPositionRestorePending,
+        )
+      }
     val duration = snapshot.duration
     val timeRemaining = if (duration > lastPosition) duration - lastPosition else 0
 
-    val keepsSavedManualAudio = snapshot.manualAid == null && oldState?.aidManual == true
+    // A manual record is written only from an explicit in-session pick. Without one, the
+    // stored record is carried over as-is: this save's aid is an automatic result and must
+    // neither replace the user's pick nor clear it.
+    val hasManualAudioSelection =
+      snapshot.sessionManualAudioId != null || oldState?.hasManualAudioSelection == true
+    val manualAudioId =
+      if (hasManualAudioSelection) {
+        snapshot.sessionManualAudioId ?: oldState?.manualAudioId ?: -1
+      } else {
+        -1
+      }
+
+    // Same carry-over rule for subtitles: a manual record is written only from an explicit
+    // in-session pick. Without one, the stored record is carried over as-is: this save's
+    // sid pair is an automatic result and must neither replace the user's pick nor clear it.
+    val hasManualSubtitleSelection =
+      snapshot.sessionManualSid != null || oldState?.hasManualSubtitleSelection == true
+    val manualSid =
+      if (hasManualSubtitleSelection) {
+        snapshot.sessionManualSid ?: oldState?.manualSid ?: -1
+      } else {
+        -1
+      }
+    val manualSecondarySid =
+      if (hasManualSubtitleSelection) {
+        snapshot.sessionManualSecondarySid ?: oldState?.manualSecondarySid ?: -1
+      } else {
+        -1
+      }
+
+    // With no pick in this snapshot, a stored pick keeps its id and key together: saving the
+    // automatic track's key beside the old manual number would make the pick unfindable later.
+    val keptAudio =
+      oldState?.takeIf {
+        snapshot.sessionManualAudioId == null && it.hasManualAudioSelection && it.manualAudioId == it.aid
+      }
+    val keptSubtitle =
+      oldState?.takeIf {
+        snapshot.sessionManualSid == null && it.hasManualSubtitleSelection && it.manualSid == it.sid
+      }
+    val keptSecondary = keptSubtitle?.takeIf { it.manualSecondarySid == it.secondarySid }
 
     return PlaybackStateEntity(
       mediaTitle = snapshot.mediaIdentifier,
       lastPosition = lastPosition,
       playbackSpeed = snapshot.playbackSpeed,
       videoZoom = snapshot.videoZoom,
-      sid = snapshot.sid,
-      secondarySid = snapshot.secondarySid,
+      sid = keptSubtitle?.sid ?: snapshot.sid,
+      secondarySid = keptSecondary?.secondarySid ?: snapshot.secondarySid,
       subDelay = snapshot.subDelayMs,
       subSpeed = snapshot.subSpeed,
-      aid = if (keepsSavedManualAudio) oldState!!.aid else snapshot.manualAid ?: snapshot.aid,
+      aid = keptAudio?.aid ?: snapshot.aid,
       audioDelay = snapshot.audioDelayMs,
       timeRemaining = timeRemaining,
-      externalSubtitles = snapshot.externalSubtitles ?: oldState?.externalSubtitles.orEmpty(),
+      externalSubtitles = snapshot.externalSubtitles,
+      hasManualAudioSelection = hasManualAudioSelection,
+      manualAudioId = manualAudioId,
+      hasManualSubtitleSelection = hasManualSubtitleSelection,
+      manualSid = manualSid,
+      manualSecondarySid = manualSecondarySid,
+      externalAudio = snapshot.externalAudio.ifBlank { oldState?.externalAudio.orEmpty() },
       subVisibility = snapshot.subVisibility ?: oldState?.subVisibility,
-      sidKey = snapshot.sidKey ?: oldState?.sidKey?.takeIf { oldState.sid == snapshot.sid },
-      secondarySidKey =
-        snapshot.secondarySidKey ?: oldState?.secondarySidKey?.takeIf { oldState.secondarySid == snapshot.secondarySid },
-      aidKey =
-        when {
-          keepsSavedManualAudio -> oldState!!.aidKey
-          snapshot.manualAid == 0 -> null
-          else -> snapshot.aidKey ?: oldState?.aidKey?.takeIf { oldState.aid == snapshot.aid }
+      sidKey =
+        if (keptSubtitle != null) {
+          keptSubtitle.sidKey
+        } else {
+          snapshot.sidKey ?: oldState?.sidKey.takeIf { oldState?.sid == snapshot.sid }
         },
-      aidManual = snapshot.manualAid != null || keepsSavedManualAudio,
-      externalAudio = snapshot.externalAudio ?: oldState?.externalAudio.orEmpty(),
-      mediaLocation = snapshot.mediaLocation ?: oldState?.mediaLocation,
+      secondarySidKey =
+        if (keptSecondary != null) {
+          keptSecondary.secondarySidKey
+        } else {
+          snapshot.secondarySidKey ?: oldState?.secondarySidKey.takeIf { oldState?.secondarySid == snapshot.secondarySid }
+        },
+      aidKey =
+        if (keptAudio != null) {
+          keptAudio.aidKey
+        } else {
+          snapshot.aidKey ?: oldState?.aidKey.takeIf { oldState?.aid == snapshot.aid }
+        },
+      mediaLocation = oldState?.mediaLocation,
       hasBeenWatched =
-        isWatched(
-          oldState = oldState,
-          currentPosition = snapshot.currentPosition,
-          lastPosition = lastPosition,
-          duration = duration,
-          watchedThreshold = watchedThreshold,
-        ),
+        !snapshot.isAudio &&
+          isWatched(
+            oldState = oldState,
+            currentPosition = snapshot.currentPosition,
+            lastPosition = lastPosition,
+            duration = duration,
+            watchedThreshold = watchedThreshold,
+          ),
     )
   }
 
@@ -149,27 +214,3 @@ internal object PlaybackStatePersistence {
       (oldState?.hasBeenWatched == true)
   }
 }
-
-/** The file a player screen saves state for, and the load generation it belongs to. */
-internal data class PlaybackSaveTarget(
-  val identifier: String,
-  val generation: Long,
-)
-
-/**
- * The save target of a screen that attaches to playback already running (notification, Recents,
- * mini player): the current file once mpv has loaded it, including while its position is still
- * being restored. Null while the incoming file is still opening, because mpv may still report the
- * outgoing one; the screen then saves nothing until that file loads.
- */
-internal fun attachedSaveTarget(
-  phase: PlaybackPhase,
-  generation: Long,
-  loaded: Boolean,
-  identifier: String,
-): PlaybackSaveTarget? =
-  PlaybackSaveTarget(identifier, generation).takeIf {
-    loaded &&
-      identifier.isNotBlank() &&
-      phase in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND, PlaybackPhase.LOADING)
-  }

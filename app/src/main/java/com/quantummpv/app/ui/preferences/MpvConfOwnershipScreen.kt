@@ -10,7 +10,7 @@
 package com.quantummpv.app.ui.preferences
 
 import androidx.annotation.StringRes
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,23 +19,22 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TriStateCheckbox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -45,18 +44,24 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.quantummpv.app.R
 import com.quantummpv.app.preferences.AdvancedPreferences
 import com.quantummpv.app.preferences.MpvConfigOverride
+import com.quantummpv.app.preferences.MpvConfigOverridePolicy
 import com.quantummpv.app.preferences.preference.collectAsState
-import com.quantummpv.app.presentation.Screen
 import com.quantummpv.app.presentation.components.ExpandableCard
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
+import com.quantummpv.app.ui.theme.AppConnectedShapeTokens
+import com.quantummpv.app.ui.theme.ConnectedLayout
+import com.quantummpv.app.ui.theme.rememberConnectedShape
+import com.quantummpv.app.ui.tv.tvContentFocus
 import com.quantummpv.app.ui.utils.LocalBackStack
 import com.quantummpv.app.ui.utils.popSafely
 import kotlinx.serialization.Serializable
@@ -68,14 +73,19 @@ import org.koin.compose.koinInject
  * page stays scannable; expanding reveals the individual options.
  */
 @Serializable
-object MpvConfOwnershipScreen : Screen {
+object MpvConfOwnershipScreen : ScrollableSettingsScreen {
   @OptIn(ExperimentalMaterial3Api::class)
   @Composable
   override fun Content() {
     val backStack = LocalBackStack.current
     val preferences = koinInject<AdvancedPreferences>()
     val storedValues by preferences.mpvConfOverrides.collectAsState()
-    val selectedOptions = remember(storedValues) { MpvConfigOverride.resolveOptionNames(storedValues) }
+    val availableGroups = MpvConfigOverride.availableGroups
+    val selectedOptions =
+      remember(storedValues) {
+        MpvConfigOverridePolicy.effectiveOptionNames(MpvConfigOverride.resolveOptionNames(storedValues)) intersect
+          MpvConfigOverride.allOptionNames
+      }
     val hasMpvConfig = remember { hasMeaningfulMpvConfig(preferences.mpvConf.get()) }
     var expandedGroup by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -83,29 +93,20 @@ object MpvConfOwnershipScreen : Screen {
 
     Scaffold(
       topBar = {
-        TopAppBar(
-          title = {
-            Text(
-              text = stringResource(R.string.pref_mpv_conf_overrides_title),
-              style = MaterialTheme.typography.titleLarge,
-              fontWeight = FontWeight.Bold,
-            )
-          },
-          navigationIcon = {
-            IconButton(onClick = { backStack.popSafely() }) {
-              Icon(Icons.RoundedFilled.ArrowBack, contentDescription = stringResource(R.string.back))
-            }
-          },
-          colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+        SettingsTopAppBar(
+          title = stringResource(R.string.pref_mpv_conf_overrides_title),
+          onBack = { backStack.popSafely() },
         )
       },
     ) { padding ->
       LazyColumn(
-        modifier = Modifier
-          .fillMaxSize()
-          .padding(padding),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier =
+          Modifier
+            .fillMaxSize()
+            .tvContentFocus()
+            .padding(padding),
+        contentPadding = settingsContentPadding(PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp)),
+        verticalArrangement = Arrangement.spacedBy(AppConnectedShapeTokens.spacing),
       ) {
         item(key = "header") {
           OwnershipSummaryCard(
@@ -116,12 +117,13 @@ object MpvConfOwnershipScreen : Screen {
         }
 
         items(
-          count = MpvConfigOverride.entries.size,
-          key = { index -> MpvConfigOverride.entries[index].preferenceKey },
+          count = availableGroups.size,
+          key = { index -> availableGroups[index].preferenceKey },
         ) { index ->
-          val override = MpvConfigOverride.entries[index]
+          val override = availableGroups[index]
           OwnershipGroupCard(
             override = override,
+            shape = rememberConnectedShape(index, availableGroups.size, ConnectedLayout.Vertical),
             selectedOptions = selectedOptions,
             isExpanded = expandedGroup == override.preferenceKey,
             onExpand = { expanded ->
@@ -143,12 +145,13 @@ private fun OwnershipSummaryCard(
 ) {
   Card(
     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-    shape = MaterialTheme.shapes.large,
+    shape = MaterialTheme.shapes.extraLargeIncreased,
   ) {
     Row(
-      modifier = Modifier
-        .fillMaxWidth()
-        .padding(16.dp),
+      modifier =
+        Modifier
+          .fillMaxWidth()
+          .padding(16.dp),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -222,6 +225,7 @@ private fun OwnershipGroupCard(
   isExpanded: Boolean,
   onExpand: (Boolean) -> Unit,
   onSelectionChange: (Set<String>) -> Unit,
+  shape: androidx.compose.ui.graphics.Shape,
 ) {
   val selectedCount = override.optionNames.count(selectedOptions::contains)
   val toggleState =
@@ -234,6 +238,7 @@ private fun OwnershipGroupCard(
   ExpandableCard(
     isExpanded = isExpanded,
     onExpand = onExpand,
+    shape = shape,
     colors =
       CardDefaults.cardColors(
         containerColor =
@@ -278,32 +283,58 @@ private fun OwnershipGroupCard(
       }
     },
     content = {
-      Column {
+      Column(verticalArrangement = Arrangement.spacedBy(AppConnectedShapeTokens.spacing)) {
         Text(
           text = stringResource(override.summaryRes()),
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           modifier = Modifier.padding(bottom = 6.dp),
         )
-        override.optionNames.sorted().forEach { optionName ->
+        val options = override.optionNames.sorted()
+        options.forEachIndexed { index, optionName ->
+          val optionShape = rememberConnectedShape(index, options.size, ConnectedLayout.Vertical)
           val checked = optionName in selectedOptions
+          val equivalentOptions =
+            MpvConfigOverridePolicy.effectiveOptionNames(setOf(optionName)) intersect MpvConfigOverride.allOptionNames
           Row(
-            modifier = Modifier
-              .fillMaxWidth()
-              .clickable {
-                onSelectionChange(
-                  if (checked) selectedOptions - optionName else selectedOptions + optionName,
-                )
-              }
-              .padding(vertical = 2.dp),
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .clip(optionShape)
+                .background(
+                  if (checked) {
+                    MaterialTheme.colorScheme.primaryContainer.copy(
+                      alpha = 0.5f,
+                    )
+                  } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                  },
+                ).toggleable(value = checked, role = Role.Checkbox) {
+                  onSelectionChange(
+                    if (checked) selectedOptions - equivalentOptions else selectedOptions + equivalentOptions,
+                  )
+                }.heightIn(min = 48.dp)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
           ) {
             Checkbox(checked = checked, onCheckedChange = null)
             Spacer(modifier = Modifier.width(8.dp))
-            Text(
-              text = optionName,
-              style = MaterialTheme.typography.bodyMedium,
-            )
+            Column(modifier = Modifier.weight(1f)) {
+              Text(text = optionName, style = MaterialTheme.typography.bodyMedium)
+              val description =
+                when (optionName) {
+                  "inverse-tone-mapping" -> R.string.hdr_linear_inverse_ownership
+                  "tone-mapping" -> R.string.hdr_linear_tone_ownership
+                  else -> null
+                }
+              description?.let {
+                Text(
+                  text = stringResource(it),
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+            }
           }
         }
       }

@@ -1,20 +1,9 @@
-/*
- * SPDX-License-Identifier: AGPL-3.0-or-later
- *
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU Affero General Public License as published
- * by the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
- *
- * Adapted from mpvRx 3.0.2 (Riteshp2001/mpvRx), which adapts Kyant's AndroidLiquidGlass catalog (Apache-2.0).
- */
-
 package com.quantummpv.app.ui.liquidglass
 
 import android.os.Build
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,6 +34,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastCoerceIn
 import androidx.compose.ui.util.lerp
+import com.quantummpv.app.ui.theme.AppMotion
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberBackdrop
@@ -57,7 +47,6 @@ import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
 import com.kyant.shapes.Capsule
-import com.quantummpv.app.ui.theme.AppMotion
 import kotlinx.coroutines.flow.collectLatest
 
 @Composable
@@ -66,11 +55,13 @@ fun LiquidToggle(
   onSelect: (Boolean) -> Unit,
   backdrop: Backdrop,
   modifier: Modifier = Modifier,
-  accentColor: Color = if (isSystemInDarkTheme()) Color(0xFF30D158) else Color(0xFF34C759),
+  accentColor: Color = MaterialTheme.colorScheme.primary,
   enabled: Boolean = true,
   isInteractive: Boolean = true,
 ) {
-  val trackColor = if (isSystemInDarkTheme()) Color(0xFF787880).copy(alpha = 0.36f) else Color(0xFF787878).copy(alpha = 0.20f)
+  val trackColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f)
+  val unselectedFilm = MaterialTheme.colorScheme.surfaceContainerHigh
+  val selectedFilm = lerp(MaterialTheme.colorScheme.primaryContainer, accentColor, 0.35f)
   val currentSelected = rememberUpdatedState(selected)
   val currentOnSelect = rememberUpdatedState(onSelect)
   val reduceMotion = AppMotion.shouldReduceMotion()
@@ -81,49 +72,48 @@ fun LiquidToggle(
   val animationScope = rememberCoroutineScope()
   var didDrag by remember { mutableStateOf(false) }
   var fraction by remember { mutableFloatStateOf(if (selected()) 1f else 0f) }
-  val dampedDragAnimation = remember(animationScope, enabled, isLtr, dragWidth, reduceMotion) {
-    DampedDragAnimation(
-      animationScope = animationScope,
-      initialValue = fraction,
-      valueRange = 0f..1f,
-      visibilityThreshold = 0.001f,
-      initialScale = 1f,
-      pressedScale = if (reduceMotion) 1f else 1.5f,
-      onDragStopped = {
-        if (!enabled) return@DampedDragAnimation
-        if (didDrag) {
-          val target = if (fraction >= 0.5f) 1f else 0f
-          fraction = target
-          currentOnSelect.value(target == 1f)
-          animateToValue(target)
-          didDrag = false
-        } else {
-          val target = if (currentSelected.value()) 0f else 1f
-          fraction = target
-          currentOnSelect.value(target == 1f)
-          animateToValue(target)
+  val dampedDragAnimation =
+    remember(animationScope, enabled, isLtr, dragWidth, reduceMotion) {
+      DampedDragAnimation(
+        animationScope = animationScope,
+        initialValue = fraction,
+        valueRange = 0f..1f,
+        visibilityThreshold = 0.001f,
+        initialScale = 1f,
+        pressedScale = if (reduceMotion) 1f else 1.5f,
+        onDragStarted = {},
+        onDragStopped = {
+          if (!enabled) return@DampedDragAnimation
+          if (didDrag) {
+            val target = if (fraction >= 0.5f) 1f else 0f
+            fraction = target
+            currentOnSelect.value(target == 1f)
+            animateToValue(target)
+            didDrag = false
+          } else {
+            val target = if (currentSelected.value()) 0f else 1f
+            fraction = target
+            currentOnSelect.value(target == 1f)
+            animateToValue(target)
           }
-      },
-      onDragCancelled = {
-        val target = if (currentSelected.value()) 1f else 0f
-        fraction = target
-        didDrag = false
-        animateToValue(target)
-      },
-      onDrag = { _, dragAmount ->
-        if (!enabled) return@DampedDragAnimation
-        if (!didDrag) {
-          didDrag = dragAmount.x != 0f
-        }
-        val delta = dragAmount.x / dragWidth
-        val newFraction =
-          if (isLtr) (fraction + delta).fastCoerceIn(0f, 1f)
-          else (fraction - delta).fastCoerceIn(0f, 1f)
-        fraction = newFraction
-        snapToValue(newFraction)
-      }
-    )
-  }
+        },
+        onDrag = { _, dragAmount ->
+          if (!enabled) return@DampedDragAnimation
+          if (!didDrag) {
+            didDrag = dragAmount.x != 0f
+          }
+          val delta = dragAmount.x / dragWidth
+          val newFraction =
+            if (isLtr) {
+              (fraction + delta).fastCoerceIn(0f, 1f)
+            } else {
+              (fraction - delta).fastCoerceIn(0f, 1f)
+            }
+          fraction = newFraction
+          snapToValue(newFraction)
+        },
+      )
+    }
   LaunchedEffect(Unit) {
     snapshotFlow { currentSelected.value() }
       .collectLatest { isSelected ->
@@ -139,7 +129,7 @@ fun LiquidToggle(
 
   Box(
     modifier.alpha(if (enabled) 1f else 0.38f),
-    contentAlignment = Alignment.CenterStart
+    contentAlignment = Alignment.CenterStart,
   ) {
     Box(
       Modifier
@@ -148,16 +138,16 @@ fun LiquidToggle(
         .drawBehind {
           val frac = dampedDragAnimation.value
           drawRect(lerp(trackColor, accentColor, frac))
-        }
-        .size(64f.dp, 28f.dp)
+        }.size(64f.dp, 28f.dp),
     )
 
-    val toggleShadow = remember {
-      Shadow(
-        radius = 4f.dp,
-        color = Color.Black.copy(alpha = 0.05f)
-      )
-    }
+    val toggleShadow =
+      remember {
+        Shadow(
+          radius = 4f.dp,
+          color = Color.Black.copy(alpha = 0.05f),
+        )
+      }
 
     Box(
       Modifier
@@ -165,26 +155,28 @@ fun LiquidToggle(
           val frac = dampedDragAnimation.value
           val padding = 2f.dp.toPx()
           translationX =
-            if (isLtr) lerp(padding, padding + dragWidth, frac)
-            else lerp(-padding, -(padding + dragWidth), frac)
-        }
-        .semantics {
+            if (isLtr) {
+              lerp(padding, padding + dragWidth, frac)
+            } else {
+              lerp(-padding, -(padding + dragWidth), frac)
+            }
+        }.semantics {
           role = Role.Switch
           toggleableState = ToggleableState(selected())
-        }
-        .then(if (isInteractive && enabled) dampedDragAnimation.modifier else Modifier)
+        }.then(if (isInteractive && enabled) dampedDragAnimation.modifier else Modifier)
         .drawBackdrop(
-          backdrop = rememberCombinedBackdrop(
-            backdrop,
-            rememberBackdrop(trackBackdrop) { drawBackdrop ->
-              val progress = dampedDragAnimation.pressProgress
-              val scaleX = lerp(2f / 3f, 0.75f, progress)
-              val scaleY = lerp(0f, 0.75f, progress)
-              scale(scaleX, scaleY) {
-                drawBackdrop()
-              }
-            }
-          ),
+          backdrop =
+            rememberCombinedBackdrop(
+              backdrop,
+              rememberBackdrop(trackBackdrop) { drawBackdrop ->
+                val progress = dampedDragAnimation.pressProgress
+                val scaleX = lerp(2f / 3f, 0.75f, progress)
+                val scaleY = lerp(0f, 0.75f, progress)
+                scale(scaleX, scaleY) {
+                  drawBackdrop()
+                }
+              },
+            ),
           shape = { Capsule() },
           effects = {
             val progress = dampedDragAnimation.pressProgress
@@ -198,7 +190,7 @@ fun LiquidToggle(
             Highlight.Ambient.copy(
               width = Highlight.Ambient.width / 1.5f,
               blurRadius = Highlight.Ambient.blurRadius / 1.5f,
-              alpha = progress
+              alpha = progress,
             )
           },
           shadow = { toggleShadow },
@@ -206,7 +198,7 @@ fun LiquidToggle(
             val progress = dampedDragAnimation.pressProgress
             InnerShadow(
               radius = 4f.dp * progress,
-              alpha = progress
+              alpha = progress,
             )
           },
           layerBlock = {
@@ -217,12 +209,18 @@ fun LiquidToggle(
             scaleY *= 1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f)
           },
           onDrawSurface = {
-            val progress = dampedDragAnimation.pressProgress
-            // Match Kyant's original white glass thumb.
-            drawCapsuleTint(Color.White.copy(alpha = 1f - progress))
-          }
-        )
-        .size(40f.dp, 24f.dp)
+            val progress = dampedDragAnimation.pressProgress.coerceIn(0f, 1f)
+            val selection = dampedDragAnimation.value.coerceIn(0f, 1f)
+            val film =
+              if (currentSelected.value()) {
+                lerp(unselectedFilm, selectedFilm, selection)
+                  .copy(alpha = 0.58f - 0.16f * progress)
+              } else {
+                Color.White
+              }
+            drawCapsuleTint(film)
+          },
+        ).size(40f.dp, 24f.dp),
     )
   }
 }

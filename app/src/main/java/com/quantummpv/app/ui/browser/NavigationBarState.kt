@@ -9,6 +9,9 @@
 
 package com.quantummpv.app.ui.browser
 
+import androidx.compose.foundation.shape.CornerSize
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -18,6 +21,8 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.quantummpv.app.ui.theme.AppShapeScale
+import com.kyant.backdrop.Backdrop
 
 /**
  * Centralized state holder for browser navigation visibility.
@@ -26,7 +31,11 @@ import androidx.compose.ui.unit.dp
 object NavigationBarState {
   private var selectionOwner: Any? = null
 
-  internal fun claimSelection(owner: Any, inSelectionMode: Boolean, onlyVideos: Boolean) {
+  internal fun claimSelection(
+    owner: Any,
+    inSelectionMode: Boolean,
+    onlyVideos: Boolean,
+  ) {
     selectionOwner = owner
     updateSelectionState(inSelectionMode, onlyVideos)
   }
@@ -47,34 +56,84 @@ object NavigationBarState {
   // browser layout can adapt when the mini player is on screen).
   var isMiniPlayerVisible: Boolean by mutableStateOf(false)
 
-  // True while the floating pill nav bar is actually on screen (MainScreen on top
-  // and not hidden). Lets the mini player drop to the very bottom when there is no
-  // nav bar below it (e.g. pushed video list screens).
+  internal var miniPlayerConnectionEnabled: Boolean by mutableStateOf(false)
+  internal var isMiniPlayerDocked: Boolean by mutableStateOf(false)
+  internal var dockProgress: Float by mutableFloatStateOf(0f)
+  internal var dockBackdrop: Backdrop? by mutableStateOf(null)
+
+  /** The mini player's top edge in root pixels, so overlays drawn under it can stay clear of it. */
+  internal var miniPlayerTopPx: Float by mutableFloatStateOf(0f)
+
+  // Includes both navigation styles, but not bars belonging to a covered screen.
   var isNavBarVisible: Boolean by mutableStateOf(false)
+
+  var isDualPaneLayout: Boolean by mutableStateOf(false)
+    internal set
+
+  var isMiniPlayerBesideNavigation: Boolean by mutableStateOf(false)
+    internal set
 
   var navbarLeftOffset: Dp by mutableStateOf(0.dp)
 
   var navbarWidth: Dp by mutableStateOf(320.dp)
 
-  // Published by MainScreen from the width it measures the dock in. MainActivity places the
-  // landscape/tablet mini player from this value, so the mini player, overflow menu and content
-  // clearance can never disagree about whether it sits beside or above the dock.
-  var isMiniPlayerStackedAboveDock: Boolean by mutableStateOf(false)
+  val floatingBarSpacing: Dp = 12.dp
+  internal val connectedDockSpacing: Dp = 2.dp
+  internal val connectedDockCorner: Dp = 4.dp
+  internal val navigationPillMaxWidth: Dp = 400.dp
+  internal val navigationPillMaxMargin: Dp = 58.dp
+  internal val miniPlayerMinWidth: Dp = 320.dp
 
-  // Shared portrait clearances for the floating browser layers.
-  val navigationBarClearance: Dp = 88.dp
-  val selectionBarClearance: Dp = 100.dp
+  // Heights exclude system insets and outer margins.
+  var navigationPillHeight: Dp by mutableStateOf(68.dp)
+    internal set
 
-  // Vertical space the mini player needs to clear from the bottom of the screen in
-  // screens that sit below it without a nav bar (FABs/list content).
+  var navigationBarBottomSpacing: Dp by mutableStateOf(floatingBarSpacing)
+    internal set
+
+  var selectionBarHeight: Dp by mutableStateOf(72.dp)
+    internal set
+
+  var miniPlayerHeight: Dp by mutableStateOf(64.dp)
+    internal set
+
+  val navigationBarClearance: Dp
+    get() = navigationPillHeight + navigationBarBottomSpacing + floatingBarSpacing
+
+  val selectionBarClearance: Dp
+    get() = selectionBarHeight + floatingBarSpacing * 2
+
+  val bottomBarClearance: Dp
+    get() =
+      when {
+        isInSelectionMode -> selectionBarClearance
+        isNavBarVisible -> navigationBarClearance
+        else -> 0.dp
+      }
+
+  val miniPlayerBottomSpacing: Dp
+    get() =
+      when {
+        isInSelectionMode -> selectionBarClearance
+        isMiniPlayerDocked -> navigationPillHeight + navigationBarBottomSpacing + connectedDockSpacing
+        isNavBarVisible && !isMiniPlayerBesideNavigation && !isDualPaneLayout -> navigationBarClearance
+        else -> floatingBarSpacing
+      }
+
+  // Includes the complete stack below the player, but never system insets.
   val miniPlayerClearance: Dp
-    get() = if (isMiniPlayerVisible) 96.dp else 0.dp
+    get() = if (isMiniPlayerVisible) miniPlayerBottomSpacing + miniPlayerHeight + floatingBarSpacing else 0.dp
 
-  // Largest video layout: 163dp preview + 10dp spacer + 70dp controls + 24dp padding.
-  val landscapeMiniPlayerMinimumWidth: Dp = 267.dp
+  val bottomOverlayClearance: Dp
+    get() = maxOf(bottomBarClearance, miniPlayerClearance)
 
-  // The video mini-player is the tallest variant; menu overlays clear this value when stacked.
-  val stackedMiniPlayerMaximumHeight: Dp = 76.dp
+  /** Width of the dock's buttons beside the pill; [navbarWidth] includes it. */
+  internal var dockActionsWidth: Dp by mutableStateOf(0.dp)
+
+  internal fun canPlaceMiniPlayerBesideNavigation(availableWidth: Dp): Boolean =
+    availableWidth >=
+      floatingBarSpacing + navigationPillMaxWidth + dockActionsWidth + floatingBarSpacing +
+      miniPlayerMinWidth + floatingBarSpacing
 
   var shouldHideNavigationBar: Boolean by mutableStateOf(false)
     private set
@@ -116,6 +175,10 @@ object NavigationBarState {
 
   private var accumulatedScroll = 0f
 
+  /** Uptime of the latest content scroll delta; plain field so scrolling never recomposes. */
+  @Volatile var lastContentScrollUptimeMs = 0L
+    private set
+
   /** Attach once around the tab content; vertical deltas bubble up from the inner lists. */
   val navScrollConnection: NestedScrollConnection =
     object : NestedScrollConnection {
@@ -123,6 +186,7 @@ object NavigationBarState {
         available: Offset,
         source: NestedScrollSource,
       ): Offset {
+        lastContentScrollUptimeMs = android.os.SystemClock.uptimeMillis()
         val delta = available.y
         // Reversing direction restarts the run so a small bounce does not toggle the labels.
         if ((delta < 0f && accumulatedScroll > 0f) || (delta > 0f && accumulatedScroll < 0f)) {
@@ -146,4 +210,15 @@ object NavigationBarState {
   }
 
   private const val SCROLL_THRESHOLD_PX = 60f
+}
+
+@Composable
+internal fun rememberMiniPlayerShape(): RoundedCornerShape {
+  val joiningCorner =
+    20.dp * (1f - NavigationBarState.dockProgress) +
+      NavigationBarState.connectedDockCorner * NavigationBarState.dockProgress
+  return AppShapeScale.largeIncreased.copy(
+    bottomStart = CornerSize(joiningCorner),
+    bottomEnd = CornerSize(joiningCorner),
+  )
 }

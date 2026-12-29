@@ -20,6 +20,17 @@ interface DirectoryScanDao {
   @Query("SELECT * FROM directory_scan_index WHERE scanKey = :scanKey")
   suspend fun getEntries(scanKey: String): List<DirectoryScanEntity>
 
+  @Query("SELECT * FROM directory_scan_index WHERE scanKey = :scanKey AND videoCount > 0")
+  suspend fun getMediaFolders(scanKey: String): List<DirectoryScanEntity>
+
+  @Query(
+    "SELECT EXISTS(SELECT 1 FROM directory_scan_index WHERE scanKey = :scanKey AND path = :path AND videoCount > 0)",
+  )
+  suspend fun containsMediaFolder(
+    scanKey: String,
+    path: String,
+  ): Boolean
+
   @Query("SELECT DISTINCT rootPath FROM directory_scan_index WHERE scanKey = :scanKey AND isNoMediaRoot = 1")
   suspend fun getNoMediaRoots(scanKey: String): List<String>
 
@@ -34,13 +45,6 @@ interface DirectoryScanDao {
 
   @Query("DELETE FROM directory_scan_index WHERE scanKey = :scanKey")
   suspend fun deleteScan(scanKey: String)
-
-  /** Rows written under an older key format; no current option set can read them again. */
-  @Query("DELETE FROM directory_scan_index WHERE substr(scanKey, 1, length(:current)) != :current AND substr(scanKey, 1, length(:discovery)) != :discovery")
-  suspend fun deleteObsoleteScans(
-    current: String,
-    discovery: String,
-  )
 
   @Query(
     "DELETE FROM directory_scan_index WHERE scanKey = :scanKey " +

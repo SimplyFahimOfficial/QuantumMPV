@@ -11,7 +11,7 @@ package com.quantummpv.app.ui.browser.music
 
 import android.content.Context
 import android.net.Uri
-import android.util.Log
+import com.quantummpv.app.utils.logging.Log
 import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
@@ -56,9 +56,6 @@ internal object MatroskaAudioTagReader {
   private const val MAX_TOP_LEVEL_ELEMENTS = 16384
   private const val MAX_TAG_DEPTH = 4
   private const val MAX_STRING_BYTES = 16384L
-  private const val MAX_ELEMENT_HEADERS = 65_536
-  private const val MAX_COLLECTED_TAGS = 512
-  private const val MAX_SEEK_TARGETS = 64
 
   private val MATROSKA_EXTENSIONS = setOf("mka", "mkv", "mks", "mk3d", "webm")
   private val YEAR_REGEX = Regex("""^\s*(\d{4})\b""")
@@ -229,7 +226,7 @@ internal object MatroskaAudioTagReader {
           if (child.size < 0 || childEnd <= childPos) break
           childPos = childEnd
         }
-        if ((seekId == ID_TAGS || seekId == ID_INFO) && seekPos >= 0 && out.size < MAX_SEEK_TARGETS) {
+        if ((seekId == ID_TAGS || seekId == ID_INFO) && seekPos >= 0) {
           out.add(seekId to (segmentDataOffset + seekPos))
         }
       }
@@ -294,10 +291,7 @@ internal object MatroskaAudioTagReader {
       if (dataEnd < header.dataOffset || dataEnd > end) return
       when (header.id) {
         ID_TARGETS -> targetTypeValue = parseTargetTypeValue(file, header.dataOffset, dataEnd)
-        ID_SIMPLE_TAG ->
-          if (header.size > 0 && simpleTagRanges.size < MAX_COLLECTED_TAGS) {
-            simpleTagRanges.add(header.dataOffset to dataEnd)
-          }
+        ID_SIMPLE_TAG -> if (header.size > 0) simpleTagRanges.add(header.dataOffset to dataEnd)
       }
       if (header.size < 0 || dataEnd <= position) return
       position = dataEnd
@@ -335,7 +329,7 @@ internal object MatroskaAudioTagReader {
     depth: Int,
     out: MutableList<ParsedSimpleTag>,
   ) {
-    if (depth > MAX_TAG_DEPTH || out.size >= MAX_COLLECTED_TAGS) return
+    if (depth > MAX_TAG_DEPTH) return
     var name: String? = null
     var value: String? = null
     var position = start
@@ -357,9 +351,7 @@ internal object MatroskaAudioTagReader {
     }
     val cleanName = name?.trim()?.uppercase()?.takeIf { it.isNotEmpty() } ?: return
     val cleanValue = value?.trim()?.takeIf { it.isNotEmpty() && it != "<unknown>" } ?: return
-    if (out.size < MAX_COLLECTED_TAGS) {
-      out.add(ParsedSimpleTag(name = cleanName, value = cleanValue, targetTypeValue = targetTypeValue))
-    }
+    out.add(ParsedSimpleTag(name = cleanName, value = cleanValue, targetTypeValue = targetTypeValue))
   }
 
   private fun buildTags(
@@ -433,9 +425,6 @@ internal object MatroskaAudioTagReader {
   ) {
     private val oneByte = ByteBuffer.allocate(1)
 
-    // Shared by every loop of one parse so a crafted file cannot make a scan walk the whole file.
-    var elementBudget = MAX_ELEMENT_HEADERS
-
     fun length(): Long = channel.size()
 
     fun position(): Long = channel.position()
@@ -458,7 +447,6 @@ internal object MatroskaAudioTagReader {
   }
 
   private fun readElementHeader(file: SeekableMedia): ElementHeader? {
-    if (file.elementBudget-- <= 0) return null
     val id = readEbmlId(file) ?: return null
     val size = readEbmlSize(file) ?: return null
     return ElementHeader(

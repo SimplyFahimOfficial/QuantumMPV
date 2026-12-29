@@ -11,41 +11,63 @@ package com.quantummpv.app.ui.browser.playlist
 
 import android.app.Application
 import android.net.Uri
-import android.util.Log
+import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.quantummpv.app.R
 import com.quantummpv.app.database.entities.PlaylistEntity
 import com.quantummpv.app.database.entities.PlaylistItemEntity
+import com.quantummpv.app.database.repository.PlaylistItemInput
 import com.quantummpv.app.database.repository.PlaylistRepository
+import com.quantummpv.app.domain.archive.ZipArchiveMedia
 import com.quantummpv.app.domain.media.model.Video
+import com.quantummpv.app.domain.network.ConnectionStatus
+import com.quantummpv.app.domain.network.DlnaPath
+import com.quantummpv.app.domain.network.NetworkConnection
 import com.quantummpv.app.domain.network.NetworkPlaybackUri
+import com.quantummpv.app.domain.network.NetworkProtocol
+import com.quantummpv.app.preferences.BrowserPreferences
 import com.quantummpv.app.repository.MediaFileRepository
+import com.quantummpv.app.repository.NetworkProbeResult
+import com.quantummpv.app.repository.NetworkRepository
 import com.quantummpv.app.ui.browser.base.BaseBrowserViewModel
 import com.quantummpv.app.ui.player.extractLocalPath
 import com.quantummpv.app.ui.player.resolveUri
+import com.quantummpv.app.utils.logging.Log
 import com.quantummpv.app.utils.media.M3UParser
+import com.quantummpv.app.utils.media.MediaUtils
+import com.quantummpv.app.utils.media.MetadataRetrieval
 import com.quantummpv.app.utils.storage.FileTypeUtils
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import java.io.File
 
-/** Rows removed for a possible Undo, plus the highest item id that existed when they were removed. */
-data class RemovedPlaylistItems(
-  val rows: List<PlaylistItemEntity>,
-  val createdAfterId: Int,
-)
-
 data class PlaylistVideoItem(
   val playlistItem: PlaylistItemEntity,
   val video: Video,
+  val isNetwork: Boolean = false,
+  /** Backing connection for network entries; null for local files. Drives the source warning dot. */
+  val connectionId: Long? = null,
+  /** Network transport of the backing connection; null means the entry is a local file. */
+  val protocol: NetworkProtocol? = null,
+  /** Display name of the backing connection; null for local files. */
+  val connectionName: String? = null,
+  /** Share-relative path for network entries, parent directory for local ones. */
+  val sourcePath: String? = null,
+  val isAvailable: Boolean = true,
+  /** String resource appended to the item name when the entry cannot be played. Null while [isAvailable]. */
+  @androidx.annotation.StringRes val unavailableReasonRes: Int? = null,
 )
 
 class PlaylistDetailViewModel(
@@ -54,6 +76,8 @@ class PlaylistDetailViewModel(
 ) : BaseBrowserViewModel(application),
   KoinComponent {
   private val playlistRepository: PlaylistRepository by inject()
+  private val networkRepository: NetworkRepository by inject()
+  private val browserPreferences: BrowserPreferences by inject()
   // Using MediaFileRepository singleton directly
 
   private val _playlist = MutableStateFlow<PlaylistEntity?>(null)
@@ -70,8 +94,17 @@ class PlaylistDetailViewModel(
   private val _isLoading = MutableStateFlow(true)
   val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
+  /**
+   * Live per-connection status, read straight from [NetworkRepository] so the playlist's source
+   * dots always agree with what the Network tab shows for the same connection.
+   */
+  val connectionStatuses: StateFlow<Map<Long, ConnectionStatus>> = networkRepository.connectionStatuses
+
   companion object {
     private const val TAG = "PlaylistDetailViewModel"
+
+    /** Upper bound on the pre-playback reachability probe; see [probeIfNetwork]. */
+    private const val NETWORK_PROBE_TIMEOUT_MS = 6_000L
 
     fun factory(
       application: Application,
@@ -84,13 +117,6 @@ class PlaylistDetailViewModel(
   }
 
   init {
-    // Observe playlist info
-    viewModelScope.launch(Dispatchers.IO) {
-      playlistRepository.observePlaylistById(playlistId).collectLatest { playlist ->
-        _playlist.value = playlist
-      }
-    }
-
     viewModelScope.launch(Dispatchers.IO) {
       playlistRepository.observeDistinctCategories(playlistId).collectLatest { categories ->
         _categories.value = categories
@@ -99,112 +125,173 @@ class PlaylistDetailViewModel(
 
     // Observe playlist items and load video metadata
     viewModelScope.launch(Dispatchers.IO) {
-      playlistRepository.observePlaylistItems(playlistId).collectLatest { items ->
-        _isLoading.value = true
-        try {
-          if (items.isEmpty()) {
-            _videoItems.value = emptyList()
-          } else {
-            // Check if this is an M3U playlist
-            val playlist = _playlist.value
-            val isM3uPlaylist = playlist?.isM3uPlaylist == true
-
-            if (isM3uPlaylist) {
-              val videoItems = buildM3UVideoItems(playlist, items)
-
-              Log.d(TAG, "Loaded ${videoItems.size} M3U playlist items")
-              _videoItems.value = videoItems
-            } else {
-              // For regular playlists, use the existing logic with MediaFileRepository
-              val fileObjects =
-                items.map { item ->
-                  when {
-                    item.filePath.startsWith("content://") || item.filePath.startsWith("file://") -> {
-                      val uri = Uri.parse(item.filePath)
-                      val resolved = uri.resolveUri(getApplication(), allowFdFallback = false)
-                      if (!resolved.isNullOrBlank()) File(resolved) else File(uri.path ?: item.filePath)
-                    }
-                    else -> File(item.filePath)
-                  }
-                }
-
-              // Get unique bucket IDs from playlist items' parent folders
-              val bucketIds = fileObjects.mapNotNull { it.parent }.filter { it.isNotBlank() }.toSet()
-
-              // Get all videos and audio files from those folders (uses cache)
-              val allVideos =
-                MediaFileRepository.getVideosForBuckets(
-                  getApplication(),
-                  bucketIds,
-                  includeAudioOverride = true,
-                )
-
-              // Match videos by path, maintaining playlist order
-              val videoItems =
-                items.mapIndexedNotNull { index, item ->
-                  val file = fileObjects.getOrNull(index) ?: File(item.filePath)
-                  val isAudioFile = FileTypeUtils.isAudioFile(file)
-                  val matchedVideo =
-                    allVideos.find { video ->
-                      video.path == item.filePath ||
-                        video.path == file.absolutePath ||
-                        video.uri.toString() == item.filePath
-                    }
-                  val video =
-                    (matchedVideo?.let { if (isAudioFile && !it.isAudio) it.copy(isAudio = true) else it }) ?: run {
-                      if (file.exists()) {
-                        MediaFileRepository.getVideosFromFiles(
-                          context = getApplication(),
-                          files = listOf(file),
-                        ).firstOrNull()?.let {
-                          if (isAudioFile && !it.isAudio) it.copy(isAudio = true) else it
-                        }
-                      } else {
-                        null
-                      }
-                    } ?: run {
-                      val rawUri =
-                        when {
-                          item.filePath.startsWith("content://") ||
-                            item.filePath.startsWith("http://") ||
-                            item.filePath.startsWith("https://") -> Uri.parse(item.filePath)
-                          file.exists() -> Uri.fromFile(file)
-                          else -> Uri.parse(item.filePath)
-                        }
-                      Video(
-                        id = item.id.toLong(),
-                        title = item.fileName,
-                        displayName = item.fileName,
-                        path = if (file.exists()) file.absolutePath else item.filePath,
-                        uri = rawUri,
-                        duration = 0L,
-                        durationFormatted = "--",
-                        size = if (file.exists()) file.length() else 0L,
-                        sizeFormatted = "--",
-                        dateModified = item.addedAt,
-                        dateAdded = item.addedAt,
-                        mimeType = if (isAudioFile) "audio/*" else "video/*",
-                        bucketId = file.parent ?: "",
-                        bucketDisplayName = file.parentFile?.name ?: "",
-                        width = 0,
-                        height = 0,
-                        fps = 0f,
-                        resolution = "--",
-                        isAudio = isAudioFile,
-                      )
-                    }
-                  PlaylistVideoItem(item, video)
-                }
-
-              Log.d(TAG, "Loaded ${videoItems.size} items out of ${items.size} playlist items")
-              _videoItems.value = videoItems
-            }
+      val viewPreferences = browserPreferences.playlistItemView
+      combine(
+        playlistRepository.observePlaylistItems(playlistId),
+        // Connections are part of the input: deleting or re-creating one must re-evaluate every
+        // entry that references it instead of waiting for the playlist itself to be reloaded.
+        networkRepository.observeAllConnectionsIncludingDeleted(),
+        playlistRepository.observePlaylistById(playlistId),
+        combine(
+          viewPreferences.showFramerateInResolution.changes(),
+          viewPreferences.showSubtitleIndicator.changes(),
+          viewPreferences.showCodecSupportIndicator.changes(),
+        ) { _, _, _ -> Unit },
+      ) { items, connections, playlist, _ -> Triple(items, connections, playlist) }
+        .collectLatest { (items, connections, playlist) ->
+          _playlist.value = playlist
+          _isLoading.value = true
+          try {
+            _videoItems.value = buildVideoItems(playlist, items, connections)
+          } finally {
+            _isLoading.value = false
           }
-        } finally {
-          _isLoading.value = false
+        }
+    }
+  }
+
+  /** Initial loading and refresh must resolve identical URIs and metadata for the view chips. */
+  private suspend fun buildVideoItems(
+    playlist: PlaylistEntity?,
+    items: List<PlaylistItemEntity>,
+    connections: List<NetworkConnection>,
+  ): List<PlaylistVideoItem> {
+    if (items.isEmpty()) return emptyList()
+    if (playlist?.isM3uPlaylist == true) return buildM3UVideoItems(playlist, items)
+
+    val networkRefs = items.map { NetworkPlaybackUri.parse(it.filePath) }
+    val archiveSources = items.map { ZipArchiveMedia.sourceOf(it.filePath) }
+    val availableArchives =
+      archiveSources
+        .filterNotNull()
+        .distinct()
+        .associateWith { ZipArchiveMedia.sourceAvailable(getApplication(), it) }
+    val connectionsById = connections.associateBy { it.id }
+
+    // For regular playlists, use the existing logic with MediaFileRepository
+    val fileObjects =
+      items.map { item ->
+        when {
+          item.filePath.startsWith("content://") || item.filePath.startsWith("file://") -> {
+            val uri = Uri.parse(item.filePath)
+            val resolved = uri.resolveUri(getApplication(), allowFdFallback = false)
+            if (!resolved.isNullOrBlank()) File(resolved) else File(uri.path ?: item.filePath)
+          }
+          else -> File(item.filePath)
         }
       }
+
+    // Get unique bucket IDs from local playlist items' parent folders.
+    // Network entries are excluded: their paths are not filesystem paths and would
+    // otherwise inject junk buckets into the MediaStore lookup.
+    val bucketIds =
+      items.indices
+        .filter { networkRefs[it] == null && archiveSources[it] == null }
+        .mapNotNull { fileObjects[it].parent }
+        .filter { it.isNotBlank() }
+        .toSet()
+
+    // Get all videos and audio files from those folders (uses cache)
+    val allVideos =
+      MediaFileRepository.getVideosForBuckets(
+        getApplication(),
+        bucketIds,
+        includeAudioOverride = true,
+        includeBlacklisted = true,
+      )
+
+    // Match videos by path, maintaining playlist order
+    return items.mapIndexedNotNull { index, item ->
+      archiveSources[index]?.let { source ->
+        return@mapIndexedNotNull buildArchiveVideoItem(item, source, availableArchives[source] == true)
+      }
+      val networkRef = networkRefs[index]
+      if (networkRef != null) {
+        return@mapIndexedNotNull buildNetworkVideoItem(item, networkRef, connectionsById[networkRef.connectionId])
+      }
+
+      val file = fileObjects.getOrNull(index) ?: File(item.filePath)
+      val fileExists = file.exists()
+      val isAudioFile = FileTypeUtils.isAudioFile(file)
+      val matchedVideo =
+        allVideos.find { video ->
+          video.path == item.filePath ||
+            video.path == file.absolutePath ||
+            video.uri.toString() == item.filePath
+        }
+      val video =
+        (matchedVideo?.let { if (isAudioFile && !it.isAudio) it.copy(isAudio = true) else it }) ?: run {
+          if (fileExists) {
+            MediaFileRepository.getVideosFromFiles(getApplication(), listOf(file)).firstOrNull()?.let {
+              if (isAudioFile && !it.isAudio) it.copy(isAudio = true) else it
+            }
+          } else {
+            null
+          }
+        } ?: run {
+          val rawUri =
+            when {
+              item.filePath.startsWith("content://") ||
+                item.filePath.startsWith("http://") ||
+                item.filePath.startsWith("https://") -> Uri.parse(item.filePath)
+              fileExists -> Uri.fromFile(file)
+              else -> Uri.parse(item.filePath)
+            }
+          Video(
+            id = item.id.toLong(),
+            title = item.fileName,
+            displayName = item.fileName,
+            path = if (fileExists) file.absolutePath else item.filePath,
+            uri = rawUri,
+            duration = 0L,
+            durationFormatted = "--",
+            size = if (fileExists) file.length() else 0L,
+            sizeFormatted = if (fileExists) MediaUtils.formatFileSize(file.length()) else "--",
+            dateModified = if (fileExists) file.lastModified() / 1000L else item.addedAt / 1000L,
+            dateAdded = item.addedAt / 1000L,
+            mimeType = if (isAudioFile) "audio/*" else "video/*",
+            bucketId = file.parent ?: "",
+            bucketDisplayName = file.parentFile?.name ?: "",
+            width = 0,
+            height = 0,
+            fps = 0f,
+            resolution = "--",
+            isAudio = isAudioFile,
+          )
+        }
+      val available = matchedVideo != null || isLocalEntryAvailable(item.filePath, fileExists)
+      PlaylistVideoItem(
+        playlistItem = item,
+        video = if (available) withIndicatorMetadata(video) else video,
+        sourcePath = file.parent,
+        isAvailable = available,
+        unavailableReasonRes = if (available) null else R.string.playlist_unavailable_file,
+      )
     }
+  }
+
+  private suspend fun withIndicatorMetadata(video: Video): Video {
+    val preferences = browserPreferences.playlistItemView
+    val includeCodec = preferences.showCodecSupportIndicator.get()
+    if (video.isAudio ||
+      (
+        !preferences.showFramerateInResolution.get() &&
+          !preferences.showSubtitleIndicator.get() &&
+          !includeCodec
+      )
+    ) {
+      return video
+    }
+    val metadata =
+      when (video.uri.scheme) {
+        "content" -> metadataCache.getOrExtractContentMetadata(video, includeCodec)
+        "file", null ->
+          File(video.path).takeIf(File::isFile)?.let { file ->
+            metadataCache.getOrExtractMetadata(file, video.uri, video.displayName, includeCodec)
+          }
+        else -> null
+      }
+    return metadata?.let { MetadataRetrieval.withMetadata(video, it) } ?: video
   }
 
   override fun refresh() {
@@ -217,129 +304,66 @@ class PlaylistDetailViewModel(
    *
    * This is useful for UI gestures like pull-to-refresh that need to know when refreshing is done.
    */
-  suspend fun refreshNow() {
-    try {
-      _isLoading.value = true
-      // Trigger a refresh by reloading playlist items
-      val items = playlistRepository.getPlaylistItems(playlistId)
-      val playlist = _playlist.value
-      val isM3uPlaylist = playlist?.isM3uPlaylist == true
-
-      if (items.isNotEmpty()) {
-        if (isM3uPlaylist) {
-          _videoItems.value = buildM3UVideoItems(playlist, items)
-        } else {
-          // For regular playlists, use existing logic
-          val bucketIds =
-            items
-              .map { item ->
-                if (NetworkPlaybackUri.parse(item.filePath) != null) "" else File(item.filePath).parent ?: ""
-              }.toSet()
-          val allVideos =
-            MediaFileRepository.getVideosForBuckets(
-              getApplication(),
-              bucketIds,
-              includeAudioOverride = true,
-            )
-          val videoItems =
-            items.mapNotNull { item ->
-              val networkReference = NetworkPlaybackUri.parse(item.filePath)
-              val matchedVideo = allVideos.find { video -> video.path == item.filePath }
-              val video =
-                matchedVideo ?: networkReference?.let {
-                  Video(
-                    id = item.id.toLong(),
-                    title = item.fileName,
-                    displayName = item.fileName,
-                    path = item.filePath,
-                    uri = Uri.parse(item.filePath),
-                    duration = 0L,
-                    durationFormatted = "--",
-                    size = 0L,
-                    sizeFormatted = "--",
-                    dateModified = item.addedAt,
-                    dateAdded = item.addedAt,
-                    mimeType = "video/*",
-                    bucketId = "network:${it.connectionId}",
-                    bucketDisplayName = "",
-                    width = 0,
-                    height = 0,
-                    fps = 0f,
-                    resolution = "--",
-                    isAudio = false,
-                  )
-                } ?: run {
-                  val file = File(item.filePath)
-                  val isAudioFile = FileTypeUtils.isAudioFile(file)
-                  Video(
-                    id = item.id.toLong(),
-                    title = item.fileName,
-                    displayName = item.fileName,
-                    path = item.filePath,
-                    uri = android.net.Uri.fromFile(file),
-                    duration = 0L,
-                    durationFormatted = "--",
-                    size = if (file.exists()) file.length() else 0L,
-                    sizeFormatted = "--",
-                    dateModified = item.addedAt,
-                    dateAdded = item.addedAt,
-                    mimeType = if (isAudioFile) "audio/*" else "video/*",
-                    bucketId = "",
-                    bucketDisplayName = "",
-                    width = 0,
-                    height = 0,
-                    fps = 0f,
-                    resolution = "--",
-                    isAudio = isAudioFile,
-                  )
-                }
-              PlaylistVideoItem(item, video)
-            }
-          _videoItems.value = videoItems
-        }
-      } else {
-        _videoItems.value = emptyList()
+  suspend fun refreshNow() =
+    withContext(Dispatchers.IO) {
+      try {
+        _isLoading.value = true
+        playlistRepository.removeDeletedZipPlaylists()
+        val playlist = playlistRepository.getPlaylistById(playlistId)
+        _playlist.value = playlist
+        _videoItems.value =
+          buildVideoItems(
+            playlist,
+            playlistRepository.getPlaylistItems(playlistId),
+            networkRepository.getAllConnectionsIncludingDeleted(),
+          )
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        Log.e(TAG, "Error refreshing playlist videos", e)
+      } finally {
+        _isLoading.value = false
       }
-    } catch (e: Exception) {
-      Log.e(TAG, "Error refreshing playlist videos", e)
-    } finally {
-      _isLoading.value = false
     }
-  }
-
-  suspend fun updatePlaylistName(newName: String) {
-    _playlist.value?.let { playlist ->
-      playlistRepository.updatePlaylist(playlist.copy(name = newName))
-    }
-  }
-
-  suspend fun removeVideoFromPlaylist(video: Video) {
-    val items = playlistRepository.getPlaylistItems(playlistId)
-    val itemToRemove = items.find { it.filePath == video.path }
-    itemToRemove?.let {
-      playlistRepository.removeItemFromPlaylist(it)
-    }
-  }
 
   /**
-   * Removes playlist rows by their ids (a row's stored path can differ from the resolved
-   * [Video.path], e.g. `content://` rows) and returns the exact rows removed, for Undo.
+   * Null for local entries — there is nothing to probe. For network entries, classifies whether
+   * the backing connection is usable *before* the player opens, so an offline server produces a
+   * prompt instead of a long misleading "loading" state.
+   *
+   * Bounded: a route that silently drops packets would otherwise wait out the HTTP client's own
+   * connect timeout. A premature UNREACHABLE is recoverable — tapping the entry again re-probes.
    */
-  suspend fun removePlaylistItems(itemIds: Collection<Int>): RemovedPlaylistItems {
-    val ids = itemIds.toSet()
-    val items = playlistRepository.getPlaylistItems(playlistId)
-    val itemsToRemove = items.filter { it.id in ids }
-    playlistRepository.removeItemsFromPlaylist(itemsToRemove)
-    return RemovedPlaylistItems(itemsToRemove, createdAfterId = items.maxOfOrNull { it.id } ?: 0)
+  suspend fun probeIfNetwork(item: PlaylistVideoItem): NetworkProbeResult? {
+    if (!item.isNetwork) return null
+    val ref = NetworkPlaybackUri.parse(item.playlistItem.filePath) ?: return NetworkProbeResult.UNREACHABLE
+    val connection = networkRepository.getConnectionById(ref.connectionId) ?: return NetworkProbeResult.UNREACHABLE
+    val startedAt = SystemClock.elapsedRealtime()
+    val result =
+      withTimeoutOrNull(NETWORK_PROBE_TIMEOUT_MS) { networkRepository.probe(connection) }
+        ?: NetworkProbeResult.UNREACHABLE
+    Log.d(
+      TAG,
+      "Probe connection=${ref.connectionId} -> $result in ${SystemClock.elapsedRealtime() - startedAt}ms",
+    )
+    return result
   }
 
-  /** Puts back rows returned by [removePlaylistItems]; the observed item flow re-renders them. */
-  suspend fun restorePlaylistItems(removed: RemovedPlaylistItems) {
-    playlistRepository.restoreItemsToPlaylist(removed.rows, removed.createdAfterId)
+  suspend fun removeVideosFromPlaylist(videos: List<Video>) {
+    val items = playlistRepository.getPlaylistItems(playlistId)
+    val videoPaths = videos.map { it.path }.toSet()
+    val itemsToRemove = items.filter { it.filePath in videoPaths }
+    playlistRepository.removeItemsFromPlaylist(itemsToRemove)
   }
 
   suspend fun addVideosToPlaylist(videos: List<Video>) {
-    playlistRepository.addItemsToPlaylist(playlistId, videos.map { it.path to it.displayName })
+    if (_playlist.value?.isZipPlaylist == true) return
+    val isAudio = _playlist.value?.isAudio ?: return
+    val compatibleVideos = videos.filter { it.isAudio == isAudio }
+    playlistRepository.addItemsToPlaylist(
+      playlistId,
+      compatibleVideos.map { PlaylistItemInput(it.path, it.displayName) },
+    )
   }
 
   suspend fun updatePlayHistory(
@@ -380,6 +404,115 @@ class PlaylistDetailViewModel(
     playlistRepository.toggleFavorite(itemId)
   }
 
+  private fun buildArchiveVideoItem(
+    item: PlaylistItemEntity,
+    source: String,
+    available: Boolean,
+  ): PlaylistVideoItem {
+    val isAudio = FileTypeUtils.isAudioFile(File(item.fileName))
+    val video =
+      Video(
+        id = item.id.toLong(),
+        title = item.fileName,
+        displayName = item.fileName,
+        path = item.filePath,
+        uri = Uri.parse(item.filePath),
+        duration = 0L,
+        durationFormatted = "",
+        size = item.fileSize ?: 0L,
+        sizeFormatted =
+          item.fileSize
+            ?.takeIf { it > 0L }
+            ?.let(MediaUtils::formatFileSize)
+            .orEmpty(),
+        dateModified = item.addedAt / 1000L,
+        dateAdded = item.addedAt / 1000L,
+        mimeType = if (isAudio) "audio/*" else "video/*",
+        bucketId = ZipArchiveMedia.browserPath(source),
+        bucketDisplayName = _playlist.value?.name.orEmpty(),
+        width = 0,
+        height = 0,
+        fps = 0f,
+        resolution = "",
+        isAudio = isAudio,
+      )
+    return PlaylistVideoItem(
+      playlistItem = item,
+      video = video,
+      sourcePath = source,
+      isAvailable = available,
+      unavailableReasonRes = if (available) null else R.string.playlist_unavailable_file,
+    )
+  }
+
+  /**
+   * Builds a playlist entry backed by a saved network connection.
+   *
+   * Availability is deliberately shallow: only the connection *config* is checked, never the
+   * server. Probing reachability here would block list loading, and a connection that is simply
+   * offline must not be reported as missing — that case is left to the player's error path.
+   */
+  private fun buildNetworkVideoItem(
+    item: PlaylistItemEntity,
+    ref: NetworkPlaybackUri.Reference,
+    connection: NetworkConnection?,
+  ): PlaylistVideoItem {
+    val isAudioFile =
+      FileTypeUtils.isAudioFile(File(item.fileName)) ||
+        (connection?.protocol == NetworkProtocol.DLNA && DlnaPath.isAudio(ref.path))
+    // A tombstoned connection still names the share it pointed at, so the badge keeps saying
+    // "WebDAV", but it is not usable: the row exists only so a re-created connection can revive it.
+    val available = connection != null && !connection.isDeleted
+    return PlaylistVideoItem(
+      playlistItem = item,
+      video =
+        Video(
+          id = item.id.toLong(),
+          title = item.fileName,
+          displayName = item.fileName,
+          path = item.filePath,
+          uri = Uri.parse(item.filePath),
+          duration = 0L,
+          durationFormatted = "--",
+          size = item.fileSize ?: 0L,
+          sizeFormatted = item.fileSize?.let { MediaUtils.formatFileSize(it) } ?: "--",
+          dateModified = item.addedAt / 1000L,
+          dateAdded = item.addedAt / 1000L,
+          mimeType = if (isAudioFile) "audio/*" else "video/*",
+          bucketId = "network_${ref.connectionId}",
+          bucketDisplayName = connection?.name ?: "",
+          width = 0,
+          height = 0,
+          fps = 0f,
+          resolution = "--",
+          isAudio = isAudioFile,
+        ),
+      isNetwork = true,
+      connectionId = ref.connectionId,
+      protocol = connection?.protocol,
+      connectionName = connection?.name,
+      sourcePath = if (connection?.protocol == NetworkProtocol.DLNA) null else ref.path.value,
+      isAvailable = available,
+      unavailableReasonRes = if (available) null else R.string.playlist_unavailable_connection,
+    )
+  }
+
+  /**
+   * Only plain filesystem paths can be judged with [File.exists]. A `content://` entry needs a
+   * provider and `http(s)://` is remote, so neither can be probed here — both stay playable
+   * rather than risking a false "missing" report.
+   */
+  private fun isLocalEntryAvailable(
+    filePath: String,
+    fileExists: Boolean,
+  ): Boolean =
+    when {
+      filePath.startsWith("content://", ignoreCase = true) -> true
+      filePath.startsWith("http://", ignoreCase = true) -> true
+      filePath.startsWith("https://", ignoreCase = true) -> true
+      else -> fileExists
+    }
+
   private suspend fun buildM3UVideoItems(
     playlist: PlaylistEntity?,
     items: List<PlaylistItemEntity>,
@@ -406,11 +539,7 @@ class PlaylistDetailViewModel(
           if (localPath != null) {
             val file = File(localPath)
             if (file.exists()) {
-              val videos =
-                MediaFileRepository.getVideosFromFiles(
-                  context = getApplication(),
-                  files = listOf(file),
-                )
+              val videos = MediaFileRepository.getVideosFromFiles(getApplication(), listOf(file))
               resolvedVideo =
                 videos.firstOrNull()?.copy(
                   id = item.id.toLong(),
@@ -437,8 +566,8 @@ class PlaylistDetailViewModel(
               durationFormatted = "--",
               size = 0L,
               sizeFormatted = "--",
-              dateModified = item.addedAt,
-              dateAdded = item.addedAt,
+              dateModified = item.addedAt / 1000L,
+              dateAdded = item.addedAt / 1000L,
               mimeType = "video/*",
               bucketId = "m3u_playlist_$playlistId",
               bucketDisplayName = playlist?.name ?: "M3U Playlist",
@@ -447,7 +576,9 @@ class PlaylistDetailViewModel(
               fps = 0f,
               resolution = "--",
             )
-          PlaylistVideoItem(item, video)
+          PlaylistVideoItem(item, withIndicatorMetadata(video))
+        } catch (cancelled: CancellationException) {
+          throw cancelled
         } catch (e: Exception) {
           Log.w(TAG, "Failed to create video item for URL: ${item.filePath}", e)
           null

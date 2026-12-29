@@ -9,65 +9,46 @@
 
 package com.quantummpv.app.ui.player
 
-import android.util.Log
+import com.quantummpv.app.database.entities.PlaybackStateEntity
 import com.quantummpv.app.preferences.AudioPreferences
 import com.quantummpv.app.preferences.MpvConfigControlledFeatures
 import com.quantummpv.app.preferences.MpvConfigOverridePolicy
 import com.quantummpv.app.preferences.SubtitlesPreferences
+import com.quantummpv.app.utils.logging.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import java.util.Locale
+import java.util.MissingResourceException
+import com.quantummpv.app.utils.media.normalizePlaybackLanguageTag as languageTag
 
 /**
- * Handles automatic track selection based on user preferences.
- * Combines an intelligent multi-pass Context Engine with optimized data structures.
- * Adapted from https://github.com/Chinna95P/mpv-anime-build/blob/main/scripts/track-selector.lua
+ * Decides audio and subtitle tracks after a file loads, in a fixed order:
  *
- * **Performance Optimization:**
- * To minimize expensive JNI calls to MPV, all track properties are read exactly once
- * upon file load and cached into a list of `Track` objects. The selection logic
- * evaluates this cached list.
+ * 1. When mpv.conf owns `alang` (audio) or `slang` (subtitles), that side is left to mpv
+ *    entirely — no restore and no correction.
+ * 2. A saved manual audio selection is restored earlier, inside the playback-state restore
+ *    (see [applySavedAudioSelection]); when it applied, [onFileLoaded] is told through
+ *    `audioAlreadyDecided` and the automatic audio step below does not run for this load.
+ *    A saved manual subtitle selection is restored the same way (see
+ *    [applySavedSubtitleSelection]) and closes the subtitle step through
+ *    `subtitlesAlreadyDecided`: the automatic preferred-language pick must never override a
+ *    track the user chose by hand for this file.
+ * 3. Otherwise mpv has already picked by preferred language (`alang`). The automatic step
+ *    only corrects that result: it keeps mpv's track when it is a clean track (title free of
+ *    commentary/description markers) in any preferred language; otherwise it picks among
+ *    clean tracks by preference order, the file's default track winning ties; otherwise it
+ *    falls back to a clean track so a commentary track or a missing selection is not left
+ *    in place.
  *
- * **State Management (Watch-Later):**
- * If a file is resumed (`hasState = true`), any previously saved track selections—or
- * a manually saved "subtitles off" state—are strictly respected, completely bypassing
- * the auto-selection engine.
+ * A saved subtitles-off choice remains off.
  *
- * **Audio Selection Strategy (Highest to Lowest Priority):**
- * 1. **Preferred Clean Audio:** Matches the user's preferred language while explicitly
- * filtering out non-main tracks (e.g., commentary, ADH, descriptions).
- * 2. **Fallback Clean Audio:** Selects the first available track that does not contain
- * ignored keywords.
- *
- * **Subtitle Selection Strategy (Highest to Lowest Priority):**
- * Subtitle selection is highly dependent on the auto-detected media context (Anime vs. Live-Action).
- * - **Pass 00 (External Override):** Automatically prioritizes manually loaded external subtitle files.
- * - **Pass 0 (Preferred Title):** Applies the user's ordered keywords to subtitle track titles.
- * - **Pass A0 (Anime Only - Native Default):** If exactly *one* subtitle track is flagged
- * as default and it is Japanese, it is selected. This protects against muxing errors
- * where multiple tracks are incorrectly flagged as default by the encoder.
- * - **Pass A (Anime Only - Smart Dialogue):** Prioritizes tracks matching the preferred
- * language that contain keywords like "dialogue", "full", or "script".
- * - **Pass B (Clean Match):** Finds the preferred language but aggressively strips out
- * secondary tracks like "signs", "songs", "lyrics", "sdh", or "forced".
- * - **Pass C (Last Resort):** Selects the first available track matching the preferred language.
- * - **Pass D (Title-Name Fallback):** For tracks where the encoder left the language tag
- *   empty or set it to "und"/"zxx", matches by common descriptive titles such as
- *   "Subtitle", "Subtitles", "Full Subtitles", "English", "Dialogue", etc. Covers
- *   Crunchyroll/HiDive web-rips and fansub encodes that omit the language metadata.
- * - **Pass E (Single Clean Track):** If exactly one non-signs/non-SDH subtitle track
- *   exists (regardless of language), it is selected as the unambiguous dialogue track.
+ * Based on https://github.com/Chinna95P/mpv-anime-build/blob/main/scripts/track-selector.lua.
  */
-
 class TrackSelector(
   private val audioPreferences: AudioPreferences,
   private val subtitlesPreferences: SubtitlesPreferences,
 ) {
-  companion object {
-    private const val TAG = "TrackSelector"
-  }
-
-  // The Data Class for massively improved performance.
   private data class Track(
     val id: Int,
     val type: String,
@@ -82,482 +63,410 @@ class TrackSelector(
 
   suspend fun onFileLoaded(
     hasState: Boolean = false,
-    generation: Long = PlaybackSession.state.value.generation,
-    audioDecided: Boolean = false,
-  ) =
-    withContext(Dispatchers.Default) {
-      if (!PlaybackSession.isCurrentGeneration(generation)) return@withContext
-      var attempts = 0
-      val maxAttempts = 20
+    expectedGeneration: Long = PlaybackSession.state.value.generation,
+    savedSubtitlesOff: Boolean = false,
+    audioAlreadyDecided: Boolean = false,
+    subtitlesAlreadyDecided: Boolean = false,
+  ) = withContext(Dispatchers.IO) {
+    val tracks = awaitTracks(expectedGeneration) ?: return@withContext
+    if (tracks.none { it.type == "video" && !it.image }) return@withContext
 
-      while (attempts < maxAttempts) {
-        val count = PlaybackSession.getPropertyInt("track-list/count") ?: 0
-        if (count > 0) break
-        delay(50)
-        attempts++
+    if (!audioAlreadyDecided &&
+      !MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.AUDIO_TRACK_SELECTION)
+    ) {
+      ensureAudioTrackSelected(tracks, expectedGeneration)
+    }
+    if (!subtitlesAlreadyDecided &&
+      !MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.SUBTITLE_TRACK_SELECTION)
+    ) {
+      ensureSubtitleTrackSelected(tracks, hasState, expectedGeneration, savedSubtitlesOff)
+    }
+  }
+
+  /**
+   * Applies a saved manual audio selection during the playback-state restore, before the
+   * position restore completes and before the automatic correction in [onFileLoaded] runs.
+   * The caller must already have re-added the file's external audio tracks: a manual pick
+   * can point at one of them, and it only exists again once re-added.
+   *
+   * Returns true when the manual record decided this load (including manual audio-off).
+   * Returns false when there is no manual record, when mpv.conf owns audio selection, or
+   * when the saved track id is not usable for this load — the file may have been replaced
+   * or re-encoded, or the id may now belong to a track of another type. That last case is
+   * "not applicable this time", not "record void": the stored record is left untouched and
+   * the automatic rules decide this open.
+   *
+   * Validation reads the same track list the correction step reads anyway; it adds no
+   * database query and no other mpv property reads.
+   */
+  suspend fun applySavedAudioSelection(
+    state: PlaybackStateEntity,
+    expectedGeneration: Long = PlaybackSession.state.value.generation,
+  ): Boolean =
+    withContext(Dispatchers.IO) {
+      if (!state.hasManualAudioSelection) return@withContext false
+      if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.AUDIO_TRACK_SELECTION)) {
+        return@withContext false
       }
+      val manualId = state.manualAudioId
+      if (manualId < 0) return@withContext false
+      if (manualId == 0) {
+        selectTrack("aid", 0, expectedGeneration, "Saved manual audio-off")
+        return@withContext true
+      }
+      val tracks = awaitTracks(expectedGeneration) ?: return@withContext false
+      // mpv track ids are per type: the video, audio and subtitle lists each number from 1.
+      // The search must stay inside the audio tracks — searching the whole list finds the
+      // video track first whenever the saved id is 1 and rejects a usable audio track.
+      val target = tracks.firstOrNull { it.type == "audio" && it.id == manualId }
+      if (target == null) {
+        Log.d(TAG, "Saved manual audio track $manualId not usable for this load; keeping the record")
+        return@withContext false
+      }
+      selectTrack("aid", manualId, expectedGeneration, "Saved manual audio")
+      true
+    }
 
-      val trackCount = PlaybackSession.getPropertyInt("track-list/count") ?: 0
-      if (trackCount == 0) return@withContext
-      if (!PlaybackSession.isCurrentGeneration(generation)) return@withContext
+  /**
+   * Applies a saved manual subtitle selection during the playback-state restore, before
+   * TrackSelector's automatic preferred-language step runs — the subtitle counterpart of
+   * [applySavedAudioSelection]. The caller has already re-added the file's external subtitle
+   * tracks: a manual pick can point at one of them, and it only exists again once re-added.
+   * The legacy sid/secondary-sid restore that runs just before this one already selected the
+   * same pair in the common case; this step exists to mark the load as decided, so the
+   * automatic step cannot override the user's pick with its own preference match.
+   *
+   * Returns true when the manual record decided this load (including subtitles turned off
+   * by hand). Returns false when there is no manual record, when mpv.conf owns subtitle
+   * selection, when automatic subtitles are disabled globally (the global setting wins and
+   * the record is kept), or when the saved primary id is not usable for this load — the
+   * file may have been replaced or re-encoded. That last case is "not applicable this
+   * time", not "record void": the stored record is left untouched and the automatic rules
+   * decide this open.
+   */
+  suspend fun applySavedSubtitleSelection(
+    state: PlaybackStateEntity,
+    expectedGeneration: Long = PlaybackSession.state.value.generation,
+  ): Boolean =
+    withContext(Dispatchers.IO) {
+      if (!state.hasManualSubtitleSelection) return@withContext false
+      if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.SUBTITLE_TRACK_SELECTION)) {
+        return@withContext false
+      }
+      if (!subtitlesPreferences.autoEnableSubtitles.get()) return@withContext false
+      val manualSid = state.manualSid
+      if (manualSid < 0) return@withContext false
+      if (manualSid == 0) {
+        selectTrack("sid", 0, expectedGeneration, "Saved manual subtitles-off")
+        selectTrack("secondary-sid", 0, expectedGeneration, "Saved manual subtitles-off")
+        return@withContext true
+      }
+      val tracks = awaitTracks(expectedGeneration) ?: return@withContext false
+      // mpv track ids are per type: the search must stay inside the subtitle tracks — the
+      // video track also carries id 1 and would wrongly validate (or reject) a pick.
+      val subTracks = tracks.filter { it.type == "sub" }
+      val target = subTracks.firstOrNull { it.id == manualSid }
+      if (target == null) {
+        Log.d(TAG, "Saved manual subtitle track $manualSid not usable for this load; keeping the record")
+        return@withContext false
+      }
+      selectTrack("sid", manualSid, expectedGeneration, "Saved manual subtitle")
+      // The secondary half of the pick applies only when it still names a usable subtitle
+      // track other than the primary; otherwise the slot stays off for this open.
+      val manualSecondarySid = state.manualSecondarySid
+      if (manualSecondarySid > 0 &&
+        manualSecondarySid != manualSid &&
+        subTracks.any { it.id == manualSecondarySid }
+      ) {
+        selectTrack("secondary-sid", manualSecondarySid, expectedGeneration, "Saved manual secondary subtitle")
+      } else if (getTrackSelectionId("secondary-sid") != 0) {
+        selectTrack("secondary-sid", 0, expectedGeneration, "Saved manual subtitle has no secondary")
+      }
+      true
+    }
 
-      // Read all tracks once
-      val tracks = readTracks(trackCount)
-
-      if (!isVideoFile(tracks)) {
-        Log.d(TAG, "Smart Tracks: Audio/Image file detected. Script disabled.")
+  /**
+   * The automatic audio correction on its own, for loads that have no Activity restore
+   * path (detached playback driven by MediaPlaybackService). Same rules as the audio step
+   * of [onFileLoaded]; subtitle selection is not part of it.
+   */
+  suspend fun applyAutomaticAudioSelection(expectedGeneration: Long = PlaybackSession.state.value.generation) =
+    withContext(Dispatchers.IO) {
+      if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.AUDIO_TRACK_SELECTION)) {
         return@withContext
       }
-      if (!PlaybackSession.isCurrentGeneration(generation)) return@withContext
+      val tracks = awaitTracks(expectedGeneration) ?: return@withContext
+      ensureAudioTrackSelected(tracks, expectedGeneration)
+    }
 
-      // A manual pick (restored, or made during this load) may be "audio off"; never undo it.
-      if (!audioDecided && !MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.AUDIO_TRACK_SELECTION)) {
-        withContext(Dispatchers.Main.immediate) {
-          if (PlaybackSession.isCurrentGeneration(generation)) {
-            ensureAudioTrackSelected(tracks, hasState, generation)
-          }
+  /** Waits for the loaded file's track list and reads it once, as [onFileLoaded] always has. */
+  private suspend fun awaitTracks(generation: Long): List<Track>? {
+    var trackCount = 0
+    for (attempt in 0 until 20) {
+      if (!PlaybackSession.isCurrentGeneration(generation)) return null
+      trackCount = PlaybackSession.getPropertyInt("track-list/count") ?: 0
+      if (trackCount > 0) break
+      delay(50)
+    }
+    if (trackCount == 0) return null
+    return readTracks(generation)
+  }
+
+  private fun readTracks(generation: Long): List<Track>? =
+    PlaybackSession.readLoadedMedia(generation) { reader ->
+      buildList {
+        val count = reader.int("track-list/count") ?: 0
+        for (index in 0 until count) {
+          val prefix = "track-list/$index"
+          val id = reader.int("$prefix/id") ?: continue
+          val type = reader.string("$prefix/type") ?: continue
+          add(
+            Track(
+              id = id,
+              type = type,
+              lang = reader.string("$prefix/lang").orEmpty().lowercase(Locale.ROOT),
+              title = reader.string("$prefix/title").orEmpty().lowercase(Locale.ROOT),
+              isDefault = reader.string("$prefix/default") == "yes",
+              forced = reader.string("$prefix/forced") == "yes",
+              hearing = reader.string("$prefix/hearing-impaired") == "yes",
+              external = reader.string("$prefix/external") == "yes",
+              image = reader.string("$prefix/image") == "yes",
+            ),
+          )
         }
       }
-      if (!PlaybackSession.isCurrentGeneration(generation)) return@withContext
-      if (!MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.SUBTITLE_TRACK_SELECTION)) {
-        ensureSubtitleTrackSelected(tracks, hasState, generation)
+    }
+
+  private fun ensureAudioTrackSelected(
+    tracks: List<Track>,
+    generation: Long,
+  ) {
+    val audioTracks = tracks.filter { it.type == "audio" }
+    if (audioTracks.isEmpty()) return
+    val currentTrack = audioTracks.firstOrNull { it.id == getTrackSelectionId("aid") }
+    val preferences = preferences(audioPreferences.preferredLanguages.get())
+    val cleanTracks = audioTracks.filter(::isCleanAudio)
+
+    // Keep mpv's own pick when it is already a clean track in any preferred language.
+    // This step only corrects automatic results; a restored manual selection never
+    // reaches this function (see onFileLoaded's audioAlreadyDecided).
+    if (currentTrack != null &&
+      isCleanAudio(currentTrack) &&
+      preferences.any { preference -> matchRank(currentTrack, preference) != null }
+    ) {
+      return
+    }
+
+    // Otherwise choose among clean tracks by preference order; on equal rank the file's
+    // default track wins.
+    for (preference in preferences) {
+      val match =
+        cleanTracks
+          .mapNotNull { track -> matchRank(track, preference)?.let { track to it } }
+          .minWithOrNull(
+            compareBy<Pair<Track, Int>> { it.second }
+              .thenBy { if (it.first.isDefault) 0 else 1 },
+          )?.first
+      if (match != null) {
+        selectTrack("aid", match.id, generation, "Preferred audio: $preference")
+        return
       }
     }
 
-  private fun readTracks(count: Int): List<Track> {
-    val list = mutableListOf<Track>()
-    for (i in 0 until count) {
-      val id = PlaybackSession.getPropertyInt("track-list/$i/id") ?: continue
-      val type = PlaybackSession.getPropertyString("track-list/$i/type") ?: continue
-
-      list.add(
-        Track(
-          id = id,
-          type = type,
-          lang = (PlaybackSession.getPropertyString("track-list/$i/lang") ?: "").lowercase(),
-          title = (PlaybackSession.getPropertyString("track-list/$i/title") ?: "").lowercase(),
-          isDefault = PlaybackSession.getPropertyBoolean("track-list/$i/default") ?: false,
-          forced = PlaybackSession.getPropertyBoolean("track-list/$i/forced") ?: false,
-          hearing = PlaybackSession.getPropertyBoolean("track-list/$i/hearing-impaired") ?: false,
-          external = PlaybackSession.getPropertyBoolean("track-list/$i/external") ?: false,
-          image = PlaybackSession.getPropertyBoolean("track-list/$i/image") ?: false,
-        ),
-      )
-    }
-    return list
+    // Fallback: a clean current track stands (it is mpv's default choice). Only a
+    // non-clean current track, or no selection at all, is moved to a clean track.
+    if (currentTrack != null && isCleanAudio(currentTrack)) return
+    val fallback = cleanTracks.firstOrNull { it.isDefault } ?: cleanTracks.firstOrNull() ?: return
+    selectTrack("aid", fallback.id, generation, "Clean audio fallback")
   }
 
-  // ==================================================
-  // AUTO-DETECTION HELPERS
-  // ==================================================
+  private fun isCleanAudio(track: Track): Boolean = ignoredAudioTitles.none { track.title.contains(it) }
 
-  private fun isVideoFile(tracks: List<Track>): Boolean = tracks.any { it.type == "video" && !it.image }
-
-  private fun isAnimeFolder(path: String?): Boolean {
-    if (path == null) return false
-    val p = path.lowercase()
-    return p.contains("/anime/") ||
-      p.contains("\\anime\\") ||
-      p.contains("donghua") ||
-      p.contains("cartoon") ||
-      p.contains("animation") ||
-      p.contains("3d_anime")
-  }
-
-  private fun isLiveAction(
-    path: String?,
-    title: String?,
-  ): Boolean {
-    val searchStr = "${path ?: ""} ${title ?: ""}".lowercase()
-    return searchStr.contains("live action") ||
-      searchStr.contains("live-action") ||
-      searchStr.contains("liveaction") ||
-      searchStr.contains("drama") ||
-      searchStr.contains("real person")
-  }
-
-  private fun detectAnimeContext(tracks: List<Track>): Boolean {
-    val path = PlaybackSession.getPropertyString("path") ?: ""
-    val title = PlaybackSession.getPropertyString("media-title") ?: ""
-    val filename = PlaybackSession.getPropertyString("filename") ?: ""
-
-    val signalFolder = isAnimeFolder(path)
-    val signalLiveAction = isLiveAction(path, title)
-
-    val syntaxRegex = Regex("\\[.*\\]")
-    val signalSyntax = syntaxRegex.containsMatchIn(title)
-
-    val crcRegex = Regex("\\[[0-9a-fA-F]{8}\\]")
-    val signalCrc = crcRegex.containsMatchIn(filename) || crcRegex.containsMatchIn(title)
-
-    val signalAudio = tracks.any { it.type == "audio" && (it.lang == "jpn" || it.lang == "ja") }
-
-    if (signalLiveAction) return false
-    if (signalCrc) return true
-    if (signalFolder || signalAudio || signalSyntax) return true
-
-    return false
-  }
-
-  // ==================================================
-  // 1. AUDIO SELECTION LOGIC (Multi-Pass Preserved)
-  // ==================================================
-
-  private suspend fun ensureAudioTrackSelected(
+  private fun ensureSubtitleTrackSelected(
     tracks: List<Track>,
     hasState: Boolean,
     generation: Long,
+    savedSubtitlesOff: Boolean,
   ) {
-    try {
-      val currentAid = getTrackSelectionId("aid")
-      if (hasState && currentAid > 0) return
+    val current = getTrackSelectionId("sid")
+    if (!subtitlesPreferences.autoEnableSubtitles.get()) {
+      if (current > 0) selectTrack("sid", 0, generation, "Automatic subtitles disabled")
+      return
+    }
+    if (hasState && savedSubtitlesOff) {
+      if (current > 0) selectTrack("sid", 0, generation, "Saved subtitles-off choice")
+      return
+    }
 
-      val preferredLangs =
-        audioPreferences.preferredLanguages
-          .get()
-          .split(",")
-          .map { it.trim().lowercase() }
-          .filter { it.isNotEmpty() }
-
-      val ignoreKeywords = listOf("commentary", "description", "adh", "comment", "extra")
-      val audioTracks = tracks.filter { it.type == "audio" }
-
-      // Priority 1: Preferred clean audio
-      if (preferredLangs.isNotEmpty()) {
-        for (prefLang in preferredLangs) {
-          for (track in audioTracks) {
-            if (track.lang == prefLang || track.lang.startsWith(prefLang)) {
-              if (ignoreKeywords.none { track.title.contains(it) }) {
-                if (currentAid == track.id) {
-                  Log.d(TAG, "Smart Audio: Selected ${track.lang} (id=${track.id}) [Already Active. Skipping Change.]")
-                } else {
-                  Log.d(TAG, "Smart Audio: Selected ${track.lang} (id=${track.id}) [Applied]")
-                  if (PlaybackSession.isCurrentGeneration(generation) &&
-                    getTrackSelectionId("aid") <= 0
-                  ) {
-                    setTrackSelectionId("aid", track.id)
-                  }
-                }
-                return
-              }
-            }
-          }
-        }
+    val subTracks = tracks.filter { it.type == "sub" }
+    val configuredPreferences = preferences(subtitlesPreferences.preferredLanguages.get())
+    if (hasState && configuredPreferences.isEmpty() && subTracks.any { it.id == current }) return
+    val preferred =
+      configuredPreferences.ifEmpty {
+        preferences(PlaybackSession.getPropertyString("slang").orEmpty()).ifEmpty { listOf("en") }
       }
-
-      // Priority 2: Fallback MPV default
-      if (currentAid > 0) return
-
-      // Priority 3: First available clean audio track
-      for (track in audioTracks) {
-        if (ignoreKeywords.none { track.title.contains(it) }) {
-          if (currentAid == track.id) {
-            Log.d(TAG, "Smart Audio: Fallback (id=${track.id}) [Already Active. Skipping Change.]")
-          } else {
-            Log.d(TAG, "Smart Audio: Fallback (id=${track.id}) [Applied]")
-            if (PlaybackSession.isCurrentGeneration(generation) &&
-              getTrackSelectionId("aid") <= 0
-            ) {
-              setTrackSelectionId("aid", track.id)
-            }
-          }
-          return
-        }
+    val anime = detectAnimeContext(tracks, generation)
+    val externalTracks = subTracks.filter { it.external }
+    val externalFallback =
+      externalTracks.firstOrNull { languageTag(it.lang) == null } ?: externalTracks.firstOrNull()
+    val nativeFallback =
+      if (anime) {
+        subTracks.singleOrNull { it.isDefault }?.takeIf { languageTag(it.lang)?.substringBefore('-') == "ja" }
+      } else {
+        null
       }
-    } catch (e: Exception) {
-      Log.e(TAG, "Audio selection failed", e)
+    if (configuredPreferences.isEmpty()) {
+      (externalFallback ?: nativeFallback)?.let {
+        selectTrack("sid", it.id, generation, "Unconfigured subtitle default")
+        return
+      }
+    }
+
+    // Resolve each preference across both embedded and external tracks before trying the next.
+    for (preference in preferred) {
+      val match =
+        subTracks
+          .mapNotNull { track -> matchRank(track, preference)?.let { track to it } }
+          .minWithOrNull(
+            compareBy<Pair<Track, Int>> { if (isCleanSubtitle(it.first)) 0 else 1 }
+              .thenBy { it.second }
+              .thenBy { if (it.first.external) 0 else 1 }
+              .thenBy {
+                if (anime && dialogueTitleKeywords.any { keyword -> it.first.title.contains(keyword) }) 0 else 1
+              }.thenBy { if (it.first.isDefault) 0 else 1 },
+          )?.first
+      if (match != null) {
+        selectTrack("sid", match.id, generation, "Preferred subtitle: $preference")
+        return
+      }
+    }
+    if (hasState && subTracks.any { it.id == current }) return
+
+    (externalFallback ?: nativeFallback)?.let {
+      selectTrack("sid", it.id, generation, "Subtitle default fallback")
+      return
+    }
+    subTracks
+      .firstOrNull { track ->
+        languageTag(track.lang) == null &&
+          isCleanSubtitle(track) &&
+          dialogueTitleKeywords.any { track.title.contains(it) }
+      }?.let {
+        selectTrack("sid", it.id, generation, "Untitled-language dialogue fallback")
+        return
+      }
+    subTracks.filter(::isCleanSubtitle).singleOrNull()?.let {
+      selectTrack("sid", it.id, generation, "Single clean subtitle fallback")
     }
   }
 
-  // ==================================================
-  // 2. SUBTITLE SELECTION LOGIC (Multi-Pass Preserved)
-  // ==================================================
-
-  private suspend fun ensureSubtitleTrackSelected(
-    tracks: List<Track>,
-    hasState: Boolean,
-    generation: Long = PlaybackSession.state.value.generation,
-  ) {
-    try {
-      val currentSid = getTrackSelectionId("sid")
-
-      // Respect "Off – Never enable subtitles automatically" setting
-      if (!subtitlesPreferences.autoEnableSubtitles.get()) {
-        Log.d(TAG, "Smart Sub: Auto-enable subtitles is off. Skipping auto-selection.")
-        if (currentSid > 0) {
-          setTrackSelectionId(
-            "sid",
-            0,
-            source = SubtitleSelectionSource.AUTO,
-            generation = generation,
-          )
-        }
-        return
-      }
-
-      // A saved playback record does not prove that the user explicitly disabled subtitles:
-      // sid == 0 is also the normal initial value for a record created before any subtitle was
-      // selected. The explicit global preference above is the source of truth for subtitles-off.
-      if (hasState && currentSid > 0) {
-        Log.d(TAG, "Smart Sub: Restored subtitle track is already active. Skipping auto-selection.")
-        return
-      }
-
-      val isAnimeContext = detectAnimeContext(tracks)
-      Log.d(TAG, "Smart Tracks: Context defined by Internal Auto-Detection -> $isAnimeContext")
-
-      var preferredLangs =
-        subtitlesPreferences.preferredLanguages
-          .get()
-          .split(",")
-          .map { it.trim().lowercase() }
-          .filter { it.isNotEmpty() }
-
-      if (preferredLangs.isEmpty()) {
-        preferredLangs =
-          (PlaybackSession.getPropertyString("slang") ?: "")
-            .split(",")
-            .map { it.trim().lowercase() }
-            .filter { it.isNotEmpty() }
-      }
-      if (preferredLangs.isEmpty()) preferredLangs = listOf("eng", "en")
-
-      val ignoreSubs = listOf("signs", "songs", "lyrics", "forced", "sdh", "colored", "karaoke")
-      val subTracks = tracks.filter { it.type == "sub" }
-
-      // PASS 00: EXTERNAL TRACK OVERRIDE (Protects manually loaded subtitle files & respects language preference)
-      val externalTracks = subTracks.filter { it.external }
-      if (externalTracks.isNotEmpty()) {
-        // 1. Apply ordered title keywords to external tracks.
-        val titleMatchIndex =
-          SubtitleTitleMatcher.findBestMatchIndex(
-            titles = externalTracks.map(Track::title),
-            orderedKeywords = preferredLangs,
-          )
-        if (titleMatchIndex != null) {
-          val track = externalTracks[titleMatchIndex]
-          if (currentSid != track.id) autoSelectSubtitle(track.id, generation)
-          Log.d(TAG, "Smart Sub: Preferred external title matched (id=${track.id})")
-          return
-        }
-
-        // 2. Try to find an external track matching preferred languages in order
-        for (prefLang in preferredLangs) {
-          for (track in externalTracks) {
-            if (track.lang == prefLang || track.lang.startsWith(prefLang)) {
-              if (currentSid == track.id) {
-                Log.d(
-                  TAG,
-                  "Smart Sub: Preferred External Subtitle Detected (id=${track.id}, lang=${track.lang}) [Already Active. Skipping Change.]",
-                )
-              } else {
-                Log.d(
-                  TAG,
-                  "Smart Sub: Preferred External Subtitle Detected (id=${track.id}, lang=${track.lang}) [Applied]",
-                )
-                autoSelectSubtitle(track.id, generation)
-              }
-              return
-            }
-          }
-        }
-
-        // 3. Try to find manually loaded subtitle files (usually have empty or "und" lang)
-        val unknownLangCodes = setOf("", "und", "zxx")
-        for (track in externalTracks) {
-          if (track.lang in unknownLangCodes) {
-            if (currentSid == track.id) {
-              Log.d(
-                TAG,
-                "Smart Sub: Manual/Undetermined External Subtitle Detected (id=${track.id}) [Already Active. Skipping Change.]",
-              )
-            } else {
-              Log.d(TAG, "Smart Sub: Manual/Undetermined External Subtitle Detected (id=${track.id}) [Applied]")
-              autoSelectSubtitle(track.id, generation)
-            }
-            return
-          }
-        }
-
-        // 4. Fallback: select the first available external track
-        val fallbackTrack = externalTracks.first()
-        if (currentSid == fallbackTrack.id) {
-          Log.d(
-            TAG,
-            "Smart Sub: Fallback External Subtitle Detected (id=${fallbackTrack.id}) [Already Active. Skipping Change.]",
-          )
-        } else {
-          Log.d(TAG, "Smart Sub: Fallback External Subtitle Detected (id=${fallbackTrack.id}) [Applied]")
-          autoSelectSubtitle(fallbackTrack.id, generation)
-        }
-        return
-      }
-
-      // PASS 0: ORDERED SUBTITLE TITLE PREFERENCES
-      // A matching keyword narrows the current candidates. Later keywords act as tie-breakers
-      // without overriding an earlier, higher-priority match.
-      val titleMatchIndex =
-        SubtitleTitleMatcher.findBestMatchIndex(
-          titles = subTracks.map(Track::title),
-          orderedKeywords = preferredLangs,
-        )
-      if (titleMatchIndex != null) {
-        val track = subTracks[titleMatchIndex]
-        if (currentSid != track.id) autoSelectSubtitle(track.id, generation)
-        Log.d(TAG, "Smart Sub: Preferred title matched (id=${track.id})")
-        return
-      }
-
-      // PASS A0: KEEP FILE'S NATIVE DEFAULT JAPANESE SUBS FOR ANIME
-      if (isAnimeContext) {
-        val defaultCount = subTracks.count { it.isDefault }
-
-        if (defaultCount == 1) {
-          for (track in subTracks) {
-            if (track.isDefault) {
-              if (track.lang == "jpn" || track.lang == "ja" || track.lang == "jp") {
-                if (currentSid == track.id) {
-                  Log.d(
-                    TAG,
-                    "Smart Sub: Native File Default Japanese Sub (id=${track.id}) [Already Active. Skipping Change.]",
-                  )
-                } else {
-                  Log.d(TAG, "Smart Sub: Native File Default Japanese Sub (id=${track.id}) [Applied]")
-                  autoSelectSubtitle(track.id, generation)
-                }
-                return
-              }
-            }
-          }
-        } else if (defaultCount > 1) {
-          Log.d(TAG, "Smart Sub: Multiple default tracks detected (Muxing error). Ignoring.")
-        }
-      }
-
-      // PASS A: SMART ANIME DIALOGUE
-      if (isAnimeContext) {
-        for (prefLang in preferredLangs) {
-          for (track in subTracks) {
-            if (track.lang == prefLang || track.lang.startsWith(prefLang)) {
-              if (track.title.contains("dialogue") || track.title.contains("full") || track.title.contains("script")) {
-                if (currentSid == track.id) {
-                  Log.d(TAG, "Smart Sub: Anime Dialogue matched (id=${track.id}) [Already Active. Skipping Change.]")
-                } else {
-                  Log.d(TAG, "Smart Sub: Anime Dialogue matched (id=${track.id}) [Applied]")
-                  autoSelectSubtitle(track.id, generation)
-                }
-                return
-              }
-            }
-          }
-        }
-      }
-
-      // PASS B: CLEAN LANGUAGE MATCH
-      for (prefLang in preferredLangs) {
-        for (track in subTracks) {
-          if (track.lang == prefLang || track.lang.startsWith(prefLang)) {
-            if (ignoreSubs.none { track.title.contains(it) } && !track.forced && !track.hearing) {
-              if (currentSid == track.id) {
-                Log.d(TAG, "Smart Sub: Clean Match (id=${track.id}) [Already Active. Skipping Change.]")
-              } else {
-                Log.d(TAG, "Smart Sub: Clean Match (id=${track.id}) [Applied]")
-                autoSelectSubtitle(track.id, generation)
-              }
-              return
-            }
-          }
-        }
-      }
-
-      // PASS C: LAST RESORT MATCHING
-      for (prefLang in preferredLangs) {
-        for (track in subTracks) {
-          if (track.lang == prefLang || track.lang.startsWith(prefLang)) {
-            if (currentSid == track.id) {
-              Log.d(TAG, "Smart Sub: Fallback Match (id=${track.id}) [Already Active. Skipping Change.]")
-            } else {
-              Log.d(TAG, "Smart Sub: Fallback Match (id=${track.id}) [Applied]")
-              autoSelectSubtitle(track.id, generation)
-            }
-            return
-          }
-        }
-      }
-
-      // PASS D: TITLE-NAME FALLBACK
-      // Handles tracks where the encoder left lang empty/undetermined but gave the track
-      // a descriptive title like "Subtitle", "Subtitles", "Full Subtitles", "English", etc.
-      // Common in anime web-rips (Crunchyroll, HiDive) and some fansub encodes.
-      val unknownLangCodes = setOf("", "und", "zxx")
-      val dialogueTitleKeywords =
-        listOf(
-          "subtitle",
-          "subtitles",
-          "full subtitle",
-          "full sub",
-          "dialogue",
-          "dialog",
-          "translation",
-          "english",
-          "main",
-          "script",
-          "full",
-          "caption",
-        )
-      for (track in subTracks) {
-        if (track.lang in unknownLangCodes) {
-          if (dialogueTitleKeywords.any { track.title.contains(it) }) {
-            if (ignoreSubs.none { track.title.contains(it) } && !track.forced && !track.hearing) {
-              if (currentSid == track.id) {
-                Log.d(
-                  TAG,
-                  "Smart Sub: Title-Name Fallback '${track.title}' (id=${track.id}) [Already Active. Skipping Change.]",
-                )
-              } else {
-                Log.d(TAG, "Smart Sub: Title-Name Fallback '${track.title}' (id=${track.id}) [Applied]")
-                autoSelectSubtitle(track.id, generation)
-              }
-              return
-            }
-          }
-        }
-      }
-
-      // PASS E: SINGLE CLEAN TRACK FALLBACK
-      // If only one non-signs/non-SDH subtitle track exists regardless of language,
-      // it is almost certainly the intended dialogue track. Select it.
-      val cleanSubTracks =
-        subTracks.filter {
-          ignoreSubs.none { kw -> it.title.contains(kw) } && !it.forced && !it.hearing
-        }
-      if (cleanSubTracks.size == 1) {
-        val track = cleanSubTracks.first()
-        if (currentSid == track.id) {
-          Log.d(TAG, "Smart Sub: Single Track Fallback (id=${track.id}) [Already Active. Skipping Change.]")
-        } else {
-          Log.d(
-            TAG,
-            "Smart Sub: Single Track Fallback lang='${track.lang}' title='${track.title}' (id=${track.id}) [Applied]",
-          )
-          autoSelectSubtitle(track.id, generation)
-        }
-        return
-      }
-    } catch (e: Exception) {
-      Log.e(TAG, "Subtitle selection failed", e)
-    }
-  }
-
-  private fun autoSelectSubtitle(
+  private fun selectTrack(
+    property: String,
     id: Int,
     generation: Long,
-  ): Boolean =
-    setTrackSelectionId(
-      "sid",
-      id,
-      restoreSubtitleVisibility = true,
-      source = SubtitleSelectionSource.AUTO,
-      generation = generation,
-    )
+    reason: String,
+  ) {
+    if (!PlaybackSession.isCurrentGeneration(generation) || getTrackSelectionId(property) == id) return
+    val value = if (id > 0) id.toString() else "no"
+    if (PlaybackSession.commandForGeneration(generation, "set", property, value)) {
+      Log.d(TAG, "$reason ($property=$value)")
+    }
+  }
+
+  private fun isCleanSubtitle(track: Track): Boolean =
+    !track.forced && !track.hearing && ignoredSubtitleTitles.none { track.title.contains(it) }
+
+  private fun detectAnimeContext(
+    tracks: List<Track>,
+    generation: Long,
+  ): Boolean {
+    val metadata =
+      PlaybackSession.readLoadedMedia(generation) { reader ->
+        listOf("path", "media-title", "filename").map { reader.string(it).orEmpty().lowercase(Locale.ROOT) }
+      } ?: return false
+    val (path, title, filename) = metadata
+    val description = "$path $title"
+    if (listOf("live action", "live-action", "liveaction", "drama", "real person").any { description.contains(it) }) {
+      return false
+    }
+    return listOf("/anime/", "\\anime\\", "donghua", "cartoon", "animation", "3d_anime").any { path.contains(it) } ||
+      Regex("\\[.*\\]").containsMatchIn(title) ||
+      Regex("\\[[0-9a-f]{8}\\]").containsMatchIn(filename) ||
+      tracks.any { it.type == "audio" && languageTag(it.lang)?.substringBefore('-') == "ja" }
+  }
+
+  private fun matchRank(
+    track: Track,
+    preference: String,
+  ): Int? {
+    if (preference == "*") return 2
+    val preferredTag = languageTag(preference)
+    if (preferredTag == null) {
+      return 2.takeIf {
+        SubtitleTitleMatcher.findBestMatchIndex(listOf(track.title), listOf(preference)) != null
+      }
+    }
+    val trackTag = languageTag(track.lang)
+    if (trackTag != null) {
+      return when {
+        trackTag == preferredTag -> 0
+        trackTag.substringBefore('-') == preferredTag.substringBefore('-') -> 1
+        else -> null
+      }
+    }
+    val locale = Locale.forLanguageTag(preferredTag)
+    val titleKeywords =
+      buildList {
+        add(preference)
+        add(preferredTag)
+        add(preferredTag.substringBefore('-'))
+        add(locale.getDisplayLanguage(Locale.ENGLISH).lowercase(Locale.ROOT))
+        add(locale.getDisplayLanguage(locale).lowercase(Locale.ROOT))
+        try {
+          add(locale.isO3Language)
+        } catch (_: MissingResourceException) {
+          // Unknown locale names remain eligible for literal title matching above.
+        }
+      }
+    return 2.takeIf { SubtitleTitleMatcher.findBestMatchIndex(listOf(track.title), titleKeywords) != null }
+  }
+
+  private fun preferences(value: String): List<String> =
+    value
+      .split(',')
+      .map { it.trim().lowercase(Locale.ROOT) }
+      .filter(String::isNotEmpty)
+      .distinct()
+
+  private companion object {
+    const val TAG = "TrackSelector"
+
+    // Substring matches on the lowercased title; the plural forms are listed explicitly so
+    // "comments", "descriptions" and "extras" tracks are excluded as well.
+    val ignoredAudioTitles =
+      listOf(
+        "commentary",
+        "commentaries",
+        "comment",
+        "comments",
+        "description",
+        "descriptions",
+        "adh",
+        "extra",
+        "extras",
+      )
+    val ignoredSubtitleTitles = listOf("signs", "songs", "lyrics", "forced", "sdh", "colored", "karaoke")
+    val dialogueTitleKeywords =
+      listOf(
+        "subtitle",
+        "dialogue",
+        "dialog",
+        "translation",
+        "english",
+        "main",
+        "script",
+        "full",
+        "caption",
+      )
+  }
 }

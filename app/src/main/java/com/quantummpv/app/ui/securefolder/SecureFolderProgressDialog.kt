@@ -12,22 +12,17 @@ package com.quantummpv.app.ui.securefolder
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.quantummpv.app.R
 import com.quantummpv.app.database.repository.SecureFolderRepository
@@ -50,45 +45,24 @@ fun SecureFolderProgressDialog(
 ) {
   if (!isOpen) return
 
-  Dialog(
-    onDismissRequest = { /* no-op: cancel button is the only exit while busy */ },
-    properties =
-      DialogProperties(
-        dismissOnBackPress = false,
-        dismissOnClickOutside = false,
-      ),
-  ) {
-    Surface(
-      shape = MaterialTheme.shapes.extraLarge,
-      color = AlertDialogDefaults.containerColor,
-      tonalElevation = AlertDialogDefaults.TonalElevation,
-    ) {
-      Column(
-        modifier = Modifier.padding(28.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-      ) {
-        Text(
-          label,
-          style = MaterialTheme.typography.titleLarge,
-          fontWeight = FontWeight.Bold,
-          color = AlertDialogDefaults.titleContentColor,
-        )
-
+  com.quantummpv.app.presentation.components.AppAlertDialog(
+    onDismissRequest = {},
+    properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+    title = { Text(label) },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         if (progress.currentFile.isNotBlank()) {
           Text(
             progress.currentFile,
             style = MaterialTheme.typography.bodyMedium,
-            color = AlertDialogDefaults.textContentColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
           )
         }
-
         LinearProgressIndicator(
           progress = { progress.overallProgress.coerceIn(0f, 1f) },
           modifier = Modifier.fillMaxWidth(),
         )
-
         val totalFiles = progress.totalFiles
         Text(
           text =
@@ -105,25 +79,17 @@ fun SecureFolderProgressDialog(
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-
-        if (progress.error != null) {
-          Text(
-            progress.error,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.error,
-          )
-        }
-
-        TextButton(
-          onClick = onCancel,
-          shape = MaterialTheme.shapes.extraLarge,
+        if (progress.error !=
+          null
         ) {
-          Text(
-            stringResource(R.string.generic_cancel),
-            fontWeight = FontWeight.Medium,
-          )
+          Text(progress.error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
       }
-    }
-  }
+    },
+    confirmButton = {
+      com.quantummpv.app.presentation.components.AppDialogTextButton(onClick = onCancel) {
+        Text(stringResource(R.string.generic_cancel), fontWeight = FontWeight.Medium)
+      }
+    },
+  )
 }

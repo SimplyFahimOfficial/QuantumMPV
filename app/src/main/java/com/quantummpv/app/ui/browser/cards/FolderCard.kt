@@ -9,31 +9,30 @@
 
 package com.quantummpv.app.ui.browser.cards
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -44,39 +43,108 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.quantummpv.app.R
+import com.quantummpv.app.domain.archive.ZipArchiveMedia
 import com.quantummpv.app.domain.media.model.VideoFolder
 import com.quantummpv.app.domain.thumbnail.ThumbnailRepository
 import com.quantummpv.app.preferences.AppearancePreferences
+import com.quantummpv.app.preferences.BrowserPageViewPreferences
 import com.quantummpv.app.preferences.BrowserPreferences
+import com.quantummpv.app.preferences.ThumbnailGenerator
+import com.quantummpv.app.preferences.VideoSwipeAction
 import com.quantummpv.app.preferences.preference.collectAsState
 import com.quantummpv.app.ui.icons.AppIcon
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
+import com.quantummpv.app.ui.player.controls.components.tvContextMenu
 import com.quantummpv.app.ui.player.controls.components.tvFocusHighlight
-import com.quantummpv.app.ui.theme.AppMotion
 import com.quantummpv.app.ui.theme.AppShapeScale
-import com.quantummpv.app.ui.theme.DesignTokens.LocalGlassConfig
-import com.quantummpv.app.ui.theme.DesignTokens.SurfaceStyle
-import com.quantummpv.app.ui.theme.Dimens
-import com.quantummpv.app.ui.theme.GlassComponents
-import com.quantummpv.app.ui.theme.LocalReduceMotion
-import com.quantummpv.app.ui.utils.SharedNavigation
-import com.quantummpv.app.ui.utils.pressScale
-import com.quantummpv.app.ui.utils.sharedNavBounds
-import com.quantummpv.app.utils.FormatUtils
+import com.quantummpv.app.ui.theme.ConnectedLayout
+import com.quantummpv.app.ui.theme.onWallpaper
+import com.quantummpv.app.ui.theme.rememberConnectedShape
+import com.quantummpv.app.ui.tv.tvFocusMemory
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
+
+@androidx.compose.runtime.Immutable
+data class FolderCardUiConfig(
+  val unlimitedNameLines: Boolean = false,
+  val showTotalVideosChip: Boolean = true,
+  val showTotalDurationChip: Boolean = true,
+  val showTotalSizeChip: Boolean = true,
+  val showDateChip: Boolean = false,
+  val showFolderPath: Boolean = false,
+  val centerGridTitles: Boolean = false,
+  val showFolderThumbnails: Boolean = false,
+  val includeAudio: Boolean = false,
+  val swipeLeft: VideoSwipeAction = VideoSwipeAction.AddToPlaylist,
+  val swipeRight: VideoSwipeAction = VideoSwipeAction.ToggleWatched,
+  val thumbnailGenerator: ThumbnailGenerator = ThumbnailGenerator.Auto,
+)
+
+/** Hoist this once per screen and pass the result to every card rather than collecting per item. */
+@Composable
+fun rememberFolderCardUiConfig(viewPreferences: BrowserPageViewPreferences? = null): FolderCardUiConfig {
+  val appearancePreferences = koinInject<AppearancePreferences>()
+  val browserPreferences = koinInject<BrowserPreferences>()
+
+  val unlimitedNameLines by (viewPreferences?.unlimitedNameLines ?: appearancePreferences.unlimitedNameLines)
+    .collectAsState()
+  val showTotalVideosChip by (viewPreferences?.showItemCount ?: browserPreferences.showTotalVideosChip).collectAsState()
+  val showTotalDurationChip by browserPreferences.showTotalDurationChip.collectAsState()
+  val showTotalSizeChip by browserPreferences.showTotalSizeChip.collectAsState()
+  val showDateChip by (viewPreferences?.showDateChip ?: browserPreferences.showDateChip).collectAsState()
+  val showFolderPath by browserPreferences.showFolderPath.collectAsState()
+  val centerGridTitles by (viewPreferences?.centerGridTitles ?: browserPreferences.centerGridTitles).collectAsState()
+  val showFolderThumbnails by (viewPreferences?.showThumbnails ?: browserPreferences.showFolderThumbnails)
+    .collectAsState()
+  val thumbnailGenerator by browserPreferences.thumbnailGenerator.collectAsState()
+  val includeAudio by browserPreferences.includeAudioBrowser.collectAsState()
+  val swipeLeft by browserPreferences.videoSwipeLeft.collectAsState()
+  val swipeRight by browserPreferences.videoSwipeRight.collectAsState()
+
+  return remember(
+    unlimitedNameLines,
+    showTotalVideosChip,
+    showTotalDurationChip,
+    showTotalSizeChip,
+    showDateChip,
+    showFolderPath,
+    centerGridTitles,
+    showFolderThumbnails,
+    thumbnailGenerator,
+    includeAudio,
+    swipeLeft,
+    swipeRight,
+  ) {
+    FolderCardUiConfig(
+      unlimitedNameLines = unlimitedNameLines,
+      showTotalVideosChip = showTotalVideosChip,
+      showTotalDurationChip = showTotalDurationChip,
+      showTotalSizeChip = showTotalSizeChip,
+      showDateChip = showDateChip,
+      showFolderPath = showFolderPath,
+      centerGridTitles = centerGridTitles,
+      showFolderThumbnails = showFolderThumbnails,
+      thumbnailGenerator = thumbnailGenerator,
+      includeAudio = includeAudio,
+      swipeLeft = swipeLeft,
+      swipeRight = swipeRight,
+    )
+  }
+}
 
 @Composable
 fun FolderCard(
@@ -92,131 +160,132 @@ fun FolderCard(
   newVideoCount: Int = 0,
   customChipContent: @Composable (() -> Unit)? = null,
   isGridMode: Boolean = false,
+  gridRowMinHeight: Dp = 0.dp,
+  onGridContentHeightChanged: ((Int) -> Unit)? = null,
   isPinned: Boolean = false,
   onPinClick: (() -> Unit)? = null,
   thumbnail: ImageBitmap? = null,
   isDualPane: Boolean = false,
   isActive: Boolean = false,
   isAudioOnly: Boolean = false,
+  onSwipeAction: ((VideoFolder, VideoSwipeAction) -> Unit)? = null,
+  placeholderIconSize: Dp? = null,
+  viewPreferences: BrowserPageViewPreferences? = null,
+  uiConfig: FolderCardUiConfig? = null,
+  allowThumbnailGeneration: Boolean = true,
+  listThumbnailSize: Dp = 72.dp,
+  selectionNeighbors: MediaSelectionNeighbors = MediaSelectionNeighbors(),
 ) {
-  val appearancePreferences = koinInject<AppearancePreferences>()
-  val browserPreferences = koinInject<BrowserPreferences>()
-  val unlimitedNameLines by appearancePreferences.unlimitedNameLines.collectAsState()
-  val showTotalVideosChip by browserPreferences.showTotalVideosChip.collectAsState()
-  val showTotalDurationChip by browserPreferences.showTotalDurationChip.collectAsState()
-  val showTotalSizeChip by browserPreferences.showTotalSizeChip.collectAsState()
-  val showDateChip by browserPreferences.showDateChip.collectAsState()
-  val showFolderPath by browserPreferences.showFolderPath.collectAsState()
-  val centerGridTitles by browserPreferences.centerGridTitles.collectAsState()
-  val showFolderThumbnails by browserPreferences.showFolderThumbnails.collectAsState()
-  val thumbnailQuality by browserPreferences.thumbnailQuality.collectAsState()
-  val thumbnailGenerator by browserPreferences.thumbnailGenerator.collectAsState()
-  val includeAudio by browserPreferences.includeAudioBrowser.collectAsState()
-  val manualGridColumnsEnabled by browserPreferences.manualGridColumnsEnabled.collectAsState()
-  val folderGridColumnsPortrait by browserPreferences.folderGridColumnsPortrait.collectAsState()
-  val folderGridColumnsLandscape by browserPreferences.folderGridColumnsLandscape.collectAsState()
+  val resolvedUiConfig = uiConfig ?: rememberFolderCardUiConfig(viewPreferences)
+  val unlimitedNameLines = resolvedUiConfig.unlimitedNameLines
+  val showTotalVideosChip = resolvedUiConfig.showTotalVideosChip
+  val showTotalDurationChip = resolvedUiConfig.showTotalDurationChip
+  val showTotalSizeChip = resolvedUiConfig.showTotalSizeChip
+  val showDateChip = resolvedUiConfig.showDateChip
+  val showFolderPath = resolvedUiConfig.showFolderPath
+  val centerGridTitles = resolvedUiConfig.centerGridTitles
+  val showFolderThumbnails = resolvedUiConfig.showFolderThumbnails
+  val thumbnailGenerator = resolvedUiConfig.thumbnailGenerator
+  val includeAudio = resolvedUiConfig.includeAudio
+  val (swipeLeft, swipeRight) =
+    rememberSwipeActions(isAudioOnly, resolvedUiConfig.swipeLeft, resolvedUiConfig.swipeRight)
   val context = androidx.compose.ui.platform.LocalContext.current
-  val configuration = LocalConfiguration.current
-  val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-  val screenWidthDp = if (isDualPane) configuration.screenWidthDp.dp * 0.4f else configuration.screenWidthDp.dp
-  val density = LocalDensity.current
   val thumbnailRepository = koinInject<ThumbnailRepository>()
-  var folderThumbnail by remember(folder.bucketId) { mutableStateOf<android.graphics.Bitmap?>(null) }
+  val thumbnailCacheRevision by thumbnailRepository.cacheRevision.collectAsState()
+  var thumbnailSize by remember { mutableStateOf(IntSize.Zero) }
+  var folderThumbnail by remember(folder.bucketId, thumbnailGenerator, thumbnailCacheRevision) {
+    mutableStateOf<android.graphics.Bitmap?>(null)
+  }
+  var folderPreviewFrames by remember(folder.bucketId, thumbnailGenerator, thumbnailCacheRevision) {
+    mutableStateOf<List<android.graphics.Bitmap?>>(emptyList())
+  }
+  // The available tile width, rather than device class alone, determines whether
+  // four video previews remain readable at the current grid column count.
+  val showPreviewCollage = with(LocalDensity.current) { thumbnailSize.width >= 148.dp.roundToPx() }
 
+  // Keyed on "has a measured size" rather than the size itself: pixel changes (rotation,
+  // dual-pane resize, column-count change) must not restart this card's MediaStore query and
+  // thumbnail decodes. The effect body reads the latest thumbnailSize when it runs.
   LaunchedEffect(
     folder.bucketId,
+    folder.path,
     showFolderThumbnails,
-    thumbnailQuality,
     thumbnailGenerator,
+    thumbnailCacheRevision,
     isGridMode,
-    manualGridColumnsEnabled,
-    folderGridColumnsPortrait,
-    folderGridColumnsLandscape,
-    isDualPane,
-    configuration.orientation,
-    configuration.screenWidthDp,
+    thumbnailSize.width > 0,
+    showPreviewCollage,
+    allowThumbnailGeneration,
   ) {
-    if (isGridMode && showFolderThumbnails) {
+    if (folder.path.isNotBlank() &&
+      isGridMode &&
+      showFolderThumbnails &&
+      thumbnailSize.width > 0 &&
+      thumbnailSize.height > 0
+    ) {
+      delay(350L)
       withContext(Dispatchers.IO) {
+        // On a fresh install there is nothing to reuse. Avoid querying every folder
+        // from the Home grid just to discover that the thumbnail cache is empty.
+        if (!allowThumbnailGeneration && !thumbnailRepository.hasLocalCachedThumbnails()) {
+          return@withContext
+        }
         val videos =
-          com.quantummpv.app.repository.MediaFileRepository
-            .getVideosInFolder(context, folder.bucketId)
+          if (ZipArchiveMedia.isBrowserPath(folder.bucketId)) {
+            ZipArchiveMedia.allMedia(context, folder.bucketId, includeAudio).getOrDefault(emptyList())
+          } else {
+            com.quantummpv.app.repository.MediaFileRepository
+              .getVideosInFolder(context, folder.bucketId)
+          }
         if (videos.isNotEmpty()) {
-          val contentHorizontalPadding = 8.dp
-          val itemSpacing = 2.dp
-          val usableWidth = screenWidthDp - (contentHorizontalPadding * 2) - itemSpacing
-          val folderMinWidth = 100.dp
-          val folderGridColumnsPref = if (isLandscape) folderGridColumnsLandscape else folderGridColumnsPortrait
-          val folderGridColumns =
-            if (manualGridColumnsEnabled) {
-              folderGridColumnsPref.coerceAtLeast(1)
-            } else {
-              (usableWidth / folderMinWidth).toInt().coerceAtLeast(1)
+          // On narrow cells keep one full cover instead of an unreadable 4-tile preview.
+          val preview = videos.take(if (showPreviewCollage) 4 else 1)
+          val columns = if (preview.size > 1) 2 else 1
+          val cellWidth = (thumbnailSize.width / columns).coerceAtLeast(1)
+          val cellHeight = (thumbnailSize.height / columns).coerceAtLeast(1)
+          val bitmaps =
+            preview.map { video ->
+              if (allowThumbnailGeneration) {
+                thumbnailRepository.getThumbnail(video, cellWidth, cellHeight)
+              } else {
+                thumbnailRepository.getCachedThumbnail(video, cellWidth, cellHeight)
+              }
             }
-          val horizontalPadding = 32.dp
-          val spacing = 8.dp
-          val thumbWidthDp =
-            if (folderGridColumns > 1) {
-              val totalSpacing = spacing * (folderGridColumns - 1)
-              ((screenWidthDp - horizontalPadding - totalSpacing) / folderGridColumns).coerceAtLeast(120.dp)
-            } else {
-              (screenWidthDp - horizontalPadding).coerceAtLeast(160.dp)
-            }
-          val aspect = 16f / 9f
-          val thumbWidthPx = with(density) { thumbWidthDp.roundToPx() }
-          val thumbHeightPx = (thumbWidthPx / aspect).toInt()
-
-          val bmp = thumbnailRepository.getFolderThumbnail(folder.bucketId, videos, thumbWidthPx, thumbHeightPx)
           withContext(Dispatchers.Main) {
-            folderThumbnail = bmp
+            folderPreviewFrames = bitmaps
+            folderThumbnail = bitmaps.firstOrNull()
+          }
+        } else {
+          withContext(Dispatchers.Main) {
+            folderPreviewFrames = emptyList()
+            folderThumbnail = null
           }
         }
       }
-    } else {
+    } else if (!showFolderThumbnails) {
       folderThumbnail = null
+      folderPreviewFrames = emptyList()
     }
   }
 
   val maxLines = if (unlimitedNameLines) Int.MAX_VALUE else 2
-  val surfaceStyle = LocalGlassConfig.current.style
-  val useGlassSurface = surfaceStyle != SurfaceStyle.CLASSIC && surfaceStyle != SurfaceStyle.MINIMAL
-  val selectionInset = 2.dp
-  val selectionContainerColor =
-    if (isSelected) {
-      MaterialTheme.colorScheme.tertiary.copy(alpha = 0.3f)
-    } else if (isActive) {
-      MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)
-    } else {
-      Color.Transparent
-    }
+  val selectionContainerColor = animatedSelectionColor(isSelected)
+  val showSelectionBadge = isSelected || selectionContainerColor.alpha > 0.001f
 
   // Remove the redundant folder name from the path
   val parentPath = folder.path.substringBeforeLast("/", folder.path)
 
-  @Composable
-  fun HiddenFolderBadge(modifier: Modifier = Modifier) {
-    Box(
-      modifier =
-        modifier
-          .clip(AppShapeScale.extraSmall)
-          .background(Color.Black.copy(alpha = 0.65f))
-          .padding(3.dp),
-    ) {
-      Icon(
-        imageVector = Icons.RoundedFilled.VisibilityOff,
-        contentDescription = androidx.compose.ui.res.stringResource(com.quantummpv.app.R.string.ui_hidden_folder),
-        tint = Color.White,
-        modifier = Modifier.size(14.dp),
-      )
-    }
-  }
+  val hiddenFolderLabel =
+    androidx.compose.ui.res
+      .stringResource(R.string.ui_hidden_folder)
 
   @Composable
   fun PinnedFolderBadge(modifier: Modifier = Modifier) {
     Surface(
       shape = AppShapeScale.full,
-      color = MaterialTheme.colorScheme.primary.copy(alpha = 0.94f),
+      color = MaterialTheme.colorScheme.primary,
       contentColor = MaterialTheme.colorScheme.onPrimary,
+      shadowElevation = 3.dp,
       modifier = modifier.rotate(-18f),
     ) {
       Icon(
@@ -232,149 +301,151 @@ fun FolderCard(
     }
   }
 
-  val cardShape = AppShapeScale.large
-  val cardInteractionSource = remember { MutableInteractionSource() }
+  val cardShape = rememberMediaSelectionShape(isSelected, isGridMode, selectionNeighbors)
+  // Derive row height from actual measured labels and chips instead of a fixed footer.
 
-  Card(
+  // Scoped document-tree folders can be swiped for playback, playlists and watched state,
+  // but Delete must not target a directory in the Play Store flavor.
+  val scopedFolder = com.quantummpv.app.BuildConfig.SCOPED_STORAGE_ONLY
+  VideoSwipeSurface(
+    identity = folder.path,
+    leftAction = if (scopedFolder && swipeLeft == VideoSwipeAction.Delete) VideoSwipeAction.None else swipeLeft,
+    rightAction = if (scopedFolder && swipeRight == VideoSwipeAction.Delete) VideoSwipeAction.None else swipeRight,
+    isAudio = isAudioOnly,
+    isWatched = null,
+    enabled =
+      !isGridMode &&
+        !isSelected &&
+        (
+          folder.path.startsWith('/') ||
+            (
+              com.quantummpv.app.BuildConfig.SCOPED_STORAGE_ONLY &&
+                com.quantummpv.app.utils.media.ScopedHiddenFolderScanner
+                  .isScopedFolder(folder.bucketId)
+            )
+        ),
+    onAction = onSwipeAction?.let { action -> { swipe -> action(folder, swipe) } },
     modifier =
       modifier
         .fillMaxWidth()
-        .sharedNavBounds(SharedNavigation.folderKey(folder.bucketId), cardShape)
-        .pressScale(cardInteractionSource, shape = cardShape, pressedLift = Dimens.PressedLift)
+        .then(if (isGridMode && gridRowMinHeight > 0.dp) Modifier.heightIn(min = gridRowMinHeight) else Modifier)
+        .tvFocusMemory("folder:${folder.bucketId}:${folder.path}")
+        .tvFocusHighlight(cardShape, focusedScale = 1.03f)
         .clip(cardShape)
-        .combinedClickable(
-          interactionSource = cardInteractionSource,
-          indication = ripple(),
+        .semantics { selected = isSelected }
+        .tvContextMenu(onLongClick)
+        .mediaCardClickable(
           onClick = onClick,
           onLongClick = onLongClick,
-          onLongClickLabel =
-            if (onLongClick != null) {
-              androidx.compose.ui.res.stringResource(com.quantummpv.app.R.string.a11y_select_item)
-            } else {
-              null
-            },
-        ).semantics { selected = isSelected }.testTag("folder_row"),
+        ),
     shape = cardShape,
     colors = CardDefaults.cardColors(containerColor = Color.Transparent),
   ) {
-    Box(modifier = Modifier.fillMaxWidth()) {
-      if (useGlassSurface) {
-        GlassComponents.GlassMediaCardSurface(
-          modifier = Modifier.matchParentSize(),
-          shape = cardShape,
-        ) {}
-      }
-
-      if (isSelected || isActive) {
-        Box(
-          modifier =
-            Modifier
-              .matchParentSize()
-              .padding(selectionInset)
-              .clip(cardShape)
-              .background(selectionContainerColor),
-        )
-      }
+    // Size the actual Card content, not just the swipe wrapper's outer box; otherwise
+    // the selected tonal background stops above a taller neighbor in the same row.
+    Box(
+      modifier = if (isGridMode) Modifier.fillMaxWidth().heightIn(min = gridRowMinHeight) else Modifier.fillMaxWidth(),
+    ) {
+      Box(
+        modifier =
+          Modifier
+            .matchParentSize()
+            .clip(cardShape)
+            .background(selectionContainerColor),
+      )
 
       if (isGridMode) {
-        val contentHorizontalPadding = 8.dp
-        val itemSpacing = 2.dp
-        val usableWidth = screenWidthDp - (contentHorizontalPadding * 2) - itemSpacing
-        val folderMinWidth = 100.dp
-        val folderGridColumnsPref = if (isLandscape) folderGridColumnsLandscape else folderGridColumnsPortrait
-        val folderGridColumns =
-          if (manualGridColumnsEnabled) {
-            folderGridColumnsPref.coerceAtLeast(1)
-          } else {
-            (usableWidth / folderMinWidth).toInt().coerceAtLeast(1)
-          }
-        val isSingleColumn = folderGridColumns == 1
-
-        val horizontalAlignment =
-          if (isSingleColumn) {
-            Alignment.Start
-          } else {
-            if (centerGridTitles) Alignment.CenterHorizontally else Alignment.Start
-          }
+        val horizontalAlignment = if (centerGridTitles) Alignment.CenterHorizontally else Alignment.Start
 
         // GRID LAYOUT - Vertical arrangement
         Column(
           modifier =
             Modifier
               .fillMaxWidth()
-              .padding(12.dp),
+              .padding(horizontal = 4.dp, vertical = 6.dp)
+              .onSizeChanged { size -> onGridContentHeightChanged?.invoke(size.height) },
           horizontalAlignment = horizontalAlignment,
         ) {
-          val horizontalPadding = 32.dp
-          val spacing = 8.dp
-
-          val thumbWidthDp =
-            if (folderGridColumns > 1) {
-              // (screen - padding - total spacing) / columns
-              val totalSpacing = spacing * (folderGridColumns - 1)
-              ((screenWidthDp - horizontalPadding - totalSpacing) / folderGridColumns).coerceAtLeast(120.dp)
-            } else {
-              // single column fallback
-              (screenWidthDp - horizontalPadding).coerceAtLeast(160.dp)
-            }
-          val aspect = 16f / 9f
-          val thumbHeightDp = thumbWidthDp / aspect
+          val aspect = 20f / 17f
 
           Box(
             modifier =
-              (
-                if (isSingleColumn) {
-                  Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(aspect)
-                } else {
-                  Modifier
-                    .width(thumbWidthDp)
-                    .height(thumbHeightDp)
-                }
-              ).clip(AppShapeScale.medium)
+              Modifier
+                .fillMaxWidth()
+                .aspectRatio(aspect)
+                .onSizeChanged { thumbnailSize = it }
                 .tvFocusHighlight(AppShapeScale.medium, focusedScale = 1.03f)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .combinedClickable(
+                .mediaCardClickable(
                   onClick = onThumbClick,
                   onLongClick = onLongClick,
                 ),
             contentAlignment = Alignment.Center,
           ) {
             val folderImageBitmap = remember(folderThumbnail) { folderThumbnail?.asImageBitmap() }
-            val resolvedThumbnail =
-              if (showFolderThumbnails) {
-                thumbnail ?: folderImageBitmap
-              } else {
-                null
-              }
-            val thumbnailAlpha = rememberThumbnailFadeAlpha(folder.bucketId, resolvedThumbnail != null)
-            val thumbnailOpaque = rememberThumbnailOpaque(thumbnailAlpha)
-            // Placeholder stays underneath until a fading thumbnail is fully opaque.
-            if (resolvedThumbnail == null || !thumbnailOpaque) {
-              Icon(
-                customIcon ?: Icons.RoundedFilled.Folder,
-                contentDescription =
-                  androidx.compose.ui.res
-                    .stringResource(com.quantummpv.app.R.string.ui_folder),
-                modifier = Modifier.size(56.dp),
-                tint = MaterialTheme.colorScheme.secondary,
+            val resolvedThumbnail = thumbnail ?: folderImageBitmap.takeIf { showFolderThumbnails }
+            val showMosaic =
+              thumbnail == null &&
+                showFolderThumbnails &&
+                folderPreviewFrames.size > 1 &&
+                folderPreviewFrames.any { it != null }
+            val previewReveal =
+              rememberThumbnailReveal(
+                showMosaic || resolvedThumbnail != null,
+                folder.bucketId,
+                thumbnailGenerator,
+                thumbnailCacheRevision,
               )
-            }
-            if (resolvedThumbnail != null) {
+            if (showMosaic) {
+              FolderPreviewMosaic(
+                folderPreviewFrames,
+                Modifier.matchParentSize().clip(AppShapeScale.medium).thumbnailReveal(previewReveal),
+              )
+            } else if (resolvedThumbnail != null) {
               androidx.compose.foundation.Image(
                 bitmap = resolvedThumbnail,
                 contentDescription = null,
-                modifier = Modifier.matchParentSize().graphicsLayer { alpha = thumbnailAlpha.value },
+                modifier = Modifier.matchParentSize().clip(AppShapeScale.medium).thumbnailReveal(previewReveal),
                 contentScale = ContentScale.Crop,
+              )
+            } else {
+              FolderPlaceholderIcon(
+                name = folder.name,
+                path = folder.path,
+                customIcon = customIcon,
+                contentDescription =
+                  androidx.compose.ui.res
+                    .stringResource(com.quantummpv.app.R.string.ui_folder),
+                modifier =
+                  placeholderIconSize?.let {
+                    Modifier.size(
+                      it,
+                    )
+                  } ?: Modifier.fillMaxWidth().aspectRatio(aspect),
+                tint = MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f),
               )
             }
 
-            // Always composed so a count arriving after the row is on screen (0 -> N) pops in.
-            NewCountBadge(
-              count = newVideoCount,
-              modifier = Modifier.align(Alignment.TopEnd).padding(6.dp),
-            )
+            if (newVideoCount > 0 && !showSelectionBadge) {
+              Box(
+                modifier =
+                  Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp)
+                    .cardOverlay(containerColor = MaterialTheme.colorScheme.tertiaryContainer)
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+              ) {
+                Text(
+                  text = newVideoCount.toString(),
+                  style =
+                    MaterialTheme.typography.labelSmall.copy(
+                      fontWeight = FontWeight.Bold,
+                    ),
+                  color = MaterialTheme.colorScheme.onTertiaryContainer,
+                )
+              }
+            }
+
+            SelectionIndicator(isSelected, Modifier.align(Alignment.TopEnd).padding(6.dp))
 
             if (isPinned) {
               PinnedFolderBadge(
@@ -385,8 +456,24 @@ fun FolderCard(
               )
             }
 
-            // A .nomedia folder, marked in the corner the other badges leave free.
-            if (folder.isHidden) HiddenFolderBadge(Modifier.align(Alignment.BottomStart).padding(6.dp))
+            // A .nomedia or dot folder, marked on its image in the corner the other badges leave free.
+            if (folder.isHidden) {
+              Box(
+                modifier =
+                  Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(6.dp)
+                    .cardOverlay()
+                    .padding(horizontal = 5.dp, vertical = 3.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.RoundedFilled.VisibilityOff,
+                  contentDescription = hiddenFolderLabel,
+                  modifier = Modifier.size(12.dp),
+                  tint = Color.White,
+                )
+              }
+            }
 
             if (showTotalDurationChip && folder.totalDuration > 0) {
               Box(
@@ -394,8 +481,7 @@ fun FolderCard(
                   Modifier
                     .align(Alignment.BottomEnd)
                     .padding(6.dp)
-                    .clip(AppShapeScale.extraSmall)
-                    .background(Color.Black.copy(alpha = 0.65f))
+                    .cardOverlay()
                     .padding(horizontal = 6.dp, vertical = 2.dp),
               ) {
                 Text(
@@ -407,31 +493,50 @@ fun FolderCard(
             }
           }
 
-          Spacer(modifier = Modifier.height(8.dp))
+          Spacer(modifier = Modifier.height(4.dp))
 
           Text(
             folder.name,
-            style = if (isSingleColumn) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall,
-            color = if (isRecentlyPlayed) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface,
+            style = MaterialTheme.typography.titleMedium,
+            color =
+              when {
+                isActive -> MaterialTheme.colorScheme.primary
+                isRecentlyPlayed -> MaterialTheme.colorScheme.tertiary
+                else -> MaterialTheme.colorScheme.onSurface.onWallpaper()
+              },
             maxLines = maxLines,
             overflow = TextOverflow.Ellipsis,
-            textAlign = if (isSingleColumn) androidx.compose.ui.text.style.TextAlign.Start else (if (centerGridTitles) androidx.compose.ui.text.style.TextAlign.Center else androidx.compose.ui.text.style.TextAlign.Start),
+            textAlign =
+              if (centerGridTitles) {
+                androidx.compose.ui.text.style.TextAlign.Center
+              } else {
+                androidx.compose.ui.text.style.TextAlign.Start
+              },
           )
 
           if (showTotalVideosChip && folder.videoCount > 0) {
             Text(
-              if (isAudioOnly) {
-                if (folder.videoCount == 1) "1 Song" else "${folder.videoCount} Songs"
-              } else if (includeAudio) {
-                if (folder.videoCount == 1) "1 Media item" else "${folder.videoCount} Media items"
-              } else if (folder.videoCount == 1) {
-                "1 Video"
-              } else {
-                "${folder.videoCount} Videos"
-              },
+              androidx.compose.ui.res.pluralStringResource(
+                when {
+                  isAudioOnly -> R.plurals.folder_song_count
+                  includeAudio -> R.plurals.folder_media_item_count
+                  else -> R.plurals.folder_video_count
+                },
+                folder.videoCount,
+                folder.videoCount,
+              ),
               style = MaterialTheme.typography.labelSmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              color = MaterialTheme.colorScheme.onSurfaceVariant.onWallpaper(),
             )
+          }
+          if (customChipContent != null) {
+            FlowRow(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(4.dp),
+              verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+              customChipContent()
+            }
           }
         }
       } else {
@@ -439,50 +544,62 @@ fun FolderCard(
           modifier =
             Modifier
               .fillMaxWidth()
-              .padding(12.dp),
+              .padding(horizontal = 8.dp, vertical = 2.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
           Box(
             modifier =
               Modifier
-                .size(64.dp)
+                .size(listThumbnailSize)
                 .tvFocusHighlight(AppShapeScale.medium, focusedScale = 1.03f)
-                .clip(AppShapeScale.medium)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .combinedClickable(
+                .mediaCardClickable(
                   onClick = onThumbClick,
                   onLongClick = onLongClick,
                 ),
             contentAlignment = Alignment.Center,
           ) {
-            val thumbnailAlpha = rememberThumbnailFadeAlpha(folder.bucketId, thumbnail != null)
-            val thumbnailOpaque = rememberThumbnailOpaque(thumbnailAlpha)
-            // Placeholder stays underneath until a fading thumbnail is fully opaque.
-            if (thumbnail == null || !thumbnailOpaque) {
-              Icon(
-                customIcon ?: Icons.RoundedFilled.Folder,
-                contentDescription =
-                  androidx.compose.ui.res
-                    .stringResource(com.quantummpv.app.R.string.ui_folder),
-                modifier = Modifier.size(48.dp),
-                tint = MaterialTheme.colorScheme.secondary,
-              )
-            }
             if (thumbnail != null) {
               androidx.compose.foundation.Image(
                 bitmap = thumbnail,
                 contentDescription = null,
-                modifier = Modifier.matchParentSize().graphicsLayer { alpha = thumbnailAlpha.value },
+                modifier = Modifier.matchParentSize().clip(AppShapeScale.medium),
                 contentScale = ContentScale.Crop,
+              )
+            } else {
+              FolderPlaceholderIcon(
+                name = folder.name,
+                path = folder.path,
+                customIcon = customIcon,
+                contentDescription =
+                  androidx.compose.ui.res
+                    .stringResource(com.quantummpv.app.R.string.ui_folder),
+                modifier = placeholderIconSize?.let { Modifier.size(it) } ?: Modifier.matchParentSize(),
+                tint = MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f),
               )
             }
 
             // Show new video count badge if folder contains new videos
-            // Always composed so a count arriving after the row is on screen (0 -> N) pops in.
-            NewCountBadge(
-              count = newVideoCount,
-              modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
-            )
+            if (newVideoCount > 0 && !showSelectionBadge) {
+              Box(
+                modifier =
+                  Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(4.dp)
+                    .cardOverlay(containerColor = MaterialTheme.colorScheme.tertiaryContainer)
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+              ) {
+                Text(
+                  text = newVideoCount.toString(),
+                  style =
+                    MaterialTheme.typography.labelSmall.copy(
+                      fontWeight = FontWeight.Bold,
+                    ),
+                  color = MaterialTheme.colorScheme.onTertiaryContainer,
+                )
+              }
+            }
+
+            SelectionIndicator(isSelected, Modifier.align(Alignment.TopEnd).padding(4.dp))
 
             if (isPinned) {
               PinnedFolderBadge(
@@ -492,34 +609,28 @@ fun FolderCard(
                     .padding(4.dp),
               )
             }
-
-            // A .nomedia folder, marked in the corner the other badges leave free.
-            if (folder.isHidden) HiddenFolderBadge(Modifier.align(Alignment.BottomStart).padding(4.dp))
           }
-          Spacer(modifier = Modifier.width(16.dp))
+          Spacer(modifier = Modifier.width(12.dp))
           Column(
             modifier = Modifier.weight(1f),
           ) {
             Text(
               folder.name,
               style = MaterialTheme.typography.titleMedium,
-              color = if (isRecentlyPlayed) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface,
+              color =
+                when {
+                  isActive -> MaterialTheme.colorScheme.primary
+                  isRecentlyPlayed -> MaterialTheme.colorScheme.tertiary
+                  else -> MaterialTheme.colorScheme.onSurface.onWallpaper()
+                },
               maxLines = maxLines,
               overflow = TextOverflow.Ellipsis,
-              // Morphs into the video list's top bar title.
-              modifier =
-                Modifier.sharedNavBounds(
-                  key = SharedNavigation.folderTitleKey(folder.bucketId),
-                  shape = androidx.compose.ui.graphics.RectangleShape,
-                  activeWhen = SharedNavigation.folderKey(folder.bucketId),
-                  scaleContent = true,
-                ),
             )
             if (showFolderPath && parentPath.isNotEmpty()) {
               Text(
                 parentPath,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.onWallpaper(),
                 maxLines = maxLines,
                 overflow = TextOverflow.Ellipsis,
               )
@@ -535,8 +646,29 @@ fun FolderCard(
                 androidx.compose.foundation.layout.Arrangement
                   .spacedBy(4.dp),
             ) {
-              // Render custom chip content first if provided
               var hasChip = false
+              // A .nomedia or dot folder: the first chip, before counts, size and date.
+              if (folder.isHidden) {
+                Box(
+                  modifier =
+                    Modifier
+                      .background(
+                        MaterialTheme.colorScheme.surfaceContainerHigh,
+                        AppShapeScale.small,
+                      ).padding(horizontal = 6.dp, vertical = 4.dp),
+                  contentAlignment = Alignment.Center,
+                ) {
+                  Icon(
+                    imageVector = Icons.RoundedFilled.VisibilityOff,
+                    contentDescription = hiddenFolderLabel,
+                    modifier = Modifier.size(14.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+                hasChip = true
+              }
+
+              // Render custom chip content first if provided
               if (customChipContent != null) {
                 customChipContent()
                 hasChip = true
@@ -545,15 +677,15 @@ fun FolderCard(
               // Hide chips at storage root level (when videoCount is 0)
               if (showTotalVideosChip && folder.videoCount > 0) {
                 Text(
-                  if (isAudioOnly) {
-                    if (folder.videoCount == 1) "1 Song" else "${folder.videoCount} Songs"
-                  } else if (includeAudio) {
-                    if (folder.videoCount == 1) "1 Media item" else "${folder.videoCount} Media items"
-                  } else if (folder.videoCount == 1) {
-                    "1 Video"
-                  } else {
-                    "${folder.videoCount} Videos"
-                  },
+                  androidx.compose.ui.res.pluralStringResource(
+                    when {
+                      isAudioOnly -> R.plurals.folder_song_count
+                      includeAudio -> R.plurals.folder_media_item_count
+                      else -> R.plurals.folder_video_count
+                    },
+                    folder.videoCount,
+                    folder.videoCount,
+                  ),
                   style = MaterialTheme.typography.labelSmall,
                   modifier =
                     Modifier
@@ -568,7 +700,7 @@ fun FolderCard(
 
               if (showTotalSizeChip && folder.totalSize > 0) {
                 Text(
-                  FormatUtils.formatFileSize(folder.totalSize),
+                  formatFileSize(folder.totalSize),
                   style = MaterialTheme.typography.labelSmall,
                   modifier =
                     Modifier
@@ -630,6 +762,10 @@ private fun formatDuration(durationMs: Long): String {
   }
 }
 
+private fun formatFileSize(bytes: Long): String =
+  com.quantummpv.app.utils.storage.VideoScanUtils
+    .formatFileSize(bytes)
+
 // Hoisted because a card formats a date on every recomposition and SimpleDateFormat construction
 // parses the pattern and clones a Calendar each time.
 private val FOLDER_DATE_FORMATTER: java.time.format.DateTimeFormatter =
@@ -640,40 +776,55 @@ private val FOLDER_DATE_FORMATTER: java.time.format.DateTimeFormatter =
 private fun formatDate(timestampSeconds: Long): String =
   FOLDER_DATE_FORMATTER.format(java.time.Instant.ofEpochSecond(timestampSeconds))
 
-/**
- * Red "new videos" count. Pops in with a slight overshoot when it appears or the count changes while
- * on screen; a row scrolled back into view keeps its badge still because the count didn't change.
- */
+// The collage uses at most four images and responds to the actual display cell width.
+// Two frames divide the cover horizontally; three/four use connected 2x2 blocks.
 @Composable
-private fun NewCountBadge(
-  count: Int,
+private fun FolderPreviewMosaic(
+  frames: List<android.graphics.Bitmap?>,
   modifier: Modifier = Modifier,
 ) {
-  val reduceMotion = LocalReduceMotion.current
-  val scale = remember { Animatable(1f) }
-  var shownCount by remember { mutableIntStateOf(count) }
-  LaunchedEffect(count) {
-    if (count == shownCount) return@LaunchedEffect
-    shownCount = count
-    if (reduceMotion || count <= 0) return@LaunchedEffect
-    scale.snapTo(0f)
-    scale.animateTo(1f, AppMotion.PopSpring)
-  }
-  if (count <= 0) return
-  Box(
-    modifier =
-      modifier
-        .graphicsLayer {
-          scaleX = scale.value
-          scaleY = scale.value
-        }.clip(AppShapeScale.extraSmall)
-        .background(MaterialTheme.colorScheme.error)
-        .padding(horizontal = 6.dp, vertical = 2.dp),
-  ) {
-    Text(
-      text = count.toString(),
-      style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-      color = MaterialTheme.colorScheme.onError,
-    )
+  val visible = frames.take(4)
+  if (visible.isEmpty()) return
+  val columns = if (visible.size == 1) 1 else 2
+  val rows = (visible.size + columns - 1) / columns
+  Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    repeat(rows) { row ->
+      Row(
+        modifier = Modifier.fillMaxWidth().weight(1f),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+      ) {
+        val first = row * columns
+        val last = minOf(first + columns, visible.size)
+        for (index in first until last) {
+          val bitmap = visible[index]
+          Box(
+            modifier =
+              Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .clip(rememberConnectedShape(index, visible.size, ConnectedLayout.Grid, columns))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            contentAlignment = Alignment.Center,
+          ) {
+            if (bitmap != null) {
+              val image = remember(bitmap) { bitmap.asImageBitmap() }
+              androidx.compose.foundation.Image(
+                bitmap = image,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+              )
+            } else {
+              Icon(
+                Icons.RoundedFilled.Folder,
+                contentDescription = null,
+                modifier = Modifier.size(24.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+              )
+            }
+          }
+        }
+      }
+    }
   }
 }

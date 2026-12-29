@@ -7,21 +7,27 @@
  * (at your option) any later version.
  */
 
-@file:Suppress("LocalContextGetResourceValueCall")
-
 package com.quantummpv.app.ui.preferences
 
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import android.text.format.DateUtils
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.runtime.LaunchedEffect
+import com.quantummpv.app.domain.update.AppUpdateChannel
+import com.quantummpv.app.ui.components.themedSegmentedButtonColors
+import me.zhanghai.compose.preference.Preference
+import kotlinx.coroutines.flow.MutableStateFlow
 import android.app.ActivityManager
-import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
-import android.text.format.DateUtils
 import android.widget.ImageView
-import android.widget.Toast
 import androidx.annotation.StringRes
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -34,46 +40,26 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -81,87 +67,52 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.quantummpv.app.BuildConfig
 import com.quantummpv.app.R
-import com.quantummpv.app.domain.update.AppUpdateChannel
-import com.quantummpv.app.presentation.Screen
+import com.quantummpv.app.domain.update.UpdateManager
 import com.quantummpv.app.presentation.crash.CrashActivity.Companion.collectDeviceInfo
 import com.quantummpv.app.ui.components.IconSwitch
-import com.quantummpv.app.ui.components.themedSegmentedButtonColors
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
+import com.quantummpv.app.ui.preferences.components.SwitchPreference
 import com.quantummpv.app.ui.update.UpdateViewModel
 import com.quantummpv.app.ui.utils.LocalBackStack
-import com.quantummpv.app.ui.utils.LocalShowSettingsBackArrow
 import com.quantummpv.app.ui.utils.navigateTo
 import com.quantummpv.app.ui.utils.popSafely
-import com.quantummpv.app.ui.utils.staggeredEntrance
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.launch
+import com.quantummpv.app.utils.clipboard.SafeClipboard
 import kotlinx.serialization.Serializable
 import java.util.Locale
-
-private fun Modifier.aboutLiquidShimmer(
-  fraction: () -> Float,
-  highlight: Color,
-): Modifier =
-  drawWithCache {
-    val travel = size.width * 1.9f
-    // Read here (draw phase) so the 5 s gradient loop never recomposes the screen.
-    val startX = -size.width * 0.75f + travel * fraction()
-    val shimmer =
-      Brush.linearGradient(
-        colors =
-          listOf(
-            Color.Transparent,
-            highlight.copy(alpha = 0.045f),
-            Color.Transparent,
-          ),
-        start = Offset(startX, 0f),
-        end = Offset(startX + size.width * 0.7f, size.height),
-      )
-    onDrawWithContent {
-      drawContent()
-      drawRoundRect(
-        brush = shimmer,
-        cornerRadius = CornerRadius(28.dp.toPx(), 28.dp.toPx()),
-      )
-    }
-  }
+import com.quantummpv.app.ui.components.AppToast as Toast
 
 @Serializable
-object AboutScreen : Screen {
+object AboutScreen : ScrollableSettingsScreen {
   @Suppress("DEPRECATION")
   @OptIn(ExperimentalMaterial3Api::class)
   @Composable
   override fun Content() {
     val context = LocalContext.current
     val backstack = LocalBackStack.current
-    val packageManager: PackageManager = context.packageManager
-    val packageInfo = packageManager.getPackageInfo(context.packageName, 0)
+    // A binder call to the package manager, and the installed version cannot change while this shows.
     val versionName =
-      packageInfo.versionName
-        ?.let { value -> if (BuildConfig.IS_PREVIEW_BUILD) value else value.substringBefore('-') }
-        ?: BuildConfig.VERSION_NAME
+      remember(context) {
+        context.packageManager
+          .getPackageInfo(context.packageName, 0)
+          .versionName
+          ?.substringBefore('-') ?: BuildConfig.VERSION_NAME
+      }
     val buildType = BuildConfig.BUILD_TYPE
     val githubRepoUrl = stringResource(R.string.github_repo_url)
+    val privacyPolicyUrl = stringResource(R.string.privacy_policy_url)
     val settingsScrollState = rememberScrollState()
-    val settingsHighlight =
-      rememberSettingsSearchHighlight(AboutScreen, settingsScrollState, MaterialTheme.colorScheme.primary)
 
     // Conditionally initialize update feature based on build config
     val updateViewModel: UpdateViewModel? =
@@ -170,6 +121,12 @@ object AboutScreen : Screen {
       } else {
         null
       }
+    // Re-read on every resume so "Last checked: 5 minutes ago" stays current.
+    var resumedAt by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LifecycleResumeEffect(Unit) {
+      resumedAt = System.currentTimeMillis()
+      onPauseOrDispose { }
+    }
     val updateState by (
       updateViewModel?.updateState ?: MutableStateFlow(
         UpdateViewModel.UpdateState.Idle,
@@ -192,110 +149,54 @@ object AboutScreen : Screen {
       }
     }
 
-    val snackbarHostState = remember { SnackbarHostState() }
-    val clipboard = LocalClipboard.current
-    val coroutineScope = rememberCoroutineScope()
-    val haptics = com.quantummpv.app.ui.utils.rememberAppHaptics()
-    // Exactly what the card shows is what gets copied.
-    val deviceInfo = remember { collectDeviceInfo() }
-    val deviceInfoLabel = stringResource(R.string.ui_device_info)
-    val deviceInfoCopied = stringResource(R.string.ui_device_info_copied)
-    // Re-read on every resume so "Last checked: 5 minutes ago" stays current.
-    var resumedAt by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LifecycleResumeEffect(Unit) {
-      resumedAt = System.currentTimeMillis()
-      onPauseOrDispose { }
-    }
-
     Scaffold(
-      snackbarHost = { SnackbarHost(snackbarHostState) },
       topBar = {
-        TopAppBar(
-          title = {
-            Text(
-              modifier = Modifier.settingsSearchTarget(R.string.pref_about_title),
-              text = stringResource(id = R.string.pref_about_title),
-              style = MaterialTheme.typography.headlineSmall,
-              fontWeight = FontWeight.ExtraBold,
-              color = MaterialTheme.colorScheme.primary,
-            )
-          },
-          navigationIcon = {
-            if (LocalShowSettingsBackArrow.current) {
-              IconButton(onClick = { backstack.popSafely() }) {
-                Icon(
-                  imageVector = Icons.RoundedFilled.ArrowBack,
-                  contentDescription = stringResource(R.string.back),
-                  tint = MaterialTheme.colorScheme.secondary,
-                )
-              }
-            }
-          },
+        SettingsTopAppBar(
+          title = stringResource(id = R.string.pref_about_title),
+          onBack = { backstack.popSafely() },
+          titleModifier = Modifier.settingsSearchTarget(R.string.pref_about_title),
         )
       },
     ) { paddingValues ->
       val cs = MaterialTheme.colorScheme
       val colorPrimary = cs.primaryContainer
       val colorTertiary = cs.tertiaryContainer
-      val fractionState: State<Float> =
-        if (com.quantummpv.app.ui.theme.AppMotion.shouldReduceMotion()) {
-          remember { mutableFloatStateOf(0.5f) }
-        } else {
-          val transition = rememberInfiniteTransition(label = "about_gradient")
-          transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec =
-              infiniteRepeatable(
-                animation = tween(durationMillis = 5000),
-                repeatMode = RepeatMode.Reverse,
-              ),
-            label = "about_gradient_fraction",
-          )
-        }
-      val fraction = { fractionState.value }
-      val reduceMotion = com.quantummpv.app.ui.theme.LocalReduceMotion.current
-      val stagger =
-        com.quantummpv.app.ui.utils.rememberEntranceStagger(
-          key = "about",
-          ready = true,
-          stepMillis = com.quantummpv.app.ui.theme.AppMotion.Timing.ABOUT_STAGGER_STEP,
-          maxItems = 4,
-        )
+      val transition = rememberInfiniteTransition()
+      val fraction by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec =
+          infiniteRepeatable(
+            animation = tween(durationMillis = 5000),
+            repeatMode = RepeatMode.Reverse,
+          ),
+      )
       val cornerRadius = 28.dp
 
       Column(
         modifier =
           Modifier
             .padding(paddingValues)
-            .then(settingsHighlight)
-            .verticalScroll(settingsScrollState),
+            .verticalScroll(settingsScrollState)
+            .padding(settingsContentPadding()),
       ) {
-        PreferenceCard(
-          modifier =
-            Modifier
-              .staggeredEntrance(0, stagger)
-              // Header parallax: moves at half the scroll speed; the scroll value is read in the layer.
-              .graphicsLayer {
-                if (!reduceMotion) translationY = settingsScrollState.value * com.quantummpv.app.ui.theme.Dimens.ABOUT_HEADER_PARALLAX
-              },
-        ) {
+        PreferenceCard {
           Box(
             modifier =
               Modifier
                 .drawWithCache {
-                  val f = fraction()
-                  val cx = size.width - size.width * f
-                  val cy = size.height * f
-
-                  val gradient =
-                    Brush.radialGradient(
-                      colors = listOf(colorPrimary, colorTertiary),
-                      center = Offset(cx, cy),
-                      radius = 800f,
-                    )
-
                   onDrawBehind {
+                    // Read `fraction` here, in the draw phase: reading it in the cache block
+                    // invalidated the cache (and rebuilt this gradient) on every animation
+                    // frame of the infinite transition.
+                    val cx = size.width - size.width * fraction
+                    val cy = size.height * fraction
+                    val gradient =
+                      Brush.radialGradient(
+                        colors = listOf(colorPrimary, colorTertiary),
+                        center = Offset(cx, cy),
+                        radius = 800f,
+                      )
                     drawRoundRect(
                       brush = gradient,
                       cornerRadius =
@@ -305,7 +206,8 @@ object AboutScreen : Screen {
                         ),
                     )
                   }
-                }.padding(16.dp),
+                }
+                .padding(16.dp),
           ) {
             Column {
               Row(verticalAlignment = Alignment.CenterVertically) {
@@ -314,6 +216,7 @@ object AboutScreen : Screen {
                     modifier = Modifier.matchParentSize(),
                     factory = { ctx ->
                       ImageView(ctx).apply {
+                        scaleType = ImageView.ScaleType.FIT_CENTER
                         setImageResource(R.mipmap.ic_launcher)
                       }
                     },
@@ -329,7 +232,7 @@ object AboutScreen : Screen {
                         .stringResource(com.quantummpv.app.R.string.app_name),
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White,
+                    color = cs.onPrimaryContainer,
                   )
                   Spacer(Modifier.height(4.dp))
                   Text(
@@ -345,11 +248,11 @@ object AboutScreen : Screen {
                     Text(
                       text =
                         androidx.compose.ui.res
-                          .stringResource(com.quantummpv.app.R.string.ui_by_fahim),
+                          .stringResource(com.quantummpv.app.R.string.ui_by_ritesh_pandit),
                       modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                       style = MaterialTheme.typography.titleSmall,
                       fontWeight = FontWeight.SemiBold,
-                      color = Color.White,
+                      color = cs.onPrimaryContainer,
                     )
                   }
                 }
@@ -359,7 +262,10 @@ object AboutScreen : Screen {
 
               Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement =
+                  Arrangement.spacedBy(
+                    com.quantummpv.app.ui.theme.AppConnectedShapeTokens.spacing,
+                  ),
               ) {
                 val btnContainer = cs.primary
                 val btnContent = cs.onPrimary
@@ -369,7 +275,8 @@ object AboutScreen : Screen {
                     Modifier
                       .weight(1f)
                       .height(56.dp),
-                  shape = RoundedCornerShape(16.dp),
+                  contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                  shape = RoundedCornerShape(topStart = 24.dp, topEnd = 6.dp, bottomEnd = 6.dp, bottomStart = 6.dp),
                   colors =
                     ButtonDefaults.buttonColors(
                       containerColor = btnContainer,
@@ -386,6 +293,8 @@ object AboutScreen : Screen {
                     text = stringResource(id = R.string.pref_about_oss_libraries),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                   )
                 }
 
@@ -402,7 +311,8 @@ object AboutScreen : Screen {
                     Modifier
                       .weight(1f)
                       .height(56.dp),
-                  shape = RoundedCornerShape(16.dp),
+                  contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                  shape = RoundedCornerShape(topStart = 6.dp, topEnd = 24.dp, bottomEnd = 6.dp, bottomStart = 6.dp),
                   colors =
                     ButtonDefaults.buttonColors(
                       containerColor = btnContainer,
@@ -421,13 +331,42 @@ object AboutScreen : Screen {
                         .stringResource(com.quantummpv.app.R.string.ui_github),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                   )
                 }
               }
 
+              Spacer(modifier = Modifier.height(com.quantummpv.app.ui.theme.AppConnectedShapeTokens.spacing))
+
+              Button(
+                onClick = {
+                  context.startActivity(Intent(Intent.ACTION_VIEW, privacyPolicyUrl.toUri()))
+                },
+                modifier = Modifier.fillMaxWidth().height(50.dp),
+                shape = RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomEnd = 24.dp, bottomStart = 24.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),
+              ) {
+                Icon(Icons.RoundedFilled.Security, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                  text = stringResource(R.string.ui_privacy_policy),
+                  style = MaterialTheme.typography.titleMedium,
+                  fontWeight = FontWeight.SemiBold,
+                )
+              }
+
               Spacer(modifier = Modifier.height(20.dp))
 
-              Column(modifier = Modifier.fillMaxWidth()) {
+              Column(
+                modifier =
+                  Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable {
+                      SafeClipboard.copyPlainText(context, "mpvrx_device_info", collectDeviceInfo())
+                    },
+              ) {
                 Row(
                   verticalAlignment = Alignment.CenterVertically,
                   modifier = Modifier.padding(bottom = 8.dp),
@@ -452,26 +391,11 @@ object AboutScreen : Screen {
                   )
                 }
                 Text(
-                  text = deviceInfo,
+                  text = collectDeviceInfo(includeFongMiFfmpegSuffix = !BuildConfig.IS_PLAY_STORE_BUILD),
+                  modifier = Modifier.padding(bottom = 8.dp),
                   style = MaterialTheme.typography.bodySmall,
                   color = cs.onPrimaryContainer.copy(alpha = 0.85f),
                 )
-                Spacer(Modifier.height(12.dp))
-                FilledTonalButton(
-                  onClick = {
-                    haptics.confirm()
-                    coroutineScope.launch {
-                      clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(deviceInfoLabel, deviceInfo)))
-                      // Android 13+ shows its own copy confirmation.
-                      if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.S_V2) snackbarHostState.showSnackbar(deviceInfoCopied)
-                    }
-                  },
-                  modifier = Modifier.heightIn(min = com.quantummpv.app.ui.theme.Dimens.MinTouchTarget),
-                ) {
-                  Icon(Icons.RoundedFilled.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
-                  Spacer(Modifier.width(8.dp))
-                  Text(stringResource(R.string.ui_copy_device_info))
-                }
               }
             }
           }
@@ -479,79 +403,31 @@ object AboutScreen : Screen {
 
         Spacer(Modifier.height(8.dp))
 
-        // Support My Work: details live on their own screen (SupportScreen).
-        PreferenceSectionHeader(title = stringResource(R.string.pref_section_support))
-        // Full-width accent card; the heart pulses once on its first appearance in this process.
-        val heartScale = remember { Animatable(1f) }
-        val heartGrow = com.quantummpv.app.ui.theme.AppMotion.fastSpatial<Float>()
-        LaunchedEffect(Unit) {
-          if (reduceMotion || !com.quantummpv.app.ui.utils.claimOneShot("about-support-heart")) return@LaunchedEffect
-          delay(SUPPORT_HEART_DELAY_MS)
-          heartScale.animateTo(1.25f, heartGrow)
-          heartScale.animateTo(1f, com.quantummpv.app.ui.theme.AppMotion.PopSpring)
-        }
-        Card(
-          onClick = { backstack.navigateTo(SupportScreen) },
-          modifier =
-            Modifier
-              .staggeredEntrance(1, stagger)
-              .fillMaxWidth()
-              .padding(horizontal = 16.dp, vertical = 8.dp)
-              .aboutLiquidShimmer(fraction = fraction, highlight = cs.tertiary),
-          shape = MaterialTheme.shapes.extraLargeIncreased,
-          colors =
-            CardDefaults.cardColors(
-              containerColor = cs.tertiaryContainer,
-              contentColor = cs.onTertiaryContainer,
-            ),
-        ) {
-          Row(
-            modifier =
-              Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 18.dp),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Icon(
-              imageVector = Icons.RoundedFilled.Favorite,
-              contentDescription = null,
-              modifier =
-                Modifier
-                  .size(28.dp)
-                  .graphicsLayer {
-                    scaleX = heartScale.value
-                    scaleY = heartScale.value
-                  },
-              tint = cs.onTertiaryContainer,
-            )
-            Spacer(Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f)) {
-              Text(
-                text = stringResource(R.string.support_title),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-              )
-              Spacer(Modifier.height(2.dp))
-              Text(
-                text = stringResource(R.string.support_entry_summary),
-                style = MaterialTheme.typography.bodyMedium,
-                color = cs.onTertiaryContainer.copy(alpha = 0.8f),
-              )
-            }
-            Icon(
-              imageVector = Icons.RoundedFilled.ChevronRight,
-              contentDescription = null,
-              tint = cs.onTertiaryContainer.copy(alpha = 0.8f),
+        // Play builds carry no payment links, so the donation screen is left out there.
+        if (!BuildConfig.IS_PLAY_STORE_BUILD) {
+          PreferenceSectionHeader(
+            position = PreferenceSectionPosition.First,
+            title = stringResource(R.string.pref_section_support),
+          )
+          PreferenceCard {
+            Preference(
+              title = { Text(stringResource(R.string.support_title)) },
+              summary = { Text(stringResource(R.string.support_entry_summary), color = cs.onSurfaceVariant) },
+              icon = { Icon(Icons.RoundedFilled.Favorite, contentDescription = null, tint = cs.error) },
+              onClick = { backstack.navigateTo(SupportScreen) },
             )
           }
+          Spacer(Modifier.height(8.dp))
         }
 
-        Spacer(Modifier.height(8.dp))
-
+        // Updates Section (only show if update feature is enabled)
         // Updates Section (only show if update feature is enabled)
         if (BuildConfig.ENABLE_UPDATE_FEATURE && updateViewModel != null) {
-          PreferenceSectionHeader(title = stringResource(R.string.pref_section_updates))
-          PreferenceCard(modifier = Modifier.staggeredEntrance(2, stagger)) {
+          PreferenceSectionHeader(
+            position = PreferenceSectionPosition.Middle,
+            title = stringResource(R.string.pref_section_updates),
+          )
+          PreferenceCard {
             val isAutoUpdateEnabled by updateViewModel.isAutoUpdateEnabled.collectAsState()
             val lastCheckedAt by updateViewModel.lastCheckedAt.collectAsState()
             val updateChannel by updateViewModel.updateChannel.collectAsState()
@@ -722,10 +598,13 @@ object AboutScreen : Screen {
         }
 
         // System Stats Section
-        PreferenceSectionHeader(title = stringResource(R.string.pref_section_system))
+        PreferenceSectionHeader(
+          position = PreferenceSectionPosition.Last,
+          title = stringResource(R.string.pref_section_system),
+        )
 
         val systemStats = remember { collectSystemStats(context) }
-        PreferenceCard(modifier = Modifier.staggeredEntrance(3, stagger)) {
+        PreferenceCard {
           systemStats.forEachIndexed { index, (label, value) ->
             SystemStatRow(label = label, value = value)
             if (index < systemStats.lastIndex) PreferenceDivider()
@@ -838,110 +717,7 @@ private fun collectSystemStats(context: Context): List<Pair<String, String>> {
   )
 }
 
-@Suppress("DEPRECATION")
-@Serializable
-object LibrariesScreen : Screen {
-  @OptIn(ExperimentalMaterial3Api::class)
-  @Composable
-  override fun Content() {
-    val context = LocalContext.current
-    val backstack = LocalBackStack.current
-    Scaffold(
-      topBar = {
-        TopAppBar(
-          title = {
-            Text(
-              text = stringResource(id = R.string.pref_about_oss_libraries),
-              style = MaterialTheme.typography.headlineSmall,
-              fontWeight = FontWeight.ExtraBold,
-              color = MaterialTheme.colorScheme.primary,
-            )
-          },
-          navigationIcon = {
-            IconButton(onClick = { backstack.popSafely() }) {
-              Icon(
-                imageVector = Icons.RoundedFilled.ArrowBack,
-                contentDescription = stringResource(R.string.back),
-                tint = MaterialTheme.colorScheme.primary,
-              )
-            }
-          },
-        )
-      },
-    ) { paddingValues ->
-      LazyColumn(
-        modifier =
-          Modifier
-            .fillMaxSize()
-            .padding(paddingValues),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-      ) {
-        item(key = "libraries-introduction") {
-          Text(
-            text =
-              androidx.compose.ui.res.stringResource(
-                com.quantummpv.app.R.string.ui_core_open_source_dependencies_used_by_mpvrx,
-              ),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
-
-        items(
-          items = OPEN_SOURCE_LIBRARIES,
-          key = OpenSourceLibrary::artifact,
-        ) { library ->
-          Card(
-            modifier =
-              Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .clickable {
-                  context.startActivity(
-                    Intent(Intent.ACTION_VIEW, library.url.toUri()),
-                  )
-                },
-            colors =
-              CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceVariant,
-              ),
-            shape = RoundedCornerShape(18.dp),
-          ) {
-            Column(
-              modifier = Modifier.padding(16.dp),
-              verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-              Text(
-                text = library.name,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-              )
-              Text(
-                text = library.artifact,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary,
-              )
-              Text(
-                text = stringResource(library.descriptionRes),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-              Text(
-                text = library.license,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.secondary,
-              )
-            }
-          }
-        }
-      }
-    }
-  }
-}
-
-private data class OpenSourceLibrary(
+internal data class OpenSourceLibrary(
   val name: String,
   val artifact: String,
   @StringRes val descriptionRes: Int,
@@ -949,7 +725,7 @@ private data class OpenSourceLibrary(
   val url: String,
 )
 
-private val OPEN_SOURCE_LIBRARIES =
+internal val OPEN_SOURCE_LIBRARIES =
   listOf(
     OpenSourceLibrary(
       name = "Jetpack Compose",
@@ -971,6 +747,13 @@ private val OPEN_SOURCE_LIBRARIES =
       descriptionRes = R.string.oss_material_3_description,
       license = "Apache-2.0",
       url = "https://developer.android.com/jetpack/androidx/releases/compose-material3",
+    ),
+    OpenSourceLibrary(
+      name = "Kmp-Vibrate",
+      artifact = "io.github.jmseb3:vibrate",
+      descriptionRes = R.string.oss_kmp_vibrate_description,
+      license = "Apache-2.0",
+      url = "https://github.com/jmseb3/Kmp-Vibrate",
     ),
     OpenSourceLibrary(
       name = "Navigation 3",
@@ -1016,7 +799,7 @@ private val OPEN_SOURCE_LIBRARIES =
     ),
     OpenSourceLibrary(
       name = "MediaInfo Android",
-      artifact = "com.github.marlboro-advance:mediainfoAndroid",
+      artifact = "io.github.marlboro-advance:mediainfo-android",
       descriptionRes = R.string.oss_mediainfo_android_description,
       license = "BSD-2-Clause",
       url = "https://github.com/marlboro-advance/mediainfoAndroid",
@@ -1069,13 +852,6 @@ private val OPEN_SOURCE_LIBRARIES =
       descriptionRes = R.string.oss_compose_preference_description,
       license = "Apache-2.0",
       url = "https://github.com/zhanghai/ComposePreference",
-    ),
-    OpenSourceLibrary(
-      name = "LazyColumnScrollbar",
-      artifact = "com.github.nanihadesuka:LazyColumnScrollbar",
-      descriptionRes = R.string.oss_lazycolumnscrollbar_description,
-      license = "Apache-2.0",
-      url = "https://github.com/Nanihadesuka/LazyColumnScrollbar",
     ),
     OpenSourceLibrary(
       name = "Reorderable",
@@ -1153,20 +929,6 @@ private val OPEN_SOURCE_LIBRARIES =
       descriptionRes = R.string.oss_androidx_palette_description,
       license = "Apache-2.0",
       url = "https://developer.android.com/jetpack/androidx/releases/palette",
-    ),
-    OpenSourceLibrary(
-      name = "AndroidX Preference",
-      artifact = "androidx.preference:preference-ktx",
-      descriptionRes = R.string.oss_androidx_preference_description,
-      license = "Apache-2.0",
-      url = "https://developer.android.com/jetpack/androidx/releases/preference",
-    ),
-    OpenSourceLibrary(
-      name = "AndroidX Profile Installer",
-      artifact = "androidx.profileinstaller:profileinstaller",
-      descriptionRes = R.string.oss_androidx_profile_installer_description,
-      license = "Apache-2.0",
-      url = "https://developer.android.com/jetpack/androidx/releases/profileinstaller",
     ),
     OpenSourceLibrary(
       name = "Google Material",
@@ -1254,7 +1016,7 @@ private val OPEN_SOURCE_LIBRARIES =
     ),
     OpenSourceLibrary(
       name = "mpvlib Android",
-      artifact = "mpvlib.aar / mpvlib-no-vulkan.aar / mpvlib-fongmi.aar",
+      artifact = "app.gyrolet.mpvlib: mpvlib / mpvlib-no-vulkan / mpvlib-fongmi",
       descriptionRes = R.string.oss_mpvlib_android_description,
       license = "MIT",
       url = "https://github.com/Riteshp2001/mpvlibAndroid",
@@ -1266,6 +1028,60 @@ private val OPEN_SOURCE_LIBRARIES =
       license = "MIT",
       url = "https://github.com/quickjs-ng/quickjs",
     ),
-  ).sortedBy { library -> library.name.lowercase(Locale.ROOT) }
-
-private const val SUPPORT_HEART_DELAY_MS = 350L
+    OpenSourceLibrary(
+      name = "Backdrop",
+      artifact = "io.github.kyant0:backdrop",
+      descriptionRes = R.string.oss_backdrop_description,
+      license = "Apache-2.0",
+      url = "https://github.com/Kyant0/AndroidLiquidGlass",
+    ),
+    OpenSourceLibrary(
+      name = "Telephoto",
+      artifact = "me.saket.telephoto:zoomable",
+      descriptionRes = R.string.oss_telephoto_description,
+      license = "Apache-2.0",
+      url = "https://github.com/saket/telephoto",
+    ),
+    OpenSourceLibrary(
+      name = "AndroidX Lifecycle",
+      artifact = "androidx.lifecycle:lifecycle-runtime-compose",
+      descriptionRes = R.string.oss_androidx_lifecycle_description,
+      license = "Apache-2.0",
+      url = "https://developer.android.com/jetpack/androidx/releases/lifecycle",
+    ),
+    OpenSourceLibrary(
+      name = "Python",
+      artifact = "libpython / python313.zip",
+      descriptionRes = R.string.oss_python_description,
+      license = "PSF-2.0",
+      url = "https://www.python.org/",
+    ),
+    OpenSourceLibrary(
+      name = "yt-dlp",
+      artifact = "yt-dlp",
+      descriptionRes = R.string.oss_ytdlp_description,
+      license = "Unlicense",
+      url = "https://github.com/yt-dlp/yt-dlp",
+    ),
+    OpenSourceLibrary(
+      name = "Anime4K",
+      artifact = "Anime4K GLSL shaders",
+      descriptionRes = R.string.oss_anime4k_description,
+      license = "MIT",
+      url = "https://github.com/bloc97/Anime4K",
+    ),
+    OpenSourceLibrary(
+      name = "HDR Toys",
+      artifact = "hdr-toys GLSL shaders",
+      descriptionRes = R.string.oss_hdr_toys_description,
+      license = "MIT",
+      url = "https://github.com/natural-harmonia-gropius/hdr-toys",
+    ),
+  ).filter { library ->
+    when (library.name) {
+      "Google Cast" -> BuildConfig.ENABLE_CAST
+      "libtorrent4j" -> BuildConfig.ENABLE_TORRENT
+      "Python", "yt-dlp" -> BuildConfig.ENABLE_YTDLP
+      else -> true
+    }
+  }.sortedBy { library -> library.name.lowercase(Locale.ROOT) }

@@ -4,8 +4,11 @@
 
 package com.quantummpv.app.data.lyrics
 
-import android.util.Log
+import com.quantummpv.app.data.lyrics.providers.LYRICS_AGENT
+import com.quantummpv.app.data.lyrics.providers.readLyricsResponse
+import com.quantummpv.app.data.lyrics.providers.recordLyricsFailure
 import com.quantummpv.app.network.awaitResponse
+import com.quantummpv.app.utils.logging.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -15,11 +18,13 @@ import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.util.concurrent.TimeUnit
 
 @Serializable
 data class LrcLibResponse(
   val id: Int = 0,
   val name: String = "",
+  val trackName: String = "",
   val artistName: String = "",
   val albumName: String = "",
   val duration: Double = 0.0,
@@ -28,90 +33,106 @@ data class LrcLibResponse(
 )
 
 class LrcLibApiService(
-  private val okHttpClient: OkHttpClient,
+  okHttpClient: OkHttpClient,
 ) {
-  private val json = Json {
-    ignoreUnknownKeys = true
-    isLenient = true
-  }
+  private val client =
+    okHttpClient
+      .newBuilder()
+      .callTimeout(6, TimeUnit.SECONDS)
+      .connectTimeout(3, TimeUnit.SECONDS)
+      .readTimeout(6, TimeUnit.SECONDS)
+      .build()
+  private val json =
+    Json {
+      ignoreUnknownKeys = true
+      isLenient = true
+    }
 
   suspend fun getLyrics(
     trackName: String,
     artistName: String,
     albumName: String? = null,
     duration: Int? = null,
-  ): LrcLibResponse? = withContext(Dispatchers.IO) {
-    try {
-      val urlBuilder = "https://lrclib.net/api/get".toHttpUrlOrNull()?.newBuilder()
-        ?: return@withContext null
+  ): LrcLibResponse? =
+    withContext(Dispatchers.IO) {
+      try {
+        val urlBuilder =
+          "https://lrclib.net/api/get".toHttpUrlOrNull()?.newBuilder()
+            ?: return@withContext null
 
-      urlBuilder.addQueryParameter("track_name", trackName)
-      urlBuilder.addQueryParameter("artist_name", artistName)
-      if (!albumName.isNullOrBlank()) {
-        urlBuilder.addQueryParameter("album_name", albumName)
-      }
-      if (duration != null && duration > 0) {
-        urlBuilder.addQueryParameter("duration", duration.toString())
-      }
+        urlBuilder.addQueryParameter("track_name", trackName)
+        urlBuilder.addQueryParameter("artist_name", artistName)
+        if (!albumName.isNullOrBlank()) {
+          urlBuilder.addQueryParameter("album_name", albumName)
+        }
+        if (duration != null && duration > 0) {
+          urlBuilder.addQueryParameter("duration", duration.toString())
+        }
 
-      val request = Request.Builder()
-        .url(urlBuilder.build())
-        .header("User-Agent", "mpvRx Music Player/1.0")
-        .get()
-        .build()
+        val request =
+          Request
+            .Builder()
+            .url(urlBuilder.build())
+            .header("User-Agent", LYRICS_AGENT)
+            .get()
+            .build()
 
-      okHttpClient.newCall(request).awaitResponse().use { response ->
-        if (!response.isSuccessful) return@withContext null
-        val bodyString = response.body.string()
-        json.decodeFromString<LrcLibResponse>(bodyString)
+        client.newCall(request).awaitResponse().use { response ->
+          val bodyString = readLyricsResponse(response) ?: return@withContext null
+          json.decodeFromString<LrcLibResponse>(bodyString)
+        }
+      } catch (cancellation: CancellationException) {
+        throw cancellation
+      } catch (e: Exception) {
+        recordLyricsFailure()
+        Log.w("LrcLibApiService", "get failed: ${e.javaClass.simpleName}")
+        null
       }
-    } catch (cancellation: CancellationException) {
-      throw cancellation
-    } catch (e: Exception) {
-      Log.w("LrcLibApiService", "Error fetching lyrics from get endpoint: ${e.message}")
-      null
     }
-  }
 
   suspend fun searchLyrics(
     query: String? = null,
     trackName: String? = null,
     artistName: String? = null,
     albumName: String? = null,
-  ): List<LrcLibResponse> = withContext(Dispatchers.IO) {
-    try {
-      val urlBuilder = "https://lrclib.net/api/search".toHttpUrlOrNull()?.newBuilder()
-        ?: return@withContext emptyList()
+  ): List<LrcLibResponse> =
+    withContext(Dispatchers.IO) {
+      try {
+        val urlBuilder =
+          "https://lrclib.net/api/search".toHttpUrlOrNull()?.newBuilder()
+            ?: return@withContext emptyList()
 
-      if (!query.isNullOrBlank()) {
-        urlBuilder.addQueryParameter("q", query)
-      }
-      if (!trackName.isNullOrBlank()) {
-        urlBuilder.addQueryParameter("track_name", trackName)
-      }
-      if (!artistName.isNullOrBlank()) {
-        urlBuilder.addQueryParameter("artist_name", artistName)
-      }
-      if (!albumName.isNullOrBlank()) {
-        urlBuilder.addQueryParameter("album_name", albumName)
-      }
+        if (!query.isNullOrBlank()) {
+          urlBuilder.addQueryParameter("q", query)
+        }
+        if (!trackName.isNullOrBlank()) {
+          urlBuilder.addQueryParameter("track_name", trackName)
+        }
+        if (!artistName.isNullOrBlank()) {
+          urlBuilder.addQueryParameter("artist_name", artistName)
+        }
+        if (!albumName.isNullOrBlank()) {
+          urlBuilder.addQueryParameter("album_name", albumName)
+        }
 
-      val request = Request.Builder()
-        .url(urlBuilder.build())
-        .header("User-Agent", "mpvRx Music Player/1.0")
-        .get()
-        .build()
+        val request =
+          Request
+            .Builder()
+            .url(urlBuilder.build())
+            .header("User-Agent", LYRICS_AGENT)
+            .get()
+            .build()
 
-      okHttpClient.newCall(request).awaitResponse().use { response ->
-        if (!response.isSuccessful) return@withContext emptyList()
-        val bodyString = response.body.string()
-        json.decodeFromString<List<LrcLibResponse>>(bodyString)
+        client.newCall(request).awaitResponse().use { response ->
+          val bodyString = readLyricsResponse(response) ?: return@withContext emptyList()
+          json.decodeFromString<List<LrcLibResponse>>(bodyString)
+        }
+      } catch (cancellation: CancellationException) {
+        throw cancellation
+      } catch (e: Exception) {
+        recordLyricsFailure()
+        Log.w("LrcLibApiService", "search failed: ${e.javaClass.simpleName}")
+        emptyList()
       }
-    } catch (cancellation: CancellationException) {
-      throw cancellation
-    } catch (e: Exception) {
-      Log.w("LrcLibApiService", "Error searching lyrics from search endpoint: ${e.message}")
-      emptyList()
     }
-  }
 }

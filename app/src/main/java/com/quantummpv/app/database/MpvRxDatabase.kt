@@ -14,32 +14,40 @@ import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 import com.quantummpv.app.database.converters.NetworkProtocolConverter
 import com.quantummpv.app.database.converters.NetworkStreamEntryTypeConverter
+import com.quantummpv.app.database.dao.AudiobookDao
+import com.quantummpv.app.database.dao.AudiobookshelfServerDao
 import com.quantummpv.app.database.dao.DirectoryScanDao
 import com.quantummpv.app.database.dao.DownloadItemDao
-import com.quantummpv.app.database.dao.JellyfinPendingOpDao
+import com.quantummpv.app.database.dao.FrameCaptureDao
 import com.quantummpv.app.database.dao.JellyfinServerDao
 import com.quantummpv.app.database.dao.NavidromeServerDao
 import com.quantummpv.app.database.dao.NetworkConnectionDao
 import com.quantummpv.app.database.dao.NetworkStreamEntryDao
+import com.quantummpv.app.database.dao.PlaybackBookmarkDao
 import com.quantummpv.app.database.dao.PlaybackStateDao
 import com.quantummpv.app.database.dao.PlaylistDao
 import com.quantummpv.app.database.dao.RecentlyPlayedDao
 import com.quantummpv.app.database.dao.SecureMediaDao
+import com.quantummpv.app.database.dao.SnapshotFolderDao
 import com.quantummpv.app.database.dao.VideoMetadataDao
-import com.quantummpv.app.database.dao.YtdlpDownloadJobDao
+import com.quantummpv.app.database.entities.AudiobookChapterEntity
+import com.quantummpv.app.database.entities.AudiobookEntity
+import com.quantummpv.app.database.entities.AudiobookTrackEntity
+import com.quantummpv.app.database.entities.AudiobookshelfServerEntity
 import com.quantummpv.app.database.entities.DirectoryScanEntity
 import com.quantummpv.app.database.entities.DownloadItemEntity
-import com.quantummpv.app.database.entities.JellyfinPendingOpEntity
+import com.quantummpv.app.database.entities.FrameCaptureEntity
 import com.quantummpv.app.database.entities.JellyfinServerEntity
 import com.quantummpv.app.database.entities.NavidromeServerEntity
 import com.quantummpv.app.database.entities.NetworkStreamEntryEntity
+import com.quantummpv.app.database.entities.PlaybackBookmarkEntity
 import com.quantummpv.app.database.entities.PlaybackStateEntity
 import com.quantummpv.app.database.entities.PlaylistEntity
 import com.quantummpv.app.database.entities.PlaylistItemEntity
 import com.quantummpv.app.database.entities.RecentlyPlayedEntity
 import com.quantummpv.app.database.entities.SecureMediaEntity
+import com.quantummpv.app.database.entities.SnapshotFolderEntity
 import com.quantummpv.app.database.entities.VideoMetadataEntity
-import com.quantummpv.app.database.entities.YtdlpDownloadJobEntity
 import com.quantummpv.app.domain.network.NetworkConnection
 
 @Database(
@@ -47,8 +55,6 @@ import com.quantummpv.app.domain.network.NetworkConnection
     PlaybackStateEntity::class,
     RecentlyPlayedEntity::class,
     VideoMetadataEntity::class,
-    com.quantummpv.app.database.entities.MediaIndexEntity::class,
-    com.quantummpv.app.database.entities.MediaIndexFtsEntity::class,
     NetworkConnection::class,
     PlaylistEntity::class,
     PlaylistItemEntity::class,
@@ -56,17 +62,22 @@ import com.quantummpv.app.domain.network.NetworkConnection
     SecureMediaEntity::class,
     NetworkStreamEntryEntity::class,
     JellyfinServerEntity::class,
-    JellyfinPendingOpEntity::class,
     DownloadItemEntity::class,
     NavidromeServerEntity::class,
-    YtdlpDownloadJobEntity::class,
-    com.quantummpv.app.database.entities.AudiobookEntity::class,
-    com.quantummpv.app.database.entities.AudiobookTrackEntity::class,
-    com.quantummpv.app.database.entities.AudiobookChapterEntity::class,
-    com.quantummpv.app.database.entities.AudiobookshelfServerEntity::class,
-    com.quantummpv.app.database.entities.PlaybackBookmarkEntity::class,
+    AudiobookEntity::class,
+    AudiobookTrackEntity::class,
+    AudiobookChapterEntity::class,
+    PlaybackBookmarkEntity::class,
+    AudiobookshelfServerEntity::class,
+    FrameCaptureEntity::class,
+    SnapshotFolderEntity::class,
+    // QuantumMPV tables
+    com.quantummpv.app.database.entities.MediaIndexEntity::class,
+    com.quantummpv.app.database.entities.MediaIndexFtsEntity::class,
+    com.quantummpv.app.database.entities.JellyfinPendingOpEntity::class,
+    com.quantummpv.app.database.entities.YtdlpDownloadJobEntity::class,
   ],
-  version = 28,
+  version = 36,
   exportSchema = true,
 )
 @TypeConverters(NetworkProtocolConverter::class, NetworkStreamEntryTypeConverter::class)
@@ -76,7 +87,6 @@ abstract class MpvRxDatabase : RoomDatabase() {
   abstract fun recentlyPlayedDao(): RecentlyPlayedDao
 
   abstract fun videoMetadataDao(): VideoMetadataDao
-  abstract fun mediaIndexDao(): com.quantummpv.app.database.dao.MediaIndexDao
 
   abstract fun networkConnectionDao(): NetworkConnectionDao
 
@@ -90,13 +100,23 @@ abstract class MpvRxDatabase : RoomDatabase() {
 
   abstract fun jellyfinServerDao(): JellyfinServerDao
 
-  abstract fun jellyfinPendingOpDao(): JellyfinPendingOpDao
-
   abstract fun downloadItemDao(): DownloadItemDao
 
   abstract fun navidromeServerDao(): NavidromeServerDao
-  abstract fun ytdlpDownloadJobDao(): YtdlpDownloadJobDao
-  abstract fun audiobookDao(): com.quantummpv.app.database.dao.AudiobookDao
-  abstract fun audiobookshelfServerDao(): com.quantummpv.app.database.dao.AudiobookshelfServerDao
-  abstract fun playbackBookmarkDao(): com.quantummpv.app.database.dao.PlaybackBookmarkDao
+
+  abstract fun audiobookDao(): AudiobookDao
+
+  abstract fun playbackBookmarkDao(): PlaybackBookmarkDao
+
+  abstract fun audiobookshelfServerDao(): AudiobookshelfServerDao
+
+  abstract fun frameCaptureDao(): FrameCaptureDao
+
+  abstract fun snapshotFolderDao(): SnapshotFolderDao
+
+  abstract fun mediaIndexDao(): com.quantummpv.app.database.dao.MediaIndexDao
+
+  abstract fun jellyfinPendingOpDao(): com.quantummpv.app.database.dao.JellyfinPendingOpDao
+
+  abstract fun ytdlpDownloadJobDao(): com.quantummpv.app.database.dao.YtdlpDownloadJobDao
 }

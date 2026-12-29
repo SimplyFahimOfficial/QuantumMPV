@@ -9,12 +9,20 @@
 
 package com.quantummpv.app.domain.thumbnail
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import java.io.RandomAccessFile
+import android.net.Uri
+import android.provider.OpenableColumns
+import com.quantummpv.app.utils.logging.Log
+import java.io.FileInputStream
+import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
 import kotlin.math.min
 
 internal object MatroskaEmbeddedArtworkExtractor {
+  private const val TAG = "MatroskaArtwork"
   private const val ID_SEGMENT = 0x18538067L
   private const val ID_ATTACHMENTS = 0x1941A469L
   private const val ID_ATTACHED_FILE = 0x61A7L
@@ -24,17 +32,99 @@ internal object MatroskaEmbeddedArtworkExtractor {
   private const val MAX_ATTACHMENT_BYTES = 20L * 1024L * 1024L
   private const val MAX_DEPTH = 4
 
-  fun decode(path: String?): Bitmap? {
+  fun decode(
+    path: String?,
+    maxSize: Int = MAX_THUMBNAIL_SIZE,
+  ): Bitmap? {
     val localPath = path?.toLocalFilePath()?.takeIf { it.hasMatroskaExtension() } ?: return null
-    return runCatching {
-      RandomAccessFile(localPath, "r").use { file ->
-        findArtwork(file, start = 0L, end = file.length(), depth = 0)?.decode(file)
+    return try {
+      FileInputStream(localPath).channel.use { channel ->
+        channel.readArtwork()?.decodeArtwork(maxSize)
       }
-    }.getOrNull()
+    } catch (error: IOException) {
+      Log.w(TAG, "Could not read the artwork attachment", error)
+      null
+    } catch (error: SecurityException) {
+      Log.w(TAG, "Artwork attachment is not accessible", error)
+      null
+    }
+  }
+
+  /** Read attachments from an Android document-tree grant without copying a whole video to disk. */
+  fun decode(
+    context: Context,
+    uri: Uri,
+    displayName: String?,
+    maxSize: Int = MAX_THUMBNAIL_SIZE,
+  ): Bitmap? = readArtwork(context, uri, displayName)?.decodeArtwork(maxSize)
+
+  /** Original attachment bytes for exporting artwork without downscaling or recompressing it. */
+  fun readArtwork(
+    context: Context,
+    uri: Uri,
+    displayName: String?,
+  ): ByteArray? {
+    return try {
+      val isMatroska =
+        displayName?.hasMatroskaExtension() == true ||
+          uri.lastPathSegment?.hasMatroskaExtension() == true ||
+          context.contentResolver
+            .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { cursor ->
+              cursor.moveToFirst() && cursor.getString(0)?.hasMatroskaExtension() == true
+            } == true
+      if (!isMatroska) return null
+      context.contentResolver.openFileDescriptor(uri, "r")?.use { descriptor ->
+        FileInputStream(descriptor.fileDescriptor).channel.use { it.readArtwork() }
+      }
+    } catch (error: IOException) {
+      Log.w(TAG, "Could not read the artwork attachment", error)
+      null
+    } catch (error: SecurityException) {
+      Log.w(TAG, "Artwork attachment is not accessible", error)
+      null
+    } catch (error: IllegalArgumentException) {
+      Log.w(TAG, "Could not open the media document", error)
+      null
+    } catch (error: android.database.SQLException) {
+      Log.w(TAG, "Could not query the media document", error)
+      null
+    }
+  }
+
+  private fun FileChannel.readArtwork(): ByteArray? {
+    val reader = SeekableMedia(this)
+    return findArtwork(reader, start = 0L, end = reader.length(), depth = 0)?.readBytes(reader)
+  }
+
+  private class SeekableMedia(
+    private val channel: FileChannel,
+  ) {
+    private val oneByte = ByteBuffer.allocate(1)
+
+    fun length(): Long = channel.size()
+
+    fun position(): Long = channel.position()
+
+    fun seek(offset: Long) {
+      channel.position(offset)
+    }
+
+    fun read(): Int {
+      oneByte.clear()
+      return if (channel.read(oneByte) == 1) oneByte.array()[0].toInt() and 0xFF else -1
+    }
+
+    fun readFully(bytes: ByteArray) {
+      val buffer = ByteBuffer.wrap(bytes)
+      while (buffer.hasRemaining()) {
+        if (channel.read(buffer) <= 0) throw java.io.EOFException("Truncated Matroska attachment")
+      }
+    }
   }
 
   private fun findArtwork(
-    file: RandomAccessFile,
+    file: SeekableMedia,
     start: Long,
     end: Long,
     depth: Int,
@@ -62,7 +152,7 @@ internal object MatroskaEmbeddedArtworkExtractor {
   }
 
   private fun parseAttachedFile(
-    file: RandomAccessFile,
+    file: SeekableMedia,
     start: Long,
     end: Long,
   ): Attachment? {
@@ -98,38 +188,44 @@ internal object MatroskaEmbeddedArtworkExtractor {
     ).takeIf { it.isImage && it.dataSize in 1..MAX_ATTACHMENT_BYTES }
   }
 
-  private fun Attachment.decode(file: RandomAccessFile): Bitmap? {
+  private fun Attachment.readBytes(file: SeekableMedia): ByteArray? {
     if (dataOffset < 0 || dataSize <= 0 || dataSize > MAX_ATTACHMENT_BYTES) return null
     val bytes = ByteArray(dataSize.toInt())
     file.seek(dataOffset)
     file.readFully(bytes)
-    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-    val sampleSize = calculateThumbnailSampleSize(options.outWidth, options.outHeight)
-    return BitmapFactory.decodeByteArray(
-      bytes,
-      0,
-      bytes.size,
-      BitmapFactory.Options().apply {
-        inSampleSize = sampleSize
-        inPreferredConfig = Bitmap.Config.ARGB_8888
-      },
-    )
+    return bytes
   }
 
-  private fun readElementHeader(file: RandomAccessFile): ElementHeader? {
-    val start = file.filePointer
+  private fun ByteArray.decodeArtwork(maxSize: Int): Bitmap? =
+    try {
+      val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+      BitmapFactory.decodeByteArray(this, 0, size, options)
+      val sampleSize = calculateThumbnailSampleSize(options.outWidth, options.outHeight, maxSize)
+      BitmapFactory.decodeByteArray(
+        this,
+        0,
+        size,
+        BitmapFactory.Options().apply {
+          inSampleSize = sampleSize
+          inPreferredConfig = Bitmap.Config.ARGB_8888
+        },
+      )
+    } catch (error: IllegalArgumentException) {
+      Log.w(TAG, "Could not decode the artwork attachment", error)
+      null
+    }
+
+  private fun readElementHeader(file: SeekableMedia): ElementHeader? {
     val id = readEbmlId(file) ?: return null
     val size = readEbmlSize(file) ?: return null
     return ElementHeader(
       id = id,
       size = size,
-      dataOffset = file.filePointer,
-      headerSize = file.filePointer - start,
+      dataOffset = file.position(),
     )
   }
 
-  private fun readEbmlId(file: RandomAccessFile): Long? {
+  private fun readEbmlId(file: SeekableMedia): Long? {
     val first = file.read()
     if (first < 0) return null
     val length = vintLength(first).takeIf { it in 1..4 } ?: return null
@@ -142,7 +238,7 @@ internal object MatroskaEmbeddedArtworkExtractor {
     return value
   }
 
-  private fun readEbmlSize(file: RandomAccessFile): Long? {
+  private fun readEbmlSize(file: SeekableMedia): Long? {
     val first = file.read()
     if (first < 0) return null
     val length = vintLength(first).takeIf { it in 1..8 } ?: return null
@@ -167,7 +263,7 @@ internal object MatroskaEmbeddedArtworkExtractor {
   }
 
   private fun readString(
-    file: RandomAccessFile,
+    file: SeekableMedia,
     offset: Long,
     size: Long,
   ): String? {
@@ -209,7 +305,6 @@ internal object MatroskaEmbeddedArtworkExtractor {
     val id: Long,
     val size: Long,
     val dataOffset: Long,
-    val headerSize: Long,
   )
 
   private data class Attachment(

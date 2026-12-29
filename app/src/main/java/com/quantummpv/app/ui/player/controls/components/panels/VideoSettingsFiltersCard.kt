@@ -23,6 +23,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.res.stringResource
 import com.quantummpv.app.R
 import com.quantummpv.app.preferences.DecoderPreferences
@@ -36,6 +37,7 @@ import com.quantummpv.app.ui.player.PlaybackSession
 import com.quantummpv.app.ui.player.VideoFilters
 import com.quantummpv.app.ui.player.controls.CARDS_MAX_WIDTH
 import com.quantummpv.app.ui.player.controls.panelCardsColors
+import com.quantummpv.app.ui.theme.AppConnectedShapeTokens
 import com.quantummpv.app.ui.theme.spacing
 import com.quantummpv.app.ui.utils.currentMpvConfigOverrideOptions
 import me.zhanghai.compose.preference.FooterPreference
@@ -43,7 +45,10 @@ import me.zhanghai.compose.preference.ProvidePreferenceLocals
 import org.koin.compose.koinInject
 
 @Composable
-fun VideoSettingsFiltersCard(modifier: Modifier = Modifier) {
+fun VideoSettingsFiltersCard(
+  modifier: Modifier = Modifier,
+  shape: Shape = MaterialTheme.shapes.large,
+) {
   val decoderPreferences = koinInject<DecoderPreferences>()
   val configOwnedOptions = currentMpvConfigOverrideOptions()
   val hasOwnedFilter = VideoFilters.entries.any { it.mpvProperty in configOwnedOptions }
@@ -62,9 +67,10 @@ fun VideoSettingsFiltersCard(modifier: Modifier = Modifier) {
     },
     colors = panelCardsColors(),
     modifier = modifier.widthIn(max = CARDS_MAX_WIDTH),
+    shape = shape,
   ) {
     ProvidePreferenceLocals {
-      Column {
+      Column(verticalArrangement = Arrangement.spacedBy(AppConnectedShapeTokens.spacing)) {
         TextButton(
           enabled = !hasOwnedFilter,
           onClick = {
@@ -76,20 +82,22 @@ fun VideoSettingsFiltersCard(modifier: Modifier = Modifier) {
           Text(text = stringResource(id = R.string.generic_reset))
         }
 
-        VideoFilters.entries.forEach { filter ->
+        VideoFilters.entries.forEachIndexed { index, filter ->
           val value by filter.preference(decoderPreferences).collectAsState()
-          SliderItem(
-            label = stringResource(filter.titleRes),
-            value = value,
-            valueText = value.toString(),
-            onChange = {
-              filter.preference(decoderPreferences).set(it)
-              PlaybackSession.setPropertyInt(filter.mpvProperty, it)
-            },
-            max = filter.max,
-            min = filter.min,
-            enabled = filter.mpvProperty !in configOwnedOptions,
-          )
+          PanelConnectedTile(index = index, itemCount = VideoFilters.entries.size) {
+            SliderItem(
+              label = stringResource(filter.titleRes),
+              value = value,
+              valueText = value.toString(),
+              onChange = {
+                filter.preference(decoderPreferences).set(it)
+                PlaybackSession.setPropertyInt(filter.mpvProperty, it)
+              },
+              max = filter.max,
+              min = filter.min,
+              enabled = filter.mpvProperty !in configOwnedOptions,
+            )
+          }
         }
 
         if (!decoderPreferences.gpuNext.get()) {

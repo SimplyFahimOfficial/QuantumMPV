@@ -10,7 +10,6 @@
 package com.quantummpv.app.domain.syncplay
 
 import android.content.Context
-import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -38,13 +37,12 @@ data class SyncplayState(
 
 class SyncplayManager(
   context: Context,
-  private val client: SyncplayClient = SyncplayClient(),
-  dispatcher: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1),
-  private val handshakeTimeoutMs: Long = HANDSHAKE_TIMEOUT_MS,
-  private val backgroundGracePeriodMs: Long = BACKGROUND_GRACE_PERIOD_MS,
 ) {
+  private val client = SyncplayClient()
   private val credentialsStore = SyncplayCredentialsStore(context.applicationContext)
-  private val scope = CoroutineScope(SupervisorJob() + dispatcher)
+
+  // Session changes and UI actions share one dispatcher. Socket operations switch to IO in the client.
+  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
   private val _state = MutableStateFlow(SyncplayState())
   val state: StateFlow<SyncplayState> = _state.asStateFlow()
@@ -83,16 +81,7 @@ class SyncplayManager(
     password: String?,
   ) {
     if (_state.value.isConnecting) return
-    val endpoint = runCatching { SyncplayEndpoint.parse(host, port) }.getOrNull()
-    if (endpoint == null) {
-      _state.value =
-        _state.value.copy(
-          isConnecting = false,
-          connectionFailed = true,
-          connectionFailure = SyncplayConnectionFailure.INVALID_ENDPOINT,
-        )
-      return
-    }
+    val endpoint = runCatching { SyncplayEndpoint.parse(host, port) }.getOrNull() ?: return
     val credentials =
       SyncplayCredentials(
         host = endpoint.host,
@@ -136,7 +125,7 @@ class SyncplayManager(
           }
         handshakeJob =
           scope.launch {
-            delay(handshakeTimeoutMs)
+            delay(10_000)
             if (sessionGeneration == connectionGeneration && !loggedIn) {
               failConnection(SyncplayConnectionFailure.HANDSHAKE_TIMEOUT)
             }
@@ -211,7 +200,7 @@ class SyncplayManager(
 
     backgroundDisconnectJob =
       scope.launch {
-        delay(backgroundGracePeriodMs)
+        delay(BACKGROUND_GRACE_PERIOD_MS)
         stopSession()
         _state.value =
           _state.value.copy(
@@ -265,8 +254,6 @@ class SyncplayManager(
           username = acceptedUsername,
           room = acceptedRoom,
           users = (_state.value.users + acceptedUsername).distinct(),
-          connectionFailed = false,
-          connectionFailure = null,
         )
 
       startPingLoop()
@@ -346,9 +333,9 @@ class SyncplayManager(
     pingJob?.cancel()
     listenJob?.cancel()
     messageCollectorJob?.cancel()
+    pingJob = null
     connectJob = null
     handshakeJob = null
-    pingJob = null
     listenJob = null
     messageCollectorJob = null
     clientIgnoringOnTheFly = 0
@@ -498,7 +485,6 @@ class SyncplayManager(
   private companion object {
     const val SYNCPLAY_LEGACY_VERSION = "1.2.255"
     const val SYNCPLAY_PROTOCOL_VERSION = "1.2.7"
-    const val HANDSHAKE_TIMEOUT_MS = 10_000L
     const val BACKGROUND_GRACE_PERIOD_MS = 15_000L
   }
 }

@@ -20,7 +20,6 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import java.util.concurrent.TimeUnit
 
 @Serializable
 private data class AnthropicModel(
@@ -50,16 +49,6 @@ private data class AnthropicMessage(
 )
 
 @Serializable
-private data class AnthropicErrorBody(
-  val error: AnthropicErrorDetail? = null,
-)
-
-@Serializable
-private data class AnthropicErrorDetail(
-  val message: String? = null,
-)
-
-@Serializable
 private data class AnthropicMessagesRequest(
   val model: String,
   @SerialName("max_tokens") val maxTokens: Int = 1024,
@@ -81,12 +70,7 @@ class AnthropicClient(
   }
 
   private val apiClient: OkHttpClient =
-    client
-      .newBuilder()
-      .connectTimeout(60, TimeUnit.SECONDS)
-      .readTimeout(120, TimeUnit.SECONDS)
-      .writeTimeout(60, TimeUnit.SECONDS)
-      .build()
+    client.withAiChatTimeouts()
 
   override suspend fun fetchModels(apiKey: String): Result<List<AiModelInfo>> =
     withContext(Dispatchers.IO) {
@@ -116,17 +100,26 @@ class AnthropicClient(
           val parsed =
             apiClient.newCall(request).awaitResponse().use { response ->
               val body = response.body.string()
-              if (!response.isSuccessful) throw Exception("Anthropic API error ${response.code}: ${parseError(body)}")
+              if (!response.isSuccessful) {
+                throw Exception(
+                  "Anthropic API error ${response.code}: ${AiResponseParser.error(json, body, apiKey, 200)}",
+                )
+              }
               json.decodeFromString<AnthropicModelListResponse>(body)
             }
           models += parsed.data
           if (!parsed.hasMore) break
-          val nextAfterId = parsed.lastId?.takeIf { it.isNotBlank() && it != afterId }
-            ?: throw IllegalStateException("Anthropic returned an invalid model pagination cursor")
+          val nextAfterId =
+            parsed.lastId?.takeIf { it.isNotBlank() && it != afterId }
+              ?: throw IllegalStateException("Anthropic returned an invalid model pagination cursor")
           afterId = nextAfterId
           page++
         }
-        if (page >= MAX_MODEL_PAGES) throw IllegalStateException("Anthropic model catalog exceeded $MAX_MODEL_PAGES pages")
+        if (page >=
+          MAX_MODEL_PAGES
+        ) {
+          throw IllegalStateException("Anthropic model catalog exceeded $MAX_MODEL_PAGES pages")
+        }
 
         models.map { model ->
           AiModelInfo(
@@ -193,17 +186,13 @@ class AnthropicClient(
 
         apiClient.newCall(request).awaitResponse().use { response ->
           val body = response.body.string()
-          if (!response.isSuccessful) throw Exception("Anthropic generate error ${response.code}: ${parseError(body)}")
+          if (!response.isSuccessful) {
+            throw Exception(
+              "Anthropic generate error ${response.code}: ${AiResponseParser.error(json, body, apiKey, 200)}",
+            )
+          }
           AiResponseParser.anthropic(json, body, "Anthropic")
         }
       }
-    }
-
-  private fun parseError(body: String): String =
-    try {
-      val error = json.decodeFromString<AnthropicErrorBody>(body)
-      error.error?.message ?: body
-    } catch (_: Exception) {
-      body.take(200)
     }
 }

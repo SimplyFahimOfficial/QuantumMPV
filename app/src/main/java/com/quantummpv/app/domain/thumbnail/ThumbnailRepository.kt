@@ -9,7 +9,6 @@
 
 package com.quantummpv.app.domain.thumbnail
 
-import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -22,13 +21,14 @@ import android.provider.MediaStore
 import android.util.LruCache
 import com.quantummpv.app.data.network.client.NetworkMimeTypes
 import com.quantummpv.app.data.network.proxy.NetworkStreamingProxy
+import com.quantummpv.app.domain.archive.ZipArchiveMedia
 import com.quantummpv.app.domain.media.model.Video
 import com.quantummpv.app.domain.network.NetworkConnection
 import com.quantummpv.app.preferences.ThumbnailGenerator
 import com.quantummpv.app.preferences.ThumbnailMode
 import com.quantummpv.app.repository.NetworkRepository
 import com.quantummpv.app.ui.player.resolveLocalPath
-import com.quantummpv.app.utils.memory.trimFor
+import com.quantummpv.app.utils.memory.BitmapMemoryCache
 import `is`.xyz.mpv.FastThumbnails
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -43,8 +43,10 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -63,10 +65,30 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 private const val NETWORK_THUMBNAIL_FAILURE_RETRY_MS = 30_000L
+private const val LOCAL_THUMBNAIL_FAILURE_RETRY_MS = 60_000L
+private const val AUDIO_ARTWORK_SMALL_TIER_PX = 256
+
+// Audio artwork is cached at the smallest tier that covers the card; larger cards use their own size.
+private val AUDIO_ARTWORK_TIERS_PX = listOf(AUDIO_ARTWORK_SMALL_TIER_PX, MAX_THUMBNAIL_SIZE, 1024, 2048, 4096)
+
+private val LOWER_HEX_DIGITS = "0123456789abcdef".toCharArray()
+
+// Same text as joinToString { "%02x".format(it) } (cache file names depend on it), without a
+// Formatter per byte on every disk-cache lookup.
+private fun ByteArray.toLowerHex(): String {
+  val chars = CharArray(size * 2)
+  for (index in indices) {
+    val value = this[index].toInt() and 0xff
+    chars[index * 2] = LOWER_HEX_DIGITS[value ushr 4]
+    chars[index * 2 + 1] = LOWER_HEX_DIGITS[value and 0x0f]
+  }
+  return String(chars)
+}
 
 class ThumbnailRepository(
   private val context: Context,
 ) {
+  internal val artworkContext: Context get() = context
   private val appearancePreferences by lazy {
     KoinJavaComponent.get<com.quantummpv.app.preferences.AppearancePreferences>(
       com.quantummpv.app.preferences.AppearancePreferences::class.java,
@@ -81,24 +103,41 @@ class ThumbnailRepository(
     KoinJavaComponent.get<NetworkRepository>(NetworkRepository::class.java)
   }
 
-  private val memoryCache: LruCache<String, Bitmap>
+  private val memoryCache = BitmapMemoryCache<String>(heapDivisor = 8, maxSizeMiB = 48)
   private val localDiskDir = File(context.filesDir, "thumbnails/local").apply { mkdirs() }
   private val networkDiskDir = File(context.filesDir, "thumbnails/network").apply { mkdirs() }
   private val diskCacheLock = ReentrantReadWriteLock()
+  private val _cacheRevision = MutableStateFlow(0L)
+  val cacheRevision = _cacheRevision.asStateFlow()
   private val ongoingOperations = ConcurrentHashMap<String, Deferred<Bitmap?>>()
   private val diskVideoBaseKeyCache = ConcurrentHashMap<String, String>()
+
+  // Lets composition reuse keys already computed on worker threads.
+  private val resolvedThumbnailKeys = LruCache<String, String>(4096)
+
   private data class ResolvedMetadata(
     val size: Long,
     val dateModified: Long,
     val duration: Long,
   )
+
   private val localMetadataCache = ConcurrentHashMap<String, ResolvedMetadata>()
   private val repositoryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val maxConcurrentFolders = 3
-  private val localGenerationParallelism = resolveLocalGenerationParallelism()
-  private val localGenerationSemaphore = Semaphore(localGenerationParallelism)
+
+  private class WorkLimits(
+    val parallelism: Int,
+  ) {
+    val generation = Semaphore(parallelism)
+
+    // Cached JPEG decoding is CPU/memory work too; Dispatchers.IO alone allows dozens at once.
+    val cachedReads = Semaphore(parallelism)
+  }
+
+  @Volatile private var workLimits = WorkLimits(thumbnailParallelism())
+
   private val networkGenerationSemaphore = Semaphore(1)
-  private val maxFolderBatchSize = 48
+  private val maxFolderBatchSize = 12
 
   private data class FolderState(
     val signature: String,
@@ -111,33 +150,14 @@ class ThumbnailRepository(
   // Throttle transient failures while still allowing remote files to recover during this process.
   private val networkThumbnailFailedAt = ConcurrentHashMap<String, Long>()
 
+  // Bounded, versioned negative cache: a broken local file must not be decoded on every scroll.
+  private val localThumbnailFailedAt = LruCache<String, Long>(256)
+
   private val _thumbnailReadyKeys =
     MutableSharedFlow<String>(
       extraBufferCapacity = 256,
     )
   val thumbnailReadyKeys: SharedFlow<String> = _thumbnailReadyKeys.asSharedFlow()
-
-  init {
-    val maxMemoryKb = (Runtime.getRuntime().maxMemory() / 1024L).toInt()
-    val cacheSizeKb = maxMemoryKb / 6
-    memoryCache =
-      object : LruCache<String, Bitmap>(cacheSizeKb) {
-        override fun sizeOf(
-          key: String,
-          value: Bitmap,
-        ): Int = value.byteCount / 1024
-      }
-    context.applicationContext.registerComponentCallbacks(
-      object : android.content.ComponentCallbacks2 {
-        override fun onTrimMemory(level: Int) = memoryCache.trimFor(level)
-
-        override fun onConfigurationChanged(newConfig: android.content.res.Configuration) = Unit
-
-        @Deprecated("Deprecated in Java")
-        override fun onLowMemory() = memoryCache.evictAll()
-      },
-    )
-  }
 
   suspend fun getThumbnail(
     video: Video,
@@ -145,73 +165,102 @@ class ThumbnailRepository(
     heightPx: Int,
   ): Bitmap? =
     withContext(Dispatchers.IO) {
-      // Read once: a source change mid-request must not file this image under the new source's key.
-      val generator = browserPreferences.thumbnailGenerator.get()
+      val (revision, generator) =
+        diskCacheLock.read {
+          cacheRevision.value to
+            browserPreferences.thumbnailGenerator.get()
+        }
       val key = thumbnailKey(video, widthPx, heightPx, generator)
+      val operationKey = "$key|revision:$revision"
 
       if (isNetworkUrl(video.path) && !isNetworkThumbnailAllowed(video.path)) {
         return@withContext null
-      }
-      // A picture is its own thumbnail: decoded small, kept in memory only.
-      if (com.quantummpv.app.domain.media.LocalImages.isImage(video)) {
-        synchronized(memoryCache) { memoryCache.get(key) }?.let { return@withContext it }
-        return@withContext com.quantummpv.app.ui.imageviewer
-          .decodeImage(java.io.File(video.path), maxOf(widthPx, heightPx))
-          ?.also { synchronized(memoryCache) { memoryCache.put(key, it) } }
       }
 
       synchronized(memoryCache) {
         memoryCache.get(key)
       }?.let { return@withContext it }
 
-      ongoingOperations[key]?.let { return@withContext it.await() }
+      ongoingOperations[operationKey]?.let { return@withContext it.await() }
 
       val candidate =
         async(start = CoroutineStart.LAZY) {
+          if (revision != cacheRevision.value) return@async null
           getCachedThumbnail(video, widthPx, heightPx, generator)?.let { cached ->
-            synchronized(memoryCache) {
-              memoryCache.put(key, cached)
+            diskCacheLock.read {
+              if (revision != cacheRevision.value) return@async null
+              synchronized(memoryCache) { memoryCache.put(key, cached) }
             }
             _thumbnailReadyKeys.tryEmit(key)
             return@async cached
           }
 
-          val bitmap =
+          // Check disk first so a valid thumbnail remains usable even after an earlier failure.
+          // The key includes file identity and thumbnail settings, so edits/mode changes retry.
+          val artworkTier = audioArtworkTier(video, widthPx, heightPx)
+          val diskKey = diskCacheKey(video, generator, artworkTier)
+          val localFailureKey = if (isNetworkUrl(video.path)) null else diskKey
+          if (localFailureKey != null && hasRecentLocalThumbnailFailure(localFailureKey)) {
+            return@async null
+          }
+
+          val generated =
             when {
-              // ZIP entries are never inflated: only a stored entry is decoded, in place, under the local limits.
-              com.quantummpv.app.domain.archive.ZipMedia.isPlaybackUri(video.path) ->
-                if (video.isAudio) null else localGenerationSemaphore.withPermit { extractArchiveFrame(video, widthPx, heightPx) }
               isHttpUrl(video.path) ->
                 networkGenerationSemaphore.withPermit {
                   getOrCreateNetworkVideoThumbnail(video, widthPx, heightPx)
                 }
               isNetworkUrl(video.path) -> null
               else ->
-                localGenerationSemaphore.withPermit {
-                  generateLocalThumbnail(video, widthPx, heightPx, generator)
+                workLimits.generation.withPermit {
+                  generateLocalThumbnail(video, widthPx, heightPx, generator, artworkTier)
                 }
-            } ?: return@async null
+            } ?: run {
+              // Cancellation is not a decoder failure and must never poison the cache.
+              currentCoroutineContext().ensureActive()
+              if (localFailureKey != null) {
+                synchronized(localThumbnailFailedAt) {
+                  localThumbnailFailedAt.put(localFailureKey, SystemClock.elapsedRealtime())
+                }
+              }
+              return@async null
+            }
 
           currentCoroutineContext().ensureActive()
-          synchronized(memoryCache) {
-            memoryCache.put(key, bitmap)
+          if (localFailureKey != null) {
+            synchronized(localThumbnailFailedAt) { localThumbnailFailedAt.remove(localFailureKey) }
           }
-          writeBitmapToDisk(diskCacheKey(video, generator), bitmap, isNetworkUrl(video.path))
+          // Audio art is generated at its cache tier; store that before scaling to this request.
+          writeBitmapToDisk(diskKey, generated, isNetworkUrl(video.path), revision)
+          val bitmap = scaleBitmap(generated, widthPx, heightPx)
+          bitmap.prepareToDraw()
+          diskCacheLock.read {
+            if (revision != cacheRevision.value) return@async null
+            synchronized(memoryCache) { memoryCache.put(key, bitmap) }
+          }
           _thumbnailReadyKeys.tryEmit(key)
           bitmap
         }
 
       val operation =
-        ongoingOperations.putIfAbsent(key, candidate)?.also {
+        ongoingOperations.putIfAbsent(operationKey, candidate)?.also {
           candidate.cancel()
         } ?: candidate.also { owned ->
           owned.invokeOnCompletion {
-            ongoingOperations.remove(key, owned)
+            ongoingOperations.remove(operationKey, owned)
           }
           owned.start()
         }
 
       operation.await()
+    }
+
+  private fun hasRecentLocalThumbnailFailure(key: String): Boolean =
+    synchronized(localThumbnailFailedAt) {
+      val failedAt = localThumbnailFailedAt.get(key) ?: return@synchronized false
+      val recent = SystemClock.elapsedRealtime() - failedAt < LOCAL_THUMBNAIL_FAILURE_RETRY_MS
+      if (!recent) localThumbnailFailedAt.remove(key)
+      recent
     }
 
   suspend fun getCachedThumbnail(
@@ -221,24 +270,64 @@ class ThumbnailRepository(
     generator: ThumbnailGenerator = browserPreferences.thumbnailGenerator.get(),
   ): Bitmap? =
     withContext(Dispatchers.IO) {
-      if (isNetworkUrl(video.path) && !isNetworkThumbnailAllowed(video.path)) {
-        return@withContext null
-      }
+      val revision = diskCacheLock.read { cacheRevision.value }
+      workLimits.cachedReads.withPermit {
+        if (isNetworkUrl(video.path) && !isNetworkThumbnailAllowed(video.path)) {
+          return@withPermit null
+        }
 
-      val key = thumbnailKey(video, widthPx, heightPx, generator)
-      synchronized(memoryCache) {
-        memoryCache.get(key)
-      }?.let { return@withContext it }
+        // Recheck after acquiring a permit: another request may have populated memory meanwhile.
+        val key = thumbnailKey(video, widthPx, heightPx, generator)
+        synchronized(memoryCache) {
+          memoryCache.get(key)
+        }?.let { return@withPermit it }
 
-      val decoded =
-        readBitmapFromDisk(diskCacheKey(video, generator), isNetworkUrl(video.path))
-          ?: return@withContext null
-      val scaled = scaleBitmap(decoded, widthPx, heightPx)
-      synchronized(memoryCache) {
-        memoryCache.put(key, scaled)
+        val isNetwork = isNetworkUrl(video.path)
+        val artworkTier = audioArtworkTier(video, widthPx, heightPx)
+        val fullColor = artworkTier > 0
+        var decoded =
+          readBitmapFromDisk(diskCacheKey(video, generator, artworkTier), isNetwork, widthPx, heightPx, fullColor)
+        if (decoded == null && !isNetwork) {
+          if (video.duration > 0L) {
+            decoded =
+              readBitmapFromDisk(
+                diskCacheKey(video.copy(duration = 0L), generator, artworkTier),
+                false,
+                widthPx,
+                heightPx,
+                fullColor,
+              )
+          } else {
+            val canonical = canonicalLocalPath(video)
+            val resolvedDur = resolveLocalMetadata(video, canonical).duration
+            if (resolvedDur > 0L) {
+              decoded =
+                readBitmapFromDisk(
+                  diskCacheKey(video.copy(duration = resolvedDur), generator, artworkTier),
+                  false,
+                  widthPx,
+                  heightPx,
+                  fullColor,
+                )
+            }
+          }
+        }
+        if (decoded == null) return@withPermit null
+
+        val scaled = scaleBitmap(decoded, widthPx, heightPx)
+        currentCoroutineContext().ensureActive()
+        scaled.prepareToDraw()
+        diskCacheLock.read {
+          if (revision != cacheRevision.value) return@withPermit null
+          synchronized(memoryCache) { memoryCache.put(key, scaled) }
+        }
+        scaled
       }
-      return@withContext scaled
     }
+
+  /** Cheap cold-start gate for Folder/Tree roots: do not enumerate folder contents
+   * when there are no cached thumbnails to display. Call from a worker thread. */
+  fun hasLocalCachedThumbnails(): Boolean = !localDiskDir.list().isNullOrEmpty()
 
   fun getThumbnailFromMemory(
     video: Video,
@@ -255,34 +344,56 @@ class ThumbnailRepository(
     }
   }
 
-  fun clearThumbnailCache() {
-    folderJobs.values.forEach { it.cancel() }
-    folderJobs.clear()
-    folderStates.clear()
-    ongoingOperations.values.forEach { it.cancel() }
-    ongoingOperations.clear()
-    diskVideoBaseKeyCache.clear()
-    localMetadataCache.clear()
-    networkThumbnailFailedAt.clear()
-
-    synchronized(memoryCache) {
-      memoryCache.evictAll()
+  /** Publish the new generator only after the old cache has been removed. */
+  suspend fun setThumbnailGenerator(generator: ThumbnailGenerator) =
+    withContext(Dispatchers.IO) {
+      if (browserPreferences.thumbnailGenerator.get() != generator) resetThumbnailCache(generator)
     }
 
+  fun clearThumbnailCache() = resetThumbnailCache()
+
+  private fun resetThumbnailCache(generator: ThumbnailGenerator? = null) =
     diskCacheLock.write {
-      listOf(
-        File(context.cacheDir, "thumbnails"),
-        File(context.filesDir, "thumbnails"),
-        File(context.cacheDir, "remote_images"),
-      ).forEach(::deleteCacheDirectory)
-      check(localDiskDir.mkdirs() || localDiskDir.isDirectory) {
-        "Unable to recreate thumbnail cache directory: ${localDiskDir.absolutePath}"
+      folderJobs.values.forEach { it.cancel() }
+      folderJobs.clear()
+      folderStates.clear()
+      ongoingOperations.values.forEach { it.cancel() }
+      ongoingOperations.clear()
+      // Cancelled native work can still hold its old permit until its decoder returns.
+      workLimits = WorkLimits(thumbnailParallelism())
+      diskVideoBaseKeyCache.clear()
+      resolvedThumbnailKeys.evictAll()
+      localMetadataCache.clear()
+      networkThumbnailFailedAt.clear()
+      synchronized(localThumbnailFailedAt) { localThumbnailFailedAt.evictAll() }
+
+      synchronized(memoryCache) {
+        memoryCache.evictAll()
       }
-      check(networkDiskDir.mkdirs() || networkDiskDir.isDirectory) {
-        "Unable to recreate thumbnail cache directory: ${networkDiskDir.absolutePath}"
+
+      try {
+        listOf(
+          File(context.cacheDir, "thumbnails"),
+          File(context.filesDir, "thumbnails"),
+          File(context.cacheDir, "remote_images"),
+          File(context.cacheDir, "network_images"),
+        ).forEach(::deleteCacheDirectory)
+        check(localDiskDir.mkdirs() || localDiskDir.isDirectory) {
+          "Unable to recreate thumbnail cache directory: ${localDiskDir.absolutePath}"
+        }
+        check(networkDiskDir.mkdirs() || networkDiskDir.isDirectory) {
+          "Unable to recreate thumbnail cache directory: ${networkDiskDir.absolutePath}"
+        }
+        // NetworkImageRepository owns this directory but is a Koin singleton, so its mkdirs() only
+        // ever ran once at construction. Recreate it here or every network image load silently fails
+        // until the process restarts.
+        File(context.cacheDir, "network_images").mkdirs()
+        if (generator != null) browserPreferences.thumbnailGenerator.set(generator)
+      } finally {
+        // Visible song/video/folder covers and playback artwork discard their own retained bitmaps.
+        _cacheRevision.value += 1L
       }
     }
-  }
 
   private fun deleteCacheDirectory(directory: File) {
     if (directory.exists() && !directory.deleteRecursively()) {
@@ -345,10 +456,14 @@ class ThumbnailRepository(
         repositoryScope.launch {
           var i = state.nextIndex
           while (i < filteredVideos.size) {
-            // MediaStore modes go through Android's thumbnail service; serializing background work
-            // leaves decoder and Binder capacity to visible cards while scrolling (mpvRx f812d1c2).
-            val step = if (browserPreferences.thumbnailGenerator.get().triesMediaStore) 1 else localGenerationParallelism
-            val batchEnd = (i + step).coerceAtMost(filteredVideos.size)
+            // MediaStore/Auto use Android's thumbnail service. Keep background requests
+            // serialized so visible cards retain decoder and Binder capacity while scrolling.
+            val backgroundParallelism =
+              when (browserPreferences.thumbnailGenerator.get()) {
+                ThumbnailGenerator.Auto, ThumbnailGenerator.MediaStore -> 1
+                ThumbnailGenerator.Native -> workLimits.parallelism
+              }
+            val batchEnd = (i + backgroundParallelism).coerceAtMost(filteredVideos.size)
             coroutineScope {
               (i until batchEnd)
                 .map { index ->
@@ -365,8 +480,14 @@ class ThumbnailRepository(
     }
   }
 
-  fun cancelFolderThumbnailGeneration(folderId: String) {
+  /** Pause bulk generation during a fling without discarding completed batches. */
+  fun pauseFolderThumbnailGeneration(folderId: String) {
     folderJobs.remove(folderId)?.cancel()
+  }
+
+  /** Discard progress when the folder screen is disposed. */
+  fun cancelFolderThumbnailGeneration(folderId: String) {
+    pauseFolderThumbnailGeneration(folderId)
     folderStates.remove(folderId)
   }
 
@@ -375,30 +496,89 @@ class ThumbnailRepository(
     width: Int,
     height: Int,
     generator: ThumbnailGenerator = browserPreferences.thumbnailGenerator.get(),
-  ): String = "${videoBaseKey(video)}|$width|$height|${thumbnailModeKey(generator)}|${thumbnailQualityKey()}"
+  ): String =
+    (
+      "${videoBaseKey(video)}|$width|$height|${thumbnailModeKey()}|${thumbnailQualityKey()}" +
+        thumbnailGeneratorCacheKey(video, generator)
+    ).also { key ->
+      resolvedThumbnailKeys.put(peekIdentity(video, width, height, generator), key)
+    }
 
   /**
-   * Folder prefetch and a visible card may request different sizes for the same source.
-   * The disk entry is size-independent, so either completion can wake the card and let it
-   * decode the cached bitmap at its own target dimensions.
+   * Non-blocking peek for composition. Building a key can hit the filesystem or MediaStore, so this
+   * only answers once [thumbnailKey] has run on a worker thread and returns null otherwise.
    */
-  fun isThumbnailKeyForVideo(
-    key: String,
+  fun peekThumbnailFromMemory(
     video: Video,
-  ): Boolean =
-    key.startsWith("${videoBaseKey(video)}|") &&
-      key.endsWith("|${thumbnailModeKey()}|${thumbnailQualityKey()}")
+    widthPx: Int,
+    heightPx: Int,
+  ): Bitmap? {
+    val key = resolvedThumbnailKeys.get(peekIdentity(video, widthPx, heightPx)) ?: return null
+    return synchronized(memoryCache) {
+      memoryCache.get(key)
+    }
+  }
+
+  private fun peekIdentity(
+    video: Video,
+    widthPx: Int,
+    heightPx: Int,
+    generator: ThumbnailGenerator = browserPreferences.thumbnailGenerator.get(),
+  ): String =
+    "${video.path}|${video.uri}|${video.size}|${video.dateModified}|${video.duration}" +
+      "|$widthPx|$heightPx|${thumbnailModeKey()}|${thumbnailQualityKey()}" +
+      thumbnailGeneratorCacheKey(video, generator)
 
   // Keep extraction-quality changes from reusing smaller legacy images that were
   // cached without their requested dimensions in the key.
   fun diskCacheKey(
     video: Video,
     generator: ThumbnailGenerator = browserPreferences.thumbnailGenerator.get(),
-  ): String = "video-thumb-v2|${diskVideoBaseKey(video)}|${thumbnailModeKey(generator)}|${thumbnailQualityKey()}"
+    artworkTier: Int = 0,
+  ): String =
+    "${if (artworkTier > 0) "audio-art-v5|$artworkTier" else "video-thumb-v2"}|${diskVideoBaseKey(video)}|" +
+      "${thumbnailModeKey()}|${thumbnailQualityKey()}" +
+      thumbnailGeneratorCacheKey(video, generator)
+
+  private fun isAudioArtwork(video: Video): Boolean =
+    video.isAudio ||
+      video.mimeType.startsWith("audio/", ignoreCase = true) ||
+      com.quantummpv.app.utils.storage.FileTypeUtils
+        .isAudioFile(File(video.path.ifBlank { video.uri.path.orEmpty() }))
+
+  /** Audio art is cached per display tier, so a list-row cover is never upscaled for a grid or player. */
+  private fun audioArtworkTier(
+    video: Video,
+    widthPx: Int,
+    heightPx: Int,
+  ): Int {
+    if (isNetworkUrl(video.path) || !isAudioArtwork(video)) return 0
+    val requested = maxOf(widthPx, heightPx)
+    return AUDIO_ARTWORK_TIERS_PX.firstOrNull { requested <= it } ?: requested
+  }
+
+  private fun thumbnailGeneratorCacheKey(
+    video: Video,
+    generator: ThumbnailGenerator,
+  ): String =
+    if (isNetworkUrl(video.path)) {
+      ""
+    } else {
+      // Auto may cache native fallback artwork; keep it separate from strict MediaStore results.
+      when (generator) {
+        ThumbnailGenerator.Auto -> "|generator:Auto_v1"
+        ThumbnailGenerator.Native -> ""
+        ThumbnailGenerator.MediaStore -> "|generator:MediaStore_v2"
+      }
+    }
 
   private fun canonicalLocalPath(video: Video): String {
+    if (com.quantummpv.app.BuildConfig.SCOPED_STORAGE_ONLY && video.uri.scheme == "content") {
+      return video.uri.toString()
+    }
     val raw = video.path.ifBlank { video.uri.toString() }
     if (isNetworkUrl(raw)) return raw
+    if (ZipArchiveMedia.isPlaybackUri(raw)) return raw
 
     val decoded = runCatching { Uri.decode(raw) }.getOrNull() ?: raw
 
@@ -427,7 +607,10 @@ class ThumbnailRepository(
     return decoded
   }
 
-  private fun resolveLocalMetadata(video: Video, source: String): ResolvedMetadata {
+  private fun resolveLocalMetadata(
+    video: Video,
+    source: String,
+  ): ResolvedMetadata {
     if (video.size > 0L && video.dateModified > 0L && video.duration > 0L) {
       return ResolvedMetadata(video.size, video.dateModified, video.duration)
     }
@@ -445,41 +628,42 @@ class ThumbnailRepository(
     }
 
     // Query MediaStore which is indexed by Android
-    runCatching {
-      val projection =
-        arrayOf(
-          MediaStore.Video.Media.DURATION,
-          MediaStore.Video.Media.SIZE,
-          MediaStore.Video.Media.DATE_MODIFIED,
-        )
-      val cursor =
-        when {
-          video.uri.scheme == "content" &&
-            video.uri.toString().startsWith(MediaStore.Video.Media.EXTERNAL_CONTENT_URI.toString()) -> {
-            context.contentResolver.query(video.uri, projection, null, null, null)
+    val _ =
+      runCatching {
+        val projection =
+          arrayOf(
+            MediaStore.Video.Media.DURATION,
+            MediaStore.Video.Media.SIZE,
+            MediaStore.Video.Media.DATE_MODIFIED,
+          )
+        val cursor =
+          when {
+            video.uri.scheme == "content" &&
+              video.uri.authority == MediaStore.AUTHORITY -> {
+              context.contentResolver.query(video.uri, projection, null, null, null)
+            }
+            file != null -> {
+              context.contentResolver.query(
+                MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                projection,
+                "${MediaStore.Video.Media.DATA} = ?",
+                arrayOf(source),
+                null,
+              )
+            }
+            else -> null
           }
-          file != null -> {
-            context.contentResolver.query(
-              MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
-              projection,
-              "${MediaStore.Video.Media.DATA} = ?",
-              arrayOf(source),
-              null,
-            )
+        cursor?.use { c ->
+          if (c.moveToFirst()) {
+            val durCol = c.getColumnIndex(MediaStore.Video.Media.DURATION)
+            val sizeCol = c.getColumnIndex(MediaStore.Video.Media.SIZE)
+            val dateCol = c.getColumnIndex(MediaStore.Video.Media.DATE_MODIFIED)
+            if (durCol >= 0 && duration <= 0L) duration = c.getLong(durCol)
+            if (sizeCol >= 0 && size <= 0L) size = c.getLong(sizeCol)
+            if (dateCol >= 0 && dateModified <= 0L) dateModified = c.getLong(dateCol)
           }
-          else -> null
-        }
-      cursor?.use { c ->
-        if (c.moveToFirst()) {
-          val durCol = c.getColumnIndex(MediaStore.Video.Media.DURATION)
-          val sizeCol = c.getColumnIndex(MediaStore.Video.Media.SIZE)
-          val dateCol = c.getColumnIndex(MediaStore.Video.Media.DATE_MODIFIED)
-          if (durCol >= 0 && duration <= 0L) duration = c.getLong(durCol)
-          if (sizeCol >= 0 && size <= 0L) size = c.getLong(sizeCol)
-          if (dateCol >= 0 && dateModified <= 0L) dateModified = c.getLong(dateCol)
         }
       }
-    }
 
     val resolved = ResolvedMetadata(size, dateModified, duration)
     localMetadataCache[source] = resolved
@@ -532,21 +716,50 @@ class ThumbnailRepository(
     widthPx: Int,
     heightPx: Int,
     generator: ThumbnailGenerator,
+    artworkTier: Int = 0,
   ): Bitmap? {
+    if (ZipArchiveMedia.isPlaybackUri(video.uri.toString())) {
+      // MediaStore never indexes ZIP entries, so its strict mode has nothing to offer here.
+      if (generator == ThumbnailGenerator.MediaStore) return null
+      return generateArchiveThumbnail(video, widthPx, heightPx, artworkTier)
+    }
     val mode = browserPreferences.thumbnailMode.get()
-    val dimension = maxOf(widthPx, heightPx, MAX_THUMBNAIL_SIZE).coerceAtMost(thumbnailMaxSize())
+    // Entries saved without media metadata (e.g. songs added to a playlist) arrive flagged as video.
+    val canonicalPath = canonicalLocalPath(video)
+    val isAudio =
+      artworkTier > 0 ||
+        video.isAudio ||
+        video.mimeType.startsWith("audio/", ignoreCase = true) ||
+        com.quantummpv.app.utils.storage.FileTypeUtils
+          .isAudioFile(File(canonicalPath))
+    val dimension =
+      if (artworkTier > 0) artworkTier else maxOf(widthPx, heightPx, MAX_THUMBNAIL_SIZE)
 
-    if (generator.triesMediaStore) {
-      MediaStoreThumbnailLoader
-        .load(context, video, canonicalLocalPath(video), dimension, video.isAudio)
-        ?.let { return scaleBitmap(it, widthPx, heightPx) }
-      // MediaStore only: a missing index entry leaves the placeholder, as the mode promises.
-      if (!generator.triesNative) return null
+    fun fitRequest(bitmap: Bitmap): Bitmap =
+      if (artworkTier > 0) bitmap.scaleToThumbnailMax(artworkTier) else scaleBitmap(bitmap, widthPx, heightPx)
+
+    var embeddedArtwork: Bitmap? = null
+    if (generator != ThumbnailGenerator.Native) {
+      // MediaStore's generated audio thumbnail can be smaller than the artwork embedded in the
+      // source file. Auto therefore prefers the original embedded image and uses MediaStore only
+      // when native extraction is unavailable. Explicit MediaStore mode remains Android-only.
+      if (generator == ThumbnailGenerator.Auto && isAudio) {
+        embeddedArtwork = generateEmbeddedArtwork(video, dimension)
+        embeddedArtwork?.let { return fitRequest(it) }
+      }
+      MediaStoreThumbnailLoader.load(context, video, canonicalPath, dimension, isAudio)?.let {
+        return fitRequest(it)
+      }
+      if (generator == ThumbnailGenerator.MediaStore) return null
+      currentCoroutineContext().ensureActive()
     }
 
-    if (video.isAudio || mode == ThumbnailMode.Smart || mode == ThumbnailMode.EmbeddedThumbnail) {
-      generateEmbeddedArtwork(video)?.let { return scaleBitmap(it, widthPx, heightPx) }
-      if (video.isAudio) return null
+    if (isAudio || mode == ThumbnailMode.Smart || mode == ThumbnailMode.EmbeddedThumbnail) {
+      (embeddedArtwork ?: generateEmbeddedArtwork(video, dimension))
+        ?.let { return fitRequest(it) }
+      if (isAudio) {
+        return null
+      }
     }
 
     generateWithFastThumbnails(video, mode, dimension)?.let {
@@ -556,17 +769,42 @@ class ThumbnailRepository(
     return extractLocalVideoFrame(video, widthPx, heightPx)
   }
 
-  private fun generateEmbeddedArtwork(video: Video): Bitmap? =
-    runCatching {
-      val retriever = MediaMetadataRetriever()
-      try {
-        val canonicalPath = canonicalLocalPath(video)
-        setLocalDataSource(retriever, video)
-        EmbeddedArtworkResolver.decodeEmbeddedArtwork(canonicalPath, retriever)?.scaleToThumbnailMax(thumbnailMaxSize())
-      } finally {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) retriever.close() else retriever.release()
-      }
-    }.getOrNull()
+  private fun generateEmbeddedArtwork(
+    video: Video,
+    maxSize: Int,
+  ): Bitmap? {
+    val canonicalPath = canonicalLocalPath(video)
+    // Some Android retrievers reject Matroska attachments or SAF providers. Their failure must
+    // not prevent the independent container/sidecar artwork paths from being tried.
+    val retrieverArtwork =
+      runCatching {
+        val retriever = MediaMetadataRetriever()
+        try {
+          setLocalDataSource(retriever, video)
+          EmbeddedArtworkResolver.decodeRetrieverArtwork(retriever, maxSize = maxSize)
+        } finally {
+          val _ =
+            runCatching {
+              if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) retriever.close() else retriever.release()
+            }
+        }
+      }.getOrNull()
+    return (
+      retrieverArtwork
+        ?: EmbeddedArtworkResolver.decodeMatroskaArtwork(
+          videoPath = canonicalPath,
+          context = context,
+          videoUri = video.uri,
+          displayName = video.displayName,
+          maxSize = maxSize,
+        )
+        ?: if (isAudioArtwork(video)) {
+          EmbeddedArtworkResolver.decodeAudioSidecar(canonicalPath, maxSize)
+        } else {
+          EmbeddedArtworkResolver.decodeSidecar(canonicalPath, maxSize)
+        }
+    )?.scaleToThumbnailMax(maxSize)
+  }
 
   private suspend fun generateWithFastThumbnails(
     video: Video,
@@ -594,12 +832,10 @@ class ThumbnailRepository(
       }
     val lastSafePosition = (durationSeconds - 0.1).coerceAtLeast(0.0)
     val positions =
-      when (mode) {
-        ThumbnailMode.Smart -> listOf(requestedPosition, 10.0, 20.0, 30.0)
-        else -> listOf(requestedPosition)
-      }.map { position ->
-        if (durationSeconds > 0.0) position.coerceIn(0.0, lastSafePosition) else position.coerceAtLeast(0.0)
-      }.distinct()
+      listOf(requestedPosition)
+        .map { position ->
+          if (durationSeconds > 0.0) position.coerceIn(0.0, lastSafePosition) else position.coerceAtLeast(0.0)
+        }.distinct()
 
     var lastSolidBitmap: Bitmap? = null
     for (position in positions) {
@@ -685,38 +921,40 @@ class ThumbnailRepository(
       }
     }.getOrNull()
 
-  // Entries known not to be stored, keyed by archive version, so a repacked ZIP is not re-walked for every row.
-  private val compressedArchiveEntries = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
-
-  private fun extractArchiveFrame(
+  /** Decodes a stored ZIP entry straight from the archive; compressed entries get no thumbnail. */
+  private fun generateArchiveThumbnail(
     video: Video,
     widthPx: Int,
     heightPx: Int,
+    artworkTier: Int,
   ): Bitmap? =
     runCatching {
-      val (archive, entry) = com.quantummpv.app.domain.archive.ZipMedia.parsePlaybackUri(video.path) ?: return null
-      val version = "${archive.absolutePath}|${archive.length()}|${archive.lastModified()}|$entry"
-      if (version in compressedArchiveEntries) return null
-      val range =
-        com.quantummpv.app.domain.archive.ZipMedia.storedEntryRange(archive, entry) ?: run {
-          if (compressedArchiveEntries.size > 4_096) compressedArchiveEntries.clear()
-          compressedArchiveEntries.add(version)
-          return null
+      ZipArchiveMedia.openStoredEntry(context, video.uri.toString())?.use { entry ->
+        val retriever = MediaMetadataRetriever()
+        try {
+          retriever.setDataSource(entry.fileDescriptor, entry.offset, entry.length)
+          if (artworkTier > 0) {
+            EmbeddedArtworkResolver
+              .decodeRetrieverArtwork(
+                retriever,
+                maxSize = artworkTier,
+              )?.scaleToThumbnailMax(artworkTier)
+          } else {
+            // The disk copy serves every card size, so decode at the same size as native frames.
+            val dimension = maxOf(widthPx, heightPx, MAX_THUMBNAIL_SIZE)
+            extractFrameWithStrategy(
+              retriever = retriever,
+              strategy =
+                browserPreferences.thumbnailMode.get().toThumbnailStrategy(
+                  browserPreferences.thumbnailFramePosition.get(),
+                ),
+              targetWidth = dimension,
+              targetHeight = dimension,
+            )
+          }
+        } finally {
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) retriever.close() else retriever.release()
         }
-      val retriever = MediaMetadataRetriever()
-      try {
-        // The retriever keeps its own copy of the descriptor, so the file can be closed at once.
-        android.os.ParcelFileDescriptor.open(archive, android.os.ParcelFileDescriptor.MODE_READ_ONLY).use {
-          retriever.setDataSource(it.fileDescriptor, range.first, range.last - range.first + 1)
-        }
-        extractFrameWithStrategy(
-          retriever = retriever,
-          strategy = browserPreferences.thumbnailMode.get().toThumbnailStrategy(browserPreferences.thumbnailFramePosition.get()),
-          targetWidth = widthPx.takeIf { it > 0 },
-          targetHeight = heightPx.takeIf { it > 0 },
-        )
-      } finally {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) retriever.close() else retriever.release()
       }
     }.getOrNull()
 
@@ -726,6 +964,8 @@ class ThumbnailRepository(
   ) {
     val canonicalPath = canonicalLocalPath(video)
     when {
+      com.quantummpv.app.BuildConfig.SCOPED_STORAGE_ONLY && video.uri.scheme == "content" ->
+        retriever.setDataSource(context, video.uri)
       canonicalPath.isNotBlank() && !canonicalPath.contains("://") && File(canonicalPath).exists() ->
         retriever.setDataSource(canonicalPath)
       video.path.isNotBlank() && !video.path.contains("://") -> retriever.setDataSource(video.path)
@@ -736,6 +976,9 @@ class ThumbnailRepository(
   private fun readBitmapFromDisk(
     key: String,
     network: Boolean,
+    widthPx: Int = 0,
+    heightPx: Int = 0,
+    fullColor: Boolean = false,
   ): Bitmap? =
     diskCacheLock.read {
       val file = File(if (network) networkDiskDir else localDiskDir, keyToFileName(key))
@@ -747,8 +990,11 @@ class ThumbnailRepository(
         BitmapFactory.decodeFile(
           file.absolutePath,
           BitmapFactory.Options().apply {
-            inSampleSize = calculateThumbnailSampleSize(bounds.outWidth, bounds.outHeight, thumbnailMaxSize())
-            inPreferredConfig = Bitmap.Config.RGB_565
+            // Only the request bounds the decode; a stored thumbnail is already sized for its card.
+            inSampleSize =
+              calculateThumbnailSampleSize(bounds.outWidth, bounds.outHeight, Int.MAX_VALUE, widthPx, heightPx)
+            // RGB_565 bands the gradients common in cover art; video frames tolerate it.
+            inPreferredConfig = if (fullColor) Bitmap.Config.ARGB_8888 else Bitmap.Config.RGB_565
           },
         )
       }.getOrNull()
@@ -758,6 +1004,7 @@ class ThumbnailRepository(
     key: String,
     bitmap: Bitmap,
     network: Boolean,
+    revision: Long,
   ) {
     val file = File(if (network) networkDiskDir else localDiskDir, keyToFileName(key))
     val encoded =
@@ -772,6 +1019,7 @@ class ThumbnailRepository(
       }.getOrNull() ?: return
 
     diskCacheLock.write {
+      if (revision != cacheRevision.value) return@write
       runCatching {
         FileOutputStream(file).use { output ->
           output.write(encoded)
@@ -784,7 +1032,7 @@ class ThumbnailRepository(
     MessageDigest
       .getInstance("SHA-256")
       .digest(key.toByteArray())
-      .joinToString("") { byte -> "%02x".format(byte) } + ".jpg"
+      .toLowerHex() + ".jpg"
 
   private fun scaleBitmap(
     bitmap: Bitmap,
@@ -864,7 +1112,10 @@ class ThumbnailRepository(
   private fun isNetworkThumbnailAllowed(path: String): Boolean =
     extractJellyfinImageUrls(path).isNotEmpty() || appearancePreferences.showNetworkThumbnails.get()
 
-  private fun extractJellyfinImageUrls(url: String, maxWidth: Int = 400): List<String> =
+  private fun extractJellyfinImageUrls(
+    url: String,
+    maxWidth: Int = 400,
+  ): List<String> =
     runCatching {
       val uri = Uri.parse(url)
       val pathSegments = uri.pathSegments
@@ -880,7 +1131,6 @@ class ThumbnailRepository(
         }
       if (targetIndex == -1 || targetIndex + 1 >= pathSegments.size) return emptyList()
       val itemId = pathSegments[targetIndex + 1]
-      val apiKey = uri.getQueryParameter("api_key") ?: uri.getQueryParameter("ApiKey")
       val scheme = uri.scheme ?: "http"
       val authority = uri.encodedAuthority ?: return emptyList()
       val subPathSegments = pathSegments.subList(0, targetIndex)
@@ -890,12 +1140,11 @@ class ThumbnailRepository(
         } else {
           "$scheme://$authority/" + subPathSegments.joinToString("/")
         }
-      val tokenParam = if (!apiKey.isNullOrBlank()) "&api_key=$apiKey" else ""
       listOf(
-        "$base/Items/$itemId/Images/Primary?maxWidth=$maxWidth&quality=80$tokenParam",
-        "$base/Items/$itemId/Images/Primary?fallback=true&maxWidth=$maxWidth&quality=80$tokenParam",
-        "$base/Items/$itemId/Images/Thumb?maxWidth=$maxWidth&quality=80$tokenParam",
-        "$base/Items/$itemId/Images/Backdrop/0?maxWidth=$maxWidth&quality=80$tokenParam",
+        "$base/Items/$itemId/Images/Primary?maxWidth=$maxWidth&quality=80",
+        "$base/Items/$itemId/Images/Primary?fallback=true&maxWidth=$maxWidth&quality=80",
+        "$base/Items/$itemId/Images/Thumb?maxWidth=$maxWidth&quality=80",
+        "$base/Items/$itemId/Images/Backdrop/0?maxWidth=$maxWidth&quality=80",
       )
     }.getOrDefault(emptyList())
 
@@ -907,7 +1156,7 @@ class ThumbnailRepository(
             connectTimeout = 4000
             readTimeout = 6000
             instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "mpvRx/1.0")
+            setRequestProperty("User-Agent", "QuantumMPV/1.0")
           }
         if (connection.responseCode in 200..299) {
           connection.inputStream.use { stream ->
@@ -968,7 +1217,7 @@ class ThumbnailRepository(
         is ThumbnailStrategy.Hybrid -> decodeHybridFrame(retriever, strategy.percentage, targetWidth, targetHeight)
         is ThumbnailStrategy.EmbeddedOrHybrid ->
           embeddedPicture?.also { shouldRotate = false }
-            ?: decodeHybridFrame(retriever, strategy.percentage, targetWidth, targetHeight)
+            ?: getFrameAt(retriever, frameTimeMicros(retriever, strategy.percentage), targetWidth, targetHeight)
       } ?: return null
 
     return if (shouldRotate) rotateBitmapIfNeeded(retriever, raw) else raw
@@ -1066,12 +1315,12 @@ class ThumbnailRepository(
     connection: NetworkConnection? = null,
     fileSize: Long = -1L,
     mimeType: String? = null,
-    lastModified: Long = 0L,
   ): Bitmap? =
     withContext(Dispatchers.IO) {
+      val revision = diskCacheLock.read { cacheRevision.value }
       if (!appearancePreferences.showNetworkThumbnails.get()) return@withContext null
 
-      val identity = networkThumbnailIdentity(path, connection, fileSize, lastModified)
+      val identity = networkThumbnailIdentity(path, connection)
       val memKey = networkThumbnailMemoryKey(identity, widthPx, heightPx)
       synchronized(memoryCache) { memoryCache.get(memKey) }?.let { return@withContext it }
       ongoingOperations[memKey]?.let { return@withContext it.await() }
@@ -1087,18 +1336,25 @@ class ThumbnailRepository(
               identity = identity,
               fileSize = fileSize,
               mimeType = mimeType,
+              revision = revision,
             )
           }
 
           if (hasRecentNetworkThumbnailFailure(identity)) {
-            android.util.Log.d("ThumbnailRepository", "Skipping network thumbnail (previously failed): $path")
+            com.quantummpv.app.utils.logging.Log.d(
+              "ThumbnailRepository",
+              "Skipping network thumbnail (previously failed): $path",
+            )
             return@async null
           }
 
           val diskKey = networkThumbnailDiskKey(identity)
           readBitmapFromDisk(diskKey, network = true)?.let { bitmap ->
             val scaled = scaleBitmap(bitmap, widthPx, heightPx)
-            synchronized(memoryCache) { memoryCache.put(memKey, scaled) }
+            diskCacheLock.read {
+              if (revision != cacheRevision.value) return@async null
+              synchronized(memoryCache) { memoryCache.put(memKey, scaled) }
+            }
             return@async scaled
           }
 
@@ -1119,14 +1375,21 @@ class ThumbnailRepository(
             }
 
           if (bitmap == null) {
-            android.util.Log.w("ThumbnailRepository", "All strategies failed for network stream $path")
+            com.quantummpv.app.utils.logging.Log.w(
+              "ThumbnailRepository",
+              "All strategies failed for network stream $path",
+            )
             networkThumbnailFailedAt[identity] = SystemClock.elapsedRealtime()
             return@async null
           }
 
+          currentCoroutineContext().ensureActive()
           networkThumbnailFailedAt.remove(identity)
-          writeBitmapToDisk(diskKey, bitmap, network = true)
-          synchronized(memoryCache) { memoryCache.put(memKey, bitmap) }
+          writeBitmapToDisk(diskKey, bitmap, network = true, revision = revision)
+          diskCacheLock.read {
+            if (revision != cacheRevision.value) return@async null
+            synchronized(memoryCache) { memoryCache.put(memKey, bitmap) }
+          }
           _thumbnailReadyKeys.tryEmit(memKey)
           bitmap
         }
@@ -1147,7 +1410,9 @@ class ThumbnailRepository(
     widthPx: Int,
     heightPx: Int,
   ): Bitmap? {
-    val connection = networkRepository.getConnectionById(connectionId) ?: return null
+    // Tombstones included: the cache key needs only this connection's identity, and an entry whose
+    // share was deleted must keep showing the frame that is already on disk.
+    val connection = networkRepository.getConnectionIncludingDeleted(connectionId) ?: return null
     return getThumbnailForNetworkPath(
       path = path,
       widthPx = widthPx,
@@ -1164,9 +1429,13 @@ class ThumbnailRepository(
     identity: String,
     fileSize: Long,
     mimeType: String?,
+    revision: Long,
   ): Bitmap? {
     if (hasRecentNetworkThumbnailFailure(identity)) {
-      android.util.Log.d("ThumbnailRepository", "Skipping network thumbnail (previously failed): $path")
+      com.quantummpv.app.utils.logging.Log.d(
+        "ThumbnailRepository",
+        "Skipping network thumbnail (previously failed): $path",
+      )
       return null
     }
 
@@ -1179,7 +1448,10 @@ class ThumbnailRepository(
     // Disk cache hit
     readBitmapFromDisk(diskKey, network = true)?.let { bitmap ->
       val scaled = scaleBitmap(bitmap, widthPx, heightPx)
-      synchronized(memoryCache) { memoryCache.put(memKey, scaled) }
+      diskCacheLock.read {
+        if (revision != cacheRevision.value) return null
+        synchronized(memoryCache) { memoryCache.put(memKey, scaled) }
+      }
       return scaled
     }
 
@@ -1208,17 +1480,20 @@ class ThumbnailRepository(
       }
 
     if (bitmap == null) {
-      android.util.Log.w("ThumbnailRepository", "All strategies failed for network path $path")
+      com.quantummpv.app.utils.logging.Log
+        .w("ThumbnailRepository", "All strategies failed for network path $path")
       networkThumbnailFailedAt[identity] = SystemClock.elapsedRealtime()
       return null
     }
 
     networkThumbnailFailedAt.remove(identity)
 
-    // Write to disk cache
-    writeBitmapToDisk(diskKey, bitmap, network = true)
-
-    synchronized(memoryCache) { memoryCache.put(memKey, bitmap) }
+    currentCoroutineContext().ensureActive()
+    writeBitmapToDisk(diskKey, bitmap, network = true, revision = revision)
+    diskCacheLock.read {
+      if (revision != cacheRevision.value) return null
+      synchronized(memoryCache) { memoryCache.put(memKey, bitmap) }
+    }
     _thumbnailReadyKeys.tryEmit(memKey)
     return bitmap
   }
@@ -1266,26 +1541,30 @@ class ThumbnailRepository(
     widthPx: Int,
     heightPx: Int,
     connection: NetworkConnection? = null,
-    fileSize: Long = -1L,
-    lastModified: Long = 0L,
   ): String =
     networkThumbnailMemoryKey(
-      networkThumbnailIdentity(path, connection, fileSize, lastModified),
+      networkThumbnailIdentity(path, connection),
       widthPx,
       heightPx,
     )
 
+  /**
+   * Cache identity for a network thumbnail: the share endpoint plus the path, nothing else.
+   *
+   * Size and modification time are deliberately excluded. A playlist entry knows neither, so
+   * folding them in gave one file two different cache entries — one per screen showing it — and
+   * made the second screen download and extract the frame again. The trade-off is that replacing
+   * a file in place keeps serving the previous thumbnail until the cache is cleared.
+   */
   private fun networkThumbnailIdentity(
     path: String,
     connection: NetworkConnection?,
-    fileSize: Long,
-    lastModified: Long,
   ): String {
     val endpoint =
       connection?.let {
         "${it.id}|${it.protocol.name}|${it.host.lowercase()}|${it.port}|${it.path}|${it.useHttps}"
       } ?: "direct"
-    return "$endpoint|$path|$fileSize|$lastModified"
+    return "$endpoint|$path"
   }
 
   private fun networkThumbnailMemoryKey(
@@ -1304,40 +1583,16 @@ class ThumbnailRepository(
     return false
   }
 
-  /**
-   * Get a thumbnail for a folder using the first video in the folder.
-   * Returns null if the folder has no videos or thumbnail generation fails.
-   */
-  suspend fun getFolderThumbnail(
-    folderId: String,
-    videos: List<Video>,
-    widthPx: Int,
-    heightPx: Int,
-  ): Bitmap? =
-    withContext(Dispatchers.IO) {
-      if (videos.isEmpty()) return@withContext null
-
-      // Filter out network videos if network thumbnails are disabled
-      val filteredVideos =
-        if (appearancePreferences.showNetworkThumbnails.get()) {
-          videos
-        } else {
-          videos.filterNot { isNetworkUrl(it.path) }
-        }
-
-      if (filteredVideos.isEmpty()) return@withContext null
-
-      // Use the first video as the folder thumbnail
-      getThumbnail(filteredVideos.first(), widthPx, heightPx)
-    }
-
   private fun folderSignature(
     videos: List<Video>,
     widthPx: Int,
     heightPx: Int,
   ): String {
     val md = MessageDigest.getInstance("MD5")
-    md.update("$widthPx|$heightPx|${thumbnailModeKey()}|${thumbnailQualityKey()}|".toByteArray())
+    md.update(
+      "$widthPx|$heightPx|${thumbnailModeKey()}|${thumbnailQualityKey()}|${browserPreferences.thumbnailGenerator.get().name}|"
+        .toByteArray(),
+    )
     for (video in videos) {
       md.update(video.path.toByteArray())
       md.update("|".toByteArray())
@@ -1346,29 +1601,13 @@ class ThumbnailRepository(
       md.update(video.dateModified.toString().toByteArray())
       md.update(";".toByteArray())
     }
-    return md.digest().joinToString("") { byte -> "%02x".format(byte) }
+    return md.digest().toLowerHex()
   }
 
-  // The generator suffix is part of the mode key so memory and disk entries are never shared between sources.
-  // Native has no suffix, which keeps thumbnails cached before the generator setting existed.
-  private fun thumbnailModeKey(generator: ThumbnailGenerator = browserPreferences.thumbnailGenerator.get()): String =
-    browserPreferences.thumbnailMode.get().thumbnailModeCacheKey(browserPreferences.thumbnailFramePosition.get()) +
-      generator.cacheSuffix
+  private fun thumbnailModeKey(): String =
+    browserPreferences.thumbnailMode.get().thumbnailModeCacheKey(browserPreferences.thumbnailFramePosition.get())
 
-  private fun thumbnailQualityKey(): String = browserPreferences.thumbnailQuality.get().name
-
-  private fun thumbnailMaxSize(): Int = browserPreferences.thumbnailQuality.get().maxSizePx
-
-  private fun resolveLocalGenerationParallelism(): Int {
-    val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-    val processorCount = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
-    return when {
-      activityManager?.isLowRamDevice == true || processorCount <= 2 -> 1
-      processorCount <= 4 -> 2
-      processorCount <= 6 -> 3
-      else -> 4
-    }
-  }
+  private fun thumbnailQualityKey(): String = THUMBNAIL_QUALITY_KEY
 
   private suspend fun generateFastNetworkThumbnail(
     path: String,
@@ -1379,7 +1618,7 @@ class ThumbnailRepository(
       FastThumbnails.generateAsync(
         path,
         10.0,
-        maxOf(widthPx, heightPx, MAX_THUMBNAIL_SIZE).coerceAtMost(thumbnailMaxSize()),
+        maxOf(widthPx, heightPx, MAX_THUMBNAIL_SIZE),
         useHwDec = false,
       )
     } catch (cancellation: CancellationException) {
@@ -1387,4 +1626,22 @@ class ThumbnailRepository(
     } catch (_: Exception) {
       null
     }
+
+  init {
+    // Thumbnails cached under the retired quality setting were capped at its size. Replace them
+    // once, as changing that setting did, instead of leaving them on disk.
+    if (!browserPreferences.thumbnailCacheUncapped.get()) {
+      repositoryScope.launch {
+        runCatching { clearThumbnailCache() }
+          .onSuccess { browserPreferences.thumbnailCacheUncapped.set(true) }
+          .onFailure {
+            com.quantummpv.app.utils.logging.Log.w(
+              "ThumbnailRepository",
+              "Could not clear capped thumbnails",
+              it,
+            )
+          }
+      }
+    }
+  }
 }

@@ -10,7 +10,6 @@
 package com.quantummpv.app.ui.browser.selection
 
 import android.content.Context
-import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -22,9 +21,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.quantummpv.app.R
 import com.quantummpv.app.domain.media.model.Video
+import com.quantummpv.app.ui.utils.rememberAppHaptics
 import com.quantummpv.app.utils.media.MediaUtils
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import com.quantummpv.app.ui.components.AppToast as Toast
 
 /**
  * Manager for handling item selection and operations in browser screens
@@ -38,7 +39,7 @@ class SelectionManager<T, ID>(
   private val onDeleteItems: suspend (List<T>, Boolean) -> Pair<Int, Int>,
   private val onRenameItem: (suspend (T, String) -> Result<Unit>)?,
   private val onOperationComplete: () -> Unit,
-  private val announceDeleteSuccess: Boolean = true,
+  private val onUserSelection: (Boolean) -> Unit = {},
 ) {
   var state by mutableStateOf(SelectionState<ID>())
     private set
@@ -59,6 +60,11 @@ class SelectionManager<T, ID>(
     state = state.toggle(getId(item))
   }
 
+  fun toggleFromUser(item: T) {
+    toggle(item)
+    onUserSelection(isSelected(item))
+  }
+
   /**
    * Select an item without toggling it off.
    */
@@ -70,14 +76,6 @@ class SelectionManager<T, ID>(
    * Perform range selection from the last selected item to the specified item
    */
   fun toggleRange(item: T) {
-    val allIds = items().map(getId)
-    state = state.selectRange(getId(item), allIds)
-  }
-
-  /**
-   * Add the range from the current anchor to this item.
-   */
-  fun selectRangeTo(item: T) {
     val allIds = items().map(getId)
     state = state.selectRange(getId(item), allIds)
   }
@@ -136,14 +134,14 @@ class SelectionManager<T, ID>(
     scope.launch {
       runCatching {
         val (deleted, failed) = onDeleteItems(selected, deleteFiles)
-        if (deleted > 0 && announceDeleteSuccess) {
+        if (deleted > 0) {
           Toast
             .makeText(
               context,
               context.getString(com.quantummpv.app.R.string.ui_deleted_successfully),
               Toast.LENGTH_SHORT,
             ).show()
-        } else if (failed > 0 && (deleted == 0 || !announceDeleteSuccess)) {
+        } else if (failed > 0) {
           Toast
             .makeText(
               context,
@@ -297,8 +295,6 @@ class SelectionManager<T, ID>(
  * @param onDeleteItems Callback to delete items (includes boolean to delete original files)
  * @param onRenameItem Optional callback to rename an item
  * @param onOperationComplete Callback when an operation completes (to refresh list)
- * @param announceDeleteSuccess Show the generic success toast; disable when the caller confirms
- *   the result itself (for example with an Undo snackbar). Failures are always reported.
  */
 @Composable
 fun <T, ID> rememberSelectionManager(
@@ -307,10 +303,10 @@ fun <T, ID> rememberSelectionManager(
   onDeleteItems: suspend (List<T>, Boolean) -> Pair<Int, Int>,
   onRenameItem: (suspend (T, String) -> Result<Unit>)? = null,
   onOperationComplete: () -> Unit = {},
-  announceDeleteSuccess: Boolean = true,
 ): SelectionManager<T, ID> {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
+  val haptics by rememberUpdatedState(rememberAppHaptics())
   val latestItems by rememberUpdatedState(items)
   val latestGetId by rememberUpdatedState(getId)
   val latestOnDeleteItems by rememberUpdatedState(onDeleteItems)
@@ -318,7 +314,7 @@ fun <T, ID> rememberSelectionManager(
   val latestOnOperationComplete by rememberUpdatedState(onOperationComplete)
   val hasRenameAction = onRenameItem != null
 
-  return remember(context, scope, hasRenameAction, announceDeleteSuccess) {
+  return remember(context, scope, hasRenameAction) {
     SelectionManager(
       items = { latestItems },
       getId = { item -> latestGetId(item) },
@@ -335,7 +331,7 @@ fun <T, ID> rememberSelectionManager(
           null
         },
       onOperationComplete = { latestOnOperationComplete() },
-      announceDeleteSuccess = announceDeleteSuccess,
+      onUserSelection = { selected -> haptics.selection(selected) },
     )
   }
 }

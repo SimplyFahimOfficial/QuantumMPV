@@ -31,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -38,7 +39,10 @@ import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
 import com.quantummpv.app.ui.player.HdrScreenMode
 import com.quantummpv.app.ui.player.PlayerViewModel
+import com.quantummpv.app.ui.theme.AppConnectedShapeTokens
 import com.quantummpv.app.ui.theme.AppShapeScale
+import com.quantummpv.app.ui.theme.ConnectedLayout
+import com.quantummpv.app.ui.theme.rememberConnectedShape
 import com.quantummpv.app.ui.theme.spacing
 
 @Composable
@@ -48,30 +52,35 @@ fun HdrScreenOutputPanel(
   modifier: Modifier = Modifier,
 ) {
   val mode by viewModel.hdrScreenMode.collectAsState()
-  val pipelineReady by viewModel.isHdrScreenOutputPipelineReady.collectAsState()
+  val supportedModes by viewModel.supportedHdrScreenModes.collectAsState()
 
   DraggablePanel(
     modifier = modifier,
     header = {
-      PlayerPanelHeader(title = androidx.compose.ui.res.stringResource(com.quantummpv.app.R.string.ui_hdr_output), onClose = onDismissRequest)
+      DraggablePanelHeader(
+        title = stringResource(com.quantummpv.app.R.string.ui_hdr_output),
+        onDismissRequest = onDismissRequest,
+      )
     },
   ) {
     Column(
       modifier = Modifier.padding(MaterialTheme.spacing.medium),
       verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.medium),
     ) {
-      if (!pipelineReady) {
+      if (supportedModes.isEmpty()) {
         HdrPipelineUnavailableStatus()
       }
       // OFF is the default state controlled by the HDR toggle button, not shown here.
-      // Only the four selectable HDR modes are presented in the panel.
-      HdrScreenMode.selectableModes.forEach { option ->
-        HdrModeOption(
-          mode = option,
-          selected = mode == option,
-          enabled = pipelineReady && viewModel.supportsHdrMode(option),
-          onClick = { viewModel.setHdrScreenMode(option) },
-        )
+      Column(verticalArrangement = Arrangement.spacedBy(AppConnectedShapeTokens.spacing)) {
+        HdrScreenMode.selectableModes.forEachIndexed { index, option ->
+          HdrModeOption(
+            mode = option,
+            selected = mode == option,
+            enabled = option in supportedModes,
+            onClick = { viewModel.setHdrScreenMode(option) },
+            shape = rememberConnectedShape(index, HdrScreenMode.selectableModes.size, ConnectedLayout.Vertical),
+          )
+        }
       }
     }
   }
@@ -140,6 +149,7 @@ private fun HdrModeOption(
   selected: Boolean,
   enabled: Boolean,
   onClick: () -> Unit,
+  shape: Shape,
   modifier: Modifier = Modifier,
 ) {
   val colors = MaterialTheme.colorScheme
@@ -164,9 +174,9 @@ private fun HdrModeOption(
     modifier =
       modifier
         .fillMaxWidth()
-        .clip(AppShapeScale.largeIncreased)
+        .clip(shape)
         .clickable(enabled = enabled, onClick = onClick),
-    shape = AppShapeScale.largeIncreased,
+    shape = shape,
     color = containerColor,
     contentColor = contentColor,
     border = BorderStroke(1.dp, borderColor),
