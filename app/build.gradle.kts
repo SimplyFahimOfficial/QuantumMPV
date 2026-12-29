@@ -69,8 +69,7 @@ val sideloadDistributions = setOf("standard", "noVulkan", "fongmi")
 // AGP cannot build an app bundle while ABI splits produce multiple APKs (issuetracker 402800800).
 val isBundleBuild =
   bundleWithoutAbiSplits || gradle.startParameter.taskNames.any { it.substringAfterLast(':').startsWith("bundle") }
-// 3.4.0 as release code 20340, above the 2.x line (20000).
-val releaseVersionCode = 20340
+val releaseVersionCode = 20000
 val versionCodeBandSize = 10_000
 val stableVersionCode = releaseVersionCode * versionCodeBandSize + (versionCodeBandSize - 1)
 val stableBundleVersionCode = stableVersionCode * 10 + 9
@@ -118,7 +117,7 @@ android {
     targetSdk = 36
     // Stable occupies the top of its version band.
     versionCode = if (bundleWithoutAbiSplits) stableBundleVersionCode else stableVersionCode
-    versionName = "3.4.0"
+    versionName = "2.0.0"
 
     vectorDrawables {
       useSupportLibrary = true

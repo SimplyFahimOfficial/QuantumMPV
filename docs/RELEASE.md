@@ -2,8 +2,8 @@
 
 ## Versioning policy
 
-- QuantumMPV versions are `MAJOR.MINOR.PATCH` with major 1, 2 or 3. 3.4.0 is
-  named after its mpvRx v3.4.0 base; later versions are QuantumMPV's own.
+- QuantumMPV versions are `MAJOR.MINOR.PATCH` with major 1, 2 or 3. 2.0.0 is
+  built on mpvRx v3.4.0; QuantumMPV numbers its versions independently.
 - Stable tags: `v1.MINOR.PATCH`, `v2.MINOR.PATCH` and `v3.MINOR.PATCH`. Preview tags:
   `vX.Y.Z-preview.N`.
 - `versionName` and `releaseVersionCode` in `app/build.gradle.kts` are set by
