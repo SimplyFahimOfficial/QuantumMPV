@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import me.zhanghai.compose.preference.PreferenceTheme
 import me.zhanghai.compose.preference.ProvidePreferenceLocals
 import me.zhanghai.compose.preference.preferenceTheme
 
@@ -25,25 +26,29 @@ internal fun ProvideExpressivePreferenceLocals(
   horizontalSpacing: Dp = 16.dp,
   content: @Composable () -> Unit,
 ) {
+  ProvidePreferenceLocals(
+    theme = expressivePreferenceTheme(horizontalSpacing),
+    content = content,
+  )
+}
+
+@Composable
+internal fun expressivePreferenceTheme(horizontalSpacing: Dp = 16.dp): PreferenceTheme {
   val colors = MaterialTheme.colorScheme
   val typography = MaterialTheme.typography
-  ProvidePreferenceLocals(
-    theme =
-      preferenceTheme(
-        categoryPadding = PaddingValues(start = 24.dp, top = 22.dp, end = 24.dp, bottom = 10.dp),
-        categoryColor = colors.primary,
-        categoryTextStyle = typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-        padding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
-        horizontalSpacing = horizontalSpacing,
-        verticalSpacing = 4.dp,
-        iconContainerMinWidth = 52.dp,
-        iconColor = colors.primary,
-        titleColor = colors.onSurface,
-        titleTextStyle = typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
-        summaryColor = colors.onSurfaceVariant,
-        summaryTextStyle = typography.bodyMedium,
-        dividerHeight = 20.dp,
-      ),
-    content = content,
+  return preferenceTheme(
+    categoryPadding = PaddingValues(start = 24.dp, top = 22.dp, end = 24.dp, bottom = 10.dp),
+    categoryColor = colors.primary,
+    categoryTextStyle = typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+    padding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+    horizontalSpacing = horizontalSpacing,
+    verticalSpacing = 4.dp,
+    iconContainerMinWidth = 52.dp,
+    iconColor = colors.primary,
+    titleColor = colors.onSurface,
+    titleTextStyle = typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+    summaryColor = colors.onSurfaceVariant,
+    summaryTextStyle = typography.bodyMedium,
+    dividerHeight = 20.dp,
   )
 }

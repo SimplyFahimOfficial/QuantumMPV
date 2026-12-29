@@ -71,6 +71,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -248,7 +249,7 @@ object AboutScreen : ScrollableSettingsScreen {
                     Text(
                       text =
                         androidx.compose.ui.res
-                          .stringResource(com.quantummpv.app.R.string.ui_by_ritesh_pandit),
+                          .stringResource(com.quantummpv.app.R.string.ui_by_fahim),
                       modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                       style = MaterialTheme.typography.titleSmall,
                       fontWeight = FontWeight.SemiBold,
@@ -610,6 +611,14 @@ object AboutScreen : ScrollableSettingsScreen {
             if (index < systemStats.lastIndex) PreferenceDivider()
           }
         }
+
+        Text(
+          text = stringResource(R.string.ui_by_ritesh_pandit),
+          modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+          style = MaterialTheme.typography.bodySmall,
+          color = cs.onSurfaceVariant,
+          textAlign = TextAlign.Center,
+        )
 
         Spacer(Modifier.height(12.dp))
       }

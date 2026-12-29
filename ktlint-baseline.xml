@@ -3017,12 +3017,12 @@
     </file>
     <file name="src/main/java/com/quantummpv/app/ui/preferences/AboutScreen.kt">
         <error line="12" column="1" source="standard:import-ordering" />
-        <error line="688" column="1" source="standard:blank-line-between-when-conditions" />
-        <error line="688" column="79" source="standard:when-entry-bracing" />
-        <error line="689" column="1" source="standard:blank-line-between-when-conditions" />
-        <error line="689" column="65" source="standard:when-entry-bracing" />
-        <error line="690" column="1" source="standard:blank-line-between-when-conditions" />
-        <error line="690" column="15" source="standard:when-entry-bracing" />
+        <error line="697" column="1" source="standard:blank-line-between-when-conditions" />
+        <error line="697" column="79" source="standard:when-entry-bracing" />
+        <error line="698" column="1" source="standard:blank-line-between-when-conditions" />
+        <error line="698" column="65" source="standard:when-entry-bracing" />
+        <error line="699" column="1" source="standard:blank-line-between-when-conditions" />
+        <error line="699" column="15" source="standard:when-entry-bracing" />
     </file>
     <file name="src/main/java/com/quantummpv/app/ui/preferences/AdvancedPreferencesScreen.kt">
         <error line="652" column="25" source="standard:when-entry-bracing" />
@@ -3342,16 +3342,16 @@
         <error line="119" column="7" source="standard:when-entry-bracing" />
     </file>
     <file name="src/main/java/com/quantummpv/app/ui/theme/Theme.kt">
-        <error line="463" column="1" source="standard:blank-line-between-when-conditions" />
-        <error line="463" column="25" source="standard:when-entry-bracing" />
-        <error line="464" column="1" source="standard:blank-line-between-when-conditions" />
-        <error line="464" column="17" source="standard:when-entry-bracing" />
-        <error line="467" column="1" source="standard:blank-line-between-when-conditions" />
-        <error line="467" column="35" source="standard:when-entry-bracing" />
         <error line="468" column="1" source="standard:blank-line-between-when-conditions" />
-        <error line="468" column="21" source="standard:when-entry-bracing" />
+        <error line="468" column="25" source="standard:when-entry-bracing" />
         <error line="469" column="1" source="standard:blank-line-between-when-conditions" />
-        <error line="469" column="13" source="standard:when-entry-bracing" />
+        <error line="469" column="17" source="standard:when-entry-bracing" />
+        <error line="472" column="1" source="standard:blank-line-between-when-conditions" />
+        <error line="472" column="35" source="standard:when-entry-bracing" />
+        <error line="473" column="1" source="standard:blank-line-between-when-conditions" />
+        <error line="473" column="21" source="standard:when-entry-bracing" />
+        <error line="474" column="1" source="standard:blank-line-between-when-conditions" />
+        <error line="474" column="13" source="standard:when-entry-bracing" />
     </file>
     <file name="src/main/java/com/quantummpv/app/ui/theme/Type.kt">
         <error line="273" column="1" source="standard:blank-line-between-when-conditions" />
