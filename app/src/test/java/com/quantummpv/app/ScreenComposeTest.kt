@@ -70,30 +70,35 @@ class ScreenComposeTest {
 
   private fun compose(screen: Screen) {
     val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
-    val activity = controller.get()
-    idle()
-    activity.setContent {
-      MpvrxTheme {
-        CompositionLocalProvider(LocalBackStack provides NavBackStack(screen)) { screen.Content() }
-      }
-    }
-    val decor = activity.window.decorView
-    repeat(4) {
-      // Lazy lists compose during layout; a very tall window makes them compose every row.
-      decor.measure(
-        View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
-        View.MeasureSpec.makeMeasureSpec(20_000, View.MeasureSpec.EXACTLY),
-      )
-      decor.layout(0, 0, 1080, 20_000)
+    try {
+      val activity = controller.get()
       idle()
+      activity.setContent {
+        MpvrxTheme {
+          CompositionLocalProvider(LocalBackStack provides NavBackStack(screen)) { screen.Content() }
+        }
+      }
+      val decor = activity.window.decorView
+      repeat(4) {
+        // Lazy lists compose during layout; a very tall window makes them compose every row.
+        decor.measure(
+          View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+          View.MeasureSpec.makeMeasureSpec(20_000, View.MeasureSpec.EXACTLY),
+        )
+        decor.layout(0, 0, 1080, 20_000)
+        idle()
+      }
+    } finally {
+      controller.pause().stop().destroy()
     }
-    controller.pause().stop().destroy()
   }
 
   private fun idle() = shadowOf(Looper.getMainLooper()).idleFor(500, TimeUnit.MILLISECONDS)
 
   private fun objectScreens(): List<Screen> {
-    val declaration = Regex("""^(?:data )?object (\w+)\s*:\s*\w*Screen\b""", RegexOption.MULTILINE)
+    // Private objects are left out: the only one is the player panel's empty start page.
+    val declaration =
+      Regex("""^(?:(?:internal|public) )?(?:data )?object (\w+)\s*:\s*(?:[\w.]+\.)?\w*Screen\b""", RegexOption.MULTILINE)
     return File("src/main/java")
       .walk()
       .filter { it.extension == "kt" }
@@ -101,7 +106,7 @@ class ScreenComposeTest {
         val source = file.readText()
         val pkg = Regex("""^package ([\w.]+)""", RegexOption.MULTILINE).find(source)?.groupValues?.get(1)
         declaration.findAll(source).map { "$pkg.${it.groupValues[1]}" }
-      }.map { Class.forName(it).getField("INSTANCE").get(null) as Screen }
+      }.map { Class.forName(it).getField("INSTANCE").apply { isAccessible = true }.get(null) as Screen }
       .toList()
   }
 }
