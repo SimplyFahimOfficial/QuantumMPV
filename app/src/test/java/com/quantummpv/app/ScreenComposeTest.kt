@@ -54,6 +54,7 @@ class ScreenComposeTest {
     val failures = mutableListOf<String>()
     val screens = objectScreens()
     assertTrue("found only ${screens.size} screens", screens.size > 30)
+    assertTrue("qualified declarations are skipped", screens.any { it.javaClass.simpleName == "FileSystemBrowserRootScreen" })
 
     for (screen in screens) {
       crashes.clear()
