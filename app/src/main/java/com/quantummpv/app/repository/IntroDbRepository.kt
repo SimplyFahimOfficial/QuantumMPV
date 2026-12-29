@@ -9,11 +9,19 @@
 
 package com.quantummpv.app.repository
 
-import android.util.Log
+import android.content.Context
+import com.quantummpv.app.network.awaitResponse
 import com.quantummpv.app.preferences.IntroSegmentProvider
+import com.quantummpv.app.utils.logging.Log
 import com.quantummpv.app.utils.media.MediaInfoParser
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -29,12 +37,18 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.net.URLEncoder
+import java.text.Normalizer
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+import kotlin.math.abs
+import kotlin.math.roundToLong
 
 enum class IntroDbResolutionSource {
   DIRECT_IMDB,
   DIRECT_MAL,
   EXPLICIT_TMDB,
   MAL_SEARCH,
+  ANIME_SKIP_SEARCH,
   TMDB_SEARCH,
 }
 
@@ -48,6 +62,7 @@ data class IntroDbLookupRequest(
   val season: Int? = null,
   val episode: Int? = null,
   val provider: IntroSegmentProvider = IntroSegmentProvider.INTRO_DB,
+  val durationSeconds: Double? = null,
 )
 
 sealed interface IntroDbLookupOutcome {
@@ -99,10 +114,10 @@ data class IntroDbSegment(
   val end: Double? = null,
 ) {
   val startSecondsOrNull: Double?
-    get() = (startSec ?: start)?.coerceAtLeast(0.0)
+    get() = startSec ?: start
 
   val endSecondsOrNull: Double?
-    get() = (endSec ?: end)?.coerceAtLeast(0.0)
+    get() = endSec ?: end
 
   val normalizedStart: Double
     get() = startSecondsOrNull ?: 0.0
@@ -112,6 +127,31 @@ data class IntroDbSegment(
 
   val hasTimingBounds: Boolean
     get() = startSecondsOrNull != null || endSecondsOrNull != null
+
+  internal fun validatedForDuration(durationSeconds: Double?): IntroDbSegment? {
+    val type =
+      when (segmentType?.trim()?.lowercase()) {
+        null, "intro", "opening", "op" -> "intro"
+        "recap", "summary" -> "recap"
+        "outro", "ending", "ed" -> "outro"
+        "credit", "credits" -> "credits"
+        "preview", "next", "next episode preview" -> "preview"
+        else -> return null
+      }
+    val startsAtBeginning = type == "intro" || type == "recap"
+    val duration = durationSeconds?.takeIf { it.isFinite() && it > 0.0 }
+    if (!startsAtBeginning && startSecondsOrNull == null) return null
+    if (startsAtBeginning && endSecondsOrNull == null) return null
+    val start = startSecondsOrNull ?: 0.0
+    val end = endSecondsOrNull ?: duration ?: return null
+    if (!start.isFinite() || !end.isFinite() || start < 0.0 || end <= start) return null
+    if (duration != null && (start >= duration || end > duration + 2.0)) return null
+    return IntroDbSegment(
+      segmentType = type,
+      start = start,
+      end = if (duration != null) end.coerceAtMost(duration) else end,
+    )
+  }
 }
 
 @Serializable
@@ -119,6 +159,7 @@ private data class IntroDbTmdbSearchResult(
   val id: Int,
   val mediaType: String,
   val title: String,
+  val originalTitle: String? = null,
   val releaseYear: String? = null,
 )
 
@@ -136,15 +177,12 @@ private data class AniSkipLookupResponse(
 @Serializable
 private data class AniSkipLookupResult(
   val interval: AniSkipInterval? = null,
-  @SerialName("skip_type")
   val skipType: String? = null,
 )
 
 @Serializable
 private data class AniSkipInterval(
-  @SerialName("start_time")
   val startTime: Double? = null,
-  @SerialName("end_time")
   val endTime: Double? = null,
 )
 
@@ -176,6 +214,17 @@ private data class JikanAnimeTitle(
 @Serializable
 private data class AnimeSkipGraphqlResponse(
   val data: AnimeSkipData? = null,
+  val errors: List<AnimeSkipGraphqlError> = emptyList(),
+)
+
+@Serializable
+private data class AnimeSkipGraphqlError(
+  val message: String,
+)
+
+private data class AnimeSkipSegmentMatch(
+  val episodeId: String,
+  val segments: List<IntroDbSegment>,
 )
 
 @Serializable
@@ -196,6 +245,7 @@ private data class AnimeSkipEpisode(
   val id: String,
   val season: String? = null,
   val number: String? = null,
+  val baseDuration: Double? = null,
   val timestamps: List<AnimeSkipTimestamp> = emptyList(),
 )
 
@@ -211,74 +261,130 @@ private data class AnimeSkipTimestampType(
 )
 
 class IntroDbRepository(
-  private val client: OkHttpClient,
+  client: OkHttpClient,
   private val json: Json,
+  private val context: Context,
 ) {
+  private val client = client.newBuilder().callTimeout(PROVIDER_LOOKUP_TIMEOUT_MS, TimeUnit.MILLISECONDS).build()
+
   suspend fun lookupSegments(request: IntroDbLookupRequest): IntroDbLookupOutcome =
     withContext(Dispatchers.IO) {
       runCatching {
         val titleForLookup = request.canonicalTitle?.takeIf { it.isNotBlank() } ?: request.mediaTitle
-        val parsed = MediaInfoParser.parse(titleForLookup)
-        val normalizedTitle = parsed.title.ifBlank { titleForLookup.substringBeforeLast('.') }.trim()
-        val effectiveMediaType = request.mediaType ?: parsed.type
+        val parsed = MediaInfoParser.parseForLookup(context, request.mediaTitle)
+        val normalizedTitle = (request.canonicalTitle?.takeIf { it.isNotBlank() } ?: parsed.title).trim()
+        val effectiveMediaType =
+          when ((request.mediaType ?: parsed.type).lowercase()) {
+            "series", "tv" -> "tv"
+            else -> "movie"
+          }
         val effectiveSeason = request.season ?: parsed.season
         val effectiveEpisode = request.episode ?: parsed.episode
-        if (normalizedTitle.isBlank()) {
+        if (normalizedTitle.isBlank() ||
+          parsed.episodeEnd != null ||
+          parsed.isEpisodeAmbiguous ||
+          (effectiveMediaType == "tv" && (effectiveSeason == null || effectiveEpisode == null || effectiveEpisode <= 0))
+        ) {
           return@runCatching IntroDbLookupOutcome.Unresolved(
             title = titleForLookup,
             provider = request.provider,
           )
         }
 
-        when (request.provider) {
-          IntroSegmentProvider.INTRO_DB ->
-            lookupViaIntroDbApp(
-              request = request,
-              normalizedTitle = normalizedTitle,
-              parsedYear = parsed.year,
-              mediaType = effectiveMediaType,
-              season = effectiveSeason,
-              episode = effectiveEpisode,
-            )
+        val outcome =
+          when (request.provider) {
+            IntroSegmentProvider.INTRO_DB, IntroSegmentProvider.SKIP_DB ->
+              lookupViaImdbProvider(
+                request = request,
+                normalizedTitle = normalizedTitle,
+                parsedYear = parsed.year,
+                mediaType = effectiveMediaType,
+                season = effectiveSeason,
+                episode = effectiveEpisode,
+              )
 
-          IntroSegmentProvider.THE_INTRO_DB ->
-            lookupViaTheIntroDb(
-              request = request,
-              normalizedTitle = normalizedTitle,
-              parsedYear = parsed.year,
-              mediaType = effectiveMediaType,
-              season = effectiveSeason,
-              episode = effectiveEpisode,
-            )
+            IntroSegmentProvider.THE_INTRO_DB ->
+              lookupViaTheIntroDb(
+                request = request,
+                normalizedTitle = normalizedTitle,
+                parsedYear = parsed.year,
+                mediaType = effectiveMediaType,
+                season = effectiveSeason,
+                episode = effectiveEpisode,
+              )
 
-          IntroSegmentProvider.ANI_SKIP ->
-            lookupViaAniSkip(
-              request = request,
-              normalizedTitle = normalizedTitle,
-              season = effectiveSeason,
-              episode = effectiveEpisode,
-            )
+            IntroSegmentProvider.ANI_SKIP ->
+              lookupViaAniSkip(
+                request = request,
+                normalizedTitle = normalizedTitle,
+                season = effectiveSeason,
+                episode = effectiveEpisode,
+              )
 
-          IntroSegmentProvider.ANIME_SKIP ->
-            lookupViaAnimeSkip(
-              request = request,
-              normalizedTitle = normalizedTitle,
-              season = effectiveSeason,
-              episode = effectiveEpisode,
-            )
+            IntroSegmentProvider.ANIME_SKIP ->
+              lookupViaAnimeSkip(
+                request = request,
+                normalizedTitle = normalizedTitle,
+                season = effectiveSeason,
+                episode = effectiveEpisode,
+              )
 
-          IntroSegmentProvider.HYBRID ->
-            IntroDbLookupOutcome.Error(
-              reason = "Hybrid provider cannot be resolved sequentially",
-              provider = IntroSegmentProvider.HYBRID,
-            )
+            IntroSegmentProvider.HYBRID ->
+              lookupHybridSegments(request)
+          }
+        if (outcome is IntroDbLookupOutcome.Loaded) {
+          val segments = outcome.segments.mapNotNull { it.validatedForDuration(request.durationSeconds) }.distinct()
+          if (segments.isEmpty()) {
+            IntroDbLookupOutcome.NoSegments(outcome.imdbId, outcome.source, outcome.provider)
+          } else {
+            outcome.copy(segments = segments)
+          }
+        } else {
+          outcome
         }
       }.getOrElse { error ->
+        if (error is CancellationException) throw error
         Log.w(TAG, "Online marker lookup failed for ${request.mediaTitle}", error)
         IntroDbLookupOutcome.Error(
           reason = error.message ?: "unknown error",
           provider = request.provider,
         )
+      }
+    }
+
+  private suspend fun lookupHybridSegments(request: IntroDbLookupRequest): IntroDbLookupOutcome =
+    coroutineScope {
+      val providers = IntroSegmentProvider.entries.filter { it != IntroSegmentProvider.HYBRID }
+      val results = Channel<IntroDbLookupOutcome>(providers.size)
+      val jobs =
+        providers.map { provider ->
+          launch {
+            val result =
+              withTimeoutOrNull(PROVIDER_LOOKUP_TIMEOUT_MS) {
+                lookupSegments(request.copy(provider = provider))
+              } ?: IntroDbLookupOutcome.Error("${provider.displayName} timed out", provider)
+            results.send(result)
+          }
+        }
+      var noSegments: IntroDbLookupOutcome.NoSegments? = null
+      var failure: IntroDbLookupOutcome.Error? = null
+      val loaded = mutableListOf<IntroDbLookupOutcome.Loaded>()
+      try {
+        repeat(providers.size) {
+          when (val outcome = results.receive()) {
+            is IntroDbLookupOutcome.Loaded -> loaded += outcome
+            is IntroDbLookupOutcome.NoSegments -> if (noSegments == null) noSegments = outcome
+            is IntroDbLookupOutcome.Error -> if (failure == null) failure = outcome
+            is IntroDbLookupOutcome.Unresolved -> Unit
+          }
+        }
+        combineHybridSegments(loaded)
+          ?: noSegments?.copy(provider = IntroSegmentProvider.HYBRID)
+          ?: failure?.copy(provider = IntroSegmentProvider.HYBRID)
+          ?: IntroDbLookupOutcome.Unresolved(request.mediaTitle, IntroSegmentProvider.HYBRID)
+      } finally {
+        jobs.forEach { it.cancel() }
+        results.cancel()
       }
     }
 
@@ -297,6 +403,7 @@ class IntroDbRepository(
 
         if (season != null) urlBuilder.addQueryParameter("season", season.toString())
         if (episode != null) urlBuilder.addQueryParameter("episode", episode.toString())
+        if (season == null && episode == null) urlBuilder.addQueryParameter("is_movie", "true")
 
         val request =
           Request
@@ -309,7 +416,7 @@ class IntroDbRepository(
 
         client
           .newCall(request)
-          .execute()
+          .awaitResponse()
           .use { response ->
             if (response.code == 404) {
               return@use emptyList()
@@ -328,56 +435,92 @@ class IntroDbRepository(
       }
     }
 
+  private suspend fun getSkipDbSegments(
+    imdbId: String,
+    season: Int?,
+    episode: Int?,
+    durationSeconds: Double?,
+  ): Result<List<IntroDbSegment>> =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        val url =
+          SKIPDB_SEGMENTS_URL
+            .toHttpUrl()
+            .newBuilder()
+            .addQueryParameter("imdb_id", imdbId)
+            .addQueryParameter("adjust", "conservative")
+            .apply {
+              if (season != null) addQueryParameter("season", season.toString())
+              if (episode != null) addQueryParameter("episode", episode.toString())
+              durationSeconds?.takeIf { it.isFinite() && it > 0.0 }?.let { duration ->
+                addQueryParameter("duration", duration.toString())
+              }
+            }.build()
+        val request =
+          Request
+            .Builder()
+            .url(url)
+            .header("User-Agent", MARKER_PROVIDER_USER_AGENT)
+            .header("Accept", "application/json")
+            .get()
+            .build()
+        client.newCall(request).awaitResponse().use { response ->
+          if (response.code == 404) return@use emptyList()
+          check(response.isSuccessful) { "SkipDB request failed with HTTP ${response.code}" }
+          val payload = json.parseToJsonElement(response.body.string()).jsonObject
+          val segments = payload["segments"] as? JsonObject ?: error("SkipDB response is missing segments")
+          listOf("intro", "recap", "outro", "preview").mapNotNull { type ->
+            val rawSegment = segments[type] as? JsonObject ?: return@mapNotNull null
+            if ((rawSegment["match"] as? JsonPrimitive)?.content == "out-of-range") return@mapNotNull null
+            val segment = rawSegment.toIntroDbSegment(type) ?: return@mapNotNull null
+            val start = segment.startSecondsOrNull ?: return@mapNotNull null
+            val end = segment.endSecondsOrNull ?: return@mapNotNull null
+            segment.takeIf { start.isFinite() && end.isFinite() && end > start }
+          }
+        }
+      }
+    }
+
   suspend fun getTheIntroDbSegments(
     tmdbId: Int? = null,
     imdbId: String? = null,
     mediaType: String,
     season: Int? = null,
     episode: Int? = null,
+    durationSeconds: Double? = null,
   ): Result<List<IntroDbSegment>> =
     withContext(Dispatchers.IO) {
       runCatching {
-        fun buildUrl(baseUrl: String): okhttp3.HttpUrl {
-          val urlBuilder = baseUrl.toHttpUrl().newBuilder()
-
-          when {
-            tmdbId != null && tmdbId > 0 -> urlBuilder.addQueryParameter("tmdb_id", tmdbId.toString())
-            !imdbId.isNullOrBlank() -> urlBuilder.addQueryParameter("imdb_id", imdbId)
-            else -> error("TheIntroDB lookup requires a TMDB or IMDb id")
-          }
-
-          if (mediaType.equals("tv", ignoreCase = true) || mediaType.equals("series", ignoreCase = true) || season != null || episode != null) {
-            if (season != null) urlBuilder.addQueryParameter("season", season.toString())
-            if (episode != null) urlBuilder.addQueryParameter("episode", episode.toString())
-          }
-          return urlBuilder.build()
+        val urlBuilder = THEINTRODB_MEDIA_URL.toHttpUrl().newBuilder()
+        when {
+          tmdbId != null && tmdbId > 0 -> urlBuilder.addQueryParameter("tmdb_id", tmdbId.toString())
+          !imdbId.isNullOrBlank() -> urlBuilder.addQueryParameter("imdb_id", imdbId)
+          else -> error("TheIntroDB lookup requires a TMDB or IMDb id")
         }
-
-        // v4 is TheIntroDB's only maintained API: v1 is gone and v2/v3 are frozen and being removed.
-        // It still accepts tmdb_id and imdb_id lookups; responses are keyed by tvdb_id, which the
-        // segment parser ignores.
+        if (mediaType.equals("tv", ignoreCase = true) || mediaType.equals("series", ignoreCase = true)) {
+          require(season != null && season > 0 && episode != null && episode > 0) {
+            "TheIntroDB episode lookup requires a season and episode"
+          }
+          urlBuilder.addQueryParameter("season", season.toString())
+          urlBuilder.addQueryParameter("episode", episode.toString())
+        }
+        durationSeconds?.takeIf { it.isFinite() && it > 0.0 }?.let { duration ->
+          urlBuilder.addQueryParameter("duration_ms", (duration * 1000.0).roundToLong().toString())
+        }
         val request =
           Request
             .Builder()
-            .url(buildUrl(THEINTRODB_MEDIA_URL))
+            .url(urlBuilder.build())
             .header("User-Agent", MARKER_PROVIDER_USER_AGENT)
             .header("Accept", "application/json")
             .get()
             .build()
 
-        var responseBody = ""
-        client.newCall(request).execute().use { response ->
-          when {
-            response.isSuccessful -> responseBody = response.body.string()
-            // No timestamps for this media.
-            response.code == 404 -> Unit
-            else -> error("TheIntroDB request failed with HTTP ${response.code}")
-          }
+        client.newCall(request).awaitResponse().use { response ->
+          if (response.code == 404) return@use emptyList()
+          check(response.isSuccessful) { "TheIntroDB request failed with HTTP ${response.code}" }
+          parseTheIntroDbMediaBody(response.body.string())
         }
-
-        if (responseBody.isBlank()) return@runCatching emptyList()
-
-        parseTheIntroDbMediaBody(responseBody)
       }.onFailure { error ->
         Log.w(TAG, "Failed to fetch TheIntroDB data for tmdbId=$tmdbId imdbId=$imdbId", error)
       }
@@ -386,13 +529,27 @@ class IntroDbRepository(
   suspend fun getAniSkipSegments(
     malId: Int,
     episode: Int,
+    durationSeconds: Double? = null,
   ): Result<List<IntroDbSegment>> =
     withContext(Dispatchers.IO) {
       runCatching {
+        val url =
+          "$ANISKIP_SKIP_TIMES_URL/$malId/$episode"
+            .toHttpUrl()
+            .newBuilder()
+            .addQueryParameter("types", "op")
+            .addQueryParameter("types", "ed")
+            .addQueryParameter("types", "mixed-op")
+            .addQueryParameter("types", "mixed-ed")
+            .addQueryParameter("types", "recap")
+            .addQueryParameter(
+              "episodeLength",
+              durationSeconds?.takeIf { it.isFinite() && it > 0.0 }?.toString() ?: "0",
+            ).build()
         val request =
           Request
             .Builder()
-            .url("$ANISKIP_SKIP_TIMES_URL/$malId/$episode?types=op&types=ed&types=mixed-op&types=mixed-ed&types=recap&types=preview&episodeLength=0")
+            .url(url)
             .header("User-Agent", MARKER_PROVIDER_USER_AGENT)
             .header("Accept", "application/json")
             .get()
@@ -400,7 +557,7 @@ class IntroDbRepository(
 
         client
           .newCall(request)
-          .execute()
+          .awaitResponse()
           .use { response ->
             if (response.code == 404) {
               return@use emptyList()
@@ -422,14 +579,12 @@ class IntroDbRepository(
               val start = interval.startTime
               val end = interval.endTime
               if (start == null && end == null) return@mapNotNull null
-              val rawType = result.skipType?.lowercase().orEmpty()
               val segmentType =
-                when {
-                  "recap" in rawType -> "recap"
-                  "preview" in rawType -> "preview"
-                  "ed" in rawType || "ending" in rawType -> "ending"
-                  "op" in rawType || "opening" in rawType -> "opening"
-                  else -> result.skipType ?: "intro"
+                when (result.skipType) {
+                  "recap" -> "recap"
+                  "ed", "mixed-ed" -> "ending"
+                  "op", "mixed-op" -> "opening"
+                  else -> return@mapNotNull null
                 }
               IntroDbSegment(
                 segmentType = segmentType,
@@ -447,12 +602,14 @@ class IntroDbRepository(
     showName: String,
     season: Int?,
     episode: Int?,
-  ): Result<List<IntroDbSegment>> =
+    durationSeconds: Double?,
+  ): Result<AnimeSkipSegmentMatch?> =
     withContext(Dispatchers.IO) {
       runCatching {
         val searchArg = json.encodeToString(JsonPrimitive(showName))
         val gqlQuery =
-          "{searchShows(search: $searchArg, limit: 3) {id name episodes {id season number timestamps {at type {name}}}}}"
+          "{searchShows(search: $searchArg, limit: 3) {id name episodes " +
+            "{id season number baseDuration timestamps {at type {name}}}}}"
         val requestBody =
           json
             .encodeToString(
@@ -470,7 +627,7 @@ class IntroDbRepository(
             .build()
 
         val responseBody =
-          client.newCall(request).execute().use { response ->
+          client.newCall(request).awaitResponse().use { response ->
             val body = response.body.string()
             if (!response.isSuccessful) {
               val details = body.take(300)
@@ -480,35 +637,52 @@ class IntroDbRepository(
             body
           }
 
-        if (responseBody.isBlank()) return@runCatching emptyList()
-
         val payload = json.decodeFromString<AnimeSkipGraphqlResponse>(responseBody)
-        val shows = payload.data?.searchShows ?: emptyList()
-        if (shows.isEmpty()) return@runCatching emptyList()
+        if (payload.errors.isNotEmpty()) {
+          error(payload.errors.joinToString("; ") { it.message })
+        }
+        val data = checkNotNull(payload.data) { "Anime Skip response is missing data" }
+        val shows = data.searchShows.orEmpty()
+        if (shows.isEmpty()) return@runCatching null
 
         val normalizedSearch = normalizeTitle(showName)
+        val rankedShows =
+          shows.map { show -> show to scoreNormalizedTitleMatch(normalizedSearch, normalizeTitle(show.name)) }
+        val bestScore = rankedShows.maxOfOrNull { it.second } ?: return@runCatching null
         val bestShow =
-          shows.maxByOrNull { show ->
-            scoreNormalizedTitleMatch(normalizedSearch, normalizeTitle(show.name))
-          } ?: return@runCatching emptyList()
+          rankedShows.singleOrNull { it.second == bestScore && bestScore >= ANISKIP_MATCH_THRESHOLD }?.first
+            ?: return@runCatching null
 
-        val episodeStr = episode?.toString()
-        val seasonStr = season?.toString()
+        val expectedEpisode = episode?.toDouble() ?: return@runCatching null
+        val duration = durationSeconds?.takeIf { it.isFinite() && it > 0.0 }
+        val episodeMatches =
+          bestShow.episodes.filter { candidate ->
+            val baseDuration = candidate.baseDuration?.takeIf { it.isFinite() && it > 0.0 }
+            candidate.number?.toDoubleOrNull() == expectedEpisode &&
+              (
+                duration == null ||
+                  baseDuration == null ||
+                  abs(duration - baseDuration) <= ANIME_SKIP_DURATION_TOLERANCE_SECONDS
+              )
+          }
+        val seasonMatches =
+          if (season == null) {
+            episodeMatches
+          } else {
+            episodeMatches.filter { it.season?.toDoubleOrNull() == season.toDouble() }.ifEmpty {
+              if (season == 1 && bestShow.episodes.all { it.season.isNullOrBlank() }) episodeMatches else emptyList()
+            }
+          }
         val matchingEpisode =
-          bestShow.episodes.firstOrNull { ep ->
-            (seasonStr == null || ep.season == null || ep.season == seasonStr) &&
-              (ep.number == episodeStr || ep.number?.toDoubleOrNull()?.toInt() == episode)
-          } ?: return@runCatching emptyList()
+          seasonMatches.singleOrNull() ?: return@runCatching null
 
         val timestamps =
           matchingEpisode
             .timestamps
-            .filter { it.at != null && it.type?.name != null }
+            .filter { it.at?.isFinite() == true && it.type?.name != null }
             .sortedBy { it.at }
 
-        if (timestamps.isEmpty()) return@runCatching emptyList()
-
-        buildAnimeSkipSegments(timestamps)
+        AnimeSkipSegmentMatch(matchingEpisode.id, buildAnimeSkipSegments(timestamps))
       }.onFailure { error ->
         Log.w(TAG, "Failed to fetch Anime Skip data for $showName S${season}E$episode", error)
       }
@@ -516,19 +690,26 @@ class IntroDbRepository(
 
   private fun buildAnimeSkipSegments(timestamps: List<AnimeSkipTimestamp>): List<IntroDbSegment> {
     val segments = mutableListOf<IntroDbSegment>()
-    for (i in timestamps.indices) {
-      val current = timestamps[i]
-      val typeName = current.type?.name?.lowercase().orEmpty()
+    for (index in timestamps.indices) {
+      val current = timestamps[index]
+      val typeName =
+        current.type
+          ?.name
+          ?.trim()
+          ?.lowercase()
+          .orEmpty()
       val segmentType =
-        when {
-          "recap" in typeName || "summary" in typeName -> "recap"
-          "opening" in typeName || "intro" in typeName || "op" in typeName -> "opening"
-          "ending" in typeName || "outro" in typeName || "credit" in typeName || "ed" in typeName -> "ending"
-          "preview" in typeName || "next" in typeName -> "preview"
+        when (typeName) {
+          "recap", "summary" -> "recap"
+          "opening", "intro", "op", "new intro" -> "opening"
+          "ending", "outro", "ed" -> "ending"
+          "credit", "credits", "new credits" -> "credits"
+          "preview", "next", "next episode preview" -> "preview"
           else -> continue
         }
       val start = current.at ?: continue
-      val end = timestamps.getOrNull(i + 1)?.at
+      val end = timestamps.getOrNull(index + 1)?.at
+      if (end == null && segmentType !in setOf("ending", "credits", "preview")) continue
       segments.add(IntroDbSegment(segmentType = segmentType, start = start, end = end))
     }
     return segments
@@ -546,45 +727,29 @@ class IntroDbRepository(
         ?: parseObjectSegments(body)
     }
 
-  private fun parseObjectSegments(body: String): List<IntroDbSegment> =
-    runCatching {
-      val payload = json.parseToJsonElement(body).jsonObject
-      payload
-        .entries
-        .mapNotNull { (segmentType, value) ->
-          val segmentPayload = value as? JsonObject ?: return@mapNotNull null
-          segmentPayload.toIntroDbSegment(segmentType)
-        }.ifEmpty {
-          payload.toLegacyIntroDbSegments()
-        }
-    }.getOrDefault(emptyList())
+  private fun parseObjectSegments(body: String): List<IntroDbSegment> {
+    val payload = json.parseToJsonElement(body).jsonObject
+    return payload.entries
+      .mapNotNull { (segmentType, value) ->
+        val segmentPayload = value as? JsonObject ?: return@mapNotNull null
+        segmentPayload.toIntroDbSegment(segmentType)
+      }.ifEmpty { payload.toLegacyIntroDbSegments() }
+  }
 
-  private fun parseTheIntroDbMediaBody(body: String): List<IntroDbSegment> =
-    runCatching {
-      val element = json.parseToJsonElement(body)
-      if (element is JsonArray) {
-        return parseSegmentsBody(body)
+  private fun parseTheIntroDbMediaBody(body: String): List<IntroDbSegment> {
+    val payload = json.parseToJsonElement(body).jsonObject
+    check(payload["tvdb_id"] is JsonPrimitive && payload["type"] is JsonPrimitive) {
+      "Invalid TheIntroDB media response"
+    }
+    return listOf("intro", "recap", "credits", "preview").flatMap { type ->
+      val value = payload[type] ?: return@flatMap emptyList()
+      check(value is JsonArray) { "Invalid TheIntroDB $type collection" }
+      value.mapNotNull { element ->
+        check(element is JsonObject) { "Invalid TheIntroDB $type marker" }
+        element.toIntroDbSegment(type)
       }
-      val payload = element.jsonObject
-      val segmentsArray = (payload["segments"] ?: payload["data"] ?: payload["results"]) as? JsonArray
-      if (segmentsArray != null) {
-        return segmentsArray.mapNotNull { it as? JsonObject }.mapNotNull { it.toIntroDbSegment("intro") }
-      }
-
-      payload.entries.flatMap { (segmentType, value) ->
-        when (value) {
-          is JsonArray -> {
-            value.mapNotNull { it as? JsonObject }.mapNotNull { it.toIntroDbSegment(segmentType) }
-          }
-          is JsonObject -> {
-            listOfNotNull(value.toIntroDbSegment(segmentType))
-          }
-          else -> emptyList()
-        }
-      }.ifEmpty {
-        payload.toLegacyIntroDbSegments()
-      }
-    }.getOrDefault(emptyList())
+    }
+  }
 
   private fun JsonObject.toLegacyIntroDbSegments(): List<IntroDbSegment> {
     val start = this["start"]?.jsonPrimitive?.doubleOrNull
@@ -623,7 +788,7 @@ class IntroDbRepository(
     }
   }
 
-  private suspend fun lookupViaIntroDbApp(
+  private suspend fun lookupViaImdbProvider(
     request: IntroDbLookupRequest,
     normalizedTitle: String,
     parsedYear: String?,
@@ -633,7 +798,7 @@ class IntroDbRepository(
   ): IntroDbLookupOutcome {
     request.imdbId?.takeIf { it.isNotBlank() }?.let { imdbId ->
       return fetchSegmentsForResolvedId(
-        provider = request.provider,
+        request = request,
         lookupId = imdbId,
         imdbId = imdbId,
         mediaType = mediaType,
@@ -645,7 +810,7 @@ class IntroDbRepository(
 
     extractImdbId(request.mediaTitle, request.lookupHint, request.canonicalTitle)?.let { imdbId ->
       return fetchSegmentsForResolvedId(
-        provider = request.provider,
+        request = request,
         lookupId = imdbId,
         imdbId = imdbId,
         mediaType = mediaType,
@@ -655,9 +820,13 @@ class IntroDbRepository(
       )
     }
 
+    if (request.provider == IntroSegmentProvider.SKIP_DB) {
+      return IntroDbLookupOutcome.Unresolved(title = normalizedTitle, provider = request.provider)
+    }
+
     request.tmdbId?.let { tmdbId ->
       return fetchSegmentsForResolvedId(
-        provider = request.provider,
+        request = request,
         lookupId = "tmdb:$tmdbId",
         tmdbId = tmdbId,
         imdbId = null,
@@ -671,7 +840,7 @@ class IntroDbRepository(
     val match = searchTmdb(normalizedTitle, parsedYear, mediaType)
     if (match != null) {
       return fetchSegmentsForResolvedId(
-        provider = request.provider,
+        request = request,
         lookupId = "tmdb:${match.id}",
         tmdbId = match.id,
         imdbId = null,
@@ -698,7 +867,7 @@ class IntroDbRepository(
   ): IntroDbLookupOutcome {
     request.tmdbId?.let { tmdbId ->
       return fetchSegmentsForResolvedId(
-        provider = request.provider,
+        request = request,
         lookupId = "tmdb:$tmdbId",
         tmdbId = tmdbId,
         imdbId = request.imdbId?.takeIf { it.isNotBlank() },
@@ -711,7 +880,7 @@ class IntroDbRepository(
 
     request.imdbId?.takeIf { it.isNotBlank() }?.let { imdbId ->
       return fetchSegmentsForResolvedId(
-        provider = request.provider,
+        request = request,
         lookupId = imdbId,
         imdbId = imdbId,
         mediaType = mediaType,
@@ -723,7 +892,7 @@ class IntroDbRepository(
 
     extractImdbId(request.mediaTitle, request.lookupHint, request.canonicalTitle)?.let { imdbId ->
       return fetchSegmentsForResolvedId(
-        provider = request.provider,
+        request = request,
         lookupId = imdbId,
         imdbId = imdbId,
         mediaType = mediaType,
@@ -741,7 +910,7 @@ class IntroDbRepository(
         )
 
     return fetchSegmentsForResolvedId(
-      provider = request.provider,
+      request = request,
       lookupId = "tmdb:${match.id}",
       tmdbId = match.id,
       imdbId = null,
@@ -767,7 +936,7 @@ class IntroDbRepository(
 
     extractMalId(request.mediaTitle, request.lookupHint, request.canonicalTitle)?.let { malId ->
       return fetchSegmentsForResolvedId(
-        provider = request.provider,
+        request = request,
         lookupId = "MAL $malId",
         malId = malId,
         mediaType = "tv",
@@ -786,7 +955,7 @@ class IntroDbRepository(
         )
 
     return fetchSegmentsForResolvedId(
-      provider = request.provider,
+      request = request,
       lookupId = "MAL ${match.malId}",
       malId = match.malId,
       mediaType = "tv",
@@ -809,48 +978,35 @@ class IntroDbRepository(
       )
     }
 
-    val malId =
-      extractMalId(request.mediaTitle, request.lookupHint, request.canonicalTitle)
-        ?: run {
-          val searchQueries = buildAniSkipQueryCandidates(request, normalizedTitle, season)
-          searchAniSkipAnime(searchQueries, season)?.malId
-        }
-
-    if (malId == null) {
-      return IntroDbLookupOutcome.Unresolved(
-        title = normalizedTitle,
-        provider = request.provider,
-      )
-    }
-
     val searchTitle = request.canonicalTitle?.takeIf { it.isNotBlank() } ?: normalizedTitle
-    val segments =
-      getAnimeSkipSegments(searchTitle, season, episode).getOrElse { error ->
+    val match =
+      getAnimeSkipSegments(searchTitle, season, episode, request.durationSeconds).getOrElse { error ->
+        if (error is CancellationException) throw error
         return IntroDbLookupOutcome.Error(
           reason = error.message ?: "Anime Skip request failed",
           provider = request.provider,
         )
-      }
+      } ?: return IntroDbLookupOutcome.Unresolved(title = searchTitle, provider = request.provider)
 
-    val lookupId = "mal:$malId"
-    return if (segments.isEmpty()) {
+    val lookupId = "anime-skip:${match.episodeId}"
+    return if (match.segments.isEmpty()) {
       IntroDbLookupOutcome.NoSegments(
         imdbId = lookupId,
-        source = IntroDbResolutionSource.MAL_SEARCH,
+        source = IntroDbResolutionSource.ANIME_SKIP_SEARCH,
         provider = request.provider,
       )
     } else {
       IntroDbLookupOutcome.Loaded(
         imdbId = lookupId,
-        segments = segments,
-        source = IntroDbResolutionSource.MAL_SEARCH,
+        segments = match.segments,
+        source = IntroDbResolutionSource.ANIME_SKIP_SEARCH,
         provider = request.provider,
       )
     }
   }
 
   private suspend fun fetchSegmentsForResolvedId(
-    provider: IntroSegmentProvider,
+    request: IntroDbLookupRequest,
     lookupId: String,
     imdbId: String? = null,
     tmdbId: Int? = null,
@@ -860,6 +1016,8 @@ class IntroDbRepository(
     episode: Int?,
     source: IntroDbResolutionSource,
   ): IntroDbLookupOutcome {
+    val provider = request.provider
+    val durationSeconds = request.durationSeconds
     val useEpisodeHints = mediaType.equals("tv", ignoreCase = true)
     val segments =
       when (provider) {
@@ -877,6 +1035,7 @@ class IntroDbRepository(
               mediaType = mediaType,
               season = season.takeIf { useEpisodeHints },
               episode = episode.takeIf { useEpisodeHints },
+              durationSeconds = durationSeconds,
             )
           } else {
             Result.failure(IllegalArgumentException("IntroDB lookup requires an IMDb or TMDB ID"))
@@ -889,12 +1048,26 @@ class IntroDbRepository(
             mediaType = mediaType,
             season = season.takeIf { useEpisodeHints },
             episode = episode.takeIf { useEpisodeHints },
+            durationSeconds = durationSeconds,
           )
+
+        IntroSegmentProvider.SKIP_DB ->
+          if (!imdbId.isNullOrBlank()) {
+            getSkipDbSegments(
+              imdbId = imdbId,
+              season = season.takeIf { useEpisodeHints },
+              episode = episode.takeIf { useEpisodeHints },
+              durationSeconds = durationSeconds,
+            )
+          } else {
+            return IntroDbLookupOutcome.Unresolved(title = request.mediaTitle, provider = provider)
+          }
 
         IntroSegmentProvider.ANI_SKIP ->
           getAniSkipSegments(
             malId = malId ?: error("AniSkip lookup requires a MAL id"),
             episode = episode.takeIf { useEpisodeHints } ?: error("AniSkip lookup requires an episode number"),
+            durationSeconds = durationSeconds,
           )
 
         IntroSegmentProvider.ANIME_SKIP ->
@@ -906,14 +1079,20 @@ class IntroDbRepository(
         throw error
       }
 
+    val resolvedProvider =
+      if (provider == IntroSegmentProvider.INTRO_DB && imdbId.isNullOrBlank()) {
+        IntroSegmentProvider.THE_INTRO_DB
+      } else {
+        provider
+      }
     return if (segments.isEmpty()) {
-      IntroDbLookupOutcome.NoSegments(imdbId = lookupId, source = source, provider = provider)
+      IntroDbLookupOutcome.NoSegments(imdbId = lookupId, source = source, provider = resolvedProvider)
     } else {
       IntroDbLookupOutcome.Loaded(
         imdbId = lookupId,
         segments = segments,
         source = source,
-        provider = provider,
+        provider = resolvedProvider,
       )
     }
   }
@@ -943,7 +1122,7 @@ class IntroDbRepository(
           ?: source.trim().takeIf { it.matches(malIdRegex) }?.toIntOrNull()
       }
 
-  private fun buildAniSkipQueryCandidates(
+  private suspend fun buildAniSkipQueryCandidates(
     request: IntroDbLookupRequest,
     normalizedTitle: String,
     season: Int?,
@@ -951,8 +1130,8 @@ class IntroDbRepository(
     val baseTitles =
       buildList {
         add(request.canonicalTitle)
-        add(MediaInfoParser.parse(request.mediaTitle).title)
         add(normalizedTitle)
+        add(MediaInfoParser.parseForLookup(context, request.mediaTitle).title)
       }.mapNotNull { candidate ->
         candidate?.trim()?.takeIf { it.isNotBlank() }
       }.distinct()
@@ -975,19 +1154,36 @@ class IntroDbRepository(
     if (queryCandidates.isEmpty()) return null
 
     val aggregatedResults = LinkedHashMap<Int, JikanAnimeSearchResult>()
-    queryCandidates
-      .take(MAX_ANISKIP_QUERY_CANDIDATES)
-      .forEach { query ->
-        searchJikanAnime(query).forEach { result ->
+    var searchFailure: Exception? = null
+    val searchStartedAt = System.nanoTime()
+    for (query in queryCandidates.take(MAX_ANISKIP_QUERY_CANDIDATES)) {
+      try {
+        val remainingMillis =
+          PROVIDER_LOOKUP_TIMEOUT_MS - TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - searchStartedAt)
+        val results = withTimeoutOrNull(remainingMillis.coerceAtLeast(0L)) { searchJikanAnime(query) }
+        if (results == null) {
+          Log.d(TAG, "AniSkip title search timed out; using any partial matches")
+          break
+        }
+        results.forEach { result ->
           aggregatedResults.putIfAbsent(result.malId, result)
         }
+      } catch (cancelled: CancellationException) {
+        throw cancelled
+      } catch (error: Exception) {
+        searchFailure = error
+        Log.w(TAG, "AniSkip title search failed; checking remaining candidates", error)
       }
+    }
 
-    return pickBestAniSkipMatch(
-      results = aggregatedResults.values.toList(),
-      queryCandidates = queryCandidates,
-      expectedSeason = expectedSeason,
-    )?.first
+    val match =
+      pickBestAniSkipMatch(
+        results = aggregatedResults.values.toList(),
+        queryCandidates = queryCandidates,
+        expectedSeason = expectedSeason,
+      )?.first
+    if (match == null) searchFailure?.let { throw it }
+    return match
   }
 
   private suspend fun searchJikanAnime(query: String): List<JikanAnimeSearchResult> {
@@ -1000,18 +1196,25 @@ class IntroDbRepository(
         .get()
         .build()
 
-    return client.newCall(request).execute().use { response ->
-      if (!response.isSuccessful) {
-        error("AniSkip MAL search failed with HTTP ${response.code}")
-      }
+    repeat(2) { attempt ->
+      val results =
+        client.newCall(request).awaitResponse().use { response ->
+          if (attempt == 0 && response.code in setOf(502, 503, 504)) return@use null
+          if (!response.isSuccessful) {
+            error("AniSkip MAL search failed with HTTP ${response.code}")
+          }
 
-      val body = response.body.string()
-      if (body.isBlank()) {
-        emptyList()
-      } else {
-        json.decodeFromString<JikanAnimeSearchResponse>(body).data
-      }
+          val body = response.body.string()
+          if (body.isBlank()) {
+            emptyList()
+          } else {
+            json.decodeFromString<JikanAnimeSearchResponse>(body).data
+          }
+        }
+      if (results != null) return results
+      delay(500L)
     }
+    error("AniSkip MAL search did not complete")
   }
 
   private fun pickBestAniSkipMatch(
@@ -1021,15 +1224,14 @@ class IntroDbRepository(
   ): Pair<JikanAnimeSearchResult, Int>? {
     if (results.isEmpty()) return null
 
-    val preferred =
+    val ranked =
       results
         .map { result ->
           result to buildAniSkipScore(result, queryCandidates, expectedSeason)
         }.sortedByDescending { it.second }
-        .firstOrNull()
-        ?: return null
-
-    return preferred.takeIf { it.second >= ANISKIP_MATCH_THRESHOLD }
+    val bestScore = ranked.firstOrNull()?.second ?: return null
+    if (bestScore < ANISKIP_MATCH_THRESHOLD) return null
+    return ranked.filter { it.second == bestScore }.distinctBy { it.first.malId }.singleOrNull()
   }
 
   private fun buildAniSkipScore(
@@ -1043,6 +1245,7 @@ class IntroDbRepository(
         val normalizedQuery = normalizeTitle(query)
         normalizedTitles.maxOfOrNull { candidate -> scoreNormalizedTitleMatch(normalizedQuery, candidate) } ?: 0
       } ?: 0
+    if (score < ANISKIP_MATCH_THRESHOLD) return Int.MIN_VALUE
 
     val combinedTitles = normalizedTitles.joinToString(" ")
 
@@ -1078,8 +1281,8 @@ class IntroDbRepository(
   ): Int {
     if (query.isBlank() || candidate.isBlank()) return 0
     if (query == candidate) return 120
-    if (candidate.startsWith(query) || query.startsWith(candidate)) return 92
-    if (candidate.contains(query) || query.contains(candidate)) return 70
+    if (candidate.startsWith("$query ") || query.startsWith("$candidate ")) return 92
+    if (" $candidate ".contains(" $query ") || " $query ".contains(" $candidate ")) return 70
 
     val queryTokens = query.split(' ').filter { it.isNotBlank() }
     val candidateTokens = candidate.split(' ').filter { it.isNotBlank() }.toSet()
@@ -1107,10 +1310,7 @@ class IntroDbRepository(
   }
 
   private fun containsAniSkipPenaltyMarker(normalizedTitle: String): Boolean =
-    normalizedTitle.contains(" recap ") ||
-      normalizedTitle.contains(" summary ") ||
-      normalizedTitle.contains(" digest ") ||
-      normalizedTitle.contains(" compilation ")
+    ANISKIP_PENALTY_MARKERS.containsMatchIn(normalizedTitle)
 
   private fun extractSeasonNumber(normalizedTitle: String): Int? {
     val directSeason =
@@ -1142,34 +1342,71 @@ class IntroDbRepository(
       else -> "${season}th"
     }
 
-  private fun searchTmdb(
+  private suspend fun searchTmdb(
     title: String,
     year: String?,
     mediaType: String,
   ): IntroDbTmdbSearchResult? {
-    val url = "$TMDB_SEARCH_URL?q=${URLEncoder.encode(title, "UTF-8")}"
-    val request =
-      Request
-        .Builder()
-        .url(url)
-        .get()
-        .build()
+    val startedAt = System.nanoTime()
+    for (language in titleSearchLanguages(title)) {
+      val remainingMillis =
+        PROVIDER_LOOKUP_TIMEOUT_MS -
+          TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt)
+      if (remainingMillis <= 0L) break
+      val url =
+        TMDB_SEARCH_URL
+          .toHttpUrl()
+          .newBuilder()
+          .addQueryParameter("q", title)
+          .addQueryParameter("language", language)
+          .build()
+      val request =
+        Request
+          .Builder()
+          .url(url)
+          .header("User-Agent", MARKER_PROVIDER_USER_AGENT)
+          .header("Accept", "application/json")
+          .get()
+          .build()
+      val results =
+        withTimeoutOrNull(remainingMillis) {
+          client.newCall(request).awaitResponse().use { response ->
+            check(response.isSuccessful) { "TMDB search failed with HTTP ${response.code}" }
+            val body = response.body.string()
+            if (body.isBlank()) emptyList() else json.decodeFromString<IntroDbTmdbSearchResponse>(body).results
+          }
+        } ?: break
+      pickBestTmdbMatch(results, title, year, mediaType)?.let { return it }
+    }
+    return null
+  }
 
-    val results =
-      client.newCall(request).execute().use { response ->
-        if (!response.isSuccessful) {
-          error("TMDB search failed with HTTP ${response.code}")
-        }
-
-        val body = response.body.string()
-        if (body.isBlank()) {
-          emptyList()
-        } else {
-          json.decodeFromString<IntroDbTmdbSearchResponse>(body).results
-        }
+  private fun titleSearchLanguages(title: String): List<String> {
+    val scripts = title.map { Character.UnicodeScript.of(it.code) }.toSet()
+    val configuredLanguage =
+      context.resources.configuration.locales[0]
+        .toLanguageTag()
+    val detectedLanguages =
+      when {
+        Character.UnicodeScript.HIRAGANA in scripts || Character.UnicodeScript.KATAKANA in scripts ->
+          listOf(
+            "ja-JP",
+            "zh-CN",
+          )
+        Character.UnicodeScript.HANGUL in scripts -> listOf("ko-KR")
+        Character.UnicodeScript.HAN in scripts -> listOf("zh-CN", "ja-JP")
+        Character.UnicodeScript.ARABIC in scripts -> listOf("ar-SA")
+        Character.UnicodeScript.DEVANAGARI in scripts -> listOf("hi-IN")
+        Character.UnicodeScript.CYRILLIC in scripts -> listOf("ru-RU", "uk-UA")
+        else -> emptyList()
       }
-
-    return pickBestTmdbMatch(results, title, year, mediaType)
+    val fallbackLanguages =
+      if (detectedLanguages.isEmpty()) {
+        listOf("en-US", "es-ES", "fr-FR", "de-DE", "pt-BR")
+      } else {
+        listOf("en-US")
+      }
+    return (detectedLanguages + configuredLanguage + fallbackLanguages).distinct().take(6)
   }
 
   private fun pickBestTmdbMatch(
@@ -1195,7 +1432,14 @@ class IntroDbRepository(
         .firstOrNull()
         ?: return null
 
-    return preferred.first.takeIf { preferred.second >= 20 }
+    val bestScore = preferred.second
+    if (bestScore < 90) return null
+    val tiedMatches =
+      results
+        .filter {
+          buildTmdbScore(it, normalizedTitle, year, mediaType) == bestScore
+        }.distinctBy(IntroDbTmdbSearchResult::id)
+    return tiedMatches.singleOrNull()
   }
 
   private fun buildTmdbScore(
@@ -1204,42 +1448,33 @@ class IntroDbRepository(
     expectedYear: String?,
     expectedMediaType: String,
   ): Int {
-    val candidateTitle = normalizeTitle(result.title)
-    var score = 0
-
-    if (result.mediaType.equals(expectedMediaType, ignoreCase = true)) {
-      score += 30
-    }
+    val titleScore =
+      listOfNotNull(result.title, result.originalTitle)
+        .maxOf { candidate -> scoreNormalizedTitleMatch(normalizedTitle, normalizeTitle(candidate)) }
+    if (titleScore < 60 || !result.mediaType.equals(expectedMediaType, ignoreCase = true)) return Int.MIN_VALUE
+    var score = titleScore + 30
     if (expectedYear != null && result.releaseYear == expectedYear) {
       score += 25
-    }
-    if (candidateTitle == normalizedTitle) {
-      score += 80
-    } else if (
-      candidateTitle.startsWith(normalizedTitle) ||
-      normalizedTitle.startsWith(candidateTitle)
-    ) {
-      score += 45
-    } else if (
-      candidateTitle.contains(normalizedTitle) ||
-      normalizedTitle.contains(candidateTitle)
-    ) {
-      score += 20
     }
 
     return score
   }
 
   private fun normalizeTitle(title: String): String =
-    title
-      .lowercase()
-      .replace(Regex("""[^a-z0-9]+"""), " ")
+    Normalizer
+      .normalize(
+        Normalizer.normalize(title, Normalizer.Form.NFKD).replace(LATIN_TITLE_DIACRITICS, ""),
+        Normalizer.Form.NFKC,
+      ).lowercase(Locale.ROOT)
+      .replace(Regex("""[^\p{L}\p{M}\p{N}]+"""), " ")
       .trim()
 
   companion object {
     private const val TAG = "IntroDbRepository"
+    private const val PROVIDER_LOOKUP_TIMEOUT_MS = 8_000L
     private const val THEINTRODB_MEDIA_URL = "https://api.theintrodb.org/v4/media"
-    private const val ANISKIP_SKIP_TIMES_URL = "https://api.aniskip.com/v1/skip-times"
+    private const val SKIPDB_SEGMENTS_URL = "https://api.skipdb.tv/api/segments"
+    private const val ANISKIP_SKIP_TIMES_URL = "https://api.aniskip.com/v2/skip-times"
     private const val JIKAN_SEARCH_URL = "https://api.jikan.moe/v4/anime"
     private const val MARKER_PROVIDER_USER_AGENT =
       "Mozilla/5.0 (Windows NT 6.1; Win64; rv:109.0) Gecko/20100101 Firefox/109.0"
@@ -1248,6 +1483,7 @@ class IntroDbRepository(
     private const val ANISKIP_MATCH_THRESHOLD = 60
     private const val TMDB_SEARCH_URL = "https://sub.wyzie.io/api/tmdb/search"
     private const val ANIME_SKIP_GRAPHQL_URL = "https://api.anime-skip.com/graphql"
+    private const val ANIME_SKIP_DURATION_TOLERANCE_SECONDS = 2.0
     private const val ANIME_SKIP_CLIENT_ID = "ZGfO0sMF3eCwLYf8yMSCJjlynwNGRXWE"
     private val JSON_MEDIA_TYPE = "application/json".toMediaType()
     private val imdbIdRegex = Regex("""tt\d{7,9}""", RegexOption.IGNORE_CASE)
@@ -1255,5 +1491,43 @@ class IntroDbRepository(
     private val malIdRegex = Regex("""\d{3,8}""")
     private val seasonNumberRegex = Regex("""\bseason\s*(\d+)\b""")
     private val ordinalSeasonRegex = Regex("""\b(\d+)(?:st|nd|rd|th)\s+season\b""")
+    private val LATIN_TITLE_DIACRITICS = Regex("""(?<=[A-Za-z])\p{M}+""")
+    private val ANISKIP_PENALTY_MARKERS = Regex("""(?:^|\s)(?:recap|summary|digest|compilation)(?:\s|$)""")
+
+    internal fun combineHybridSegments(outcomes: List<IntroDbLookupOutcome.Loaded>): IntroDbLookupOutcome.Loaded? {
+      val priority =
+        listOf(
+          IntroSegmentProvider.THE_INTRO_DB,
+          IntroSegmentProvider.SKIP_DB,
+          IntroSegmentProvider.INTRO_DB,
+          IntroSegmentProvider.ANI_SKIP,
+          IntroSegmentProvider.ANIME_SKIP,
+        )
+      val ordered =
+        outcomes.sortedWith(
+          compareByDescending<IntroDbLookupOutcome.Loaded> { it.source == IntroDbResolutionSource.DIRECT_MAL }
+            .thenBy { priority.indexOf(it.provider).takeIf { index -> index >= 0 } ?: Int.MAX_VALUE },
+        )
+      val segmentsByCategory = linkedMapOf<String, List<IntroDbSegment>>()
+      ordered.forEach { outcome ->
+        outcome.segments
+          .groupBy { segment ->
+            when (segment.segmentType) {
+              "intro", "recap", "preview" -> segment.segmentType
+              "outro", "credits" -> "ending"
+              else -> null
+            }
+          }.forEach { (category, segments) ->
+            if (category != null) segmentsByCategory.putIfAbsent(category, segments)
+          }
+      }
+      val first = ordered.firstOrNull() ?: return null
+      val segments =
+        segmentsByCategory.values
+          .flatten()
+          .distinct()
+          .sortedBy(IntroDbSegment::normalizedStart)
+      return if (segments.isEmpty()) null else first.copy(segments = segments, provider = IntroSegmentProvider.HYBRID)
+    }
   }
 }

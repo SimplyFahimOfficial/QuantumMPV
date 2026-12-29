@@ -10,7 +10,7 @@ BUILD_FILE = Path("app/build.gradle.kts")
 VERSION_RE = re.compile(r"^(?P<prefix>\s*versionName\s*=\s*\").*?(?P<suffix>\"\s*)$", re.MULTILINE)
 CODE_RE = re.compile(r"^(?P<prefix>\s*val releaseVersionCode\s*=\s*)\d+(?P<suffix>\s*)$", re.MULTILINE)
 SEMVER_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
-SUPPORTED_MAJOR_VERSIONS = {1, 2}
+SUPPORTED_MAJOR_VERSIONS = {1, 2, 3}
 
 # The Gradle build reserves a 10,000-code band for each stable release code.
 # Fixed-width decimal slots keep semantic versions numerically ordered without
@@ -34,11 +34,17 @@ def max_emitted_version_code(release_code: int) -> int:
 
 
 def encode_version_code(major: int, minor: int, patch: int) -> int:
-    if minor >= MINOR_PATCH_RADIX or patch >= MINOR_PATCH_RADIX:
+    # major * MAJOR_RADIX would pass Google Play's limit at 3.0.0, so 3.x continues in the 2.x
+    # range as 2xxxx: 3.4.0 -> 20340. That leaves one digit each for minor and patch.
+    radix = 10 if major == 3 else MINOR_PATCH_RADIX
+    if minor >= radix or patch >= radix:
         raise SystemExit(
-            f"minor and patch components must each be below {MINOR_PATCH_RADIX}",
+            f"minor and patch components of {major}.x must each be below {radix}",
         )
-    release_code = major * MAJOR_RADIX + minor * MINOR_PATCH_RADIX + patch
+    if major == 3:
+        release_code = 2 * MAJOR_RADIX + major * 100 + minor * 10 + patch
+    else:
+        release_code = major * MAJOR_RADIX + minor * MINOR_PATCH_RADIX + patch
     if max_emitted_version_code(release_code) > MAX_VERSION_CODE:
         raise SystemExit(
             f"version {major}.{minor}.{patch} would produce Android versionCodes above Google Play's "
@@ -58,10 +64,16 @@ def main() -> None:
     major, minor, patch = map(int, match.groups())
     if major not in SUPPORTED_MAJOR_VERSIONS:
         raise SystemExit(
-            f"QuantumMPV supports the 1.x and 2.x release lines; received {args.version!r}",
+            f"QuantumMPV supports the 1.x, 2.x and 3.x release lines; received {args.version!r}",
         )
     release_code = encode_version_code(major, minor, patch)
     text = BUILD_FILE.read_text(encoding="utf-8")
+    current = re.search(r"^\s*val releaseVersionCode\s*=\s*(\d+)\s*$", text, re.MULTILINE)
+    if current and release_code < int(current.group(1)):
+        raise SystemExit(
+            f"version {args.version} has releaseVersionCode {release_code}, lower than the current "
+            f"{current.group(1)}; Android would refuse the update",
+        )
     updated, version_count = VERSION_RE.subn(rf"\g<prefix>{args.version}\g<suffix>", text, count=1)
     updated, code_count = CODE_RE.subn(rf"\g<prefix>{release_code}\g<suffix>", updated, count=1)
     if version_count != 1 or code_count != 1:

@@ -3,9 +3,7 @@ package com.quantummpv.app.ui.player
 import com.quantummpv.app.database.entities.PlaybackStateEntity
 import com.quantummpv.app.ui.player.TrackKeys.Descriptor
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -75,21 +73,30 @@ class TrackRestoreTest {
   }
 
   @Test
-  fun restoredChoiceBlocksAutomationButNotTheUserOrAnExplicitLaunchChoice() {
-    val restored = 9_001L
-    SubtitleSelectionGuard.markRestored(restored)
-    assertTrue(SubtitleSelectionGuard.blocksAutomaticSelection(restored))
-    assertFalse("a restore is not an explicit choice", SubtitleSelectionGuard.isManualSelection(restored))
-
-    val launchChoice = 9_002L
-    SubtitleSelectionGuard.markManual(launchChoice)
-    assertTrue(SubtitleSelectionGuard.isManualSelection(launchChoice))
-    assertTrue(SubtitleSelectionGuard.blocksAutomaticSelection(launchChoice))
-    assertFalse(SubtitleSelectionGuard.blocksAutomaticSelection(9_003L))
-
-    SubtitleSelectionGuard.markVisibilityRestored(restored)
-    assertTrue(SubtitleSelectionGuard.isVisibilityRestored(restored))
-    assertFalse(SubtitleSelectionGuard.isVisibilityRestored(launchChoice))
+  fun manualPicksFollowTheirTracksAndMissingOnesAreSkipped() {
+    val subs = listOf(external(4, "/s/a.en.srt"))
+    val saved =
+      PlaybackStateEntity(
+        mediaTitle = "x",
+        lastPosition = 10,
+        playbackSpeed = 1.0,
+        sid = 2,
+        subDelay = 0,
+        subSpeed = 1.0,
+        aid = 3,
+        audioDelay = 0,
+        manualSid = 2,
+        manualAudioId = 3,
+        sidKey = "ext:/s/a.en.srt",
+        aidKey = "ext:/s/gone.mka",
+      )
+    val remapped = TrackKeys.remapManualPicks(saved, subs, emptyList())
+    assertEquals(4, remapped.manualSid)
+    assertEquals(-1, remapped.manualAudioId)
+    assertEquals(4, TrackKeys.restoredSlot(saved.sidKey, saved.sid, "sub", subs))
+    assertNull(TrackKeys.restoredSlot(saved.aidKey, saved.aid, "audio", emptyList()))
+    assertEquals(0, TrackKeys.restoredSlot(null, -1, "sub", subs))
+    assertEquals(2, TrackKeys.restoredSlot(null, 2, "sub", subs))
   }
 
   private fun snapshot(
@@ -129,6 +136,23 @@ class TrackRestoreTest {
     val changed = PlaybackStatePersistence.buildEntity(first, snapshot(3, null, visibility = true), true, 90)
     assertNull(changed.sidKey)
     assertEquals(true, changed.subVisibility)
+  }
+
+  @Test
+  fun anAutomaticTrackDoesNotTakeOverAManualPicksKey() {
+    val picked =
+      PlaybackStatePersistence.buildEntity(
+        null,
+        snapshot(2, "ext:/a.srt", visibility = null).copy(aid = 3, aidKey = "int:picked", sessionManualAudioId = 3, sessionManualSid = 2),
+        true,
+        90,
+      )
+
+    // The picked tracks were missing on a later open, so mpv chose others.
+    val later = PlaybackStatePersistence.buildEntity(picked, snapshot(1, "int:auto", null).copy(aid = 1, aidKey = "int:auto"), true, 90)
+
+    assertEquals(listOf(3, 2), listOf(later.aid, later.sid))
+    assertEquals(listOf("int:picked", "ext:/a.srt"), listOf(later.aidKey, later.sidKey))
   }
 
   @Test

@@ -11,7 +11,6 @@ package com.quantummpv.app.ui.player.visualizer
 
 import android.content.Context
 import android.opengl.GLES30
-import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -21,15 +20,19 @@ import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 
 internal class BlobRenderer(
   private val context: Context,
   private val sourceAudio: AudioFeatures,
   initialPalette: VisualizerPalette,
   reducedMotion: Boolean,
-) : GLSurfaceView.Renderer {
+  private val interaction: VisualizerInteraction,
+) : VsyncRenderer {
   private val audio = AudioFeatures()
   private val audioSmoother = AudioReactiveSmoother()
+  private val voice = VoiceMotion()
+  private val stillRipples = FloatArray(VoiceMotion.SLOTS)
 
   private var blobProgram = 0
   private var brightProgram = 0
@@ -68,6 +71,15 @@ internal class BlobRenderer(
 
   @Suppress("LocalVariableName")
   private var uBlobFlux = -1
+
+  @Suppress("LocalVariableName")
+  private var uBlobVocal = -1
+
+  @Suppress("LocalVariableName")
+  private var uBlobWordAge = -1
+
+  @Suppress("LocalVariableName")
+  private var uBlobWordAmp = -1
 
   @Suppress("LocalVariableName")
   private var uBlobColor = -1
@@ -143,10 +155,8 @@ internal class BlobRenderer(
   private var smoothG = primaryRgb[1]
   private var smoothB = primaryRgb[2]
 
-  private val rotationLock = Any()
-  private val trackball = VisualizerTrackball()
-  private val rotationMatrix = FloatArray(16)
-  private val rotatedModel = FloatArray(16)
+  // Drags tumble the blob a full 360 degrees in every direction.
+  private val trackball = TrackballRotation(degreesPerWidth = 150f, degreesPerHeight = 100f)
 
   @Volatile private var pinchScale = 1f
   private var zoomDistance = 7.0f
@@ -165,7 +175,7 @@ internal class BlobRenderer(
     reducedMotionEnabled = value
   }
 
-  private var startNanos = 0L
+  private var elapsedSeconds = 0f
   private var previousFrameNanos = 0L
   private var frameTimeEmaMs = 16.6f
   private var qualityFrameCounter = 0
@@ -173,23 +183,8 @@ internal class BlobRenderer(
   fun addTouchRotation(
     normalizedDx: Float,
     normalizedDy: Float,
-    dtSeconds: Float = 1f / 60f,
   ) {
-    synchronized(rotationLock) {
-      trackball.drag(normalizedDx, normalizedDy, dtSeconds)
-    }
-  }
-
-  fun hover(xNormalized: Float, yNormalized: Float) {
-    synchronized(rotationLock) { trackball.hover(xNormalized, yNormalized) }
-  }
-
-  fun grabTouch() {
-    synchronized(rotationLock) { trackball.grab() }
-  }
-
-  fun releaseTouch() {
-    synchronized(rotationLock) { trackball.release() }
+    trackball.drag(normalizedDx, normalizedDy)
   }
 
   override fun onSurfaceCreated(
@@ -221,17 +216,12 @@ internal class BlobRenderer(
         GlUtils.readAssetText(context, "shaders/visualizer/blob/composite_fragment.glsl"),
       )
 
-    // Names from a retired EGL context must never be deleted in the new one, where they may be live textures.
-    sceneTarget = RenderTarget.EMPTY
-    bloomA = RenderTarget.EMPTY
-    bloomB = RenderTarget.EMPTY
-    targetsDirty = true
     cacheUniformLocations()
     createMesh()
     createQuad()
     createSpectrumTexture()
-    startNanos = System.nanoTime()
-    previousFrameNanos = startNanos
+    elapsedSeconds = 0f
+    previousFrameNanos = 0L
     targetsDirty = true
   }
 
@@ -255,20 +245,25 @@ internal class BlobRenderer(
     Matrix.setLookAtM(view, 0, 0f, -0.18f, zoomDistance, 0f, 0f, 0f, 0f, 1f, 0f)
   }
 
-  override fun onDrawFrame(gl: GL10?) {
-    val now = System.nanoTime()
-    val time = (now - startNanos) / 1_000_000_000f
-    val frameMs = (now - previousFrameNanos) / 1_000_000f
-    previousFrameNanos = now
-    frameTimeEmaMs += (frameMs.coerceAtMost(50f) - frameTimeEmaMs) * 0.025f
-    updateSmoothedAudio(frameMs / 1_000f)
+  override fun onFrame(frameTimeNanos: Long) {
+    val frameSeconds =
+      if (previousFrameNanos == 0L || frameTimeNanos - previousFrameNanos > 250_000_000L) {
+        1f / 60f
+      } else {
+        ((frameTimeNanos - previousFrameNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+      }
+    previousFrameNanos = frameTimeNanos
+    elapsedSeconds += frameSeconds
+    frameTimeEmaMs += (frameSeconds * 1_000f - frameTimeEmaMs) * (1f - 0.975f.pow(frameSeconds * 60f))
+    updateSmoothedAudio(frameSeconds)
+    interaction.advance(frameSeconds)
     updatePaletteIfNeeded()
 
     if (targetsDirty) recreateTargets()
     updateAdaptiveQuality()
-    val visualTime = if (reducedMotionEnabled) 0f else time
-    updateMatrices(visualTime, frameMs / 1_000f)
-    updateColor(visualTime)
+    val visualTime = if (reducedMotionEnabled) 0f else elapsedSeconds
+    updateMatrices(visualTime, frameSeconds)
+    updateColor(visualTime, frameSeconds)
 
     renderBlob(visualTime)
     extractBrightPass()
@@ -278,23 +273,8 @@ internal class BlobRenderer(
   }
 
   private fun updateSmoothedAudio(deltaSeconds: Float) {
-    val sa = sourceAudio
-    val smoothed =
-      audioSmoother.update(
-        AudioFeatureFrame(
-          energy = sa.scaledEnergy(),
-          subBass = sa.scaledSubBass(),
-          bass = sa.scaledBass(),
-          lowMid = sa.scaledLowMid(),
-          mid = sa.scaledMid(),
-          highMid = sa.scaledHighMid(),
-          treble = sa.scaledTreble(),
-          centroid = sa.scaledCentroid(),
-          beat = sa.scaledBeat(),
-          spectralFlux = sa.scaledSpectralFlux(),
-        ),
-        deltaSeconds,
-      )
+    val smoothed = audioSmoother.update(sourceAudio.scaledFrame(), deltaSeconds)
+    voice.advance(sourceAudio, deltaSeconds)
     audio.energy = smoothed.energy
     audio.subBass = smoothed.subBass
     audio.bass = smoothed.bass
@@ -421,9 +401,11 @@ internal class BlobRenderer(
     volumeScale: Float,
   ) {
     spectrumUploadBuffer.clear()
+    val active = sourceAudio.active
+    val scale = if (active) volumeScale else 0f
     val populatedBins = min(spectrum.size, 512)
     for (index in 0 until populatedBins) {
-      spectrumUploadBuffer.put(spectrum[index] * volumeScale)
+      spectrumUploadBuffer.put(spectrum[index] * scale)
     }
     for (index in populatedBins until 512) {
       spectrumUploadBuffer.put(0f)
@@ -445,38 +427,67 @@ internal class BlobRenderer(
   }
 
   @Suppress("LocalVariableName")
-  private fun updateMatrices(time: Float, deltaSeconds: Float) {
-    synchronized(rotationLock) {
-      trackball.advance(deltaSeconds, reducedMotionEnabled)
-      trackball.writeRotationMatrix(rotationMatrix)
-    }
+  private fun updateMatrices(
+    time: Float,
+    deltaSeconds: Float,
+  ) {
+    trackball.advance(1f - 0.935f.pow(deltaSeconds * 60f))
 
     Matrix.setIdentityM(model, 0)
-    val idleRotation = time * (4.5f + audio.mid * 5f)
-    Matrix.rotateM(model, 0, if (reducedMotionEnabled) 0f else idleRotation, 0f, 1f, 0f)
-    Matrix.rotateM(model, 0, if (reducedMotionEnabled) 0f else time * 1.7f, 1f, 0f, 0f)
-    Matrix.multiplyMM(rotatedModel, 0, rotationMatrix, 0, model, 0)
+    val pointerMotion = if (reducedMotionEnabled) 0.2f else 1f
+    Matrix.translateM(
+      model,
+      0,
+      interaction.x * 0.35f * pointerMotion,
+      interaction.y * 0.25f * pointerMotion,
+      0f,
+    )
+    // The pointer lean follows the screen; the idle spin turns the blob about its own axes. A drag
+    // still turns it under reduced motion, which only stops the motion nobody asked for.
+    if (!reducedMotionEnabled) {
+      Matrix.rotateM(model, 0, interaction.x * 14f, 0f, 1f, 0f)
+      Matrix.rotateM(model, 0, -interaction.y * 10f, 1f, 0f, 0f)
+    }
+    trackball.applyTo(model)
+    if (!reducedMotionEnabled) {
+      Matrix.rotateM(model, 0, time * (4.5f + audio.mid * 5f), 0f, 1f, 0f)
+      Matrix.rotateM(model, 0, time * 1.7f, 1f, 0f, 0f)
+    }
     val reactiveScale =
       if (reducedMotionEnabled) {
-        1.20f + audio.energy * 0.025f
+        1.20f + audio.energy * 0.025f + voice.level * 0.008f
       } else {
-        1.15f + audio.energy * 0.12f + audio.bass * 0.09f + audio.subBass * 0.06f + audio.beat * 0.06f
+        1.15f + audio.energy * 0.12f + audio.bass * 0.09f + audio.subBass * 0.06f + audio.beat * 0.06f +
+          voice.level * 0.04f
       }
     val scale = pinchScale * reactiveScale
-    Matrix.scaleM(rotatedModel, 0, scale, scale, scale)
-    Matrix.multiplyMM(viewModel, 0, view, 0, rotatedModel, 0)
+    Matrix.scaleM(model, 0, scale, scale, scale)
+    Matrix.multiplyMM(viewModel, 0, view, 0, model, 0)
     Matrix.multiplyMM(mvp, 0, projection, 0, viewModel, 0)
   }
 
-  private fun updateColor(time: Float) {
+  private fun updateColor(
+    time: Float,
+    deltaSeconds: Float,
+  ) {
     val drift = if (reducedMotionEnabled) 0f else (kotlin.math.sin(time * 0.24f) + 1f) * 0.08f
     val spectralMix = (audio.centroid * 0.72f + audio.treble * 0.18f + drift).coerceIn(0f, 1f)
     val beatMix = (audio.beat * 0.68f + audio.spectralFlux * 0.32f).coerceIn(0f, 1f)
-    val targetR = lerp(lerp(primaryRgb[0], secondaryRgb[0], spectralMix), tertiaryRgb[0], beatMix)
-    val targetG = lerp(lerp(primaryRgb[1], secondaryRgb[1], spectralMix), tertiaryRgb[1], beatMix)
-    val targetB = lerp(lerp(primaryRgb[2], secondaryRgb[2], spectralMix), tertiaryRgb[2], beatMix)
+    // While someone sings or speaks the blob takes the voice's color, between the secondary and
+    // tertiary colors by vowel brightness; words deepen it.
+    val voiceMix = (voice.presence * 0.30f + voice.level * 0.35f + voice.pulse * 0.15f).coerceIn(0f, 0.75f)
+    val toneR = lerp(secondaryRgb[0], tertiaryRgb[0], voice.tone)
+    val toneG = lerp(secondaryRgb[1], tertiaryRgb[1], voice.tone)
+    val toneB = lerp(secondaryRgb[2], tertiaryRgb[2], voice.tone)
+    val musicR = lerp(lerp(primaryRgb[0], secondaryRgb[0], spectralMix), tertiaryRgb[0], beatMix)
+    val musicG = lerp(lerp(primaryRgb[1], secondaryRgb[1], spectralMix), tertiaryRgb[1], beatMix)
+    val musicB = lerp(lerp(primaryRgb[2], secondaryRgb[2], spectralMix), tertiaryRgb[2], beatMix)
+    val targetR = lerp(musicR, toneR, voiceMix)
+    val targetG = lerp(musicG, toneG, voiceMix)
+    val targetB = lerp(musicB, toneB, voiceMix)
 
-    val colorSpeed = 0.055f + audio.energy * 0.08f + audio.beat * 0.12f
+    val colorSpeed =
+      1f - (1f - (0.055f + audio.energy * 0.08f + audio.beat * 0.12f)).pow(deltaSeconds * 60f)
     smoothR += (targetR - smoothR) * colorSpeed
     smoothG += (targetG - smoothG) * colorSpeed
     smoothB += (targetB - smoothB) * colorSpeed
@@ -488,7 +499,12 @@ internal class BlobRenderer(
     GLES30.glViewport(0, 0, sceneTarget.width, sceneTarget.height)
     GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
     GLES30.glEnable(GLES30.GL_BLEND)
-    GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+    GLES30.glBlendFuncSeparate(
+      GLES30.GL_SRC_ALPHA,
+      GLES30.GL_ONE,
+      GLES30.GL_ONE,
+      GLES30.GL_ONE_MINUS_SRC_ALPHA,
+    )
 
     GLES30.glUseProgram(blobProgram)
     GLES30.glUniformMatrix4fv(uBlobMvp, 1, false, mvp, 0)
@@ -502,14 +518,18 @@ internal class BlobRenderer(
     GLES30.glUniform1f(uBlobTreble, audio.treble)
     GLES30.glUniform1f(uBlobBeat, audio.beat)
     GLES30.glUniform1f(uBlobFlux, audio.spectralFlux)
+    GLES30.glUniform1f(uBlobVocal, voice.level)
+    GLES30.glUniform4fv(uBlobWordAge, 2, voice.ages, 0)
+    // Reduced motion keeps the voice's color and glow but not its traveling ripples.
+    GLES30.glUniform4fv(uBlobWordAmp, 2, if (reducedMotionEnabled) stillRipples else voice.amplitudes, 0)
     GLES30.glUniform3f(uBlobColor, smoothR, smoothG, smoothB)
     GLES30.glUniform1f(
       uBlobIntensity,
-      0.38f + audio.energy * 0.28f + audio.beat * 0.22f,
+      0.38f + audio.energy * 0.28f + audio.beat * 0.22f + voice.level * 0.16f + voice.pulse * 0.10f,
     )
 
-     updateSpectrumTexture(sourceAudio.spectrum, sourceAudio.volumeScale)
-     bindTexture(0, spectrumTexture, uSpectrum)
+    updateSpectrumTexture(sourceAudio.spectrum, sourceAudio.volumeScale)
+    bindTexture(0, spectrumTexture, uSpectrum)
 
     GLES30.glLineWidth(1.4f)
     GLES30.glBindVertexArray(meshVao)
@@ -558,7 +578,7 @@ internal class BlobRenderer(
     bindTexture(1, bloomA.texture, uCompositeBloom)
     GLES30.glUniform1f(
       uCompositeBloomStrength,
-      0.34f + audio.energy * 0.24f + audio.beat * 0.12f,
+      0.34f + audio.energy * 0.24f + audio.beat * 0.12f + voice.level * 0.10f,
     )
     GLES30.glUniform1f(uCompositeExposure, 0.82f)
     drawQuad()
@@ -669,6 +689,9 @@ internal class BlobRenderer(
     uBlobTreble = GLES30.glGetUniformLocation(blobProgram, "uTreble")
     uBlobBeat = GLES30.glGetUniformLocation(blobProgram, "uBeat")
     uBlobFlux = GLES30.glGetUniformLocation(blobProgram, "uFlux")
+    uBlobVocal = GLES30.glGetUniformLocation(blobProgram, "uVocal")
+    uBlobWordAge = GLES30.glGetUniformLocation(blobProgram, "uWordAge")
+    uBlobWordAmp = GLES30.glGetUniformLocation(blobProgram, "uWordAmp")
     uBlobColor = GLES30.glGetUniformLocation(blobProgram, "uColor")
     uBlobIntensity = GLES30.glGetUniformLocation(blobProgram, "uIntensity")
     uSpectrum = GLES30.glGetUniformLocation(blobProgram, "uSpectrum")

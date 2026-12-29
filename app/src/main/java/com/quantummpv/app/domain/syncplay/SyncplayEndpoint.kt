@@ -38,18 +38,8 @@ data class SyncplayEndpoint(
       val uri = URI(address)
       require(uri.scheme.equals("syncplay", true) && uri.rawUserInfo == null)
       require(uri.rawQuery == null && uri.rawFragment == null && uri.path.orEmpty() in setOf("", "/"))
-      // java.net.URI gives no host for underscores or non-ASCII names, which resolvers and saved servers use.
-      val parsedHost = uri.host
-      val authority = requireNotNull(uri.rawAuthority)
-      val host = parsedHost?.removePrefix("[")?.removeSuffix("]") ?: authority.substringBeforeLast(':')
-      require(host.isNotEmpty() && (parsedHost != null || host.none { it in "[]:@%\\" }))
-      val explicitPort =
-        when {
-          parsedHost != null -> uri.port
-          ':' in authority -> requireNotNull(authority.substringAfterLast(':').toIntOrNull())
-          else -> -1
-        }
-      val resolvedPort = if (explicitPort == -1) port else explicitPort
+      val host = requireNotNull(uri.host).removePrefix("[").removeSuffix("]")
+      val resolvedPort = if (uri.port == -1) port else uri.port
       require(resolvedPort in 1..65535)
       return SyncplayEndpoint(host, resolvedPort)
     }
@@ -73,7 +63,6 @@ internal fun resolveSyncplayAddresses(
   }
 
 enum class SyncplayConnectionFailure {
-  INVALID_ENDPOINT,
   NAME_LOOKUP,
   REFUSED,
   TIMEOUT,

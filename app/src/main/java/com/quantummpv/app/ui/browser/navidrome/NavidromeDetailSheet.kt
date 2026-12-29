@@ -9,6 +9,8 @@
 
 package com.quantummpv.app.ui.browser.navidrome
 
+import android.text.format.DateUtils
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -18,26 +20,23 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.quantummpv.app.R
 import com.quantummpv.app.domain.navidrome.NavidromeServer
+import com.quantummpv.app.presentation.components.ResponsiveBottomSheet
 import com.quantummpv.app.repository.NavidromeRepository
 import com.quantummpv.app.ui.browser.music.SharedMusicCarouselSection
 import com.quantummpv.app.ui.browser.music.SharedMusicDetailHeader
@@ -45,9 +44,12 @@ import com.quantummpv.app.ui.browser.music.SharedMusicTrackListItem
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
 import com.quantummpv.app.ui.player.PlaybackSession
+import com.quantummpv.app.ui.theme.AppConnectedShapeTokens
+import com.quantummpv.app.ui.theme.ConnectedLayout
+import com.quantummpv.app.ui.theme.rememberConnectedShape
 import org.koin.compose.koinInject
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun NavidromeDetailSheet(
   uiState: NavidromeUiState,
@@ -64,39 +66,35 @@ fun NavidromeDetailSheet(
   val context = LocalContext.current
   val navidromeRepository = koinInject<NavidromeRepository>()
 
-  val sheetState =
-    rememberBottomSheetState(
-      initialValue = SheetValue.Expanded,
-      enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-    )
-
   val queueState by PlaybackSession.queue.collectAsStateWithLifecycle()
   val currentSessionItem = queueState.currentItem
 
-  ModalBottomSheet(
+  ResponsiveBottomSheet(
     onDismissRequest = onDismiss,
-    sheetState = sheetState,
-    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+    animateEntrance = false,
     containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-    dragHandle = { BottomSheetDefaults.DragHandle() },
   ) {
     LazyColumn(
-      modifier = Modifier
-        .fillMaxWidth()
-        .navigationBarsPadding(),
+      modifier =
+        Modifier
+          .fillMaxWidth()
+          .navigationBarsPadding(),
       contentPadding = PaddingValues(bottom = 32.dp),
+      verticalArrangement = Arrangement.spacedBy(AppConnectedShapeTokens.spacing),
     ) {
       if (album != null) {
         item {
-          val details = buildList {
-            album.year?.let { add(it.toString()) }
-            if (album.songCount > 0) add("${album.songCount} tracks")
-          }.joinToString(" • ")
+          val details =
+            buildList {
+              album.year?.let { add(it.toString()) }
+              if (album.songCount > 0) add("${album.songCount} tracks")
+            }.joinToString(" • ")
 
           Box(
-            modifier = Modifier
-              .fillMaxWidth()
-              .padding(horizontal = 16.dp, vertical = 8.dp),
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
           ) {
             SharedMusicDetailHeader(
               title = album.title,
@@ -105,12 +103,33 @@ fun NavidromeDetailSheet(
               artworkUrl = navidromeRepository.getCoverArtUrl(server, album.coverArtId, size = 300),
               onPlayAll = { viewModel.playAll(context, album.songs, 0) },
               onShuffle = { viewModel.shufflePlay(context, album.songs) },
+              playbackEnabled = album.songs.isNotEmpty(),
               trailingAction = {
-                IconButton(onClick = { viewModel.toggleAlbumFavorite(album) }) {
+                FilledTonalIconButton(
+                  onClick = { viewModel.toggleAlbumFavorite(album) },
+                  modifier = Modifier.size(48.dp),
+                ) {
                   Icon(
-                    imageVector = if (album.isFavorite) Icons.RoundedFilled.Favorite else Icons.RoundedFilled.FavoriteBorder,
-                    contentDescription = androidx.compose.ui.res.stringResource(if (album.isFavorite) com.quantummpv.app.R.string.favorites_remove else com.quantummpv.app.R.string.favorites_add),
-                    tint = if (album.isFavorite) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    imageVector =
+                      if (album.isFavorite) {
+                        Icons.RoundedFilled.Favorite
+                      } else {
+                        Icons.RoundedFilled.FavoriteBorder
+                      },
+                    contentDescription =
+                      stringResource(
+                        if (album.isFavorite) {
+                          R.string.generic_remove_from_favorites
+                        } else {
+                          R.string.notification_add_to_favorites
+                        },
+                      ),
+                    tint =
+                      if (album.isFavorite) {
+                        MaterialTheme.colorScheme.error
+                      } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                      },
                   )
                 }
               },
@@ -121,8 +140,7 @@ fun NavidromeDetailSheet(
             Spacer(Modifier.height(8.dp))
             Text(
               text = "Tracks",
-              style = MaterialTheme.typography.titleMedium,
-              fontWeight = FontWeight.Bold,
+              style = MaterialTheme.typography.titleMediumEmphasized,
               color = MaterialTheme.colorScheme.onSurface,
               modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
@@ -130,14 +148,16 @@ fun NavidromeDetailSheet(
         }
 
         itemsIndexed(album.songs, key = { _, s -> s.id }) { index, song ->
-          val isTrackPlaying = remember(currentSessionItem, song.id) {
-            if (currentSessionItem == null || song.id.isBlank()) false
-            else {
-              val orig = currentSessionItem.originalUri
-              val play = currentSessionItem.playableUri
-              orig.contains(song.id, ignoreCase = true) || play.contains(song.id, ignoreCase = true)
+          val isTrackPlaying =
+            remember(currentSessionItem, song.id) {
+              if (currentSessionItem == null || song.id.isBlank()) {
+                false
+              } else {
+                val orig = currentSessionItem.originalUri
+                val play = currentSessionItem.playableUri
+                orig.contains(song.id, ignoreCase = true) || play.contains(song.id, ignoreCase = true)
+              }
             }
-          }
           SharedMusicTrackListItem(
             title = song.title,
             subtitle = song.artist,
@@ -147,23 +167,49 @@ fun NavidromeDetailSheet(
             isFavorite = song.isFavorite,
             onFavoriteClick = { viewModel.toggleFavorite(song) },
             onClick = { viewModel.playSong(context, song) },
+            modifier = Modifier.padding(horizontal = 16.dp),
+            shape = rememberConnectedShape(index, album.songs.size, ConnectedLayout.Vertical),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
           )
         }
       } else if (playlist != null) {
         item {
           Box(
-            modifier = Modifier
-              .fillMaxWidth()
-              .padding(horizontal = 16.dp, vertical = 8.dp),
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
           ) {
+            val playlistDuration =
+              playlist.durationSeconds.takeIf { it > 0 }
+                ?: playlist.songs.sumOf { it.durationSeconds }.takeIf { it > 0 }
+            val playlistDurationFormatted = playlistDuration?.let { DateUtils.formatElapsedTime(it.toLong()) }
+            val countText =
+              if (playlist.songCount ==
+                1
+              ) {
+                "1 track"
+              } else {
+                "${playlist.songCount.coerceAtLeast(playlist.songs.size)} tracks"
+              }
+            val itemCountText = listOfNotNull(countText, playlistDurationFormatted).joinToString(" • ")
+
             SharedMusicDetailHeader(
               title = playlist.name,
               subtitle = null,
-              itemCountText = "${playlist.songCount} tracks",
+              itemCountText = itemCountText,
               artworkUrl = navidromeRepository.getCoverArtUrl(server, playlist.coverArtId, size = 300),
-              fallbackIcon = if (playlist.id == "virtual_favorites_playlist" || playlist.id == "favorites") Icons.RoundedFilled.Favorite else Icons.RoundedFilled.QueueMusic,
+              fallbackIcon =
+                if (playlist.id == "virtual_favorites_playlist" ||
+                  playlist.id == "favorites"
+                ) {
+                  Icons.RoundedFilled.Favorite
+                } else {
+                  Icons.RoundedFilled.QueueMusic
+                },
               onPlayAll = { viewModel.playAll(context, playlist.songs, 0) },
               onShuffle = { viewModel.shufflePlay(context, playlist.songs) },
+              playbackEnabled = playlist.songs.isNotEmpty(),
             )
           }
 
@@ -171,8 +217,7 @@ fun NavidromeDetailSheet(
             Spacer(Modifier.height(8.dp))
             Text(
               text = "Tracks",
-              style = MaterialTheme.typography.titleMedium,
-              fontWeight = FontWeight.Bold,
+              style = MaterialTheme.typography.titleMediumEmphasized,
               color = MaterialTheme.colorScheme.onSurface,
               modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
@@ -180,14 +225,16 @@ fun NavidromeDetailSheet(
         }
 
         itemsIndexed(playlist.songs, key = { _, s -> s.id }) { index, song ->
-          val isTrackPlaying = remember(currentSessionItem, song.id) {
-            if (currentSessionItem == null || song.id.isBlank()) false
-            else {
-              val orig = currentSessionItem.originalUri
-              val play = currentSessionItem.playableUri
-              orig.contains(song.id, ignoreCase = true) || play.contains(song.id, ignoreCase = true)
+          val isTrackPlaying =
+            remember(currentSessionItem, song.id) {
+              if (currentSessionItem == null || song.id.isBlank()) {
+                false
+              } else {
+                val orig = currentSessionItem.originalUri
+                val play = currentSessionItem.playableUri
+                orig.contains(song.id, ignoreCase = true) || play.contains(song.id, ignoreCase = true)
+              }
             }
-          }
           SharedMusicTrackListItem(
             title = song.title,
             subtitle = song.artist,
@@ -197,14 +244,18 @@ fun NavidromeDetailSheet(
             isFavorite = song.isFavorite,
             onFavoriteClick = { viewModel.toggleFavorite(song) },
             onClick = { viewModel.playSong(context, song) },
+            modifier = Modifier.padding(horizontal = 16.dp),
+            shape = rememberConnectedShape(index, playlist.songs.size, ConnectedLayout.Vertical),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
           )
         }
       } else if (artist != null) {
         item {
           Box(
-            modifier = Modifier
-              .fillMaxWidth()
-              .padding(horizontal = 16.dp, vertical = 8.dp),
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
           ) {
             SharedMusicDetailHeader(
               title = artist.name,
@@ -213,11 +264,31 @@ fun NavidromeDetailSheet(
               fallbackIcon = Icons.RoundedFilled.Person,
               isCircular = true,
               trailingAction = {
-                IconButton(onClick = { viewModel.toggleArtistFavorite(artist) }) {
+                FilledTonalIconButton(
+                  onClick = { viewModel.toggleArtistFavorite(artist) },
+                  modifier = Modifier.size(48.dp),
+                ) {
                   Icon(
-                    imageVector = if (artist.isFavorite) Icons.RoundedFilled.Favorite else Icons.RoundedFilled.FavoriteBorder,
-                    contentDescription = androidx.compose.ui.res.stringResource(if (artist.isFavorite) com.quantummpv.app.R.string.favorites_remove else com.quantummpv.app.R.string.favorites_add),
-                    tint = if (artist.isFavorite) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    imageVector =
+                      if (artist.isFavorite) {
+                        Icons.RoundedFilled.Favorite
+                      } else {
+                        Icons.RoundedFilled.FavoriteBorder
+                      },
+                    contentDescription =
+                      stringResource(
+                        if (artist.isFavorite) {
+                          R.string.generic_remove_from_favorites
+                        } else {
+                          R.string.notification_add_to_favorites
+                        },
+                      ),
+                    tint =
+                      if (artist.isFavorite) {
+                        MaterialTheme.colorScheme.error
+                      } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                      },
                   )
                 }
               },

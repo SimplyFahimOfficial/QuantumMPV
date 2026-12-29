@@ -11,7 +11,6 @@ package com.quantummpv.app.domain.jellyfin
 
 import androidx.compose.runtime.Immutable
 import kotlinx.serialization.Serializable
-import kotlin.math.roundToInt
 
 @Immutable
 @Serializable
@@ -30,7 +29,10 @@ enum class JellyfinAuthMode {
   TOKEN,
 }
 
-enum class JellyfinSortBy(val apiValue: String, val displayName: String) {
+enum class JellyfinSortBy(
+  val apiValue: String,
+  val displayName: String,
+) {
   NAME("SortName", "Title"),
   DATE_ADDED("DateCreated", "Recently Added"),
   DATE_PLAYED("DatePlayed", "Recently Played"),
@@ -40,16 +42,62 @@ enum class JellyfinSortBy(val apiValue: String, val displayName: String) {
   RANDOM("Random", "Random"),
 }
 
-enum class JellyfinSortOrder(val apiValue: String, val displayName: String) {
+enum class JellyfinSortOrder(
+  val apiValue: String,
+  val displayName: String,
+) {
   ASCENDING("Ascending", "Ascending"),
   DESCENDING("Descending", "Descending"),
 }
 
-enum class JellyfinSearchCategory(val displayName: String) {
+enum class JellyfinSearchCategory(
+  val displayName: String,
+) {
   ALL("All"),
   MOVIES("Movies"),
   SHOWS("TV Shows"),
   EPISODES("Episodes"),
+}
+
+enum class JellyfinDynamicSectionType {
+  BECAUSE_YOU_WATCHED,
+  BECAUSE_YOU_LIKED,
+  STARRING,
+  DIRECTED_BY,
+  WRITTEN_BY,
+  ACTOR_FROM_WATCHED,
+  WATCH_AGAIN,
+  CRITICS_CHOICE,
+  GENRE_SPOTLIGHT,
+}
+
+sealed interface JellyfinDynamicSection {
+  val key: String
+  val title: String
+  val subtitle: String?
+  val isSpotlight: Boolean
+  val isRanked: Boolean
+
+  data class Pending(
+    override val key: String,
+    override val title: String,
+    override val subtitle: String? = null,
+    val type: JellyfinDynamicSectionType,
+    override val isSpotlight: Boolean = false,
+    override val isRanked: Boolean = false,
+  ) : JellyfinDynamicSection
+
+  data class Loaded(
+    override val key: String,
+    override val title: String,
+    override val subtitle: String? = null,
+    val type: JellyfinDynamicSectionType,
+    val items: List<JellyfinItem>,
+    val person: JellyfinPerson? = null,
+    val referenceItem: JellyfinItem? = null,
+    override val isSpotlight: Boolean = false,
+    override val isRanked: Boolean = false,
+  ) : JellyfinDynamicSection
 }
 
 @Immutable
@@ -95,12 +143,15 @@ data class JellyfinItem(
   val genres: List<String> = emptyList(),
   val isFolder: Boolean = false,
   val primaryImageTag: String? = null,
+  val thumbImageTag: String? = null,
   val backdropImageTag: String? = null,
+  val logoImageTag: String? = null,
+  val parentLogoImageTag: String? = null,
+  val parentLogoItemId: String? = null,
   val albumId: String? = null,
   val albumPrimaryImageTag: String? = null,
   val childCount: Int? = null,
   val container: String? = null,
-  val editionId: String? = null,
   val videoCodec: String? = null,
   val videoResolution: String? = null,
   val videoHdrType: String? = null,
@@ -112,18 +163,37 @@ data class JellyfinItem(
   val remoteTrailerUrl: String? = null,
   val canDelete: Boolean = true,
   val people: List<JellyfinPerson> = emptyList(),
+  val audioCodecProfile: String? = null,
+  val audioSampleRate: Int? = null,
+  val audioBitDepth: Int? = null,
+  val audioBitRate: Long? = null,
 ) {
   val directors: List<JellyfinPerson>
     get() = people.filter { it.type.equals("Director", ignoreCase = true) }.distinctBy { it.id }
 
   val writers: List<JellyfinPerson>
-    get() = people.filter { it.type.equals("Writer", ignoreCase = true) || it.type.equals("Writing", ignoreCase = true) }.distinctBy { it.id }
+    get() =
+      people
+        .filter {
+          it.type.equals("Writer", ignoreCase = true) || it.type.equals("Writing", ignoreCase = true)
+        }.distinctBy { it.id }
 
   val producers: List<JellyfinPerson>
-    get() = people.filter { it.type.equals("Producer", ignoreCase = true) || it.type.equals("ExecutiveProducer", ignoreCase = true) }.distinctBy { it.id }
+    get() =
+      people
+        .filter {
+          it.type.equals("Producer", ignoreCase = true) ||
+            it.type.equals("ExecutiveProducer", ignoreCase = true)
+        }.distinctBy { it.id }
 
   val actors: List<JellyfinPerson>
-    get() = people.filter { it.type.equals("Actor", ignoreCase = true) || it.type.equals("GuestStar", ignoreCase = true) || it.type == null }.distinctBy { it.id to (it.role ?: "") }
+    get() =
+      people
+        .filter {
+          it.type.equals("Actor", ignoreCase = true) ||
+            it.type.equals("GuestStar", ignoreCase = true) ||
+            it.type == null
+        }.distinctBy { it.id to (it.role ?: "") }
 
   val isVideo: Boolean
     get() = type == "Movie" || type == "Episode" || type == "Video"
@@ -179,26 +249,12 @@ data class JellyfinItem(
       }
     }
 
-  val formattedRating: String?
-    get() = communityRating?.let { "%.1f".format(it) }
-
-  val formattedCriticRating: String?
-    get() = criticRating?.let { "${it.roundToInt()}%" }
-
   val qualityBadge: String?
     get() =
       when {
         !videoHdrType.isNullOrBlank() && !videoResolution.isNullOrBlank() -> "$videoResolution $videoHdrType"
         !videoResolution.isNullOrBlank() -> videoResolution
         !videoHdrType.isNullOrBlank() -> videoHdrType
-        else -> null
-      }
-
-  val audioBadge: String?
-    get() =
-      when {
-        !audioCodec.isNullOrBlank() && !audioChannels.isNullOrBlank() -> "$audioCodec $audioChannels"
-        !audioCodec.isNullOrBlank() -> audioCodec
         else -> null
       }
 

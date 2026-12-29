@@ -7,6 +7,8 @@
  * (at your option) any later version.
  */
 
+@file:Suppress("ktlint:standard:no-wildcard-imports")
+
 package com.quantummpv.app.ui.player.controls.components.panels
 
 import androidx.compose.runtime.Composable
@@ -32,7 +34,10 @@ fun AudioDelayPanel(
   DraggablePanel(
     modifier = modifier,
     header = {
-      AudioDelayCardTitle(onClose = onDismissRequest)
+      DraggablePanelHeader(
+        title = stringResource(R.string.player_sheets_audio_delay_card_title),
+        onDismissRequest = onDismissRequest,
+      )
     },
   ) {
     val delay by PlaybackSession.propDouble["audio-delay"].collectAsState()
@@ -67,12 +72,4 @@ fun DelayCard(
     onReset = onReset,
     delayType = delayType,
   )
-}
-
-@Composable
-fun AudioDelayCardTitle(
-  onClose: () -> Unit,
-  modifier: Modifier = Modifier,
-) {
-  PlayerPanelHeader(title = stringResource(R.string.player_sheets_audio_delay_card_title), onClose = onClose, modifier = modifier)
 }

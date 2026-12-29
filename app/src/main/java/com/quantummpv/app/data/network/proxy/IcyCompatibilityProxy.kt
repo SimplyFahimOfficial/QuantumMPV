@@ -9,8 +9,7 @@
 
 package com.quantummpv.app.data.network.proxy
 
-import android.util.Log
-import java.io.BufferedInputStream
+import com.quantummpv.app.utils.logging.Log
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -22,22 +21,17 @@ import java.net.Socket
 import java.security.SecureRandom
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Semaphore
 import kotlin.concurrent.thread
 
 /**
  * Loopback relay that lets libmpv play SHOUTcast v1 radio.
  *
  * SHOUTcast v1 answers with the status line `ICY 200 OK` instead of `HTTP/1.x 200 OK`. FFmpeg 9's
- * HTTP client rejects that as a malformed status line, so mpv cannot open these mounts at all. mpv
- * requests the stream from this relay instead. The relay forwards mpv's request to the registered
- * origin (only Host and Connection are replaced), rewrites the `ICY` status line to `HTTP/1.0`, and
- * passes every other byte through untouched, so icy-metaint titles and audio reach FFmpeg as sent.
- *
- * Security model, matching [NetworkStreamingProxy]: the socket is bound to 127.0.0.1 only, every
- * registration gets an unguessable SecureRandom capability token, and a token only ever relays the
- * origin fixed at registration time; the request path after the token is ignored. Redirects are not
- * followed by the relay, and a redirect to anything but an absolute http(s) URL is refused.
+ * HTTP client rejects that as a malformed status line, so mpv cannot open these mounts at all, no
+ * matter which User-Agent or URL form is used. mpv requests the stream from this relay instead. The
+ * relay forwards mpv's request to the origin (only Host and Connection are replaced), rewrites the
+ * `ICY` status line to `HTTP/1.0`, and passes every other byte through untouched, so the icy-metaint
+ * titles and the audio reach FFmpeg exactly as the server sent them.
  */
 object IcyCompatibilityProxy {
   private const val TAG = "IcyCompatibilityProxy"
@@ -47,16 +41,11 @@ object IcyCompatibilityProxy {
   // A live mount never pauses for this long; a silent origin is dropped so mpv's reconnect logic
   // can open a fresh connection through the relay.
   private const val ORIGIN_READ_TIMEOUT_MS = 30_000
-  private const val MAX_HEAD_BYTES = 16 * 1024
-  private const val MAX_LINE_BYTES = 8 * 1024
-  private const val MAX_CONNECTIONS = 16
+  private const val MAX_HEAD_BYTES = 32 * 1024
   private const val RELAY_BUFFER_BYTES = 16 * 1024
-  private const val TOKEN_BYTES = 24
+  private const val TOKEN_BYTES = 18
   private const val HEX_DIGITS = "0123456789ABCDEF"
   private val loopbackAddress: InetAddress = InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
-  private val hostNamePattern = Regex("[A-Za-z0-9._-]+")
-  private val ipv6Pattern = Regex("[0-9A-Fa-f:.]+")
-  private val strippedRequestHeaders = setOf("host", "connection", "proxy-connection", "keep-alive")
 
   internal data class Origin(
     val host: String,
@@ -69,41 +58,27 @@ object IcyCompatibilityProxy {
   private class Route(
     val origin: Origin,
   ) {
-    val connections: MutableSet<Socket> = ConcurrentHashMap.newKeySet()
-
-    @Volatile
-    var closed = false
-
-    /** Tracks [socket] for unregister; false when the route was already unregistered. */
-    fun track(socket: Socket): Boolean {
-      connections += socket
-      return !closed
-    }
-
-    fun close() {
-      closed = true
-      connections.forEach { socket -> runCatching { socket.close() } }
-    }
+    val connections: MutableSet<Socket> = ConcurrentHashMap.newKeySet<Socket>()
   }
 
   private val routes = ConcurrentHashMap<String, Route>()
   private val streamTokens = ConcurrentHashMap<String, String>()
   private val random = SecureRandom()
-  private val connectionSlots = Semaphore(MAX_CONNECTIONS)
+
+  @Volatile
   private var serverSocket: ServerSocket? = null
 
   /**
    * Returns a loopback URL that relays [sourceUrl], or null when [sourceUrl] is not a plain
-   * credential-free `http://` URL the relay can serve, in which case mpv should open it directly.
+   * `http://` URL the relay can serve, in which case mpv should open it directly.
    */
-  @Synchronized
   fun register(
     streamId: String,
     sourceUrl: String,
   ): String? {
     val origin = parseOrigin(sourceUrl) ?: return null
-    dropRoute(streamId)
     val port = ensureStarted() ?: return null
+    unregister(streamId)
     val token = newToken()
     routes[token] = Route(origin)
     streamTokens[streamId] = token
@@ -112,33 +87,23 @@ object IcyCompatibilityProxy {
   }
 
   /** Forgets [streamId] and drops its live connections, so an old mount stops downloading at once. */
-  @Synchronized
   fun unregister(streamId: String) {
-    dropRoute(streamId)
-    if (routes.isEmpty()) stopServer()
-  }
-
-  private fun dropRoute(streamId: String) {
     val token = streamTokens.remove(streamId) ?: return
-    routes.remove(token)?.close()
+    routes.remove(token)?.connections?.forEach { socket -> val _ = runCatching { socket.close() } }
   }
 
+  @Synchronized
   private fun ensureStarted(): Int? {
     serverSocket?.takeIf { !it.isClosed }?.let { return it.localPort }
     return try {
-      val server = ServerSocket(0, MAX_CONNECTIONS, loopbackAddress)
+      val server = ServerSocket(0, 16, loopbackAddress)
       serverSocket = server
       thread(name = "IcyRelayAccept", isDaemon = true) { acceptLoop(server) }
       server.localPort
     } catch (error: IOException) {
-      Log.e(TAG, "Could not start the ICY relay (${error::class.java.simpleName})")
+      Log.e(TAG, "Could not start the ICY relay", error)
       null
     }
-  }
-
-  private fun stopServer() {
-    serverSocket?.let { server -> runCatching { server.close() } }
-    serverSocket = null
   }
 
   private fun acceptLoop(server: ServerSocket) {
@@ -147,22 +112,12 @@ object IcyCompatibilityProxy {
         try {
           server.accept()
         } catch (error: IOException) {
-          if (!server.isClosed) Log.w(TAG, "ICY relay stopped accepting (${error::class.java.simpleName})")
+          if (!server.isClosed) Log.w(TAG, "ICY relay stopped accepting connections", error)
           break
         }
-      if (!connectionSlots.tryAcquire()) {
-        runCatching { client.close() }
-        continue
-      }
-      thread(name = "IcyRelay", isDaemon = true) {
-        try {
-          serve(client)
-        } finally {
-          connectionSlots.release()
-        }
-      }
+      thread(name = "IcyRelay", isDaemon = true) { serve(client) }
     }
-    runCatching { server.close() }
+    val _ = runCatching { server.close() }
   }
 
   private fun serve(client: Socket) {
@@ -171,15 +126,10 @@ object IcyCompatibilityProxy {
       client.soTimeout = REQUEST_TIMEOUT_MS
       client.tcpNoDelay = true
       val clientOutput = client.getOutputStream()
-      val head =
-        readHead(BufferedInputStream(client.getInputStream()), REQUEST_TIMEOUT_MS)
-          ?: return respond(clientOutput, "400 Bad Request")
-      val lines = String(head, Charsets.ISO_8859_1).split("\r\n", "\n")
-      val requestLine = lines.first().split(' ')
-      if (requestLine.size != 3 || !requestLine[2].startsWith("HTTP/1.")) {
-        return respond(clientOutput, "400 Bad Request")
-      }
-      if (requestLine[0] != "GET" && requestLine[0] != "HEAD") return respond(clientOutput, "405 Method Not Allowed")
+      val head = readHead(client.getInputStream()) ?: return
+      val lines = head.split("\r\n", "\n")
+      val requestLine = lines.first().split(' ').filter(String::isNotEmpty)
+      if (requestLine.size < 3) return respond(clientOutput, "400 Bad Request")
       val token =
         requestLine[1]
           .removePrefix("/")
@@ -187,17 +137,16 @@ object IcyCompatibilityProxy {
           .substringBefore('?')
       val activeRoute = routes[token] ?: return respond(clientOutput, "404 Not Found")
       route = activeRoute
-      if (!activeRoute.track(client)) return
+      activeRoute.connections += client
       val origin = activeRoute.origin
 
       Socket().use { upstream ->
-        if (!activeRoute.track(upstream)) return
+        activeRoute.connections += upstream
         try {
           try {
             upstream.connect(InetSocketAddress(origin.host, origin.port), CONNECT_TIMEOUT_MS)
           } catch (error: IOException) {
-            // Never log the origin URL: its query can carry listener tokens.
-            Log.w(TAG, "Radio origin unreachable (${error::class.java.simpleName})")
+            Log.w(TAG, "Radio server ${origin.hostHeader} is unreachable: ${error.message}")
             return respond(clientOutput, "502 Bad Gateway")
           }
           upstream.soTimeout = ORIGIN_READ_TIMEOUT_MS
@@ -207,40 +156,31 @@ object IcyCompatibilityProxy {
             write(request.toByteArray(Charsets.ISO_8859_1))
             flush()
           }
-          relayResponse(BufferedInputStream(upstream.getInputStream(), RELAY_BUFFER_BYTES), clientOutput)
+          relayResponse(upstream.getInputStream(), clientOutput)
         } finally {
           activeRoute.connections -= upstream
         }
       }
     } catch (_: IOException) {
-      // mpv closed the connection (stop, track change or reconnect), the origin dropped it, or a
-      // socket timed out.
+      // mpv closed the connection (stop, track change or reconnect), or the origin dropped it.
     } finally {
       route?.connections?.remove(client)
-      runCatching { client.close() }
+      val _ = runCatching { client.close() }
     }
   }
 
-  /**
-   * Reads a message head up to and including its blank line. Returns null on EOF, when [timeoutMs]
-   * elapses, or when the head or one of its lines exceeds the size caps.
-   */
-  internal fun readHead(
-    input: InputStream,
-    timeoutMs: Int,
-  ): ByteArray? {
-    val deadline = System.nanoTime() + timeoutMs * 1_000_000L
+  /** Reads a request head up to its blank line; null when the client closes or sends too much. */
+  private fun readHead(input: InputStream): String? {
     val head = ByteArrayOutputStream()
-    var lineBytes = 0
     var lastBytes = 0
-    while (head.size() < MAX_HEAD_BYTES && System.nanoTime() < deadline) {
+    while (head.size() < MAX_HEAD_BYTES) {
       val byte = input.read()
       if (byte < 0) return null
       head.write(byte)
       lastBytes = (lastBytes shl 8) or byte
-      if (lastBytes == 0x0D0A0D0A || (lastBytes and 0xFFFF) == 0x0A0A) return head.toByteArray()
-      lineBytes = if (byte == '\n'.code) 0 else lineBytes + 1
-      if (lineBytes > MAX_LINE_BYTES) return null
+      if (lastBytes == 0x0D0A0D0A || (lastBytes and 0xFFFF) == 0x0A0A) {
+        return String(head.toByteArray(), Charsets.ISO_8859_1).trimEnd('\r', '\n')
+      }
     }
     return null
   }
@@ -253,10 +193,22 @@ object IcyCompatibilityProxy {
     origin: Origin,
   ): String =
     buildString {
-      append(method).append(' ').append(origin.requestTarget).append(' ').append(version).append("\r\n")
+      append(method)
+        .append(' ')
+        .append(origin.requestTarget)
+        .append(' ')
+        .append(version)
+        .append("\r\n")
       for (line in headerLines) {
-        if (line.isBlank() || ':' !in line || '\r' in line) continue
-        if (line.substringBefore(':').trim().lowercase() in strippedRequestHeaders) continue
+        if (line.isBlank()) continue
+        val name = line.substringBefore(':').trim()
+        if (name.equals("Host", ignoreCase = true) ||
+          name.equals("Connection", ignoreCase = true) ||
+          name.equals("Proxy-Connection", ignoreCase = true) ||
+          name.equals("Keep-Alive", ignoreCase = true)
+        ) {
+          continue
+        }
         append(line).append("\r\n")
       }
       append("Host: ").append(origin.hostHeader).append("\r\n")
@@ -269,9 +221,15 @@ object IcyCompatibilityProxy {
     origin: InputStream,
     client: OutputStream,
   ) {
-    val head = readHead(origin, ORIGIN_READ_TIMEOUT_MS) ?: return respond(client, "502 Bad Gateway")
-    val rewritten = rewriteResponseHead(head) ?: return respond(client, "502 Bad Gateway")
-    client.write(rewritten)
+    val statusLine = ByteArrayOutputStream()
+    while (statusLine.size() < MAX_HEAD_BYTES) {
+      val byte = origin.read()
+      if (byte < 0) break
+      statusLine.write(byte)
+      if (byte == '\n'.code) break
+    }
+    if (statusLine.size() == 0) return
+    client.write(rewriteStatusLine(statusLine.toByteArray()))
     client.flush()
 
     val buffer = ByteArray(RELAY_BUFFER_BYTES)
@@ -283,46 +241,23 @@ object IcyCompatibilityProxy {
     client.flush()
   }
 
-  /**
-   * `ICY 200 OK` becomes `HTTP/1.0 200 OK`; every other byte of the head is kept. Returns null for a
-   * head that is not an ICY/HTTP/1.x response, or a redirect whose Location is not an absolute
-   * http(s) URL. Relative redirects are refused too: FFmpeg would resolve them against the relay.
-   */
-  internal fun rewriteResponseHead(head: ByteArray): ByteArray? {
-    val text = String(head, Charsets.ISO_8859_1)
-    val statusEnd = text.indexOf('\n').takeIf { it >= 0 } ?: return null
-    val status = text.substring(0, statusEnd).trimEnd('\r').split(' ', limit = 3)
-    val isIcy = status[0].equals("ICY", ignoreCase = true)
-    if (!isIcy && !status[0].startsWith("HTTP/1.")) return null
-    val code = status.getOrNull(1)?.toIntOrNull()?.takeIf { it in 100..599 } ?: return null
-    if (code in 300..399) {
-      val location =
-        text
-          .substring(statusEnd + 1)
-          .split("\r\n", "\n")
-          .firstOrNull { it.substringBefore(':').trim().equals("Location", ignoreCase = true) }
-          ?.substringAfter(':')
-          ?.trim()
-      if (location != null &&
-        !location.startsWith("http://", ignoreCase = true) &&
-        !location.startsWith("https://", ignoreCase = true)
-      ) {
-        return null
-      }
-    }
-    if (!isIcy) return head
-    return ("HTTP/1.0" + text.substring("ICY".length)).toByteArray(Charsets.ISO_8859_1)
+  /** `ICY 200 OK` becomes `HTTP/1.0 200 OK`; a real HTTP status line passes through unchanged. */
+  internal fun rewriteStatusLine(line: ByteArray): ByteArray {
+    val text = String(line, Charsets.ISO_8859_1)
+    if (!text.startsWith("ICY ", ignoreCase = true)) return line
+    return ("HTTP/1.0 " + text.substring("ICY ".length)).toByteArray(Charsets.ISO_8859_1)
   }
 
   private fun respond(
     output: OutputStream,
     status: String,
   ) {
-    runCatching {
-      val response = "HTTP/1.0 $status\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-      output.write(response.toByteArray(Charsets.ISO_8859_1))
-      output.flush()
-    }
+    val _ =
+      runCatching {
+        val response = "HTTP/1.0 $status\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        output.write(response.toByteArray(Charsets.ISO_8859_1))
+        output.flush()
+      }
   }
 
   /** Splits a plain `http://` URL into the origin address and its escaped request target. */
@@ -344,17 +279,15 @@ object IcyCompatibilityProxy {
       val close = authority.indexOf(']')
       if (close < 0) return null
       host = authority.substring(1, close)
-      if (!ipv6Pattern.matches(host)) return null
       val afterHost = authority.substring(close + 1)
       if (afterHost.isNotEmpty() && !afterHost.startsWith(':')) return null
       portText = afterHost.removePrefix(":")
     } else {
       host = authority.substringBefore(':')
-      if (!hostNamePattern.matches(host)) return null
       portText = authority.substringAfter(':', "")
     }
     val port = if (portText.isEmpty()) 80 else portText.toIntOrNull() ?: return null
-    if (port !in 1..65535) return null
+    if (host.isBlank() || port !in 1..65535) return null
 
     val target = remainder.substring(authorityEnd).substringBefore('#')
     val requestTarget = escapeRequestTarget(if (target.isEmpty() || target.startsWith('?')) "/$target" else target)

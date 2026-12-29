@@ -19,16 +19,15 @@ import android.content.IntentFilter
 import android.graphics.Rect
 import android.graphics.drawable.Icon
 import android.os.Build
-import android.util.Log
 import android.util.Rational
 import android.view.View
 import androidx.annotation.DrawableRes
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
-import com.quantummpv.app.R
 import com.quantummpv.app.preferences.PlayerPreferences
 import com.quantummpv.app.ui.icons.Icons
-import com.quantummpv.app.utils.media.resolveSeekMode
+import com.quantummpv.app.utils.device.DeviceFormFactor
+import com.quantummpv.app.utils.logging.Log
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 
@@ -56,7 +55,6 @@ class MPVPipHelper(
   private val playerPreferences: PlayerPreferences by inject()
   private var pipReceiver: BroadcastReceiver? = null
 
-  /** onStop dropped the PiP action receiver; a PiP window that starts again needs it back (mpvRx ff5bcfc7). */
   fun onStart() {
     onPictureInPictureModeChanged(activity.isInPictureInPictureMode)
   }
@@ -78,12 +76,11 @@ class MPVPipHelper(
           context: Context?,
           intent: Intent?,
         ) {
-          val seekMode = resolveSeekMode(playerPreferences)
           when (intent?.getIntExtra(PIP_INTENT_ACTION, 0)) {
             PIP_PLAY -> PlaybackSession.setPropertyBoolean("pause", false)
             PIP_PAUSE -> PlaybackSession.setPropertyBoolean("pause", true)
-            PIP_REWIND -> PlaybackSession.command("seek", "-10", seekMode)
-            PIP_FORWARD -> PlaybackSession.command("seek", "10", seekMode)
+            PIP_REWIND -> PlaybackSession.command("seek", "-10", "relative")
+            PIP_FORWARD -> PlaybackSession.command("seek", "10", "relative")
             PIP_CLOSE -> {
               MediaPlaybackService.stopForTerminalDismissal()
               activity.finishAndRemoveTask()
@@ -100,16 +97,21 @@ class MPVPipHelper(
 
   private fun unregisterPipReceiver() {
     pipReceiver?.let {
-      runCatching { activity.unregisterReceiver(it) }
+      val _ = runCatching { activity.unregisterReceiver(it) }
       pipReceiver = null
     }
   }
 
   fun updatePictureInPictureParams() {
-    if (activity.isFinishing || activity.isDestroyed) return
+    if (!DeviceFormFactor.supportsPlaybackPictureInPicture(activity) ||
+      activity.isFinishing ||
+      activity.isDestroyed
+    ) {
+      return
+    }
 
     val params = buildPipParams()
-    runCatching { activity.setPictureInPictureParams(params) }
+    val _ = runCatching { activity.setPictureInPictureParams(params) }
   }
 
   private fun buildPipParams(): PictureInPictureParams =
@@ -118,8 +120,7 @@ class MPVPipHelper(
       .apply {
         getVideoAspectRatio()?.let { aspectRatio ->
           setAspectRatio(aspectRatio)
-          // In PiP the view reports PiP-window bounds; keep the full-screen hint for the expand animation
-          // (mpvRx 1407597a2).
+          // In PiP the view reports PiP-window bounds; keep the full-screen hint for the expand animation.
           if (!activity.isInPictureInPictureMode) {
             calculateSourceRect(aspectRatio)?.let { sourceRect -> setSourceRectHint(sourceRect) }
           }
@@ -141,12 +142,37 @@ class MPVPipHelper(
       }.build()
 
   private fun getVideoAspectRatio(): Rational? {
-    val width = PlaybackSession.getPropertyInt("video-out-params/dw") ?: 0
-    val height = PlaybackSession.getPropertyInt("video-out-params/dh") ?: 0
+    val playback = PlaybackSession.state.value
+    if (
+      activity.isFinishing ||
+      activity.isDestroyed ||
+      isAudioPlayer() ||
+      !isVideoLoaded() ||
+      !playback.surfaceAttached ||
+      playback.phase !in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND)
+    ) {
+      return null
+    }
 
-    if (width == 0 || height == 0) return null
+    // video-out-params/dw and dh are valid mpv properties, but they disappear as soon as the
+    // video output is detached. Prefer the already-observed source metadata so PiP layout
+    // updates during exit/foreground transitions never poll an unavailable VO property.
+    val width = PlaybackSession.propInt["video-params/w"].value ?: return null
+    val height = PlaybackSession.propInt["video-params/h"].value ?: return null
+    if (width <= 0 || height <= 0) return null
 
-    return Rational(width, height).takeIf { it.toFloat() in 0.5f..2.39f }
+    val sourceAspect =
+      PlaybackSession.propDouble["video-params/aspect"]
+        .value
+        ?.takeIf { it.isFinite() && it > 0.0 }
+        ?: (width.toDouble() / height.toDouble())
+    val rotation = (PlaybackSession.getPropertyInt("video-params/rotate") ?: 0).mod(360)
+    val displayedAspect = if (rotation == 90 || rotation == 270) 1.0 / sourceAspect else sourceAspect
+    if (!displayedAspect.isFinite() || displayedAspect !in 0.5..2.39) return null
+
+    // Android accepts integer Rational only; retaining 1/10000 aspect precision avoids
+    // passing distorted ratios to PiP for anamorphic or rotated content.
+    return Rational((displayedAspect * 10_000).toInt().coerceAtLeast(1), 10_000)
   }
 
   private fun calculateSourceRect(aspectRatio: Rational): Rect? {
@@ -178,13 +204,13 @@ class MPVPipHelper(
     val isPlaying = PlaybackSession.getPropertyBoolean("pause") == false
 
     return listOf(
-      createRemoteAction(activity.getString(R.string.pip_action_rewind), Icons.Platform.Replay10, PIP_REWIND),
+      createRemoteAction("rewind 10 seconds", Icons.Platform.Replay10, PIP_REWIND),
       if (isPlaying) {
-        createRemoteAction(activity.getString(R.string.pip_action_pause), Icons.Platform.Pause, PIP_PAUSE)
+        createRemoteAction("pause", Icons.Platform.Pause, PIP_PAUSE)
       } else {
-        createRemoteAction(activity.getString(R.string.pip_action_play), Icons.Platform.Play, PIP_PLAY)
+        createRemoteAction("play", Icons.Platform.Play, PIP_PLAY)
       },
-      createRemoteAction(activity.getString(R.string.pip_action_forward), Icons.Platform.Forward10, PIP_FORWARD),
+      createRemoteAction("forward 10 seconds", Icons.Platform.Forward10, PIP_FORWARD),
     )
   }
 
@@ -222,7 +248,7 @@ class MPVPipHelper(
    * leaving the full-screen player stranded with hidden controls when PiP is unavailable.
    */
   fun enterPipMode(): Boolean {
-    if (isAudioPlayer() || !isVideoLoaded()) {
+    if (!DeviceFormFactor.supportsPlaybackPictureInPicture(activity) || isAudioPlayer() || !isVideoLoaded()) {
       Log.d("MPVPipHelper", "PiP mode is disabled: audio=${isAudioPlayer()}, videoLoaded=${isVideoLoaded()}")
       return false
     }

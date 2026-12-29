@@ -10,26 +10,26 @@
 package com.quantummpv.app.ui.player.controls.components.sheets
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -40,27 +40,39 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.quantummpv.app.R
+import com.quantummpv.app.presentation.components.AppPickerSheet
 import com.quantummpv.app.presentation.components.PlayerSheet
-import com.quantummpv.app.ui.icons.Icon
+import com.quantummpv.app.presentation.components.PlayerSheetAction
+import com.quantummpv.app.presentation.components.PlayerSheetSearchField
+import com.quantummpv.app.presentation.components.PlayerSheetSectionHeader
 import com.quantummpv.app.ui.icons.Icons
+import com.quantummpv.app.ui.liquidglass.LocalPlayerGlassSurfaceActive
 import com.quantummpv.app.ui.player.TrackNode
 import com.quantummpv.app.ui.player.controls.components.rememberTvInitialFocusRequester
 import com.quantummpv.app.ui.player.controls.components.tvFocusHighlight
 import com.quantummpv.app.ui.player.controls.components.tvInitialFocus
+import com.quantummpv.app.ui.theme.ConnectedLayout
+import com.quantummpv.app.ui.theme.appPressFeedback
+import com.quantummpv.app.ui.theme.rememberConnectedShape
 import com.quantummpv.app.ui.theme.spacing
+import com.quantummpv.app.ui.utils.rememberAppHaptics
 import com.quantummpv.app.utils.device.DeviceFormFactor
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
+import java.util.Locale
 
 sealed class SubtitleItem {
   data class Track(
     val node: TrackNode,
+    val groupIndex: Int,
+    val groupSize: Int,
   ) : SubtitleItem()
 
   data class Header(
@@ -72,6 +84,7 @@ sealed class SubtitleItem {
   object Off : SubtitleItem()
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SubtitlesSheet(
   tracks: ImmutableList<TrackNode>,
@@ -120,11 +133,15 @@ fun SubtitlesSheet(
 
       if (internal.isNotEmpty() || external.isNotEmpty()) {
         list.add(SubtitleItem.Header(if (internal.isNotEmpty()) "Embedded Subtitles" else "Local Subtitles"))
-        list.addAll(internal.map { SubtitleItem.Track(it) })
+        internal.forEachIndexed { index, track ->
+          list.add(SubtitleItem.Track(track, groupIndex = index, groupSize = internal.size))
+        }
         if (internal.isNotEmpty() && external.isNotEmpty()) {
           list.add(SubtitleItem.Header("External Subtitles"))
         }
-        list.addAll(external.map { SubtitleItem.Track(it) })
+        external.forEachIndexed { index, track ->
+          list.add(SubtitleItem.Track(track, groupIndex = index, groupSize = external.size))
+        }
       }
 
       list.toImmutableList()
@@ -261,66 +278,17 @@ fun SubtitlesSheet(
           source.filter { it.contains(langSearch, ignoreCase = true) }
         }
       }
-    androidx.compose.material3.AlertDialog(
+    AppPickerSheet(
       onDismissRequest = {
         showLanguagePicker = null
         showRealtimeLanguagePicker = false
         langSearch = ""
       },
-      title = {
-        Text(
-          androidx.compose.ui.res
-            .stringResource(com.quantummpv.app.R.string.ui_translate_to),
-        )
-      },
-      text = {
-        Column(verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small)) {
-          OutlinedTextField(
-            value = langSearch,
-            onValueChange = { langSearch = it },
-            placeholder = {
-              Text(
-                androidx.compose.ui.res
-                  .stringResource(com.quantummpv.app.R.string.ui_search_language),
-              )
-            },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-            shape = MaterialTheme.shapes.medium,
-          )
-          LazyColumn(modifier = Modifier.height(280.dp)) {
-            items(languagesToShow, key = { it }) { lang ->
-              Text(
-                text = lang,
-                modifier =
-                  Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                      if (showRealtimeLanguagePicker) {
-                        onStartRealtimeSubtitle(lang)
-                      } else {
-                        showLanguagePicker?.let { track -> onTranslateSubtitle(track, lang) }
-                      }
-                      showLanguagePicker = null
-                      showRealtimeLanguagePicker = false
-                      langSearch = ""
-                    }.padding(MaterialTheme.spacing.medium),
-              )
-            }
-            if (languagesToShow.isEmpty()) {
-              item {
-                Text(
-                  androidx.compose.ui.res
-                    .stringResource(com.quantummpv.app.R.string.ui_no_languages_found),
-                  color = MaterialTheme.colorScheme.outline,
-                  modifier = Modifier.padding(MaterialTheme.spacing.medium),
-                )
-              }
-            }
-          }
-        }
-      },
-      confirmButton = {
+      title =
+        androidx.compose.ui.res
+          .stringResource(com.quantummpv.app.R.string.ui_translate_to),
+      scrollContent = false,
+      actions = {
         androidx.compose.material3.TextButton(onClick = {
           showLanguagePicker = null
           showRealtimeLanguagePicker = false
@@ -332,239 +300,302 @@ fun SubtitlesSheet(
           )
         }
       },
-    )
+    ) {
+      Column(verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small)) {
+        PlayerSheetSearchField(
+          query = langSearch,
+          onQueryChange = { langSearch = it },
+          placeholder =
+            androidx.compose.ui.res
+              .stringResource(com.quantummpv.app.R.string.ui_search_language),
+        )
+        LazyColumn(modifier = Modifier.height(280.dp)) {
+          items(languagesToShow, key = { it }) { lang ->
+            Text(
+              text = lang,
+              modifier =
+                Modifier
+                  .fillMaxWidth()
+                  .clickable {
+                    if (showRealtimeLanguagePicker) {
+                      onStartRealtimeSubtitle(lang)
+                    } else {
+                      showLanguagePicker?.let { track -> onTranslateSubtitle(track, lang) }
+                    }
+                    showLanguagePicker = null
+                    showRealtimeLanguagePicker = false
+                    langSearch = ""
+                  }.padding(MaterialTheme.spacing.medium),
+            )
+          }
+          if (languagesToShow.isEmpty()) {
+            item {
+              Text(
+                androidx.compose.ui.res
+                  .stringResource(com.quantummpv.app.R.string.ui_no_languages_found),
+                color = MaterialTheme.colorScheme.outline,
+                modifier = Modifier.padding(MaterialTheme.spacing.medium),
+              )
+            }
+          }
+        }
+      }
+    }
   }
 
-  PlayerSheet(onDismissRequest, requestInitialFocus = false) {
-    Column(modifier) {
-      AddTrackRow(
-        stringResource(R.string.player_sheets_add_ext_sub),
-        onAddSubtitle,
-        actions = {
-          IconButton(onClick = onOpenOnlineSearch) {
-            Icon(Icons.RoundedFilled.Search, null)
-          }
-          if (aiEnabled && realtimeSubsEnabled) {
-            IconButton(
-              onClick = {
-                if (isRealtimeSubsActive) {
-                  onStopRealtimeSubtitle()
-                } else if (configuredLanguages.isEmpty()) {
-                  onStartRealtimeSubtitle("")
-                } else if (configuredLanguages.size == 1) {
-                  onStartRealtimeSubtitle(codeToName[configuredLanguages.first()] ?: configuredLanguages.first())
-                } else {
-                  showRealtimeLanguagePicker = true
-                }
-              },
-            ) {
-              Icon(
-                if (isRealtimeSubsActive) Icons.RoundedFilled.Close else Icons.RoundedFilled.Translate,
-                stringResource(R.string.pref_stt_title),
+  PlayerSheet(
+    onDismissRequest = onDismissRequest,
+    title = stringResource(R.string.btn_label_subtitles),
+  ) {
+    LazyColumn(
+      modifier = modifier.fillMaxWidth(),
+      contentPadding = PaddingValues(vertical = 8.dp),
+    ) {
+      item(key = "subtitle_actions") {
+        AddTrackRow(
+          stringResource(R.string.player_sheets_add_ext_sub),
+          onAddSubtitle,
+          modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+          shape = rememberConnectedShape(index = 0, itemCount = 2, layout = ConnectedLayout.Vertical),
+          actions = {
+            PlayerSheetAction(
+              Icons.RoundedFilled.Search,
+              stringResource(R.string.settings_search_title),
+              onOpenOnlineSearch,
+            )
+            if (aiEnabled && realtimeSubsEnabled) {
+              PlayerSheetAction(
+                icon = if (isRealtimeSubsActive) Icons.RoundedFilled.Close else Icons.RoundedFilled.Translate,
+                label = stringResource(R.string.pref_stt_title),
+                onClick = {
+                  if (isRealtimeSubsActive) {
+                    onStopRealtimeSubtitle()
+                  } else if (configuredLanguages.isEmpty()) {
+                    onStartRealtimeSubtitle("")
+                  } else if (configuredLanguages.size == 1) {
+                    onStartRealtimeSubtitle(codeToName[configuredLanguages.first()] ?: configuredLanguages.first())
+                  } else {
+                    showRealtimeLanguagePicker = true
+                  }
+                },
+              )
+              PlayerSheetAction(
+                icon = Icons.RoundedFilled.Subtitles,
+                label = stringResource(R.string.ui_include_auto_generated_subtitles),
+                onClick = onGenerateSubtitle,
+                enabled = !isGeneratingSubtitles,
               )
             }
-            IconButton(onClick = onGenerateSubtitle) {
-              Icon(Icons.RoundedFilled.Subtitles, stringResource(R.string.ui_include_auto_generated_subtitles))
-            }
-          }
-          IconButton(onClick = onOpenSubtitleSettings) {
-            Icon(Icons.RoundedFilled.Palette, null)
-          }
-          IconButton(onClick = onOpenSubtitleDelay, enabled = delayControlEnabled) {
-            Icon(Icons.RoundedFilled.AvTimer, null)
-          }
-        },
-      )
+            PlayerSheetAction(
+              icon = Icons.RoundedFilled.Palette,
+              label = stringResource(R.string.player_sheets_subtitles_settings_title),
+              onClick = onOpenSubtitleSettings,
+            )
+            PlayerSheetAction(
+              icon = Icons.RoundedFilled.AvTimer,
+              label = stringResource(R.string.player_sheets_sub_delay_card_title),
+              onClick = onOpenSubtitleDelay,
+              enabled = delayControlEnabled,
+            )
+          },
+        )
+      }
 
       if (aiEnabled && isTranslating) {
-        Column(
-          modifier =
-            Modifier.padding(
-              start = MaterialTheme.spacing.medium,
-              end = MaterialTheme.spacing.medium,
-              top = MaterialTheme.spacing.small,
-            ),
-          verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall),
-        ) {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth(),
+        item(key = "translation_progress") {
+          Column(
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            Text(
-              "${translationStatus.ifBlank {
-                "Translating"
-              }} $translatingTrackName... ${(translationProgress * 100).toInt()}%",
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.primary,
-              modifier = Modifier.weight(1f),
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-            FilledTonalIconButton(
-              onClick = onCancelTranslation,
-              modifier = Modifier.size(36.dp),
-              colors =
-                IconButtonDefaults.filledTonalIconButtonColors(
-                  containerColor = MaterialTheme.colorScheme.errorContainer,
-                  contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                ),
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              modifier = Modifier.fillMaxWidth(),
             ) {
-              Icon(
-                imageVector = Icons.RoundedFilled.Close,
-                contentDescription =
-                  androidx.compose.ui.res.stringResource(
-                    com.quantummpv.app.R.string.ui_cancel_translation,
-                  ),
-                modifier = Modifier.size(20.dp),
+              Text(
+                "${translationStatus.ifBlank {
+                  "Translating"
+                }} $translatingTrackName... ${(translationProgress * 100).toInt()}%",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.weight(1f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+              )
+              PlayerSheetAction(
+                icon = Icons.RoundedFilled.Close,
+                label = stringResource(R.string.ui_cancel_translation),
+                onClick = onCancelTranslation,
               )
             }
+            LinearProgressIndicator(
+              progress = { translationProgress.coerceIn(0f, 1f) },
+              modifier = Modifier.fillMaxWidth(),
+            )
           }
-          LinearProgressIndicator(
-            progress = { realtimeSubsProgress },
-            modifier = Modifier.fillMaxWidth(),
-          )
         }
       }
 
       if (aiEnabled && isGeneratingSubtitles) {
-        androidx.compose.foundation.layout.Column(
-          modifier = Modifier.padding(MaterialTheme.spacing.medium),
-          verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall),
-        ) {
-          Text(
-            "${subtitleGenerationStatus.ifBlank {
-              "Generating subtitles"
-            }}... ${(subtitleGenerationProgress * 100).toInt()}%",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.primary,
-          )
-          LinearProgressIndicator(
-            progress = { subtitleGenerationProgress },
-            modifier = Modifier.fillMaxWidth(),
-          )
+        item(key = "subtitle_generation_progress") {
+          androidx.compose.foundation.layout.Column(
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Text(
+              "${subtitleGenerationStatus.ifBlank {
+                "Generating subtitles"
+              }}... ${(subtitleGenerationProgress * 100).toInt()}%",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.primary,
+            )
+            LinearProgressIndicator(
+              progress = { subtitleGenerationProgress.coerceIn(0f, 1f) },
+              modifier = Modifier.fillMaxWidth(),
+            )
+          }
         }
       }
 
       if (aiEnabled && isRealtimeSubsActive) {
-        Column(
-          modifier = Modifier.padding(MaterialTheme.spacing.medium),
-          verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall),
-        ) {
-          Text(
-            realtimeSubsStatus.ifBlank { stringResource(R.string.pref_stt_title) },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.primary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
-          LinearProgressIndicator(
-            progress = { translationProgress },
-            modifier = Modifier.fillMaxWidth(),
-          )
+        item(key = "realtime_subtitle_progress") {
+          Column(
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Text(
+              realtimeSubsStatus.ifBlank { stringResource(R.string.pref_stt_title) },
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.primary,
+              maxLines = 2,
+              overflow = TextOverflow.Ellipsis,
+            )
+            LinearProgressIndicator(
+              progress = { realtimeSubsProgress.coerceIn(0f, 1f) },
+              modifier = Modifier.fillMaxWidth(),
+            )
+          }
         }
       }
 
-      LazyColumn {
-        items(
-          items,
-          key = { item ->
-            when (item) {
-              is SubtitleItem.Track -> item.node.id
-              is SubtitleItem.Header -> item.title
-              is SubtitleItem.Off -> "off"
-              is SubtitleItem.Divider -> "divider"
-            }
-          },
-          contentType = { item -> item.javaClass.simpleName },
-        ) { item ->
+      items(
+        items,
+        key = { item ->
           when (item) {
-            is SubtitleItem.Track -> {
-              val track = item.node
-              SubtitleTrackRow(
-                title = getTrackTitle(track),
-                isSelected = isSubtitleSelected(track.id),
-                selectionIndicator = subtitleSelectionIndicator(track.id),
-                isExternal = track.external == true,
-                onToggle = { onToggleSubtitle(track.id) },
-                onRemove = { onRemoveSubtitle(track.id) },
-                onTranslate = {
-                  if (translationEnabled) {
-                    if (configuredLanguages.size == 1) {
-                      val langName = codeToName[configuredLanguages.first()] ?: configuredLanguages.first()
-                      onTranslateSubtitle(track, langName)
-                    } else {
-                      showLanguagePicker = track
-                    }
+            is SubtitleItem.Track -> item.node.id
+            is SubtitleItem.Header -> item.title
+            is SubtitleItem.Off -> "off"
+            is SubtitleItem.Divider -> "divider"
+          }
+        },
+        contentType = { item -> item.javaClass.simpleName },
+      ) { item ->
+        when (item) {
+          is SubtitleItem.Track -> {
+            val track = item.node
+            SubtitleTrackRow(
+              track = track,
+              isSelected = isSubtitleSelected(track.id),
+              selectionIndicator = subtitleSelectionIndicator(track.id),
+              isExternal = track.external == true,
+              onToggle = { onToggleSubtitle(track.id) },
+              onRemove = { onRemoveSubtitle(track.id) },
+              onTranslate = {
+                if (translationEnabled) {
+                  if (configuredLanguages.size == 1) {
+                    val langName = codeToName[configuredLanguages.first()] ?: configuredLanguages.first()
+                    onTranslateSubtitle(track, langName)
+                  } else {
+                    showLanguagePicker = track
                   }
-                },
-                translationEnabled = translationEnabled,
-                isCurrentlyTranslating = track.id == translatingTrackId,
-              )
-            }
-            is SubtitleItem.Header -> {
+                }
+              },
+              translationEnabled = translationEnabled,
+              isCurrentlyTranslating = track.id == translatingTrackId,
+              groupIndex = item.groupIndex,
+              groupSize = item.groupSize,
+            )
+          }
+          is SubtitleItem.Header -> {
+            PlayerSheetSectionHeader(item.title)
+          }
+          is SubtitleItem.Off -> {
+            val haptics = rememberAppHaptics()
+            val shape = rememberConnectedShape(index = 1, itemCount = 2, layout = ConnectedLayout.Vertical)
+            val isFrostedOff = LocalPlayerGlassSurfaceActive.current
+            Surface(
+              modifier =
+                Modifier
+                  .fillMaxWidth()
+                  .padding(horizontal = 8.dp, vertical = 2.dp)
+                  .tvInitialFocus(initialFocusRequester)
+                  .tvFocusHighlight(shape)
+                  .clip(shape)
+                  .selectable(selected = subtitlesOff, role = Role.RadioButton) {
+                    onDisableSubtitles()
+                    if (!subtitlesOff) haptics.selection(false)
+                  },
+              shape = shape,
+              color =
+                animatedPlayerSheetSelectionColor(
+                  subtitlesOff,
+                  frosted = isFrostedOff,
+                  label = "subtitlesOffSelection",
+                ),
+            ) {
               Row(
                 modifier =
                   Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = MaterialTheme.spacing.medium, vertical = MaterialTheme.spacing.extraSmall),
+                    .heightIn(
+                      min = 56.dp,
+                    ).padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-              ) {
-                Text(
-                  text = item.title,
-                  style = MaterialTheme.typography.labelLarge,
-                  color = MaterialTheme.colorScheme.primary,
-                  fontWeight = FontWeight.Bold,
-                )
-              }
-            }
-            is SubtitleItem.Off -> {
-              Row(
-                modifier =
-                  Modifier
-                    .fillMaxWidth()
-                    .tvInitialFocus(initialFocusRequester)
-                    .tvFocusHighlight()
-                    .clickable(onClick = onDisableSubtitles)
-                    .padding(horizontal = MaterialTheme.spacing.medium, vertical = MaterialTheme.spacing.extraSmall),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.smaller),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
               ) {
                 if (isTelevision) {
                   RadioButton(selected = subtitlesOff, onClick = null)
                 } else {
-                  Checkbox(checked = subtitlesOff, onCheckedChange = { onDisableSubtitles() })
+                  Checkbox(checked = subtitlesOff, onCheckedChange = null)
                 }
                 Text(
                   stringResource(R.string.player_sheets_off),
-                  fontWeight = if (subtitlesOff) FontWeight.Bold else FontWeight.Normal,
+                  style =
+                    if (subtitlesOff) {
+                      MaterialTheme.typography.bodyLargeEmphasized
+                    } else {
+                      MaterialTheme.typography.bodyLarge
+                    },
+                  color =
+                    if (subtitlesOff) {
+                      MaterialTheme.colorScheme.onSecondaryContainer
+                    } else {
+                      MaterialTheme.colorScheme.onSurface
+                    },
                   modifier = Modifier.weight(1f),
                 )
               }
             }
-            SubtitleItem.Divider -> {
-              HorizontalDivider(
-                modifier =
-                  Modifier.padding(
-                    horizontal = MaterialTheme.spacing.medium,
-                    vertical = MaterialTheme.spacing.small,
-                  ),
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-              )
-            }
           }
-        }
-        item {
-          Spacer(modifier = Modifier.height(MaterialTheme.spacing.medium))
+          SubtitleItem.Divider -> {
+            HorizontalDivider(
+              modifier =
+                Modifier.padding(
+                  horizontal = MaterialTheme.spacing.medium,
+                  vertical = MaterialTheme.spacing.small,
+                ),
+              color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+            )
+          }
         }
       }
     }
   }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SubtitleTrackRow(
-  title: String,
+  track: TrackNode,
   isSelected: Boolean,
   selectionIndicator: String?,
   isExternal: Boolean,
@@ -573,66 +604,160 @@ fun SubtitleTrackRow(
   onTranslate: () -> Unit,
   translationEnabled: Boolean,
   isCurrentlyTranslating: Boolean = false,
+  groupIndex: Int? = null,
+  groupSize: Int? = null,
   modifier: Modifier = Modifier,
 ) {
   val isTelevision = DeviceFormFactor.isTelevision(LocalContext.current)
-  Row(
+  val haptics = rememberAppHaptics()
+  val interactionSource = remember { MutableInteractionSource() }
+  val pressed by interactionSource.collectIsPressedAsState()
+  val shape =
+    if (groupIndex != null && groupSize != null && groupSize > 0) {
+      rememberConnectedShape(
+        index = groupIndex,
+        itemCount = groupSize,
+        layout = ConnectedLayout.Vertical,
+        pressed = pressed,
+        selected = isSelected,
+      )
+    } else {
+      MaterialTheme.shapes.medium
+    }
+  val isFrosted = LocalPlayerGlassSurfaceActive.current
+  val containerColor =
+    animatedPlayerSheetSelectionColor(
+      selected = isSelected,
+      frosted = isFrosted,
+      label = "subtitleTrackSelection",
+      pressed = pressed,
+    )
+  val badges = subtitleTrackBadges(track, selectionIndicator, isExternal)
+  val toggleModifier =
+    Modifier
+      .tvFocusHighlight(shape)
+      .appPressFeedback(interactionSource, pressedScale = 0.985f)
+      .clip(shape)
+      .toggleable(
+        value = isSelected,
+        role = Role.Checkbox,
+        interactionSource = interactionSource,
+        indication = androidx.compose.material3.ripple(),
+        onValueChange = { selected ->
+          onToggle()
+          haptics.selection(selected)
+        },
+      )
+  Surface(
     modifier =
       modifier
         .fillMaxWidth()
-        .padding(horizontal = MaterialTheme.spacing.medium, vertical = MaterialTheme.spacing.extraSmall),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.smaller),
+        .padding(horizontal = 8.dp, vertical = 2.dp)
+        .then(if (isExternal) Modifier.clip(shape) else toggleModifier),
+    shape = shape,
+    color = containerColor,
   ) {
-    // The toggle is its own focus target: a clickable parent would swallow D-pad focus before the
-    // translate and delete buttons beside it.
     Row(
-      modifier = Modifier.weight(1f).tvFocusHighlight().clickable(onClick = onToggle),
+      modifier = Modifier.fillMaxWidth(),
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.smaller),
     ) {
-      if (isTelevision) {
-        RadioButton(selected = isSelected, onClick = null)
-      } else {
-        Checkbox(checked = isSelected, onCheckedChange = { onToggle() })
-      }
-      Text(title, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.weight(1f))
-
-      if (selectionIndicator != null) {
-        Surface(
-          shape = CircleShape,
-          color = MaterialTheme.colorScheme.primaryContainer,
-          contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-        ) {
+      Row(
+        modifier =
+          Modifier
+            .weight(1f)
+            .then(if (isExternal) toggleModifier else Modifier)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        if (isTelevision) {
+          RadioButton(selected = isSelected, onClick = null)
+        } else {
+          Checkbox(checked = isSelected, onCheckedChange = null)
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
           Text(
-            text = selectionIndicator,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            text = getTrackTitle(track),
+            style =
+              if (isSelected) {
+                MaterialTheme.typography.bodyLargeEmphasized
+              } else {
+                MaterialTheme.typography.bodyLarge
+              },
+            color =
+              if (isSelected) {
+                MaterialTheme.colorScheme.onSecondaryContainer
+              } else {
+                MaterialTheme.colorScheme.onSurface
+              },
+          )
+          TrackBadgeFlow(badges = badges, selected = isSelected)
+        }
+        if (isCurrentlyTranslating) {
+          androidx.compose.material3.CircularProgressIndicator(
+            modifier = Modifier.size(MaterialTheme.spacing.large),
+            strokeWidth = MaterialTheme.spacing.smaller,
           )
         }
       }
-
-      if (isCurrentlyTranslating) {
-        androidx.compose.material3.CircularProgressIndicator(
-          modifier = Modifier.size(MaterialTheme.spacing.large),
-          strokeWidth = MaterialTheme.spacing.smaller,
-        )
-      }
-    }
-
-    if (isExternal) {
-      if (translationEnabled) {
-        IconButton(onClick = onTranslate) {
-          Icon(
-            Icons.RoundedFilled.Translate,
-            contentDescription =
-              androidx.compose.ui.res
-                .stringResource(com.quantummpv.app.R.string.ui_translate),
-          )
+      if (isExternal) {
+        Row(
+          modifier = Modifier.padding(end = 8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          if (translationEnabled) {
+            PlayerSheetAction(
+              icon = Icons.RoundedFilled.Translate,
+              label = stringResource(R.string.ui_translate),
+              onClick = onTranslate,
+              enabled = !isCurrentlyTranslating,
+            )
+          }
+          PlayerSheetAction(Icons.RoundedFilled.Delete, stringResource(R.string.ui_remove), onRemove)
         }
       }
-      IconButton(onClick = onRemove) { Icon(Icons.RoundedFilled.Delete, contentDescription = stringResource(R.string.delete)) }
     }
+  }
+}
+
+@Composable
+private fun subtitleTrackBadges(
+  track: TrackNode,
+  selectionIndicator: String?,
+  isExternal: Boolean,
+): List<TrackBadge> {
+  val primaryLabel = stringResource(R.string.track_badge_primary)
+  val secondaryLabel = stringResource(R.string.track_badge_secondary)
+  val defaultLabel = stringResource(R.string.theme_default)
+  val forcedLabel = stringResource(R.string.track_badge_forced)
+  val externalLabel = stringResource(R.string.track_badge_external)
+  return remember(
+    track,
+    selectionIndicator,
+    isExternal,
+    primaryLabel,
+    secondaryLabel,
+    defaultLabel,
+    forcedLabel,
+    externalLabel,
+  ) {
+    buildList {
+      selectionIndicator?.let { indicator ->
+        val label =
+          when (indicator) {
+            "P" -> primaryLabel
+            "S" -> secondaryLabel
+            else -> indicator
+          }
+        add(TrackBadge(label, emphasized = true))
+      }
+      track.effectiveLang?.takeIf(String::isNotBlank)?.let { add(TrackBadge(it.uppercase(Locale.ROOT))) }
+      (track.codec?.takeIf(String::isNotBlank) ?: track.codecDesc?.takeIf(String::isNotBlank))
+        ?.let { add(TrackBadge(it.uppercase(Locale.ROOT))) }
+      if (track.default == true) add(TrackBadge(defaultLabel))
+      if (track.forced == true) add(TrackBadge(forcedLabel))
+      if (track.hearingImpaired == true) add(TrackBadge("SDH"))
+      if (isExternal) add(TrackBadge(externalLabel))
+    }.distinctBy(TrackBadge::text)
   }
 }

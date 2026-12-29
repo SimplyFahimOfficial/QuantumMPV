@@ -21,6 +21,20 @@ object EmbeddedArtworkCandidates {
   private val artworkExtensions = listOf("jpg", "jpeg", "png", "webp")
   private val genericArtworkNames = listOf("cover", "folder", "poster", "thumbnail")
 
+  /** Local audio folder cover.mp4; opaque and remote URIs are not guessed. */
+  fun audioFolderMotionPath(path: String?): String? {
+    if (path.isNullOrBlank() || path.isRemoteOrOpaqueUri()) return null
+    val parsed = Uri.parse(path)
+    val localPath =
+      when (parsed.scheme?.lowercase()) {
+        null, "" -> path
+        "file" -> parsed.path
+        else -> null
+      } ?: return null
+    val folder = File(localPath).parentFile ?: return null
+    return File(folder, "cover.mp4").takeIf { it.isFile && it.canRead() }?.let { Uri.fromFile(it).toString() }
+  }
+
   fun forVideoPath(path: String): List<String> {
     if (path.isBlank() || path.isRemoteOrOpaqueUri()) return emptyList()
     val normalizedPath = path.replace('\\', '/')
@@ -60,79 +74,43 @@ object EmbeddedArtworkCandidates {
 }
 
 internal object EmbeddedArtworkResolver {
-  /**
-   * Artwork is shown at most about screen-width; decoding a 3000 px cover at full size costs ~36 MB
-   * and churns the shared image cache. Sampling keeps the longest edge at or above this size.
-   */
-  private const val MAX_ARTWORK_DECODE_SIZE = 1024
-
-  /** Largest remote artwork body buffered before decoding; covers are rarely above a few MB. */
-  private const val MAX_REMOTE_ARTWORK_BYTES = 16L * 1024 * 1024
-
-  /**
-   * Runs [decode] once for bounds, then again with an [BitmapFactory.Options.inSampleSize]. Returns
-   * null when the bounds pass can't read a size, rather than falling back to an unsampled decode.
-   */
-  private inline fun decodeBounded(decode: (BitmapFactory.Options) -> Bitmap?): Bitmap? {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    decode(bounds)
-    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-    val options =
-      BitmapFactory.Options().apply {
-        inSampleSize = calculateThumbnailSampleSize(bounds.outWidth, bounds.outHeight, MAX_ARTWORK_DECODE_SIZE)
-      }
-    return decode(options)
-  }
-
-  /** Reads at most [MAX_REMOTE_ARTWORK_BYTES], or null if the body is larger. */
-  private fun java.io.InputStream.readBoundedBytes(): ByteArray? {
-    val out = java.io.ByteArrayOutputStream()
-    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-    var total = 0L
-    while (true) {
-      val read = read(buffer)
-      if (read < 0) return out.toByteArray()
-      total += read
-      if (total > MAX_REMOTE_ARTWORK_BYTES) return null
-      out.write(buffer, 0, read)
-    }
-  }
-
   fun decodeArtworkUri(
     context: Context,
     artworkUri: String?,
   ): Bitmap? {
     if (artworkUri.isNullOrBlank()) return null
-    com.quantummpv.app.presentation.components.RemoteImageLoader.getFromMemory(artworkUri)?.let { return it }
+    com.quantummpv.app.presentation.components.RemoteImageLoader
+      .getFromMemory(artworkUri)
+      ?.let { return it }
     val uri = Uri.parse(artworkUri)
     return runCatching {
       val decoded =
         when (uri.scheme?.lowercase()) {
-          null, "" -> decodeBounded { options -> BitmapFactory.decodeFile(artworkUri, options) }
-          "file" -> decodeBounded { options -> BitmapFactory.decodeFile(uri.path, options) }
+          null, "" -> BitmapFactory.decodeFile(artworkUri)
+          "file" -> BitmapFactory.decodeFile(uri.path)
           "content", "android.resource" ->
-            // Opened once for the bounds pass and once for the sampled decode.
-            decodeBounded { options ->
-              context.contentResolver.openInputStream(uri)?.use { input -> BitmapFactory.decodeStream(input, null, options) }
-            }
+            context.contentResolver.openInputStream(uri)?.use { input -> BitmapFactory.decodeStream(input) }
           "http", "https" -> {
-            val connection = (java.net.URL(artworkUri).openConnection() as java.net.HttpURLConnection).apply {
-              connectTimeout = 8000
-              readTimeout = 8000
-              instanceFollowRedirects = true
-              setRequestProperty("User-Agent", "Mozilla/5.0 (Android) QuantumMPV")
-            }
-            // Reject an oversized declared length up front; an unknown length is capped while reading.
-            val bytes =
-              connection.inputStream.use { input ->
-                if (connection.contentLengthLong > MAX_REMOTE_ARTWORK_BYTES) null else input.readBoundedBytes()
+            val token = uri.getQueryParameter("token")
+            val connection =
+              (java.net.URL(artworkUri).openConnection() as java.net.HttpURLConnection).apply {
+                connectTimeout = 8000
+                readTimeout = 8000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "Mozilla/5.0 (Android) QuantumMPV")
+                if (!token.isNullOrBlank()) {
+                  setRequestProperty("Authorization", "Bearer $token")
+                }
               }
-            bytes?.let { body -> decodeBounded { options -> BitmapFactory.decodeByteArray(body, 0, body.size, options) } }
+            connection.inputStream.use { input ->
+              BitmapFactory.decodeStream(input)
+            }
           }
           else -> null
         }
       decoded?.also {
-        com.quantummpv.app.presentation.components.RemoteImageLoader.putInMemory(artworkUri, it)
+        com.quantummpv.app.presentation.components.RemoteImageLoader
+          .putInMemory(artworkUri, it)
       }
     }.getOrNull()
   }
@@ -140,27 +118,109 @@ internal object EmbeddedArtworkResolver {
   fun decodeEmbeddedArtwork(
     videoPath: String?,
     retriever: MediaMetadataRetriever,
+    pictureBytes: ByteArray? = runCatching { retriever.embeddedPicture }.getOrNull(),
+    maxSize: Int = MAX_THUMBNAIL_SIZE,
   ): Bitmap? =
-    decodeRetrieverArtwork(retriever)
-      ?: MatroskaEmbeddedArtworkExtractor.decode(videoPath)
-      ?: decodeSidecar(videoPath)
+    decodeRetrieverArtwork(retriever, pictureBytes, maxSize)
+      ?: decodeContainerOrSidecar(videoPath, maxSize = maxSize)
 
-  fun decodeSidecar(videoPath: String?): Bitmap? =
+  fun decodeContainerOrSidecar(
+    videoPath: String?,
+    context: Context? = null,
+    videoUri: Uri? = null,
+    displayName: String? = null,
+    maxSize: Int = MAX_THUMBNAIL_SIZE,
+  ): Bitmap? =
+    decodeMatroskaArtwork(videoPath, context, videoUri, displayName, maxSize)
+      ?: decodeSidecar(videoPath, maxSize)
+
+  fun decodeMatroskaArtwork(
+    videoPath: String?,
+    context: Context? = null,
+    videoUri: Uri? = null,
+    displayName: String? = null,
+    maxSize: Int = MAX_THUMBNAIL_SIZE,
+  ): Bitmap? =
+    MatroskaEmbeddedArtworkExtractor.decode(videoPath, maxSize)
+      ?: (
+        if (context != null) {
+          videoUri?.takeIf { it.scheme == "content" }?.let { uri ->
+            MatroskaEmbeddedArtworkExtractor.decode(context, uri, displayName ?: videoPath, maxSize)
+          }
+        } else {
+          null
+        }
+      )
+
+  fun decodeSidecar(
+    videoPath: String?,
+    maxSize: Int = MAX_THUMBNAIL_SIZE,
+  ): Bitmap? =
     videoPath
       ?.let(EmbeddedArtworkCandidates::forVideoPath)
       ?.asSequence()
       ?.map(::File)
-      ?.firstNotNullOfOrNull { candidate ->
-        candidate
-          .takeIf { it.isFile && it.canRead() }
-          ?.let { file -> decodeBounded { options -> BitmapFactory.decodeFile(file.path, options) } }
-      }
+      ?.firstNotNullOfOrNull { decodeArtworkFile(it, maxSize) }
 
-  fun decodeRetrieverArtwork(retriever: MediaMetadataRetriever): Bitmap? {
-    retriever.embeddedPicture
+  /** Audio-folder cover.jpg is preferred after embedded artwork. */
+  fun decodeAudioSidecar(
+    audioPath: String?,
+    maxSize: Int = MAX_THUMBNAIL_SIZE,
+  ): Bitmap? {
+    if (audioPath.isNullOrBlank()) return null
+    val parsed = Uri.parse(audioPath)
+    val localPath =
+      when (parsed.scheme?.lowercase()) {
+        null, "" -> audioPath
+        "file" -> parsed.path
+        else -> null
+      } ?: return decodeSidecar(audioPath, maxSize)
+    val cover = File(localPath).parentFile?.let { File(it, "cover.jpg") }
+    return decodeArtworkFile(cover, maxSize) ?: decodeSidecar(audioPath, maxSize)
+  }
+
+  private fun decodeArtworkFile(
+    file: File?,
+    maxSize: Int,
+  ): Bitmap? =
+    file?.takeIf { it.isFile && it.canRead() }?.let {
+      runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(it.path, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+        BitmapFactory.decodeFile(
+          it.path,
+          BitmapFactory.Options().apply {
+            inSampleSize = calculateThumbnailSampleSize(bounds.outWidth, bounds.outHeight, maxSize)
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+          },
+        )
+      }.getOrNull()
+    }
+
+  fun decodeRetrieverArtwork(
+    retriever: MediaMetadataRetriever,
+    pictureBytes: ByteArray? = runCatching { retriever.embeddedPicture }.getOrNull(),
+    maxSize: Int = MAX_THUMBNAIL_SIZE,
+  ): Bitmap? {
+    pictureBytes
       ?.takeIf { it.isNotEmpty() }
-      ?.let { bytes -> decodeBounded { options -> BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) } }
-      ?.let { return it }
+      ?.let { bytes ->
+        runCatching {
+          val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+          BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+          BitmapFactory.decodeByteArray(
+            bytes,
+            0,
+            bytes.size,
+            BitmapFactory.Options().apply {
+              inSampleSize = calculateThumbnailSampleSize(bounds.outWidth, bounds.outHeight, maxSize)
+              // Album art is photographic and often contains smooth gradients; preserve full color.
+              inPreferredConfig = Bitmap.Config.ARGB_8888
+            },
+          )
+        }.getOrNull()
+      }?.let { return it }
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
       runCatching { retriever.getPrimaryImage() }

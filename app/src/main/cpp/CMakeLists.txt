@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.22.1)
 
 project("mpvrx_native" C CXX)
 
-# Release-only native optimization shared by QuantumMPV-owned JNI/helper targets.
+# Release-only native optimization shared by MpvRx-owned JNI/helper targets.
 # Keep this scoped to our small native targets; the prebuilt mpvlib AARs are
 # optimized separately when their mpv/FFmpeg toolchain is built.
 set(MPVRX_NATIVE_RELEASE_COMPILE_OPTIONS
@@ -22,6 +22,12 @@ function(mpvrx_optimize_native_target target)
     target_compile_options(${target} PRIVATE ${MPVRX_NATIVE_RELEASE_COMPILE_OPTIONS})
     target_link_options(${target} PRIVATE ${MPVRX_NATIVE_LINK_OPTIONS})
 endfunction()
+
+# Both targets exist only for yt-dlp. Gradle turns this off for flavors without yt-dlp (Play).
+option(MPVRX_ENABLE_YTDLP "Build the yt-dlp helper executables" ON)
+if(NOT MPVRX_ENABLE_YTDLP)
+    return()
+endif()
 
 # YTDLP execution wrapper for SDK 29+ bypass
 add_executable(ytdl_wrapper ytdl_wrapper.c)

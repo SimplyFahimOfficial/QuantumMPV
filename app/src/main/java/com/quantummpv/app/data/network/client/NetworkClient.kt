@@ -33,15 +33,12 @@ interface NetworkClient {
   fun isConnected(): Boolean
 
   /**
-   * Called by a playback proxy on the client it owns, before the first read: from now on, refuse to serve a file that
-   * changed since it was first opened (several range requests must read one version). Default: nothing to check.
-   */
-  fun pinFileVersions() {}
-
-  /**
    * List files and directories at the given path
    */
   suspend fun listFiles(path: String): Result<List<NetworkFile>>
+
+  /** From now on a file must stay the same file for as long as this client serves it. */
+  fun pinFileVersions() {}
 
   /**
    * Get input stream for a file
@@ -52,7 +49,7 @@ interface NetworkClient {
   ): Result<InputStream>
 
   /**
-   * Get file size when the protocol can expose it cheaply.
+   * Get file size when the protocol can expose it cheaply; -1 identifies a live stream with no finite length.
    */
   suspend fun getFileSize(path: String): Result<Long> =
     Result.failure(UnsupportedOperationException("File size is not supported by this client"))
@@ -65,3 +62,14 @@ interface NetworkClient {
    */
   suspend fun getFileUri(path: String): Result<Uri>
 }
+
+/**
+ * The server rejected the stored credentials (as opposed to being unreachable).
+ *
+ * Clients throw this instead of leaking their protocol library's own error type, so callers can
+ * tell "wrong password" apart from "server offline" without depending on that library.
+ */
+class NetworkAuthenticationException(
+  message: String,
+  cause: Throwable? = null,
+) : IllegalStateException(message, cause)

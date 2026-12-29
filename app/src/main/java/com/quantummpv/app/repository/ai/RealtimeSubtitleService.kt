@@ -38,7 +38,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.asRequestBody
 import java.io.File
-import java.util.concurrent.TimeUnit
 
 @kotlinx.serialization.Serializable
 private data class OpenAiTranscriptionResponse(
@@ -224,8 +223,17 @@ class RealtimeSubtitleService(
               segments = chunk.transcript.segments,
             )
           if (!request.targetLanguage.isNullOrBlank() && candidates.isNotEmpty()) {
-            emitProgress(onProgress, completedChunks, totalChunks, context.getString(R.string.realtime_subtitles_translating))
-            val translation = aiService.translateRealtimeCues(candidates.map(RealtimeSubtitleCue::sourceText), request.targetLanguage)
+            emitProgress(
+              onProgress,
+              completedChunks,
+              totalChunks,
+              context.getString(R.string.realtime_subtitles_translating),
+            )
+            val translation =
+              aiService.translateRealtimeCues(
+                candidates.map(RealtimeSubtitleCue::sourceText),
+                request.targetLanguage,
+              )
             translation
               .onSuccess { translated ->
                 candidates = candidates.mapIndexed { index, cue -> cue.copy(displayText = translated[index]) }
@@ -370,20 +378,17 @@ class RealtimeSubtitleService(
         }
 
         val apiClient =
-          okHttpClient
-            .newBuilder()
-            .connectTimeout(60, TimeUnit.SECONDS)
-            .readTimeout(180, TimeUnit.SECONDS)
-            .writeTimeout(180, TimeUnit.SECONDS)
-            .build()
+          okHttpClient.withAiUploadTimeouts()
 
         val bodyBuilder =
           MultipartBody
             .Builder()
             .setType(MultipartBody.FORM)
             .addFormDataPart("model", model)
-            .addFormDataPart("response_format", if (model.startsWith("whisper", ignoreCase = true)) "verbose_json" else "json")
-            .addFormDataPart("temperature", "0")
+            .addFormDataPart(
+              "response_format",
+              if (model.startsWith("whisper", ignoreCase = true)) "verbose_json" else "json",
+            ).addFormDataPart("temperature", "0")
             .addFormDataPart("file", audioFile.name, audioFile.asRequestBody(audioMediaType(audioFile)))
 
         if (!language.isNullOrBlank()) {
@@ -437,7 +442,7 @@ class RealtimeSubtitleService(
   private class SessionCompleted : RuntimeException()
 }
 
-private fun audioMediaType(file: File): okhttp3.MediaType {
+internal fun audioMediaType(file: File): okhttp3.MediaType {
   val ext = file.name.substringAfterLast('.', "").lowercase()
   return when (ext) {
     "wav" -> "audio/wav".toMediaType()

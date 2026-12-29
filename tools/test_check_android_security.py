@@ -243,6 +243,13 @@ class ManifestTest(FixtureTest):
                 self.replace(MANIFEST, "</application>", element + "</application>")
                 self.assert_blocks(rule, severity)
 
+    def test_documents_provider_may_be_exported_only_behind_manage_documents(self) -> None:
+        element = '<provider android:name=".Docs" android:authorities="d" android:exported="true" android:permission="{}" />'
+        self.replace(MANIFEST, "</application>", element.format("android.permission.MANAGE_DOCUMENTS") + "</application>")
+        self.assertNotIn(("MAN004", "high"), self.check()[0])
+        self.replace(MANIFEST, "android.permission.MANAGE_DOCUMENTS", "android.permission.INTERNET")
+        self.assert_blocks("MAN004", "high")
+
     def test_allowlisted_exports_are_accepted_and_stale_entries_reported(self) -> None:
         self.policy(exported_components={**POLICY["exported_components"], ".Removed": "Old entry."})
         self.assertEqual(self.check(), ([("MAN002", "low")], 0))
@@ -253,6 +260,20 @@ class ManifestTest(FixtureTest):
         self.setUp()
         self.policy(permissions={**POLICY["permissions"], "android.permission.WAKE_LOCK": "Old entry."})
         self.assertEqual(self.check(), ([("MAN003", "low")], 0))
+
+    def test_flavor_manifests_are_reviewed_with_the_main_one(self) -> None:
+        overlay = (
+            '<manifest xmlns:android="http://schemas.android.com/apk/res/android" '
+            'xmlns:tools="http://schemas.android.com/tools">{}<application>{}</application></manifest>'
+        )
+        rel = "app/src/sideload/AndroidManifest.xml"
+        removed = '<activity android:name=".Gone" android:exported="true" tools:node="remove" />'
+        self.write(rel, overlay.format("", removed))
+        self.assertEqual(self.check(), ([], 0))
+        self.write(rel, overlay.format("", '<activity android:name=".New" android:exported="true" />'))
+        self.assert_blocks("MAN002", "medium")
+        self.write(rel, overlay.format('<uses-permission android:name="android.permission.CAMERA" />', ""))
+        self.assert_blocks("MAN003", "medium")
 
     def test_file_provider(self) -> None:
         self.replace(MANIFEST, 'android:grantUriPermissions="true"', 'android:grantUriPermissions="false"')

@@ -5,6 +5,7 @@ on:
     tags:
       - 'v1.*.*-preview.*'
       - 'v2.*.*-preview.*'
+      - 'v3.*.*-preview.*'
   # Used by prepare-release.yml: tags pushed with GITHUB_TOKEN do not trigger
   # push workflows, so that workflow dispatches this one explicitly.
   # Run manually from the tag itself ("Use workflow from" -> Tags).
@@ -36,7 +37,7 @@ jobs:
     permissions:
       contents: write
       checks: read
-    timeout-minutes: 75
+    timeout-minutes: 150
 
     steps:
       - name: Checkout repository
@@ -81,7 +82,7 @@ jobs:
             echo "::error::Input tag_name '${INPUT_TAG}' does not match the selected tag '${version_tag}'."
             exit 1
           fi
-          if [[ ! "$version_tag" =~ ^v[12]\.[0-9]+\.[0-9]+-preview\.[0-9]+$ ]]; then
+          if [[ ! "$version_tag" =~ ^v[123]\.[0-9]+\.[0-9]+-preview\.[0-9]+$ ]]; then
             echo "Invalid or unsupported QuantumMPV preview version: $version_tag"
             exit 1
           fi
@@ -130,6 +131,7 @@ jobs:
           ./gradlew assembleStandardPreview --stacktrace --no-daemon --max-workers=1
           ./gradlew assembleFongmiPreview --stacktrace --no-daemon --max-workers=1
           ./gradlew assembleNoVulkanPreview --stacktrace --no-daemon --max-workers=1
+          ./gradlew assembleFdroidPreview --stacktrace --no-daemon --max-workers=1
 
       - name: Sign and verify preview APKs
         shell: bash
@@ -214,6 +216,13 @@ jobs:
             "$flavor_dir/app-noVulkan-universal-preview.apk" \
             "non-Vulkan universal preview"
 
+          flavor_dir="app/build/outputs/apk/fdroid/preview"
+          test -d "$flavor_dir"
+          sign_apk \
+            "$flavor_dir/app-fdroid-universal-preview-unsigned.apk" \
+            "$flavor_dir/app-fdroid-universal-preview.apk" \
+            "fdroid universal preview"
+
       - name: Verify final APK native contents
         shell: bash
         run: |
@@ -246,6 +255,12 @@ jobs:
 
           src="app/build/outputs/apk/noVulkan/preview/app-noVulkan-universal-preview.apk"
           dst="preview/QuantumMPV-preview-no-vulkan-${VERSION_TAG}.apk"
+          test -f "$src"
+          cp "$src" "$dst"
+          sha256sum "$dst" | tee -a checksums.txt
+
+          src="app/build/outputs/apk/fdroid/preview/app-fdroid-universal-preview.apk"
+          dst="preview/QuantumMPV-preview-fdroid-${VERSION_TAG}.apk"
           test -f "$src"
           cp "$src" "$dst"
           sha256sum "$dst" | tee -a checksums.txt
@@ -294,5 +309,6 @@ jobs:
             preview/QuantumMPV-preview-x86_64-${{ env.VERSION_TAG }}.apk
             preview/QuantumMPV-preview-fongmi-${{ env.VERSION_TAG }}.apk
             preview/QuantumMPV-preview-no-vulkan-${{ env.VERSION_TAG }}.apk
+            preview/QuantumMPV-preview-fdroid-${{ env.VERSION_TAG }}.apk
         env:
           GITHUB_TOKEN: ${{ github.token }}

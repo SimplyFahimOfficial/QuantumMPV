@@ -135,19 +135,22 @@ object HelpSupportScreen : Screen {
           )
         }
 
-        PreferenceSectionHeader(stringResource(R.string.help_section_support), headingModifier)
-        // Same tertiary accent as the Support My Work card in About, so the two read as one thing.
-        SupportHighlightCard(
-          icon = Icons.RoundedFilled.Favorite,
-          title = stringResource(R.string.support_title),
-          subtitle = stringResource(R.string.support_entry_summary),
-          container = MaterialTheme.colorScheme.tertiaryContainer,
-          onContainer = MaterialTheme.colorScheme.onTertiaryContainer,
-          accent = MaterialTheme.colorScheme.tertiary,
-          onAccent = MaterialTheme.colorScheme.onTertiary,
-          external = false,
-          onClick = { backstack.navigateTo(SupportScreen) },
-        )
+        // Play builds carry no payment links.
+        if (!com.quantummpv.app.BuildConfig.IS_PLAY_STORE_BUILD) {
+          PreferenceSectionHeader(stringResource(R.string.help_section_support), headingModifier)
+          // Same tertiary accent as the Support My Work card in About, so the two read as one thing.
+          SupportHighlightCard(
+            icon = Icons.RoundedFilled.Favorite,
+            title = stringResource(R.string.support_title),
+            subtitle = stringResource(R.string.support_entry_summary),
+            container = MaterialTheme.colorScheme.tertiaryContainer,
+            onContainer = MaterialTheme.colorScheme.onTertiaryContainer,
+            accent = MaterialTheme.colorScheme.tertiary,
+            onAccent = MaterialTheme.colorScheme.onTertiary,
+            external = false,
+            onClick = { backstack.navigateTo(SupportScreen) },
+          )
+        }
 
         PreferenceSectionHeader(stringResource(R.string.help_section_developer), headingModifier)
         PreferenceCard {

@@ -28,28 +28,26 @@ interface DownloadItemDao {
   @Query("SELECT * FROM download_items WHERE id = :id LIMIT 1")
   suspend fun findById(id: Long): DownloadItemEntity?
 
-  @Query("SELECT * FROM download_items WHERE systemDownloadId = :systemDownloadId LIMIT 1")
-  suspend fun findBySystemDownloadId(systemDownloadId: Long): DownloadItemEntity?
-
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insert(entity: DownloadItemEntity): Long
 
   @Update
   suspend fun update(entity: DownloadItemEntity)
 
-  @Update
-  suspend fun updateAll(entities: List<DownloadItemEntity>)
-
-  /**
-   * Moves a row from [from] to [to] only if it is still in [from], in one statement, so the worker claiming a queued
-   * row and a Cancel of that row cannot both win. Returns the rows changed (0 or 1).
-   */
+  /** Moves a row between states only if it is still in [from]; returns 0 when another caller got there first. */
   @Query("UPDATE download_items SET status = :to WHERE id = :id AND status = :from")
   suspend fun transition(
     id: Long,
     from: String,
     to: String,
   ): Int
+
+  @Query("UPDATE download_items SET url = :url, sourceUrl = :sourceUrl WHERE id = :id")
+  suspend fun updateSource(
+    id: Long,
+    url: String,
+    sourceUrl: String?,
+  )
 
   @Query("DELETE FROM download_items WHERE id = :id")
   suspend fun delete(id: Long)

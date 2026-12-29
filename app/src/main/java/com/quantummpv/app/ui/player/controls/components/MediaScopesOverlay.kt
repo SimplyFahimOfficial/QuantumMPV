@@ -47,6 +47,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -69,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import com.quantummpv.app.R
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
+import com.quantummpv.app.ui.liquidglass.outsideShadow
 import com.quantummpv.app.ui.player.PlaybackSession
 import com.quantummpv.app.ui.player.PlayerViewModel
 import com.quantummpv.app.ui.player.TrackNode
@@ -93,9 +95,13 @@ import kotlin.math.roundToInt
 private sealed interface AudioWaveformLoadState {
   data object Loading : AudioWaveformLoadState
 
-  data class Ready(val data: AudioWaveformData) : AudioWaveformLoadState
+  data class Ready(
+    val data: AudioWaveformData,
+  ) : AudioWaveformLoadState
 
-  data class Error(val message: String) : AudioWaveformLoadState
+  data class Error(
+    val message: String,
+  ) : AudioWaveformLoadState
 }
 
 @Composable
@@ -210,12 +216,11 @@ fun MediaScopesOverlay(
           .size(panelWidth, panelHeight)
       }
     Surface(
-      modifier = panelModifier,
+      modifier = panelModifier.outsideShadow(RoundedCornerShape(8.dp), radius = 8.dp),
       shape = RoundedCornerShape(8.dp),
       color = Color.Black.copy(alpha = if (state.expanded) 0.92f else 0.76f),
       contentColor = Color.White,
       tonalElevation = 0.dp,
-      shadowElevation = 8.dp,
     ) {
       Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -435,52 +440,64 @@ private fun AudioWaveformScope(
               index / max(1f, waveform.channels.lastIndex.toFloat()),
             )
           Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-              val centerY = size.height / 2f
-              drawLine(
-                color = Color.White.copy(alpha = 0.14f),
-                start = Offset(0f, centerY),
-                end = Offset(size.width, centerY),
-                strokeWidth = 1.dp.toPx(),
-              )
-              val columns = minOf(channel.minimum.size, channel.maximum.size)
-              if (columns > 1) {
-                val path = Path()
-                for (column in 0 until columns) {
-                  val x = column * size.width / (columns - 1)
-                  val y = centerY - channel.maximum[column] * centerY * 0.92f
-                  if (column == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                }
-                for (column in columns - 1 downTo 0) {
-                  val x = column * size.width / (columns - 1)
-                  val y = centerY - channel.minimum[column] * centerY * 0.92f
-                  path.lineTo(x, y)
-                }
-                path.close()
-                drawPath(path, color = channelColor.copy(alpha = 0.74f))
-              }
-              val positionFraction =
-                if (waveform.durationSeconds > 0f) {
-                  (precisePosition / waveform.durationSeconds).coerceIn(0f, 1f)
-                } else {
-                  0f
-                }
-              val playheadX = positionFraction * size.width
-              drawLine(
-                color = Color.White,
-                start = Offset(playheadX, 0f),
-                end = Offset(playheadX, size.height),
-                strokeWidth = 1.5.dp.toPx(),
-              )
-              if (index < waveform.channels.lastIndex) {
-                drawLine(
-                  color = Color.White.copy(alpha = 0.18f),
-                  start = Offset(0f, size.height - 0.5.dp.toPx()),
-                  end = Offset(size.width, size.height - 0.5.dp.toPx()),
-                  strokeWidth = 1.dp.toPx(),
-                )
-              }
-            }
+            // The waveform changes only with the track or the size; the playhead moves with every
+            // position update, so only it is drawn per frame.
+            Spacer(
+              modifier =
+                Modifier.fillMaxSize().drawWithCache {
+                  val centerY = size.height / 2f
+                  val columns = minOf(channel.minimum.size, channel.maximum.size)
+                  val waveformPath =
+                    if (columns > 1) {
+                      Path().apply {
+                        for (column in 0 until columns) {
+                          val x = column * size.width / (columns - 1)
+                          val y = centerY - channel.maximum[column] * centerY * 0.92f
+                          if (column == 0) moveTo(x, y) else lineTo(x, y)
+                        }
+                        for (column in columns - 1 downTo 0) {
+                          val x = column * size.width / (columns - 1)
+                          val y = centerY - channel.minimum[column] * centerY * 0.92f
+                          lineTo(x, y)
+                        }
+                        close()
+                      }
+                    } else {
+                      null
+                    }
+                  val waveformColor = channelColor.copy(alpha = 0.74f)
+                  onDrawBehind {
+                    drawLine(
+                      color = Color.White.copy(alpha = 0.14f),
+                      start = Offset(0f, centerY),
+                      end = Offset(size.width, centerY),
+                      strokeWidth = 1.dp.toPx(),
+                    )
+                    waveformPath?.let { drawPath(it, color = waveformColor) }
+                    val positionFraction =
+                      if (waveform.durationSeconds > 0f) {
+                        (precisePosition / waveform.durationSeconds).coerceIn(0f, 1f)
+                      } else {
+                        0f
+                      }
+                    val playheadX = positionFraction * size.width
+                    drawLine(
+                      color = Color.White,
+                      start = Offset(playheadX, 0f),
+                      end = Offset(playheadX, size.height),
+                      strokeWidth = 1.5.dp.toPx(),
+                    )
+                    if (index < waveform.channels.lastIndex) {
+                      drawLine(
+                        color = Color.White.copy(alpha = 0.18f),
+                        start = Offset(0f, size.height - 0.5.dp.toPx()),
+                        end = Offset(size.width, size.height - 0.5.dp.toPx()),
+                        strokeWidth = 1.dp.toPx(),
+                      )
+                    }
+                  }
+                },
+            )
             Text(
               text = channel.label,
               style = MaterialTheme.typography.labelSmall,
@@ -520,8 +537,9 @@ private fun VideoScope(
         currentCoroutineContext().ensureActive()
         val startedAt = System.nanoTime()
         withContext(Dispatchers.Default) {
-          val source = PlaybackSession.grabThumbnail(resolution)
-            ?: return@withContext
+          val source =
+            PlaybackSession.grabThumbnail(resolution)
+              ?: return@withContext
           try {
             pendingFrame.set(VideoScopeAnalyzer.analyze(source, mode))
           } finally {

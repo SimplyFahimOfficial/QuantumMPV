@@ -26,7 +26,6 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
 import java.util.Locale
-import java.util.concurrent.TimeUnit
 
 class OpenRouterSpeechClient(
   client: OkHttpClient,
@@ -38,12 +37,7 @@ class OpenRouterSpeechClient(
   }
 
   private val apiClient =
-    client
-      .newBuilder()
-      .connectTimeout(60, TimeUnit.SECONDS)
-      .readTimeout(180, TimeUnit.SECONDS)
-      .writeTimeout(180, TimeUnit.SECONDS)
-      .build()
+    client.withAiUploadTimeouts()
 
   override suspend fun transcribe(
     apiKey: String,
@@ -81,8 +75,8 @@ class OpenRouterSpeechClient(
                 .Builder()
                 .url(URL)
                 .header("Authorization", "Bearer $apiKey")
-                .header("HTTP-Referer", "https://mpvrx.app")
-                .header("X-OpenRouter-Title", "mpvRx")
+                .header("HTTP-Referer", "https://github.com/SimplyFahimOfficial/QuantumMPV")
+                .header("X-OpenRouter-Title", "QuantumMPV")
                 .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
                 .build(),
             )
@@ -101,7 +95,7 @@ class OpenRouterSpeechClient(
               .orEmpty()
               .trim()
           if (text.isBlank()) throw IllegalStateException("OpenRouter returned an empty transcription")
-              Result.success(SpeechTranscript(text))
+          Result.success(SpeechTranscript(text))
         }
       } catch (cancellation: CancellationException) {
         throw cancellation

@@ -9,31 +9,25 @@
 
 package com.quantummpv.app.ui.preferences
 
-import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import android.app.Activity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,13 +36,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.quantummpv.app.R
 import com.quantummpv.app.domain.thumbnail.ThumbnailRepository
@@ -59,25 +50,24 @@ import com.quantummpv.app.preferences.MultiChoiceSegmentedButton
 import com.quantummpv.app.preferences.PlayerPreferences
 import com.quantummpv.app.preferences.ThumbnailGenerator
 import com.quantummpv.app.preferences.ThumbnailMode
-import com.quantummpv.app.preferences.ThumbnailQuality
 import com.quantummpv.app.preferences.TreeFlattenDepth
 import com.quantummpv.app.preferences.preference.collectAsState
-import com.quantummpv.app.presentation.Screen
 import com.quantummpv.app.presentation.components.ConfirmDialog
+import com.quantummpv.app.ui.components.AppToastType
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
+import com.quantummpv.app.ui.player.BackAnimationStyle
 import com.quantummpv.app.ui.player.ControlsAnimationStyle
-import com.quantummpv.app.ui.player.NavigationAnimStyle
 import com.quantummpv.app.ui.player.VideoOpenAnimation
+import com.quantummpv.app.ui.preferences.components.PreferenceAction
+import com.quantummpv.app.ui.preferences.components.RestartRequiredDialog
 import com.quantummpv.app.ui.preferences.components.SwitchPreference
 import com.quantummpv.app.ui.preferences.components.ThemePicker
 import com.quantummpv.app.ui.theme.CustomThemeDefinition
 import com.quantummpv.app.ui.theme.DarkMode
-import com.quantummpv.app.ui.theme.DesignTokens.MotionStyle
-import com.quantummpv.app.ui.theme.LocalThemeReveal
+import com.quantummpv.app.ui.theme.LocalThemeTransitionState
+import com.quantummpv.app.ui.theme.WALLPAPER_DERIVED_THEME_NAME
 import com.quantummpv.app.ui.utils.LocalBackStack
-import com.quantummpv.app.ui.utils.LocalShowSettingsBackArrow
-import com.quantummpv.app.ui.utils.currentMpvConfigOverrideOptions
 import com.quantummpv.app.ui.utils.navigateTo
 import com.quantummpv.app.ui.utils.popSafely
 import kotlinx.collections.immutable.persistentListOf
@@ -86,20 +76,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
-import me.zhanghai.compose.preference.ListPreference
-import me.zhanghai.compose.preference.Preference
-import me.zhanghai.compose.preference.ProvidePreferenceLocals
-import me.zhanghai.compose.preference.SliderPreference
 import org.koin.compose.koinInject
 import kotlin.math.roundToInt
+import com.quantummpv.app.ui.components.AppToast as Toast
+import com.quantummpv.app.ui.preferences.components.AppListPreference as ListPreference
+import com.quantummpv.app.ui.preferences.components.AppPreference as Preference
+import com.quantummpv.app.ui.preferences.components.AppSliderPreference as SliderPreference
 
 @Serializable
-object AppearancePreferencesScreen : Screen {
-  /**
-   * Displays controls that persist theme, browser, glass, and animation preferences.
-   * Provides theme and wallpaper editor navigation and clears cached thumbnails when the
-   * generation mode is confirmed or thumbnail quality changes.
-   */
+object AppearancePreferencesScreen : ScrollableSettingsScreen {
   @OptIn(ExperimentalMaterial3Api::class)
   @Composable
   override fun Content() {
@@ -109,21 +94,31 @@ object AppearancePreferencesScreen : Screen {
     val gesturePreferences = koinInject<GesturePreferences>()
     val playerPreferences = koinInject<PlayerPreferences>()
     val thumbnailRepository = koinInject<ThumbnailRepository>()
+    val television =
+      com.quantummpv.app.ui.tv
+        .isTelevision()
     val backstack = LocalBackStack.current
     val scope = rememberCoroutineScope()
     val systemDarkTheme = isSystemInDarkTheme()
-    val themeReveal = LocalThemeReveal.current
+    val themeTransition = LocalThemeTransitionState.current
 
     val darkMode by preferences.darkMode.collectAsState()
     val appTheme by preferences.appTheme.collectAsState()
     val customTheme by preferences.customTheme.collectAsState()
     val selectedCustomThemeName by preferences.selectedCustomThemeName.collectAsState()
     val customWallpaperUri by preferences.customWallpaperUri.collectAsState()
+    var changingThumbnailGenerator by remember { mutableStateOf(false) }
     var pendingThumbnailMode by remember { mutableStateOf<ThumbnailMode?>(null) }
+    var pendingAppUiScale by remember { mutableStateOf<Float?>(null) }
     var isThemeSectionExpanded by rememberSaveable { mutableStateOf(true) }
+    val searchTarget by SettingsSearchNavigation.target.collectAsState()
+    LaunchedEffect(searchTarget) {
+      if (searchTarget?.screen == AppearancePreferencesScreen) isThemeSectionExpanded = true
+    }
+    var isAppFontSheetOpen by rememberSaveable { mutableStateOf(false) }
+    val backgroundType by preferences.backgroundType.collectAsState()
     val storedThumbnailMode by browserPreferences.thumbnailMode.collectAsState()
     val thumbnailGenerator by browserPreferences.thumbnailGenerator.collectAsState()
-    val thumbnailQuality by browserPreferences.thumbnailQuality.collectAsState()
     val thumbnailFramePosition by browserPreferences.thumbnailFramePosition.collectAsState()
     val dualPaneForTablet by browserPreferences.dualPaneForTablet.collectAsState()
     val treeFlattenDepth by browserPreferences.treeFlattenDepth.collectAsState()
@@ -132,18 +127,13 @@ object AppearancePreferencesScreen : Screen {
     val thumbnailMode = storedThumbnailMode
     val customThemes = remember(customTheme) { CustomThemeDefinition.parseCollection(customTheme) }
     val selectedCustomTheme = customThemes.firstOrNull { it.name == selectedCustomThemeName }
-
-    val wallpaperPicker =
-      rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-          runCatching {
-            context.contentResolver.takePersistableUriPermission(
-              uri,
-              android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
-            )
-          }
-          backstack.navigateTo(WallpaperEditorScreen(uri.toString()))
-        }
+    // The wallpaper-derived theme is managed from the wallpaper editor, so it's hidden from the picker.
+    val pickerThemes = remember(customThemes) { customThemes.filterNot { it.name == WALLPAPER_DERIVED_THEME_NAME } }
+    val selectedThemeLabel =
+      if (selectedCustomTheme?.name == WALLPAPER_DERIVED_THEME_NAME) {
+        stringResource(R.string.pref_appearance_custom_wallpaper_title)
+      } else {
+        selectedCustomTheme?.name ?: stringResource(appTheme.titleRes)
       }
 
     // Determine if we're in dark mode for theme preview
@@ -194,36 +184,45 @@ object AppearancePreferencesScreen : Screen {
       )
     }
 
+    pendingAppUiScale?.let { scale ->
+      RestartRequiredDialog(
+        title = stringResource(R.string.pref_appearance_ui_scale_restart_title),
+        message =
+          stringResource(
+            R.string.pref_appearance_ui_scale_restart_message,
+            (scale * 100).roundToInt(),
+          ),
+        confirmLabel = stringResource(R.string.pref_appearance_ui_scale_restart_now),
+        onDismiss = { pendingAppUiScale = null },
+        onConfirm = {
+          pendingAppUiScale = null
+          preferences.appUiScale.set(scale)
+          (context as? Activity)?.recreate()
+        },
+      )
+    }
+
+    if (isAppFontSheetOpen) {
+      GoogleFontsSheet(
+        preferences = preferences,
+        onDismiss = { isAppFontSheetOpen = false },
+      )
+    }
+
     Scaffold(
       topBar = {
-        TopAppBar(
-          title = {
-            Text(
-              text = stringResource(R.string.pref_appearance_title),
-              style = MaterialTheme.typography.headlineSmall,
-              fontWeight = FontWeight.ExtraBold,
-              color = MaterialTheme.colorScheme.primary,
-            )
-          },
-          navigationIcon = {
-            if (LocalShowSettingsBackArrow.current) {
-              IconButton(onClick = { backstack.popSafely() }) {
-                Icon(
-                  Icons.RoundedFilled.ArrowBack,
-                  contentDescription = stringResource(R.string.back),
-                  tint = MaterialTheme.colorScheme.secondary,
-                )
-              }
-            }
-          },
+        SettingsTopAppBar(
+          title = stringResource(R.string.pref_appearance_title),
+          onBack = { backstack.popSafely() },
         )
       },
     ) { padding ->
-      ProvidePreferenceLocals {
+      ProvideExpressivePreferenceLocals {
         val (settingsListState, settingsHighlight) =
           rememberSettingsSearchList(AppearancePreferencesScreen, MaterialTheme.colorScheme.primary)
         LazyColumn(
           state = settingsListState,
+          contentPadding = settingsContentPadding(),
           modifier =
             Modifier
               .fillMaxSize()
@@ -232,30 +231,38 @@ object AppearancePreferencesScreen : Screen {
         ) {
           item {
             PreferenceSectionHeader(
+              position = PreferenceSectionPosition.First,
               title = stringResource(id = R.string.pref_appearance_category_theme),
               modifier = Modifier.settingsSearchTarget(R.string.pref_appearance_title),
             )
           }
 
           item {
-            PreferenceCard {
+            // Leave previews off a painted panel; only the actual preference controls
+            // belong to the per-item connected background group.
+            Column(modifier = Modifier.fillMaxWidth()) {
               // Above the collapsible theme controls so it stays visible when they are folded away.
-              Preference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_liquid_glass_title),
-                title = { Text(stringResource(R.string.pref_liquid_glass_title)) },
-                summary = {
-                  Text(
-                    stringResource(R.string.pref_liquid_glass_entry_summary),
-                    color = MaterialTheme.colorScheme.outline,
+              PreferenceCard {
+                ExpressivePreferenceItem {
+                  Preference(
+                    modifier = Modifier.settingsSearchTarget(R.string.pref_liquid_glass_title),
+                    title = { Text(stringResource(R.string.pref_liquid_glass_title)) },
+                    summary = {
+                      Text(
+                        stringResource(R.string.pref_liquid_glass_entry_summary),
+                        color = MaterialTheme.colorScheme.outline,
+                      )
+                    },
+                    onClick = { backstack.navigateTo(LiquidGlassPreferencesScreen) },
                   )
-                },
-                onClick = { backstack.navigateTo(LiquidGlassPreferencesScreen) },
-              )
+                }
+              }
               PreferenceDivider()
               Row(
                 modifier =
                   Modifier
                     .fillMaxWidth()
+                    .settingsSearchTarget(R.string.pref_appearance_category_theme)
                     .clickable { isThemeSectionExpanded = !isThemeSectionExpanded }
                     .padding(horizontal = 20.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -271,16 +278,18 @@ object AppearancePreferencesScreen : Screen {
                     fontWeight = FontWeight.SemiBold,
                   )
                   Text(
-                    text =
-                        "${stringResource(darkMode.titleRes)} \u00B7 " +
-                            (selectedCustomTheme?.name ?: stringResource(appTheme.titleRes)),
+                    text = "${stringResource(darkMode.titleRes)} · $selectedThemeLabel",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.outline,
                   )
                 }
                 Icon(
                   imageVector =
-                      if (isThemeSectionExpanded) Icons.RoundedFilled.ExpandLess else Icons.RoundedFilled.ExpandMore,
+                    if (isThemeSectionExpanded) {
+                      Icons.RoundedFilled.ExpandLess
+                    } else {
+                      Icons.RoundedFilled.ExpandMore
+                    },
                   contentDescription = null,
                   modifier = Modifier.size(20.dp),
                   tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -302,7 +311,8 @@ object AppearancePreferencesScreen : Screen {
                           }.toImmutableList(),
                       selectedIndices = persistentListOf(DarkMode.entries.indexOf(darkMode)),
                       onClick = { index, position ->
-                        themeReveal.start(position) { preferences.darkMode.set(DarkMode.entries[index]) }
+                        val change = { preferences.darkMode.set(DarkMode.entries[index]) }
+                        themeTransition?.startTransition(position, change) ?: change()
                       },
                     )
                   }
@@ -310,24 +320,26 @@ object AppearancePreferencesScreen : Screen {
                   PreferenceDivider()
 
                   val amoledMode by preferences.amoledMode.collectAsState()
-                  val useSystemOsdFont by preferences.useSystemOsdFont.collectAsState()
                   ThemePicker(
                     currentTheme = appTheme,
-                    customThemes = customThemes,
+                    customThemes = pickerThemes,
                     selectedCustomThemeName = selectedCustomThemeName,
                     isDarkMode = isDarkMode,
+                    amoledMode = amoledMode,
                     onThemeSelected = { theme, position ->
                       if (theme != appTheme || selectedCustomThemeName.isNotBlank()) {
-                        themeReveal.start(position) {
+                        val change = {
                           preferences.appTheme.set(theme)
                           preferences.selectedCustomThemeName.set("")
                         }
+                        themeTransition?.startTransition(position, change) ?: change()
                       }
                     },
                     onAddCustomTheme = { backstack.navigateTo(CustomThemeEditorScreen()) },
                     onCustomThemeSelected = { theme, position ->
                       if (theme.name != selectedCustomThemeName) {
-                        themeReveal.start(position) { preferences.selectedCustomThemeName.set(theme.name) }
+                        val change = { preferences.selectedCustomThemeName.set(theme.name) }
+                        themeTransition?.startTransition(position, change) ?: change()
                       }
                     },
                     onEditCustomTheme = { name -> backstack.navigateTo(CustomThemeEditorScreen(name)) },
@@ -341,154 +353,106 @@ object AppearancePreferencesScreen : Screen {
 
                   PreferenceDivider()
 
+                  WallpaperPreferenceCard(
+                    modifier = Modifier.settingsSearchTarget(R.string.pref_appearance_custom_wallpaper_title),
+                    wallpaperUri = customWallpaperUri,
+                    onClick = { backstack.navigateTo(WallpaperEditorScreen()) },
+                  )
+
                   PreferenceCard {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                      Text(
-                          stringResource(R.string.pref_appearance_custom_wallpaper_title),
-                          style = MaterialTheme.typography.titleMedium,
-                        )
+
+                    ExpressivePreferenceItem {
+                      Preference(
+                        title = { Text(stringResource(R.string.bg_pref_title)) },
+                        summary = {
+                          Text(
+                            stringResource(backgroundType.labelRes),
+                            color = MaterialTheme.colorScheme.outline,
+                          )
+                        },
+                        modifier = Modifier.settingsSearchTarget(R.string.bg_pref_title),
+                        onClick = { backstack.navigateTo(BackgroundAnimationPreferencesScreen) },
+                      )
+                    }
+
+                    PreferenceDivider()
+
+                    SwitchPreference(
+                      modifier = Modifier.settingsSearchTarget(R.string.pref_appearance_amoled_mode_title),
+                      value = amoledMode,
+                      onValueChange = { newValue ->
+                        val change = { preferences.amoledMode.set(newValue) }
+                        themeTransition?.startTransition(androidx.compose.ui.geometry.Offset.Zero, change) ?: change()
+                      },
+                      title = {
                         Text(
-                          stringResource(R.string.pref_appearance_custom_wallpaper_summary),
+                          text = stringResource(id = R.string.pref_appearance_amoled_mode_title),
+                        )
+                      },
+                      summary = {
+                        Text(
+                          text =
+                            stringResource(
+                              id = R.string.pref_appearance_amoled_mode_summary,
+                            ),
                           color = MaterialTheme.colorScheme.outline,
-                          style = MaterialTheme.typography.bodySmall,
                         )
-                      if (
-                          customWallpaperUri.isNotBlank() &&
-                          !customWallpaperUri.startsWith("data:", ignoreCase = true)
-                        ) {
-                        Text(
-                          customWallpaperUri.substringAfterLast('/'),
-                          style = MaterialTheme.typography.bodySmall,
-                          maxLines = 1,
-                        )
+                      },
+                      enabled = darkMode != DarkMode.Light,
+                    )
+
+                    PreferenceDivider()
+
+                    val useSystemFont by preferences.useSystemFont.collectAsState()
+                    val googleFontFamily by preferences.googleFontFamily.collectAsState()
+                    val activeFontName =
+                      when {
+                        useSystemFont -> stringResource(R.string.pref_appearance_system_font_title)
+                        googleFontFamily.isNotBlank() -> googleFontFamily
+                        else -> stringResource(R.string.app_font_google_sans_flex)
                       }
-                      Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                      ) {
-                        Button(
-                          onClick = { wallpaperPicker.launch(arrayOf("image/*")) },
-                          modifier = Modifier.weight(1f),
-                          contentPadding = PaddingValues(horizontal = 8.dp),
-                        ) {
+                    ExpressivePreferenceItem {
+                      Preference(
+                        modifier = Modifier.settingsSearchTarget(R.string.pref_appearance_app_font_title),
+                        title = { Text(stringResource(R.string.pref_appearance_app_font_title)) },
+                        summary = {
+                          Text(
+                            text = stringResource(R.string.pref_appearance_app_font_summary, activeFontName),
+                            color = MaterialTheme.colorScheme.outline,
+                          )
+                        },
+                        onClick = { isAppFontSheetOpen = true },
+                        action = PreferenceAction.Dialog,
+                      )
+                    }
+
+                    PreferenceDivider()
+
+                    val appUiScale by preferences.appUiScale.collectAsState()
+                    ExpressivePreferenceItem {
+                      SliderPreference(
+                        modifier = Modifier.settingsSearchTarget(R.string.pref_appearance_ui_scale_title),
+                        value = pendingAppUiScale ?: appUiScale,
+                        onValueChange = { pendingAppUiScale = it },
+                        title = {
+                          Text(stringResource(R.string.pref_appearance_ui_scale_title))
+                        },
+                        valueRange = 0.5f..1.5f,
+                        valueSteps = 19,
+                        summary = {
                           Text(
                             stringResource(
-                              if (customWallpaperUri.isBlank())
-                                R.string.pref_appearance_custom_wallpaper_choose
-                              else
-                                R.string.pref_appearance_custom_wallpaper_replace_action,
+                              R.string.pref_appearance_ui_scale_summary,
+                              ((pendingAppUiScale ?: appUiScale) * 100).roundToInt(),
                             ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            color = MaterialTheme.colorScheme.outline,
                           )
-                        }
-                        if (customWallpaperUri.isNotBlank()) {
-                          OutlinedButton(
-                            onClick = { backstack.navigateTo(WallpaperEditorScreen()) },
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(horizontal = 8.dp),
-                          ) {
-                            Text(
-                              stringResource(R.string.pref_appearance_custom_wallpaper_adjust),
-                              maxLines = 1,
-                              overflow = TextOverflow.Ellipsis,
-                            )
-                          }
-                          TextButton(
-                            onClick = {
-                              preferences.customWallpaperUri.set("")
-                              preferences.customWallpaperZoom.set(1f)
-                              preferences.customWallpaperOffsetX.set(0f)
-                              preferences.customWallpaperOffsetY.set(0f)
-                              preferences.customWallpaperScaleMode.set(
-                              com.quantummpv.app.ui.theme.WallpaperScaleMode.Fit,
-                            )
-                            },
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(horizontal = 8.dp),
-                          ) {
-                            Text(
-                              stringResource(R.string.pref_appearance_custom_wallpaper_clear_action),
-                              maxLines = 1,
-                              overflow = TextOverflow.Ellipsis,
-                            )
-                          }
-                        }
-                      }
+                        },
+                        onSliderValueChange = { pendingAppUiScale = it },
+                        sliderValue = pendingAppUiScale ?: appUiScale,
+                      )
                     }
                   }
-
-                  PreferenceDivider()
-
-                  // The switch sits at the row's trailing edge, so the circle starts there.
-                  var amoledRevealOrigin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
-                  val amoledSwitchInset = with(androidx.compose.ui.platform.LocalDensity.current) { 40.dp.toPx() }
-                  SwitchPreference(
-                    modifier =
-                      Modifier
-                        .settingsSearchTarget(R.string.pref_appearance_amoled_mode_title)
-                        .onGloballyPositioned {
-                          val bounds = it.boundsInWindow()
-                          amoledRevealOrigin = androidx.compose.ui.geometry.Offset(bounds.right - amoledSwitchInset, bounds.center.y)
-                        },
-                    value = amoledMode,
-                    onValueChange = { newValue ->
-                      themeReveal.start(amoledRevealOrigin) { preferences.amoledMode.set(newValue) }
-                    },
-                    title = {
-                      Text(
-                        text = stringResource(id = R.string.pref_appearance_amoled_mode_title),
-                      )
-                    },
-                    summary = {
-                      Text(
-                        text =
-                          stringResource(
-                            id = R.string.pref_appearance_amoled_mode_summary,
-                          ),
-                        color = MaterialTheme.colorScheme.outline,
-                      )
-                    },
-                    enabled = darkMode != DarkMode.Light,
-                  )
-
-                  PreferenceDivider()
-                  SwitchPreference(
-                    modifier = Modifier.settingsSearchTarget(R.string.pref_appearance_osd_font_title),
-                    value = useSystemOsdFont,
-                    enabled = "osd-font" !in currentMpvConfigOverrideOptions(),
-                    onValueChange = preferences.useSystemOsdFont::set,
-                    title = { Text(stringResource(R.string.pref_appearance_osd_font_title)) },
-                    summary = {
-                      Text(
-                        stringResource(R.string.pref_appearance_osd_font_summary),
-                        color = MaterialTheme.colorScheme.outline,
-                      )
-                    },
-                  )
-
-                  PreferenceDivider()
-
-                  val useSystemFont by preferences.useSystemFont.collectAsState()
-                  SwitchPreference(
-                    modifier = Modifier.settingsSearchTarget(R.string.pref_appearance_system_font_title),
-                    value = useSystemFont,
-                    onValueChange = preferences.useSystemFont::set,
-                    title = {
-                      Text(
-                        text = stringResource(id = R.string.pref_appearance_system_font_title),
-                      )
-                    },
-                    summary = {
-                      Text(
-                        text =
-                          stringResource(
-                            id = R.string.pref_appearance_system_font_summary,
-                          ),
-                        color = MaterialTheme.colorScheme.outline,
-                      )
-                    },
-                  )
                 }
               }
             }
@@ -496,39 +460,16 @@ object AppearancePreferencesScreen : Screen {
 
           item {
             PreferenceSectionHeader(
+              position = PreferenceSectionPosition.Middle,
               title = stringResource(id = R.string.pref_appearance_category_file_browser),
             )
           }
 
           item {
-            PreferenceCard {
-              val unlimitedNameLines by preferences.unlimitedNameLines.collectAsState()
-              SwitchPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_appearance_unlimited_name_lines_title),
-                value = unlimitedNameLines,
-                onValueChange = { preferences.unlimitedNameLines.set(it) },
-                title = {
-                  Text(
-                    text = stringResource(id = R.string.pref_appearance_unlimited_name_lines_title),
-                  )
-                },
-                summary = {
-                  Text(
-                    text =
-                      stringResource(
-                        id = R.string.pref_appearance_unlimited_name_lines_summary,
-                      ),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
-
-              PreferenceDivider()
-
-              ProfileSectionsPreference(preferences)
-
-              PreferenceDivider()
-
+            ExpressivePreferenceGroup {
+              // Scoped storage (the Play Store build) never deletes folders, so it has no folder-delete mode.
+              val showDeleteFolderMode = !com.quantummpv.app.BuildConfig.SCOPED_STORAGE_ONLY
+              val itemCount = if (showDeleteFolderMode) 6 else 5
               val showUnplayedOldVideoLabel by preferences.showUnplayedOldVideoLabel.collectAsState()
               SwitchPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_appearance_show_unplayed_old_video_label_title),
@@ -551,56 +492,42 @@ object AppearancePreferencesScreen : Screen {
                     color = MaterialTheme.colorScheme.outline,
                   )
                 },
+                groupIndex = 0,
+                groupSize = itemCount,
               )
-
-              PreferenceDivider()
 
               val unplayedOldVideoDays by preferences.unplayedOldVideoDays.collectAsState()
-              SliderPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_appearance_unplayed_old_video_days_title),
-                value = unplayedOldVideoDays.toFloat(),
-                onValueChange = { preferences.unplayedOldVideoDays.set(it.roundToInt()) },
-                title = {
-                  Text(
-                    text = stringResource(id = R.string.pref_appearance_unplayed_old_video_days_title),
-                  )
-                },
-                valueRange = 0f..30f,
-                valueSteps = 29,
-                summary = {
-                  Text(
-                    text =
-                      if (unplayedOldVideoDays == 0) {
-                        "Unlimited — NEW stays until the watched threshold is reached"
-                      } else {
-                        stringResource(
-                          id = R.string.pref_appearance_unplayed_old_video_days_summary,
-                          unplayedOldVideoDays,
-                        )
-                      },
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-                onSliderValueChange = { preferences.unplayedOldVideoDays.set(it.roundToInt()) },
-                sliderValue = unplayedOldVideoDays.toFloat(),
-                enabled = showUnplayedOldVideoLabel,
-              )
-
-              PreferenceDivider()
-
-              val gesturePreferences = koinInject<com.quantummpv.app.preferences.GesturePreferences>()
-              val mainPageSwipes by gesturePreferences.mainPageSwipesEnabled.collectAsState()
-              SwitchPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_main_page_swipes_title),
-                value = mainPageSwipes,
-                onValueChange = { gesturePreferences.mainPageSwipesEnabled.set(it) },
-                title = { Text(text = stringResource(R.string.pref_main_page_swipes_title)) },
-                summary = {
-                  Text(text = stringResource(R.string.pref_main_page_swipes_summary), color = MaterialTheme.colorScheme.outline)
-                },
-              )
-
-              PreferenceDivider()
+              ExpressivePreferenceTile(index = 1, itemCount = itemCount) {
+                SliderPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_appearance_unplayed_old_video_days_title),
+                  value = unplayedOldVideoDays.toFloat(),
+                  onValueChange = { preferences.unplayedOldVideoDays.set(it.roundToInt()) },
+                  title = {
+                    Text(
+                      text = stringResource(id = R.string.pref_appearance_unplayed_old_video_days_title),
+                    )
+                  },
+                  valueRange = 0f..30f,
+                  valueSteps = 29,
+                  summary = {
+                    Text(
+                      text =
+                        if (unplayedOldVideoDays == 0) {
+                          "Unlimited — NEW stays until the watched threshold is reached"
+                        } else {
+                          stringResource(
+                            id = R.string.pref_appearance_unplayed_old_video_days_summary,
+                            unplayedOldVideoDays,
+                          )
+                        },
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                  onSliderValueChange = { preferences.unplayedOldVideoDays.set(it.roundToInt()) },
+                  sliderValue = unplayedOldVideoDays.toFloat(),
+                  enabled = showUnplayedOldVideoLabel,
+                )
+              }
 
               val autoScrollToLastPlayed by browserPreferences.autoScrollToLastPlayed.collectAsState()
               SwitchPreference(
@@ -616,29 +543,29 @@ object AppearancePreferencesScreen : Screen {
                     color = MaterialTheme.colorScheme.outline,
                   )
                 },
+                groupIndex = 2,
+                groupSize = itemCount,
               )
 
-              PreferenceDivider()
-
-              ListPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_tree_flatten_depth_title),
-                value = treeFlattenDepth,
-                onValueChange = browserPreferences.treeFlattenDepth::set,
-                values = TreeFlattenDepth.entries,
-                valueToText = { AnnotatedString(it.displayName) },
-                title = { Text(stringResource(R.string.pref_tree_flatten_depth_title)) },
-                summary = {
-                  Text(
-                    stringResource(
-                      R.string.pref_tree_flatten_depth_summary,
-                      treeFlattenDepth.displayName,
-                    ),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
-
-              PreferenceDivider()
+              ExpressivePreferenceTile(index = 3, itemCount = itemCount) {
+                ListPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_tree_flatten_depth_title),
+                  value = treeFlattenDepth,
+                  onValueChange = browserPreferences.treeFlattenDepth::set,
+                  values = TreeFlattenDepth.entries,
+                  valueToText = { AnnotatedString(it.displayName) },
+                  title = { Text(stringResource(R.string.pref_tree_flatten_depth_title)) },
+                  summary = {
+                    Text(
+                      stringResource(
+                        R.string.pref_tree_flatten_depth_summary,
+                        treeFlattenDepth.displayName,
+                      ),
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                )
+              }
 
               SwitchPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.ui_dual_pane_view),
@@ -661,79 +588,53 @@ object AppearancePreferencesScreen : Screen {
                     color = MaterialTheme.colorScheme.outline,
                   )
                 },
+                groupIndex = 4,
+                groupSize = itemCount,
               )
 
-              PreferenceDivider()
-
-              val watchedThreshold by browserPreferences.watchedThreshold.collectAsState()
-              val effectiveThreshold = watchedThreshold.coerceAtLeast(0)
-              val thresholdDisplayValue = if (effectiveThreshold == 0) 0f else effectiveThreshold.toFloat()
-              SliderPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_appearance_watched_threshold_title),
-                value = thresholdDisplayValue,
-                onValueChange = { browserPreferences.watchedThreshold.set(it.roundToInt()) },
-                sliderValue = thresholdDisplayValue,
-                onSliderValueChange = { browserPreferences.watchedThreshold.set(it.roundToInt()) },
-                title = {
-                  Text(
-                    text = stringResource(id = R.string.pref_appearance_watched_threshold_title),
-                  )
-                },
-                valueRange = 0f..100f,
-                valueSteps = 20,
-                summary = {
-                  Text(
-                    text =
-                      if (effectiveThreshold == 0) {
-                        stringResource(R.string.pref_appearance_watched_threshold_summary_infinite)
-                      } else {
-                        stringResource(
-                          id = R.string.pref_appearance_watched_threshold_summary,
-                          effectiveThreshold,
-                        )
-                      },
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
-
-              PreferenceDivider()
-
-              val deleteFolderAllContents by browserPreferences.deleteFolderAllContents.collectAsState()
-              SwitchPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.ui_delete_folder_all_contents),
-                value = deleteFolderAllContents,
-                onValueChange = { browserPreferences.deleteFolderAllContents.set(it) },
-                title = {
-                  Text(
-                    androidx.compose.ui.res.stringResource(
-                      com.quantummpv.app.R.string.ui_delete_folder_all_contents,
-                    ),
-                  )
-                },
-                summary = {
-                  Text(
-                    text =
-                      if (deleteFolderAllContents) {
-                        "Deletes entire folder (all files)"
-                      } else {
-                        "Only media files (audio/video) are deleted"
-                      },
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
+              if (showDeleteFolderMode) {
+                val deleteFolderAllContents by browserPreferences.deleteFolderAllContents.collectAsState()
+                SwitchPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.ui_delete_folder_all_contents),
+                  value = deleteFolderAllContents,
+                  onValueChange = { browserPreferences.deleteFolderAllContents.set(it) },
+                  title = {
+                    Text(
+                      androidx.compose.ui.res.stringResource(
+                        com.quantummpv.app.R.string.ui_delete_folder_all_contents,
+                      ),
+                    )
+                  },
+                  summary = {
+                    Text(
+                      text =
+                        if (deleteFolderAllContents) {
+                          "Deletes entire folder (all files)"
+                        } else {
+                          "Only media files (audio/video) are deleted"
+                        },
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                  groupIndex = 4,
+                  groupSize = itemCount,
+                )
+              }
             }
           }
 
           item {
             PreferenceSectionHeader(
+              position = PreferenceSectionPosition.Middle,
               title = stringResource(id = R.string.pref_appearance_category_thumbnails),
             )
           }
 
           item {
-            PreferenceCard {
+            ExpressivePreferenceGroup {
+              val showFramePosition =
+                thumbnailGenerator != ThumbnailGenerator.MediaStore && thumbnailMode == ThumbnailMode.FrameAtPosition
+              val itemCount = if (showFramePosition) 6 else 5
               val showVideoThumbnails by browserPreferences.showVideoThumbnails.collectAsState()
               SwitchPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_appearance_show_video_thumbnails_title),
@@ -753,138 +654,136 @@ object AppearancePreferencesScreen : Screen {
                     color = MaterialTheme.colorScheme.outline,
                   )
                 },
+                groupIndex = 0,
+                groupSize = itemCount,
               )
 
-              PreferenceDivider()
-
-              ListPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_appearance_thumbnail_source_title),
-                value = thumbnailGenerator,
-                onValueChange = { newGenerator ->
-                  if (newGenerator != thumbnailGenerator) {
-                    scope.launch {
-                      // Entries are keyed by generator, so clearing is not required for correctness; it frees
-                      // the space of images the previous source made, as the quality selector does.
-                      // A failed cleanup must not lose the user's choice.
-                      runCatching {
-                        withContext(Dispatchers.IO) {
-                          thumbnailRepository.clearThumbnailCache()
+              ExpressivePreferenceTile(index = 1, itemCount = itemCount) {
+                ListPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_appearance_thumbnail_generator_title),
+                  value = thumbnailGenerator,
+                  onValueChange = { selected ->
+                    if (!changingThumbnailGenerator && selected != thumbnailGenerator) {
+                      changingThumbnailGenerator = true
+                      val progressToast =
+                        Toast.loading(
+                          context,
+                          context.getString(R.string.toast_updating_thumbnail_generator),
+                        )
+                      scope.launch {
+                        try {
+                          thumbnailRepository.setThumbnailGenerator(selected)
+                          com.quantummpv.app.ui.player.MediaPlayerWidget
+                            .clearArtworkCache()
+                          com.quantummpv.app.ui.player.MediaPlayerWidget
+                            .requestUpdate(context)
+                          progressToast.update(thumbnailCacheClearedMessage, AppToastType.Success)
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                          progressToast.cancel()
+                          throw cancelled
+                        } catch (error: Exception) {
+                          progressToast.update(
+                            context.getString(
+                              R.string.pref_thumbnail_cache_clear_failed,
+                              error.message ?: "Unknown error",
+                            ),
+                            AppToastType.Error,
+                          )
+                        } finally {
+                          changingThumbnailGenerator = false
                         }
-                      }.onFailure { error ->
-                        if (error is kotlinx.coroutines.CancellationException) throw error
                       }
-                      browserPreferences.thumbnailGenerator.set(newGenerator)
                     }
-                  }
-                },
-                values = ThumbnailGenerator.entries,
-                valueToText = { AnnotatedString(it.displayName) },
-                title = { Text(text = stringResource(id = R.string.pref_appearance_thumbnail_source_title)) },
-                summary = {
-                  Text(
-                    text = stringResource(id = R.string.pref_appearance_thumbnail_source_summary),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-                enabled = showVideoThumbnails,
-              )
-
-              PreferenceDivider()
-
-              ListPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_appearance_thumbnail_generation_title),
-                value = thumbnailMode,
-                onValueChange = { newMode ->
-                  if (newMode != thumbnailMode) {
-                    pendingThumbnailMode = newMode
-                  }
-                },
-                values = ThumbnailMode.entries,
-                valueToText = { AnnotatedString(it.displayName) },
-                title = {
-                  Text(
-                    text = stringResource(id = R.string.pref_appearance_thumbnail_generation_title),
-                  )
-                },
-                summary = {
-                  Text(
-                    text =
-                      when (thumbnailMode) {
-                        ThumbnailMode.FrameAtPosition ->
-                          "${thumbnailMode.displayName} (${thumbnailFramePosition.roundToInt()}%)"
-                        else -> thumbnailMode.displayName
-                      },
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-                enabled = showVideoThumbnails,
-              )
-
-              PreferenceDivider()
-
-              ListPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_appearance_thumbnail_quality_title),
-                value = thumbnailQuality,
-                onValueChange = { newQuality ->
-                  if (newQuality != thumbnailQuality) {
-                    scope.launch {
-                      withContext(Dispatchers.IO) {
-                        thumbnailRepository.clearThumbnailCache()
-                      }
-                      browserPreferences.thumbnailQuality.set(newQuality)
-                    }
-                  }
-                },
-                values = ThumbnailQuality.entries,
-                valueToText = { AnnotatedString(it.displayName) },
-                title = {
-                  Text(
-                    text = stringResource(id = R.string.pref_appearance_thumbnail_quality_title),
-                  )
-                },
-                summary = {
-                  Text(
-                    text =
-                      stringResource(
-                        id = R.string.pref_appearance_thumbnail_quality_summary,
-                        thumbnailQuality.maxSizePx,
+                  },
+                  values = ThumbnailGenerator.entries,
+                  valueToText = {
+                    AnnotatedString(
+                      context.getString(
+                        when (it) {
+                          ThumbnailGenerator.Auto -> R.string.pref_thumbnail_generator_auto
+                          ThumbnailGenerator.Native -> R.string.pref_thumbnail_generator_native
+                          ThumbnailGenerator.MediaStore -> R.string.pref_thumbnail_generator_mediastore
+                        },
                       ),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-                enabled = showVideoThumbnails,
-              )
-
-              if (thumbnailMode == ThumbnailMode.FrameAtPosition) {
-                PreferenceDivider()
-
-                SliderPreference(
-                  value = thumbnailFramePosition,
-                  onValueChange = { browserPreferences.thumbnailFramePosition.set(it) },
-                  sliderValue = thumbnailFramePosition,
-                  onSliderValueChange = { browserPreferences.thumbnailFramePosition.set(it) },
-                  title = {
-                    Text(
-                      text = stringResource(id = R.string.pref_appearance_thumbnail_position_title),
                     )
                   },
-                  valueRange = 0f..100f,
-                  valueSteps = 99,
+                  title = { Text(stringResource(R.string.pref_appearance_thumbnail_generator_title)) },
                   summary = {
                     Text(
                       text =
                         stringResource(
-                          id = R.string.pref_appearance_thumbnail_position_summary,
-                          thumbnailFramePosition.roundToInt(),
+                          when (thumbnailGenerator) {
+                            ThumbnailGenerator.Auto -> R.string.pref_thumbnail_generator_auto_summary
+                            ThumbnailGenerator.Native -> R.string.pref_thumbnail_generator_native_summary
+                            ThumbnailGenerator.MediaStore -> R.string.pref_thumbnail_generator_mediastore_summary
+                          },
                         ),
                       color = MaterialTheme.colorScheme.outline,
                     )
                   },
-                  enabled = showVideoThumbnails,
+                  enabled = !changingThumbnailGenerator,
                 )
               }
 
-              PreferenceDivider()
+              ExpressivePreferenceTile(index = 2, itemCount = itemCount) {
+                ListPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_appearance_thumbnail_generation_title),
+                  value = thumbnailMode,
+                  onValueChange = { newMode ->
+                    if (newMode != thumbnailMode) {
+                      pendingThumbnailMode = newMode
+                    }
+                  },
+                  values = ThumbnailMode.entries,
+                  valueToText = { AnnotatedString(it.displayName) },
+                  title = {
+                    Text(
+                      text = stringResource(id = R.string.pref_appearance_thumbnail_generation_title),
+                    )
+                  },
+                  summary = {
+                    Text(
+                      text =
+                        when (thumbnailMode) {
+                          ThumbnailMode.FrameAtPosition ->
+                            "${thumbnailMode.displayName} (${thumbnailFramePosition.roundToInt()}%)"
+                          else -> thumbnailMode.displayName
+                        },
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                  enabled = showVideoThumbnails && thumbnailGenerator != ThumbnailGenerator.MediaStore,
+                )
+              }
+
+              if (showFramePosition) {
+                ExpressivePreferenceTile(index = 3, itemCount = itemCount) {
+                  SliderPreference(
+                    value = thumbnailFramePosition,
+                    onValueChange = { browserPreferences.thumbnailFramePosition.set(it) },
+                    sliderValue = thumbnailFramePosition,
+                    onSliderValueChange = { browserPreferences.thumbnailFramePosition.set(it) },
+                    title = {
+                      Text(
+                        text = stringResource(id = R.string.pref_appearance_thumbnail_position_title),
+                      )
+                    },
+                    valueRange = 0f..100f,
+                    valueSteps = 99,
+                    summary = {
+                      Text(
+                        text =
+                          stringResource(
+                            id = R.string.pref_appearance_thumbnail_position_summary,
+                            thumbnailFramePosition.roundToInt(),
+                          ),
+                        color = MaterialTheme.colorScheme.outline,
+                      )
+                    },
+                    enabled = showVideoThumbnails,
+                  )
+                }
+              }
 
               val tapThumbnailToSelect by gesturePreferences.tapThumbnailToSelect.collectAsState()
               SwitchPreference(
@@ -906,9 +805,9 @@ object AppearancePreferencesScreen : Screen {
                   )
                 },
                 enabled = showVideoThumbnails,
+                groupIndex = if (showFramePosition) 4 else 3,
+                groupSize = itemCount,
               )
-
-              PreferenceDivider()
 
               val showNetworkThumbnails by preferences.showNetworkThumbnails.collectAsState()
               SwitchPreference(
@@ -933,257 +832,334 @@ object AppearancePreferencesScreen : Screen {
                   )
                 },
                 enabled = showVideoThumbnails,
+                groupIndex = itemCount - 1,
+                groupSize = itemCount,
               )
             }
           }
 
           item {
             PreferenceSectionHeader(
-              title = stringResource(id = R.string.pref_appearance_category_navigation),
+              position = PreferenceSectionPosition.Middle,
+              title = stringResource(R.string.pref_appearance_category_navigation),
             )
           }
 
           item {
-            PreferenceCard {
-              val showMusicTab by preferences.showMusicTab.collectAsState()
-              val showProfileTab by preferences.showProfileTab.collectAsState()
-              val showNetworkTab by preferences.showNetworkTab.collectAsState()
-              val showJellyfinTab by preferences.showJellyfinTab.collectAsState()
-
-              SwitchPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_nav_music_title),
-                value = showMusicTab,
-                onValueChange = preferences.showMusicTab::set,
-                title = { Text(text = stringResource(id = R.string.pref_nav_music_title)) },
-                summary = {
-                  Text(
-                    text = stringResource(id = R.string.pref_nav_music_summary),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
-
-              PreferenceDivider()
-
-              SwitchPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_nav_profile_title),
-                value = showProfileTab,
-                onValueChange = preferences.showProfileTab::set,
-                title = { Text(text = stringResource(id = R.string.pref_nav_profile_title)) },
-                summary = {
-                  Text(
-                    text = stringResource(id = R.string.pref_nav_profile_summary),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
-
-              PreferenceDivider()
-
-              SwitchPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_nav_network_title),
-                value = showNetworkTab,
-                onValueChange = preferences.showNetworkTab::set,
-                title = { Text(text = stringResource(id = R.string.pref_nav_network_title)) },
-                summary = {
-                  Text(
-                    text = stringResource(id = R.string.pref_nav_network_summary),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
-
-              PreferenceDivider()
-
-              SwitchPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_nav_jellyfin_title),
-                value = showJellyfinTab,
-                onValueChange = preferences.showJellyfinTab::set,
-                title = { Text(text = stringResource(id = R.string.pref_nav_jellyfin_title)) },
-                summary = {
-                  Text(
-                    text = stringResource(id = R.string.pref_nav_jellyfin_summary),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
-
-              PreferenceDivider()
-
-              val showQuickPlayFab by preferences.showQuickPlayFab.collectAsState()
-              SwitchPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_quick_play_fab_title),
-                value = showQuickPlayFab,
-                onValueChange = preferences.showQuickPlayFab::set,
-                title = { Text(text = stringResource(id = R.string.pref_quick_play_fab_title)) },
-                summary = {
-                  Text(
-                    text = stringResource(id = R.string.pref_quick_play_fab_summary),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
-
-              PreferenceDivider()
-
-              val quickPlayFabDirect by preferences.quickPlayFabDirect.collectAsState()
-              SwitchPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_quick_play_fab_direct_title),
-                value = quickPlayFabDirect,
-                onValueChange = preferences.quickPlayFabDirect::set,
-                enabled = showQuickPlayFab,
-                title = { Text(text = stringResource(id = R.string.pref_quick_play_fab_direct_title)) },
-                summary = {
-                  Text(
-                    text = stringResource(id = R.string.pref_quick_play_fab_direct_summary),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
-
-              PreferenceDivider()
-
-              val showMoreMenuButton by preferences.showMoreMenuButton.collectAsState()
-              SwitchPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_more_menu_button_title),
-                value = showMoreMenuButton,
-                onValueChange = preferences::setMoreMenuButtonVisible,
-                title = { Text(text = stringResource(id = R.string.pref_more_menu_button_title)) },
-                summary = {
-                  Text(
-                    text = stringResource(id = R.string.pref_more_menu_button_summary),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
-
-              PreferenceDivider()
-
-              Preference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_more_menu_title),
-                title = { Text(text = stringResource(id = R.string.pref_more_menu_title)) },
-                summary = {
-                  Text(
-                    text = stringResource(id = R.string.pref_more_menu_summary),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-                onClick = { backstack.navigateTo(MoreMenuPreferencesScreen) },
-              )
+            val showMusicTab by preferences.showMusicTab.collectAsState()
+            val showProfileTab by preferences.showProfileTab.collectAsState()
+            val showNetworkTab by preferences.showNetworkTab.collectAsState()
+            val showJellyfinTab by preferences.showJellyfinTab.collectAsState()
+            val savedOrder by preferences.bottomNavigationOrder.collectAsState()
+            val names = listOf("HOME", "MUSIC", "NETWORK", "JELLYFIN", "PROFILE")
+            val ordered = (savedOrder.filter { it in names } + names).distinct()
+            val tabItems =
+              ordered.map { id ->
+                when (id) {
+                  "HOME" ->
+                    // Home must stay visible (switch is a no-op for it) but is freely
+                    // reorderable: the first tab in the order is the default/root tab.
+                    ReorderableTabItem(
+                      id,
+                      stringResource(R.string.pref_nav_home_title),
+                      stringResource(R.string.pref_nav_home_summary),
+                      true,
+                    )
+                  "MUSIC" ->
+                    ReorderableTabItem(
+                      id,
+                      stringResource(R.string.pref_nav_music_title),
+                      stringResource(R.string.pref_nav_music_summary),
+                      showMusicTab,
+                      titleRes = R.string.pref_nav_music_title,
+                    )
+                  "NETWORK" ->
+                    ReorderableTabItem(
+                      id,
+                      stringResource(R.string.pref_nav_network_title),
+                      stringResource(R.string.pref_nav_network_summary),
+                      showNetworkTab,
+                      titleRes = R.string.pref_nav_network_title,
+                    )
+                  "JELLYFIN" ->
+                    ReorderableTabItem(
+                      id,
+                      stringResource(R.string.pref_nav_jellyfin_title),
+                      stringResource(R.string.pref_nav_jellyfin_summary),
+                      showJellyfinTab,
+                      titleRes = R.string.pref_nav_jellyfin_title,
+                    )
+                  else ->
+                    ReorderableTabItem(
+                      id,
+                      stringResource(R.string.pref_nav_profile_title),
+                      stringResource(R.string.pref_nav_profile_summary),
+                      showProfileTab,
+                      titleRes = R.string.pref_nav_profile_title,
+                    )
+                }
+              }
+            Column(modifier = Modifier.fillMaxWidth()) {
+              ExpressivePreferenceGroup {
+                ReorderableTabPreferences(
+                  tabs = tabItems,
+                  onEnabledChange = { id, enabled ->
+                    when (id) {
+                      "MUSIC" -> preferences.showMusicTab.set(enabled)
+                      "NETWORK" -> preferences.showNetworkTab.set(enabled)
+                      "JELLYFIN" -> preferences.showJellyfinTab.set(enabled)
+                      "PROFILE" -> preferences.showProfileTab.set(enabled)
+                    }
+                  },
+                  onMove = { id, destination ->
+                    val current = ordered.toMutableList()
+                    current.remove(id)
+                    current.add(destination.coerceIn(0, current.size), id)
+                    preferences.bottomNavigationOrder.set(current)
+                  },
+                )
+              }
+              ProfileLayoutPreferences(preferences)
             }
           }
 
-          // ── Performance & Motion ────────────────────────────────────────
-          item {
-            PreferenceSectionHeader(title = stringResource(R.string.pref_section_performance_motion))
-          }
-
-          item {
-            PreferenceCard {
-              val motionStyle by preferences.motionStyle.collectAsState()
-              ListPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_motion_style_title),
-                value = motionStyle,
-                onValueChange = preferences.motionStyle::set,
-                values = MotionStyle.entries,
-                valueToText = { AnnotatedString(stringResource(id = it.titleRes)) },
-                title = { Text(stringResource(R.string.pref_motion_style_title)) },
-                summary = {
-                  Text(
-                    stringResource(id = motionStyle.titleRes),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
+          if (!television) {
+            item {
+              PreferenceSectionHeader(
+                position = PreferenceSectionPosition.Middle,
+                title = stringResource(R.string.pref_nav_actions_section),
               )
+            }
+
+            item {
+              ExpressivePreferenceGroup {
+                val showQuickPlayFab by preferences.showQuickPlayFab.collectAsState()
+                SwitchPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_quick_play_fab_title),
+                  value = showQuickPlayFab,
+                  onValueChange = preferences.showQuickPlayFab::set,
+                  title = { Text(text = stringResource(R.string.pref_quick_play_fab_title)) },
+                  summary = {
+                    Text(
+                      text = stringResource(R.string.pref_quick_play_fab_summary),
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                  groupIndex = 0,
+                  groupSize = 5,
+                )
+                val quickPlayFabDirect by preferences.quickPlayFabDirect.collectAsState()
+                SwitchPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_quick_play_fab_direct_title),
+                  value = quickPlayFabDirect,
+                  onValueChange = preferences.quickPlayFabDirect::set,
+                  enabled = showQuickPlayFab,
+                  title = { Text(text = stringResource(R.string.pref_quick_play_fab_direct_title)) },
+                  summary = {
+                    Text(
+                      text = stringResource(R.string.pref_quick_play_fab_direct_summary),
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                  groupIndex = 1,
+                  groupSize = 5,
+                )
+                val navigationBarGlow by preferences.navigationBarGlow.collectAsState()
+                SwitchPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.navbar_glow_title),
+                  value = navigationBarGlow,
+                  onValueChange = preferences.navigationBarGlow::set,
+                  title = { Text(stringResource(R.string.navbar_glow_title)) },
+                  summary = {
+                    Text(
+                      stringResource(R.string.navbar_glow_summary),
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                  groupIndex = 2,
+                  groupSize = 5,
+                )
+                val legacyNavigationBar by preferences.legacyNavigationBar.collectAsState()
+                SwitchPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.legacy_navigation_bar_title),
+                  value = legacyNavigationBar,
+                  onValueChange = preferences.legacyNavigationBar::set,
+                  title = { Text(stringResource(R.string.legacy_navigation_bar_title)) },
+                  summary = {
+                    Text(
+                      stringResource(R.string.legacy_navigation_bar_summary),
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                  groupIndex = 3,
+                  groupSize = 5,
+                )
+                val connectedMiniPlayerNavigation by preferences.connectedMiniPlayerNavigation.collectAsState()
+                SwitchPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.connected_mini_player_navigation_title),
+                  value = connectedMiniPlayerNavigation && !legacyNavigationBar,
+                  onValueChange = preferences.connectedMiniPlayerNavigation::set,
+                  enabled = !legacyNavigationBar,
+                  title = { Text(stringResource(R.string.connected_mini_player_navigation_title)) },
+                  summary = {
+                    Text(
+                      stringResource(R.string.connected_mini_player_navigation_summary),
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                  groupIndex = 4,
+                  groupSize = 5,
+                )
+                val showMoreMenuButton by preferences.showMoreMenuButton.collectAsState()
+                SwitchPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_more_menu_button_title),
+                  value = showMoreMenuButton,
+                  onValueChange = preferences::setMoreMenuButtonVisible,
+                  title = { Text(stringResource(R.string.pref_more_menu_button_title)) },
+                  summary = {
+                    Text(
+                      stringResource(R.string.pref_more_menu_button_summary),
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                )
+                MoreMenuPlacementChoice(preferences)
+                ExpressivePreferenceItem {
+                  Preference(
+                    modifier = Modifier.settingsSearchTarget(R.string.pref_more_menu_title),
+                    title = { Text(stringResource(R.string.pref_more_menu_title)) },
+                    summary = {
+                      Text(
+                        stringResource(R.string.pref_more_menu_summary),
+                        color = MaterialTheme.colorScheme.outline,
+                      )
+                    },
+                    onClick = { backstack.navigateTo(MoreMenuPreferencesScreen) },
+                  )
+                }
+              }
+            }
+          } else {
+            // Same item count as the phone block above, so later search anchors still line up.
+            item {
+              PreferenceSectionHeader(
+                position = PreferenceSectionPosition.Middle,
+                title = stringResource(R.string.pref_nav_actions_section),
+              )
+            }
+
+            item {
+              ExpressivePreferenceGroup {
+                val confirmBackToExit by gesturePreferences.confirmBackToExit.collectAsState()
+                SwitchPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_tv_double_back_exit_title),
+                  value = confirmBackToExit,
+                  onValueChange = gesturePreferences.confirmBackToExit::set,
+                  title = { Text(stringResource(R.string.pref_tv_double_back_exit_title)) },
+                  summary = {
+                    Text(
+                      stringResource(R.string.pref_tv_double_back_exit_summary),
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                  groupIndex = 0,
+                  groupSize = 1,
+                )
+              }
             }
           }
 
           // ── Animations ────────────────────────────────────────
           item {
-            PreferenceSectionHeader(title = stringResource(R.string.pref_section_animations))
+            PreferenceSectionHeader(
+              position = PreferenceSectionPosition.Last,
+              title = stringResource(R.string.pref_section_animations),
+            )
           }
 
           item {
-            PreferenceCard {
+            ExpressivePreferenceGroup {
               val controlsAnimStyle by playerPreferences.controlsAnimStyle.collectAsState()
-              ListPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_anim_controls_style_title),
-                value = controlsAnimStyle,
-                onValueChange = playerPreferences.controlsAnimStyle::set,
-                values = ControlsAnimationStyle.entries,
-                valueToText = { AnnotatedString(it.displayName) },
-                title = { Text(stringResource(R.string.pref_anim_controls_style_title)) },
-                summary = {
-                  Text(
-                    controlsAnimStyle.displayName,
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
-
-              PreferenceDivider()
+              ExpressivePreferenceTile(index = 0, itemCount = 4) {
+                ListPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_anim_controls_style_title),
+                  value = controlsAnimStyle,
+                  onValueChange = playerPreferences.controlsAnimStyle::set,
+                  values = ControlsAnimationStyle.entries,
+                  valueToText = { AnnotatedString(it.displayName) },
+                  title = { Text(stringResource(R.string.pref_anim_controls_style_title)) },
+                  summary = {
+                    Text(
+                      controlsAnimStyle.displayName,
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                )
+              }
 
               val videoOpenAnim by playerPreferences.videoOpenAnimation.collectAsState()
-              ListPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_anim_video_open_title),
-                value = videoOpenAnim,
-                onValueChange = playerPreferences.videoOpenAnimation::set,
-                values = VideoOpenAnimation.entries,
-                valueToText = { AnnotatedString(it.displayName) },
-                title = { Text(stringResource(R.string.pref_anim_video_open_title)) },
-                summary = {
-                  Text(
-                    videoOpenAnim.displayName,
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
+              ExpressivePreferenceTile(index = 1, itemCount = 4) {
+                ListPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_anim_video_open_title),
+                  value = videoOpenAnim,
+                  onValueChange = playerPreferences.videoOpenAnimation::set,
+                  values = VideoOpenAnimation.entries,
+                  valueToText = { AnnotatedString(it.displayName) },
+                  title = { Text(stringResource(R.string.pref_anim_video_open_title)) },
+                  summary = {
+                    Text(
+                      videoOpenAnim.displayName,
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                )
+              }
 
-              PreferenceDivider()
-
-              val appNavStyle by playerPreferences.appNavStyle.collectAsState()
-              ListPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_anim_screen_nav_style_title),
-                value = appNavStyle,
-                onValueChange = playerPreferences.appNavStyle::set,
-                values = NavigationAnimStyle.entries,
-                valueToText = { AnnotatedString(it.displayName) },
-                title = { Text(stringResource(R.string.pref_anim_screen_nav_style_title)) },
-                summary = {
-                  Text(
-                    appNavStyle.displayName,
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
-
-              PreferenceDivider()
+              val backStyle by playerPreferences.appBackStyle.collectAsState()
+              ExpressivePreferenceTile(index = 2, itemCount = 4) {
+                ListPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_anim_back_style_title),
+                  value = backStyle,
+                  onValueChange = playerPreferences.appBackStyle::set,
+                  values = BackAnimationStyle.entries,
+                  valueToText = { AnnotatedString(it.displayName) },
+                  title = { Text(stringResource(R.string.pref_anim_back_style_title)) },
+                  summary = {
+                    Text(
+                      backStyle.displayName,
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                )
+              }
 
               val animSpeed by playerPreferences.animationSpeed.collectAsState()
-              SliderPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_anim_speed_title),
-                value = animSpeed,
-                onValueChange = { playerPreferences.animationSpeed.set(it) },
-                title = { Text(stringResource(R.string.pref_anim_speed_title)) },
-                valueRange = 0.25f..2.5f,
-                summary = {
-                  val label =
-                    when {
-                      animSpeed < 0.6f ->
-                        stringResource(
-                          R.string.pref_anim_speed_very_fast,
-                          animSpeed,
-                        )
-                      animSpeed < 0.9f -> stringResource(R.string.pref_anim_speed_fast, animSpeed)
-                      animSpeed < 1.1f -> stringResource(R.string.pref_anim_speed_normal, animSpeed)
-                      animSpeed < 1.6f -> stringResource(R.string.pref_anim_speed_slow, animSpeed)
-                      else -> stringResource(R.string.pref_anim_speed_very_slow, animSpeed)
-                    }
-                  Text(label, color = MaterialTheme.colorScheme.outline)
-                },
-                onSliderValueChange = { playerPreferences.animationSpeed.set(it) },
-                sliderValue = animSpeed,
-              )
+              ExpressivePreferenceTile(index = 3, itemCount = 4) {
+                SliderPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_anim_speed_title),
+                  value = animSpeed,
+                  onValueChange = { playerPreferences.animationSpeed.set(it) },
+                  title = { Text(stringResource(R.string.pref_anim_speed_title)) },
+                  valueRange = 0.25f..2.5f,
+                  summary = {
+                    val label =
+                      when {
+                        animSpeed < 0.6f ->
+                          stringResource(
+                            R.string.pref_anim_speed_very_fast,
+                            animSpeed,
+                          )
+                        animSpeed < 0.9f -> stringResource(R.string.pref_anim_speed_fast, animSpeed)
+                        animSpeed < 1.1f -> stringResource(R.string.pref_anim_speed_normal, animSpeed)
+                        animSpeed < 1.6f -> stringResource(R.string.pref_anim_speed_slow, animSpeed)
+                        else -> stringResource(R.string.pref_anim_speed_very_slow, animSpeed)
+                      }
+                    Text(label, color = MaterialTheme.colorScheme.outline)
+                  },
+                  onSliderValueChange = { playerPreferences.animationSpeed.set(it) },
+                  sliderValue = animSpeed,
+                )
+              }
             }
           }
         }

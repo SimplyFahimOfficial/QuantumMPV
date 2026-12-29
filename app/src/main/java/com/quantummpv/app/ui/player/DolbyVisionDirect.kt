@@ -13,53 +13,44 @@ import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.view.Surface
 import com.quantummpv.app.BuildConfig
-import com.quantummpv.app.preferences.DecoderPreferences
-import com.quantummpv.app.preferences.MpvConfigControlledFeatures
-import com.quantummpv.app.preferences.MpvConfigOverridePolicy
 import `is`.xyz.mpv.MPVLib
 import java.lang.reflect.Method
 
 /**
  * FongMi's mpv can hand Dolby Vision tracks to MediaCodec on the video SurfaceView
- * (`android-dolby-vision-output=direct`) and draw subtitles and OSD on a transparent overlay Surface. Only the
- * FongMi mpvlib has the overlay calls, so they are looked up at run time; the other builds compile against
- * libraries without them.
- *
- * Adapted from mpvRx's `DolbyVisionDirect` (39472fff7).
+ * (`android-dolby-vision-output=direct`) and draw subtitles and OSD on a transparent overlay
+ * Surface (`android-osd-wid`). The player keeps that overlay as its OSD layer above YouTube
+ * Ambient and the album art. Only FongMi's mpvlib has the overlay JNI calls, so they are
+ * resolved at runtime; the other builds compile against libraries without them.
  */
 internal object DolbyVisionDirect {
   private val attachMethod: Method? by lazy { lookup("attachOsdSurface", Surface::class.java) }
   private val detachMethod: Method? by lazy { lookup("detachOsdSurface") }
 
-  /** True only in a FongMi build whose mpvlib actually exposes both overlay calls. */
   val isBuildSupported: Boolean
     get() = BuildConfig.MPV_SUPPORTS_DOLBY_VISION_DIRECT && attachMethod != null && detachMethod != null
 
   /**
-   * Whether the device has a MediaCodec decoder for Dolby Vision. Without one, direct output fails decoder
-   * initialisation on every retry and leaves audio with no picture (mpvRx 9ff79362). Probed once per process.
+   * Whether the device has a MediaCodec decoder for Dolby Vision streams. Probed once per
+   * process: enumerating MediaCodecList is comparatively expensive, and the answer cannot
+   * change while the app runs. False when the probe itself fails.
    */
-  private val hasDolbyVisionDecoder: Boolean by lazy {
+  val hasDolbyVisionDecoder: Boolean by lazy {
     runCatching {
       MediaCodecList(MediaCodecList.ALL_CODECS).codecInfos.any { info ->
-        !info.isEncoder && info.supportedTypes.any { it.equals(MediaFormat.MIMETYPE_VIDEO_DOLBY_VISION, ignoreCase = true) }
+        !info.isEncoder &&
+          info.supportedTypes.any { type ->
+            type.equals(MediaFormat.MIMETYPE_VIDEO_DOLBY_VISION, ignoreCase = true)
+          }
       }
     }.getOrDefault(false)
   }
 
-  /** The build has the overlay calls and the device can decode Dolby Vision: the option can do something. */
-  val isSupported: Boolean
-    get() = isBuildSupported && hasDolbyVisionDecoder
-
-  fun isEnabled(preferences: DecoderPreferences): Boolean = isSupported && preferences.dolbyVisionDirect.get()
-
-  /**
-   * Whether the player mounts the overlay Surface and leaves the video SurfaceView to MediaCodec: for
-   * direct Dolby Vision tracks, and for every video with MediaCodec embed.
-   */
-  fun usesDirectOutput(preferences: DecoderPreferences): Boolean =
-    isEnabled(preferences) ||
-      MediaCodecEmbed.isRequested(preferences, MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.HARDWARE_DECODER))
+  /** Whether Dolby Vision tracks go straight to MediaCodec, which MediaCodec embed also asks for. */
+  fun wantsDirectOutput(
+    dolbyVisionDirect: Boolean,
+    mediaCodecEmbed: Boolean,
+  ): Boolean = isBuildSupported && (dolbyVisionDirect || mediaCodecEmbed)
 
   fun attachOsdSurface(surface: Surface) {
     attachMethod?.invoke(MPVLib, surface)

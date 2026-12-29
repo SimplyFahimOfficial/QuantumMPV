@@ -9,39 +9,42 @@
 
 package com.quantummpv.app.presentation.components
 
-import android.annotation.SuppressLint
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardColors
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CardElevation
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.quantummpv.app.R
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
+import com.quantummpv.app.ui.liquidglass.LocalPlayerGlassSurfaceActive
+import com.quantummpv.app.ui.liquidglass.playerGlassContainerColor
+import com.quantummpv.app.ui.theme.AppMotion
 import com.quantummpv.app.ui.theme.spacing
 
-@SuppressLint("UnrememberedMutableState")
 @Composable
 fun ExpandableCard(
   isExpanded: Boolean,
@@ -66,67 +69,76 @@ fun ExpandableCard(
     ),
   content: @Composable () -> Unit,
 ) {
-  val rotationState by animateFloatAsState(if (isExpanded) 0f else 180f, label = "card_rotation")
+  val reduceMotion = AppMotion.shouldReduceMotion()
+  val frosted = LocalPlayerGlassSurfaceActive.current
+  val resolvedColors =
+    if (frosted) {
+      CardDefaults.cardColors(
+        containerColor = playerGlassContainerColor(colors.containerColor),
+        contentColor = colors.contentColor,
+        disabledContainerColor = playerGlassContainerColor(colors.disabledContainerColor),
+        disabledContentColor = colors.disabledContentColor,
+      )
+    } else {
+      colors
+    }
+  val interactionSource = remember { MutableInteractionSource() }
+  val actionLabel = stringResource(if (isExpanded) R.string.generic_collapse else R.string.generic_expand)
+  val rotationState by animateFloatAsState(
+    targetValue = if (isExpanded) 0f else 180f,
+    animationSpec = if (reduceMotion) snap() else AppMotion.Spatial.ExpressiveFast,
+    label = "card_rotation",
+  )
   Card(
-    modifier = modifier.animateContentSize(),
-    colors = colors,
+    modifier = modifier.animateContentSize(if (reduceMotion) snap() else AppMotion.IntSizeSpring),
+    colors = resolvedColors,
     shape = shape,
-    border = border,
+    border = if (frosted) null else border,
     elevation = elevation,
   ) {
     Row(
       modifier =
         Modifier
-          .clickable(onClick = { onExpand(!isExpanded) })
-          .padding(
-            start = MaterialTheme.spacing.medium,
-            top = MaterialTheme.spacing.medium,
-            end = MaterialTheme.spacing.extraSmall,
+          .fillMaxWidth()
+          .heightIn(min = 48.dp)
+          .clickable(
+            interactionSource = interactionSource,
+            indication = androidx.compose.material3.ripple(),
+            role = Role.Button,
+            onClickLabel = actionLabel,
+            onClick = { onExpand(!isExpanded) },
+          ).padding(
+            horizontal = MaterialTheme.spacing.medium,
+            vertical = MaterialTheme.spacing.smaller,
           ),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      title(isExpanded)
-      Spacer(Modifier.weight(1f))
-      IconButton(
-        modifier = Modifier.rotate(rotationState),
-        onClick = { onExpand(!isExpanded) },
+      Box(Modifier.weight(1f)) {
+        ProvideTextStyle(MaterialTheme.typography.titleMedium) {
+          title(isExpanded)
+        }
+      }
+      Icon(
+        Icons.RoundedFilled.ArrowDropDown,
+        contentDescription = null,
+        modifier =
+          Modifier
+            .padding(start = MaterialTheme.spacing.small)
+            .size(24.dp)
+            .graphicsLayer { rotationZ = rotationState },
+      )
+    }
+    if (isExpanded) {
+      Box(
+        Modifier
+          .padding(
+            start = MaterialTheme.spacing.medium,
+            end = MaterialTheme.spacing.medium,
+            bottom = MaterialTheme.spacing.medium,
+          ),
       ) {
-        Icon(Icons.RoundedFilled.ArrowDropDown, null)
+        content()
       }
     }
-    Box(
-      Modifier
-        .animateContentSize()
-        .padding(
-          start = MaterialTheme.spacing.medium,
-          end = MaterialTheme.spacing.medium,
-          bottom = MaterialTheme.spacing.medium,
-        ),
-    ) {
-      if (isExpanded) content()
-    }
   }
-}
-
-@Composable
-@Preview
-private fun PreviewExpandableCard() {
-  var isExpanded by remember { mutableStateOf(true) }
-
-  ExpandableCard(
-    isExpanded,
-    title = {
-      Text(
-        androidx.compose.ui.res
-          .stringResource(com.quantummpv.app.R.string.pref_preferences),
-      )
-    },
-    content = {
-      Text(
-        androidx.compose.ui.res
-          .stringResource(com.quantummpv.app.R.string.pref_appearance_summary),
-      )
-    },
-    onExpand = { isExpanded = it },
-  )
 }

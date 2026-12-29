@@ -7,30 +7,56 @@
  * (at your option) any later version.
  */
 
-@file:Suppress("LocalContextGetResourceValueCall")
-
 package com.quantummpv.app.ui.player.controls.components.sheets
 
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -40,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.quantummpv.app.R
 import com.quantummpv.app.preferences.AiPreferences
+import com.quantummpv.app.presentation.components.AppComboBoxChip
 import com.quantummpv.app.presentation.components.PlayerSheet
 import com.quantummpv.app.presentation.components.RemoteImage
 import com.quantummpv.app.repository.ai.AiService
@@ -48,14 +75,16 @@ import com.quantummpv.app.repository.subtitle.subdlGroupEpisodeRange
 import com.quantummpv.app.repository.subtitle.withSelectedSubdlGroupEpisode
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
+import com.quantummpv.app.ui.player.controls.components.FormatBadge
+import com.quantummpv.app.ui.player.subtitleFormatBadge
 import com.quantummpv.app.ui.theme.spacing
 import com.quantummpv.app.utils.media.MediaInfoParser
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
-import com.quantummpv.app.presentation.components.AppDropdownMenu as DropdownMenu
-import com.quantummpv.app.presentation.components.AppDropdownMenuItem as DropdownMenuItem
+import com.quantummpv.app.presentation.components.AppTextField as OutlinedTextField
+import com.quantummpv.app.ui.components.AppToast as Toast
 
 sealed class OnlineSubtitleItem {
   data class OnlineTrack(
@@ -126,6 +155,7 @@ fun OnlineSubtitleSearchSheet(
     Column(modifier) {
       val keyboardController = LocalSoftwareKeyboardController.current
       val context = LocalContext.current
+      val isImeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
       val mediaInfo = remember(mediaTitle) { MediaInfoParser.parse(mediaTitle) }
       var searchQuery by remember { mutableStateOf(mediaInfo.title) }
       val aiPreferences = koinInject<AiPreferences>()
@@ -196,15 +226,15 @@ fun OnlineSubtitleSearchSheet(
       }
 
       Column(
-        modifier = Modifier.padding(top = MaterialTheme.spacing.medium),
+        modifier = Modifier.padding(top = if (isImeVisible) 0.dp else 8.dp),
       ) {
-        // Detected info chip
-        if (detectedInfo.isNotBlank() && mediaInfo.title.isNotBlank()) {
+        // Detected info chip; dropped while typing so the field stays above the keyboard.
+        if (!isImeVisible && detectedInfo.isNotBlank() && mediaInfo.title.isNotBlank()) {
           Row(
             modifier =
               Modifier
                 .fillMaxWidth()
-                .padding(horizontal = MaterialTheme.spacing.medium)
+                .padding(horizontal = 20.dp)
                 .padding(bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
           ) {
@@ -229,7 +259,7 @@ fun OnlineSubtitleSearchSheet(
           modifier =
             Modifier
               .fillMaxWidth()
-              .padding(horizontal = MaterialTheme.spacing.medium, vertical = MaterialTheme.spacing.extraSmall),
+              .padding(horizontal = 20.dp, vertical = 8.dp),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small),
         ) {
@@ -255,7 +285,7 @@ fun OnlineSubtitleSearchSheet(
                     searchQuery = ""
                     onClearMediaSelection()
                   }) {
-                    Icon(Icons.RoundedFilled.Close, androidx.compose.ui.res.stringResource(com.quantummpv.app.R.string.ui_search_clear_query))
+                    Icon(Icons.RoundedFilled.Close, null)
                   }
                 }
                 if (aiPreferences.enabled.get() && aiPreferences.subtitleFormatWithAi.get()) {
@@ -311,7 +341,7 @@ fun OnlineSubtitleSearchSheet(
         )
       }
 
-      LazyColumn {
+      LazyColumn(contentPadding = PaddingValues(bottom = 8.dp)) {
         // Autocomplete Results - Horizontal Scrollable
         if (showWyzieSelection && mediaSearchResults.isNotEmpty()) {
           item(key = "tmdb_results") {
@@ -392,7 +422,12 @@ fun OnlineSubtitleSearchSheet(
                 )
                 if (isOnlineHeader) {
                   Icon(
-                    imageVector = if (isOnlineSectionExpanded) Icons.RoundedFilled.ExpandLess else Icons.RoundedFilled.ExpandMore,
+                    imageVector =
+                      if (isOnlineSectionExpanded) {
+                        Icons.RoundedFilled.ExpandLess
+                      } else {
+                        Icons.RoundedFilled.ExpandMore
+                      },
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(20.dp),
@@ -434,6 +469,7 @@ fun OnlineSubtitleRow(
     modifier =
       modifier
         .fillMaxWidth()
+        .clip(MaterialTheme.shapes.medium)
         .clickable { onDownload(subtitleForDownload) },
     shape = MaterialTheme.shapes.medium,
     color =
@@ -558,12 +594,25 @@ fun OnlineSubtitleRow(
               style = MaterialTheme.typography.labelSmall,
               color = MaterialTheme.colorScheme.outlineVariant,
             )
-            Text(
-              text = format.uppercase(),
-              style = MaterialTheme.typography.labelSmall,
-              color = MaterialTheme.colorScheme.outline,
-              fontWeight = FontWeight.Bold,
-            )
+            val formatBadge =
+              remember(format) {
+                subtitleFormatBadge(codec = format, externalFilename = "sub.$format")
+              }
+            if (formatBadge?.asset != null) {
+              FormatBadge(
+                badge = formatBadge,
+                logoHeight = 14.dp,
+                foreground = MaterialTheme.colorScheme.outline,
+                darkBackground = MaterialTheme.colorScheme.surface.luminance() < 0.45f,
+              )
+            } else {
+              Text(
+                text = format.uppercase(),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.outline,
+                fontWeight = FontWeight.Bold,
+              )
+            }
           }
 
           // Perfect sync indicator
@@ -618,51 +667,17 @@ private fun SubdlEpisodeDropdown(
   onEpisodeSelected: (Int) -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  var expanded by remember { mutableStateOf(false) }
-  Box(modifier = modifier) {
-    FilledTonalButton(
-      onClick = { expanded = true },
-      modifier =
-        Modifier
-          .height(32.dp)
-          .widthIn(min = 74.dp),
-      contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-      shape = RoundedCornerShape(8.dp),
-    ) {
-      Text(
-        text = "Ep $selectedEpisode",
-        style = MaterialTheme.typography.labelMedium,
-        fontWeight = FontWeight.Bold,
-        maxLines = 1,
-      )
-      Icon(
-        imageVector = Icons.RoundedFilled.ArrowDropDown,
-        contentDescription = null,
-        modifier = Modifier.size(18.dp),
-      )
-    }
-    DropdownMenu(
-      expanded = expanded,
-      onDismissRequest = { expanded = false },
-    ) {
-      episodes.forEachIndexed { index, episode ->
-        DropdownMenuItem(
-          text = {
-            Text(
-              androidx.compose.ui.res
-                .stringResource(R.string.online_subtitle_episode, episode),
-            )
-          },
-          index = index,
-          itemCount = episodes.size,
-          onClick = {
-            onEpisodeSelected(episode)
-            expanded = false
-          },
-        )
-      }
-    }
-  }
+  AppComboBoxChip(
+    options = episodes,
+    selected = selectedEpisode,
+    onSelect = onEpisodeSelected,
+    optionLabel = {
+      androidx.compose.ui.res
+        .stringResource(R.string.online_subtitle_episode, it)
+    },
+    valueText = "Ep $selectedEpisode",
+    modifier = modifier,
+  )
 }
 
 @Composable
@@ -761,93 +776,6 @@ fun TmdbMediaCard(
   }
 }
 
-@Composable
-fun TmdbResultRow(
-  result: com.quantummpv.app.repository.wyzie.WyzieTmdbResult,
-  onClick: () -> Unit,
-  modifier: Modifier = Modifier,
-) {
-  val posterUrl = tmdbPosterUrl(result.poster, "w92")
-
-  Row(
-    modifier =
-      modifier
-        .fillMaxWidth()
-        .clickable { onClick() }
-        .padding(12.dp),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(12.dp),
-  ) {
-    // Poster image (2:3 aspect ratio)
-    if (posterUrl != null) {
-      Box(
-        modifier =
-          Modifier
-            .width(48.dp)
-            .height(72.dp)
-            .background(
-              color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-              shape = RoundedCornerShape(4.dp),
-            ),
-        contentAlignment = Alignment.Center,
-      ) {
-        RemoteImage(
-          url = posterUrl,
-          contentDescription = result.title,
-          modifier =
-            Modifier
-              .matchParentSize()
-              .clip(RoundedCornerShape(4.dp)),
-          contentScale = ContentScale.Crop,
-          alpha = 0.9f,
-        )
-      }
-    } else {
-      // Placeholder when no poster
-      Box(
-        modifier =
-          Modifier
-            .width(48.dp)
-            .height(72.dp)
-            .background(
-              color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-              shape = RoundedCornerShape(4.dp),
-            ),
-        contentAlignment = Alignment.Center,
-      ) {
-        Icon(
-          Icons.RoundedFilled.Movie,
-          contentDescription = null,
-          tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-          modifier = Modifier.size(24.dp),
-        )
-      }
-    }
-
-    // Text info
-    Column(
-      modifier = Modifier.weight(1f),
-      verticalArrangement = Arrangement.SpaceBetween,
-    ) {
-      Text(
-        text = result.title,
-        style = MaterialTheme.typography.bodyMedium,
-        fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.onSurface,
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis,
-      )
-      Spacer(modifier = Modifier.height(4.dp))
-      Text(
-        text = "${result.mediaType.uppercase()} ${result.releaseYear ?: ""}".trim(),
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
-      )
-    }
-  }
-}
-
 private fun tmdbPosterUrl(
   path: String?,
   size: String,
@@ -876,111 +804,35 @@ private fun SeriesSelectionControls(
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(6.dp),
   ) {
-    val seasonDropdownExpanded = remember { mutableStateOf(false) }
-    Box {
-      FilledTonalButton(
-        onClick = { seasonDropdownExpanded.value = true },
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-        modifier = Modifier.height(48.dp).widthIn(min = 68.dp),
-        shape = RoundedCornerShape(10.dp),
-      ) {
-        Text(
-          text = selectedSeason?.let { "S${it.season_number}" } ?: "Season",
-          style = MaterialTheme.typography.labelLarge,
-          fontWeight = FontWeight.Bold,
-          maxLines = 1,
-        )
-        Icon(Icons.RoundedFilled.ArrowDropDown, contentDescription = null, modifier = Modifier.size(20.dp))
-      }
-      DropdownMenu(
-        expanded = seasonDropdownExpanded.value,
-        onDismissRequest = { seasonDropdownExpanded.value = false },
-      ) {
-        tvShow.seasons.forEachIndexed { index, season ->
-          DropdownMenuItem(
-            index = index,
-            itemCount = tvShow.seasons.size,
-            text = {
-              Text(
-                "Season ${season.season_number}",
-                style = MaterialTheme.typography.bodyLarge,
-              )
-            },
-            onClick = {
-              onSelectSeason(season)
-              seasonDropdownExpanded.value = false
-            },
-          )
-        }
-      }
-    }
+    AppComboBoxChip(
+      options = tvShow.seasons,
+      selected = selectedSeason,
+      onSelect = onSelectSeason,
+      optionLabel = { "Season ${it.season_number}" },
+      valueText = selectedSeason?.let { "S${it.season_number}" } ?: "Season",
+    )
 
-    val episodeDropdownExpanded = remember { mutableStateOf(false) }
-    Box {
-      FilledTonalButton(
-        onClick = { episodeDropdownExpanded.value = true },
-        enabled = selectedSeason != null && !isFetchingEpisodes,
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-        modifier = Modifier.height(48.dp).widthIn(min = 68.dp),
-        shape = RoundedCornerShape(10.dp),
-      ) {
+    AppComboBoxChip(
+      options = episodes,
+      selected = selectedEpisode,
+      onSelect = onSelectEpisode,
+      optionLabel = { "Ep ${it.episode_number}" },
+      optionSupportingText = { it.name },
+      valueText = selectedEpisode?.let { "E${it.episode_number}" } ?: "Ep",
+      enabled = selectedSeason != null && !isFetchingEpisodes,
+      leadingIcon =
         if (isFetchingEpisodes) {
-          CircularProgressIndicator(
-            modifier = Modifier.size(16.dp),
-            strokeWidth = 2.dp,
-            color = MaterialTheme.colorScheme.primary,
-          )
-          Spacer(Modifier.width(6.dp))
-        }
-        Text(
-          text = selectedEpisode?.let { "E${it.episode_number}" } ?: "Ep",
-          style = MaterialTheme.typography.labelLarge,
-          fontWeight = FontWeight.Bold,
-          maxLines = 1,
-        )
-        Icon(Icons.RoundedFilled.ArrowDropDown, contentDescription = null, modifier = Modifier.size(20.dp))
-      }
-      DropdownMenu(
-        expanded = episodeDropdownExpanded.value,
-        onDismissRequest = { episodeDropdownExpanded.value = false },
-        modifier = Modifier.widthIn(min = 200.dp),
-      ) {
-        episodes.forEachIndexed { index, episode ->
-          DropdownMenuItem(
-            index = index,
-            itemCount = episodes.size,
-            text = {
-              Column(modifier = Modifier.padding(vertical = 4.dp)) {
-                Text(
-                  "Ep ${episode.episode_number}",
-                  style = MaterialTheme.typography.bodyLarge,
-                  fontWeight = FontWeight.Bold,
-                )
-                episode.name?.let {
-                  Text(
-                    it,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    modifier = Modifier.basicMarquee(),
-                  )
-                }
-              }
-            },
-            onClick = {
-              onSelectEpisode(episode)
-              episodeDropdownExpanded.value = false
-            },
-          )
-        }
-      }
-    }
+          { CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp) }
+        } else {
+          null
+        },
+    )
 
     IconButton(
       onClick = onClose,
       modifier = Modifier.size(40.dp),
     ) {
-      Icon(Icons.RoundedFilled.Close, androidx.compose.ui.res.stringResource(com.quantummpv.app.R.string.ui_close), modifier = Modifier.size(18.dp))
+      Icon(Icons.RoundedFilled.Close, null, modifier = Modifier.size(18.dp))
     }
   }
 }

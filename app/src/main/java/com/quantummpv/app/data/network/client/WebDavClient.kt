@@ -48,7 +48,7 @@ class WebDavClient(
   private data class RangedResponse(
     val response: Response,
     val start: Long,
-    val endInclusive: Long,
+    val endInclusive: Long?,
     val totalLength: Long?,
   )
 
@@ -63,7 +63,11 @@ class WebDavClient(
     relativePath: String,
     trailingSlash: Boolean = false,
   ): HttpUrl {
-    val host = connection.host.trim().removePrefix("[").removeSuffix("]")
+    val host =
+      connection.host
+        .trim()
+        .removePrefix("[")
+        .removeSuffix("]")
     val builder =
       HttpUrl
         .Builder()
@@ -154,7 +158,9 @@ class WebDavClient(
         try {
           candidate.list(buildUrl("", trailingSlash = true), 0)
         } catch (probeError: SardineException) {
-          if (probeError.statusCode == 401 || probeError.statusCode == 403) throw probeError
+          if (probeError.statusCode == 401 || probeError.statusCode == 403) {
+            throw NetworkAuthenticationException("WebDAV rejected the saved credentials", probeError)
+          }
         }
 
         sardine = candidate
@@ -235,7 +241,11 @@ class WebDavClient(
     }
     rangeHttpClient.newCall(headBuilder.build()).execute().use { response ->
       if (response.isSuccessful) {
-        response.header("Content-Length")?.toLongOrNull()?.takeIf { it >= 0L }?.let { return it }
+        response
+          .header("Content-Length")
+          ?.toLongOrNull()
+          ?.takeIf { it >= 0L }
+          ?.let { return it }
       }
     }
 
@@ -252,7 +262,11 @@ class WebDavClient(
     }
     rangeHttpClient.newCall(rangeBuilder.build()).execute().use { response ->
       val match = contentRangePattern.matchEntire(response.header("Content-Range").orEmpty())
-      return match?.groupValues?.get(3)?.takeUnless { it == "*" }?.toLongOrNull()
+      return match
+        ?.groupValues
+        ?.get(3)
+        ?.takeUnless { it == "*" }
+        ?.toLongOrNull()
     }
   }
 
@@ -263,27 +277,7 @@ class WebDavClient(
     withContext(Dispatchers.IO) {
       require(offset >= 0L) { "Stream offset must not be negative" }
       try {
-        if (offset > 0L) {
-          return@withContext getRangedFileStream(NetworkPath.from(path), offset)
-        }
-
-        // A per-call OkHttpSardine leaks its own OkHttpClient and applies a 10s read timeout
-        // that kills healthy long-running media bodies; the shared ranged client does neither.
-        val requestBuilder =
-          Request
-            .Builder()
-            .url(buildUrl(NetworkPath.from(path).value))
-            .get()
-            .header("Accept-Encoding", "identity")
-        if (!connection.isAnonymous) {
-          requestBuilder.header("Authorization", Credentials.basic(connection.username, connection.password))
-        }
-        val response = rangeHttpClient.newCall(requestBuilder.build()).execute()
-        if (!response.isSuccessful) {
-          response.close()
-          throw IOException("WebDAV request failed with HTTP ${response.code}")
-        }
-        Result.success(response.body.byteStream())
+        getRangedFileStream(NetworkPath.from(path), offset)
       } catch (cancellation: CancellationException) {
         throw cancellation
       } catch (error: Exception) {
@@ -307,7 +301,7 @@ class WebDavClient(
         private var current = initial
         private var stream = current.response.body.byteStream()
         private var position = current.start
-        private var bytesRemaining = current.endInclusive - current.start + 1L
+        private var bytesRemaining = current.endInclusive?.let { it - current.start + 1L }
         private var totalLength = current.totalLength
         private var closed = false
 
@@ -339,18 +333,19 @@ class WebDavClient(
               }
               current = next
               stream = next.response.body.byteStream()
-              bytesRemaining = next.endInclusive - next.start + 1L
+              bytesRemaining = next.endInclusive?.let { it - next.start + 1L }
               totalLength = next.totalLength ?: completeLength
             }
 
-            val toRead = minOf(len.toLong(), bytesRemaining).toInt()
+            val toRead = bytesRemaining?.let { minOf(len.toLong(), it).toInt() } ?: len
             val count = stream.read(b, off, toRead)
             if (count > 0) {
               position += count
-              bytesRemaining -= count
+              bytesRemaining = bytesRemaining?.minus(count)
               return count
             }
             if (count == 0) continue
+            if (bytesRemaining == null) return -1
             throw IOException("WebDAV range response ended before its declared Content-Range")
           }
         }
@@ -359,7 +354,9 @@ class WebDavClient(
           if (closed) {
             0
           } else {
-            minOf(stream.available().toLong(), bytesRemaining, Int.MAX_VALUE.toLong()).toInt()
+            bytesRemaining
+              ?.let { minOf(stream.available().toLong(), it, Int.MAX_VALUE.toLong()).toInt() }
+              ?: stream.available()
           }
 
         override fun close() {
@@ -391,7 +388,12 @@ class WebDavClient(
     val rangeMatch = contentRangePattern.matchEntire(response.header("Content-Range").orEmpty())
     val returnedStart = rangeMatch?.groupValues?.get(1)?.toLongOrNull()
     val returnedEnd = rangeMatch?.groupValues?.get(2)?.toLongOrNull()
-    val totalLength = rangeMatch?.groupValues?.get(3)?.takeUnless { it == "*" }?.toLongOrNull()
+    val totalLength =
+      rangeMatch
+        ?.groupValues
+        ?.get(3)
+        ?.takeUnless { it == "*" }
+        ?.toLongOrNull()
     val returnedLength =
       if (returnedStart != null && returnedEnd != null && returnedEnd >= returnedStart) {
         returnedEnd - returnedStart + 1L
@@ -400,17 +402,16 @@ class WebDavClient(
       }
     val bodyLength = response.body.contentLength()
 
-    // A disc image needs many small random reads; discarding gigabytes per seek on a server that ignores Range stalls
-    // playback (upstream saw ANRs), so an ISO needs real byte ranges past its start (mpvRx 24ff86b5).
-    if (response.code == 200 && offset > 0L && isDiscImage(path.value)) {
+    // An ISO is a random-access disc image; sequentially discarding gigabytes to seek on a
+    // WebDAV server that ignores Range is both unusably slow and can exhaust memory/threads.
+    // Require byte-range support for nonzero disc offsets instead of reading the whole ISO.
+    if (response.code == 200 && offset > 0L && path.value.endsWith(".iso", ignoreCase = true)) {
       response.close()
-      android.util.Log.w("WebDavClient", "Range-ignoring server rejected for a disc image")
       throw IOException("WebDAV ISO playback requires server support for HTTP byte ranges")
     }
 
-    // Some DAV servers ignore Range and reply 200 with the full body. Consuming up to the offset
-    // keeps seeking functional there; slow for deep seeks, but strictly better than failing.
-    if (response.code == 200 && bodyLength > offset) {
+    // Other formats preserve the historical fallback for servers that ignore Range.
+    if (response.code == 200 && (bodyLength < 0L || bodyLength >= offset)) {
       try {
         skipExactly(response.body.byteStream(), offset)
       } catch (error: Exception) {
@@ -420,8 +421,8 @@ class WebDavClient(
       return RangedResponse(
         response = response,
         start = offset,
-        endInclusive = bodyLength - 1L,
-        totalLength = bodyLength,
+        endInclusive = bodyLength.takeIf { it >= 0L }?.minus(1L),
+        totalLength = bodyLength.takeIf { it >= 0L },
       )
     }
 
@@ -477,5 +478,3 @@ class WebDavClient(
       }
     }
 }
-
-internal fun isDiscImage(path: String): Boolean = path.substringBefore('?').endsWith(".iso", ignoreCase = true)

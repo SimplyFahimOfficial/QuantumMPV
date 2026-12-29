@@ -1,12 +1,5 @@
 /*
  * SPDX-License-Identifier: AGPL-3.0-or-later
- *
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU Affero General Public License as published
- * by the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
- *
- * Adapted from mpvRx 3.0.2 (Riteshp2001/mpvRx), which adapts Kyant's AndroidLiquidGlass catalog (Apache-2.0).
  */
 
 package com.quantummpv.app.ui.liquidglass
@@ -31,12 +24,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.semantics.Role
@@ -44,13 +38,15 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastCoerceAtMost
 import androidx.compose.ui.util.lerp
+import com.quantummpv.app.ui.player.controls.PlayerButtonAlpha
+import com.quantummpv.app.ui.player.controls.components.LocalPlayerButtonsOpacity
+import com.quantummpv.app.ui.theme.AppMotion
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
 import com.kyant.shapes.Capsule
-import com.quantummpv.app.ui.theme.AppMotion
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -60,8 +56,8 @@ import kotlin.math.tanh
 /**
  * App adapter for Kyant's catalog LiquidButton.
  *
- * Shared press/drag feedback in both renderer modes. Without a sampleable backdrop,
- * a translucent surface is drawn instead of claiming to blur or refract anything.
+ * Shared press/drag feedback in both renderer modes. Without a sampleable backdrop (native HDR),
+ * translucent surfaces reveal the underlying video without claiming to blur or refract it.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -78,21 +74,19 @@ fun LiquidButton(
   spacing: Dp = 8.dp,
   onLongClickLabel: String? = null,
   backgroundAlpha: Float = 1f,
+  shape: Shape = Capsule(),
   content: @Composable RowScope.() -> Unit,
 ) {
-  val glassSettings = rememberLiquidGlassSettings()
   val reducedMotion = AppMotion.shouldReduceMotion()
   val animatePress = enabled && !reducedMotion
   val interactionSource = remember { MutableInteractionSource() }
   val animationScope = rememberCoroutineScope()
   val interactiveHighlight =
-  remember(animationScope) {
+    remember(animationScope) {
       InteractiveHighlight(animationScope = animationScope)
-  }
-  val rememberedHighlight = remember(glassSettings) { glassSettings.highlight(Highlight.Default) }
-  val rememberedShadow = remember { Shadow(radius = 6.dp) }
-  val rememberedInnerShadow = remember { InnerShadow(radius = 2.dp, color = Color.White.copy(alpha = 0.18f)) }
-  // Read animated state in the layer phase, not composition.
+    }
+  // Read animated state in the layer phase, not composition. The same controller survives
+  // SDR/HDR renderer changes, so pressing/dragging a button never changes its interaction model.
   //
   // Keep the elastic transform inside the control's measured bounds. drawBackdrop owns an
   // offscreen layer exactly as large as the composable; scaling that layer above 1f cuts the
@@ -100,7 +94,7 @@ fun LiquidButton(
   // then let the dragged axis stretch back toward its resting size so the interaction remains
   // elastic without ever asking a parent for out-of-bounds pixels.
   val pressTransform: GraphicsLayerScope.() -> Unit = {
-  if (animatePress && size.minDimension > 0f) {
+    if (animatePress && size.minDimension > 0f) {
       val width = size.width
       val heightPx = size.height
       val progress = interactiveHighlight.pressProgress
@@ -110,104 +104,51 @@ fun LiquidButton(
       val offsetAngle = atan2(offset.y, offset.x)
       val availableStretch = 1f - compressedScale
       scaleX = compressedScale + availableStretch *
-    abs(cos(offsetAngle) * offset.x / size.maxDimension).coerceAtMost(1f) *
-    (width / heightPx).fastCoerceAtMost(1f)
+        abs(cos(offsetAngle) * offset.x / size.maxDimension).coerceAtMost(1f) *
+        (width / heightPx).fastCoerceAtMost(1f)
       scaleY = compressedScale + availableStretch *
-    abs(sin(offsetAngle) * offset.y / size.maxDimension).coerceAtMost(1f) *
-    (heightPx / width).fastCoerceAtMost(1f)
+        abs(sin(offsetAngle) * offset.y / size.maxDimension).coerceAtMost(1f) *
+        (heightPx / width).fastCoerceAtMost(1f)
 
       val horizontalRoom = (width * (1f - scaleX) / 2f).coerceAtLeast(0f)
       val verticalRoom = (heightPx * (1f - scaleY) / 2f).coerceAtLeast(0f)
       translationX = horizontalRoom * tanh(0.12f * offset.x / maxOffset)
       translationY = verticalRoom * tanh(0.12f * offset.y / maxOffset)
-  }
+    }
   }
   val glassModifier =
-  if (backdrop != null) {
-      Modifier.drawBackdrop(
-    backdrop = backdrop,
-    shape = { Capsule() },
-    effects = {
-          liquidGlassEffects(
-      glassSettings,
-      8.dp.toPx(),
-      14.dp.toPx(),
-      24.dp.toPx(),
-      vibrant = true,
-      refractionEnabled = !reducedMotion,
-          )
-    },
-    highlight = { rememberedHighlight },
-    shadow = { rememberedShadow },
-    innerShadow = { rememberedInnerShadow },
-    layerBlock = if (animatePress) pressTransform else null,
-    onDrawSurface = {
-          // The backdrop API samples a rectangular offscreen layer, but the visible
-          // surface must be painted only inside its capsule. A full drawRect leaked a
-          // thin rectangular box around LUA/speed/seek pills with Liquid Glass enabled.
-          val capsuleCorner = CornerRadius(size.height / 2f)
-          if (tint.isSpecified) {
-      drawRoundRect(tint, cornerRadius = capsuleCorner, blendMode = BlendMode.Hue)
-      drawRoundRect(glassSettings.surfaceColor(tint.copy(alpha = 0.75f)), cornerRadius = capsuleCorner)
-          }
-          if (surfaceColor.isSpecified) {
-      drawRoundRect(glassSettings.surfaceColor(surfaceColor), cornerRadius = capsuleCorner)
-          }
-    },
-      )
-  } else {
-      val baseColor = when {
-    surfaceColor.isSpecified -> surfaceColor
-    tint.isSpecified -> tint
-    else -> MaterialTheme.colorScheme.surfaceContainerHigh
-      }
-      val fill = Brush.verticalGradient(
-    0f to baseColor.copy(alpha = 0.68f),
-    0.45f to baseColor.copy(alpha = 0.42f),
-    1f to baseColor.copy(alpha = 0.58f),
-      )
-      val rim = Brush.linearGradient(
-    listOf(
-          Color.White.copy(alpha = (0.43f * glassSettings.highlightStrength).coerceIn(0f, 1f)),
-          Color.White.copy(alpha = (0.10f * glassSettings.highlightStrength).coerceIn(0f, 1f)),
-          baseColor.copy(alpha = (0.30f * glassSettings.highlightStrength).coerceIn(0f, 1f)),
-    ),
-      )
-      Modifier
-    .graphicsLayer(pressTransform)
-    .outsideShadow(Capsule(), radius = 6.dp)
-    .clip(Capsule())
-    .background(fill, Capsule())
-    .then(
-          if (glassSettings.highlightWidth > 0f) Modifier.border(1.dp * glassSettings.highlightWidth, rim, Capsule())
-          else Modifier,
+    Modifier.liquidControlBackground(
+      backdrop = backdrop,
+      shape = shape,
+      surfaceColor = surfaceColor,
+      tint = tint,
+      transform = pressTransform.takeIf { animatePress },
     )
-  }
 
   val interactionModifier =
-  Modifier
+    Modifier
       .combinedClickable(
-    enabled = enabled,
-    interactionSource = interactionSource,
-    indication = if (animatePress) null else ripple(),
-    role = Role.Button,
-    onClick = onClick,
-    onLongClick = onLongClick,
-    onLongClickLabel = onLongClickLabel,
+        enabled = enabled,
+        interactionSource = interactionSource,
+        indication = if (animatePress) null else ripple(),
+        role = Role.Button,
+        onClick = onClick,
+        onLongClick = onLongClick,
+        onLongClickLabel = onLongClickLabel,
       ).then(
-    if (animatePress) {
+        if (animatePress) {
           Modifier
-      .then(interactiveHighlight.modifier)
-      .then(interactiveHighlight.gestureModifier)
-    } else {
+            .then(interactiveHighlight.modifier)
+            .then(interactiveHighlight.gestureModifier)
+        } else {
           Modifier
-    },
+        },
       )
 
   if (backgroundAlpha >= 1f) {
-  Row(
+    Row(
       modifier =
-    modifier
+        modifier
           .then(glassModifier)
           .then(interactionModifier)
           .height(height)
@@ -215,31 +156,111 @@ fun LiquidButton(
       horizontalArrangement = Arrangement.spacedBy(spacing, Alignment.CenterHorizontally),
       verticalAlignment = Alignment.CenterVertically,
       content = content,
-  )
+    )
   } else {
-  // Only the glass fades: it gets its own layer behind the content, so icons stay fully opaque.
-  // ModulateAlpha avoids an offscreen buffer that would cut the glass shadow off at the bounds.
-  Box(
+    // Only the glass fades: it gets its own layer behind the content, so icons stay fully opaque.
+    // ModulateAlpha avoids an offscreen buffer that would cut the glass shadow off at the bounds.
+    Box(
       modifier = modifier.then(interactionModifier).height(height),
       contentAlignment = Alignment.Center,
       propagateMinConstraints = true,
-  ) {
+    ) {
       Spacer(
-    Modifier
+        Modifier
           .matchParentSize()
           .graphicsLayer {
-      alpha = backgroundAlpha.coerceIn(0f, 1f)
-      compositingStrategy = CompositingStrategy.ModulateAlpha
+            alpha = backgroundAlpha.coerceIn(0f, 1f)
+            compositingStrategy = CompositingStrategy.ModulateAlpha
           }.then(glassModifier),
       )
       Row(
-    modifier =
+        modifier =
           (if (animatePress) Modifier.graphicsLayer(pressTransform) else Modifier)
-      .padding(horizontal = horizontalPadding),
-    horizontalArrangement = Arrangement.spacedBy(spacing, Alignment.CenterHorizontally),
-    verticalAlignment = Alignment.CenterVertically,
-    content = content,
+            .padding(horizontal = horizontalPadding),
+        horizontalArrangement = Arrangement.spacedBy(spacing, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
       )
+    }
   }
+}
+
+/** The button's optical surface without any size, focus, or pointer behavior. */
+@Composable
+internal fun Modifier.liquidControlBackground(
+  backdrop: Backdrop?,
+  shape: Shape,
+  surfaceColor: Color,
+  tint: Color = Color.Unspecified,
+  transform: (GraphicsLayerScope.() -> Unit)? = null,
+): Modifier {
+  val settings = rememberLiquidGlassSettings()
+  if (backdrop != null) {
+    val reducedMotion = AppMotion.shouldReduceMotion()
+    val highlight = remember(settings) { settings.highlight(Highlight.Default) }
+    val shadow = remember { Shadow(radius = 6.dp) }
+    val innerShadow = remember { InnerShadow(radius = 2.dp, color = Color.White.copy(alpha = 0.18f)) }
+    return drawBackdrop(
+      backdrop = backdrop,
+      shape = { shape },
+      effects = {
+        liquidGlassEffects(
+          settings,
+          8.dp.toPx(),
+          14.dp.toPx(),
+          24.dp.toPx(),
+          vibrant = true,
+          refractionEnabled = !reducedMotion,
+        )
+      },
+      highlight = { highlight },
+      shadow = { shadow },
+      innerShadow = { innerShadow },
+      layerBlock = transform,
+      onDrawSurface = {
+        val outline = shape.createOutline(size, layoutDirection, this)
+        if (tint.isSpecified) {
+          drawOutline(outline, tint, blendMode = BlendMode.Hue)
+          drawOutline(outline, settings.surfaceColor(tint.copy(alpha = 0.75f)))
+        }
+        if (surfaceColor.isSpecified) {
+          drawOutline(outline, settings.surfaceColor(surfaceColor))
+        }
+      },
+    )
   }
+
+  // A native video surface cannot be sampled; keep the same frosted fallback as the buttons.
+  val baseColor =
+    when {
+      surfaceColor.isSpecified -> surfaceColor
+      tint.isSpecified -> tint
+      else -> MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+  val level = LocalPlayerButtonsOpacity.current
+  val fill =
+    Brush.verticalGradient(
+      0f to baseColor.copy(alpha = PlayerButtonAlpha.glassTint(0.68f, level)),
+      0.45f to baseColor.copy(alpha = PlayerButtonAlpha.glassTint(0.42f, level)),
+      1f to baseColor.copy(alpha = PlayerButtonAlpha.glassTint(0.58f, level)),
+    )
+  val rim =
+    Brush.linearGradient(
+      listOf(
+        Color.White.copy(alpha = (0.43f * settings.highlightStrength).coerceIn(0f, 1f)),
+        Color.White.copy(alpha = (0.10f * settings.highlightStrength).coerceIn(0f, 1f)),
+        baseColor.copy(alpha = (0.30f * settings.highlightStrength).coerceIn(0f, 1f)),
+      ),
+    )
+  return (if (transform == null) this else graphicsLayer(transform))
+    .outsideShadow(shape, radius = 6.dp)
+    .clip(shape)
+    .background(fill, shape)
+    .then(
+      if (settings.highlightWidth > 0f) {
+        Modifier.border(1.dp * settings.highlightWidth, rim, shape)
+      } else {
+        Modifier
+      },
+    )
 }

@@ -9,56 +9,249 @@
 
 package com.quantummpv.app.utils.media
 
-import com.quantummpv.app.domain.jellyfin.JellyfinResourceIdentity
+import android.net.Uri
+import com.quantummpv.app.data.jellyfin.JellyfinClient
+import com.quantummpv.app.data.jellyfin.JellyfinClient.Companion.addJellyfinHeaders
+import com.quantummpv.app.domain.jellyfin.JellyfinSessions
+import com.quantummpv.app.network.SharedHttpClient
+import com.quantummpv.app.network.awaitResponse
 import com.quantummpv.app.repository.JellyfinRepository
+import com.quantummpv.app.utils.logging.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.koin.core.context.GlobalContext
+import java.util.UUID
+import java.util.concurrent.TimeUnit
 
-/**
- * Reports Jellyfin playback state using the composite server/account/item/edition identity.
- * Credentials are resolved from the secure store for each report instead of being embedded in the
- * stream URL. Offline failures are queued by [JellyfinRepository] for later replay.
- */
 class JellyfinSessionReporter(
-  private val identity: JellyfinResourceIdentity,
-  private val repository: JellyfinRepository,
-  private val coroutineScope: CoroutineScope,
+  private val baseUrl: String,
+  private val itemId: String,
+  private val apiKey: String,
+  private val playSessionId: String,
+  private val mediaSourceId: String,
+  private val httpClient: OkHttpClient = defaultHttpClient,
 ) {
+  private val reporterScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
   companion object {
+    private const val TAG = "JellyfinSessionReporter"
+
     // Ticks per millisecond in Jellyfin (1 tick = 100 nanoseconds = 10,000 ticks per millisecond)
     private const val TICKS_PER_MILLISECOND = 10000L
+    private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+
+    @OptIn(ExperimentalSerializationApi::class)
+    private val json =
+      Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+        encodeDefaults = true
+        explicitNulls = false
+      }
+
+    private val defaultHttpClient by lazy {
+      SharedHttpClient.derive {
+        connectTimeout(5, TimeUnit.SECONDS)
+        readTimeout(5, TimeUnit.SECONDS)
+      }
+    }
 
     fun create(
-      identity: JellyfinResourceIdentity?,
-      repository: JellyfinRepository,
-      coroutineScope: CoroutineScope,
+      url: String,
+      httpClient: OkHttpClient? = null,
+      fallbackToken: String? = null,
     ): JellyfinSessionReporter? {
-      if (identity == null || identity.accountId.isBlank() || identity.itemId.isBlank()) return null
-      return JellyfinSessionReporter(identity, repository, coroutineScope)
+      try {
+        val uri = Uri.parse(url)
+        val pathSegments = uri.pathSegments
+        val mediaIndex =
+          pathSegments.indexOfFirst {
+            it.equals("Videos", ignoreCase = true) ||
+              it.equals("Audio", ignoreCase = true) ||
+              it.equals("Items", ignoreCase = true)
+          }
+        if (mediaIndex == -1 || mediaIndex + 1 >= pathSegments.size) {
+          return null
+        }
+        val itemId = pathSegments[mediaIndex + 1]
+        val apiKey =
+          uri.getQueryParameter("api_key")
+            ?: uri.getQueryParameter("ApiKey")
+            ?: fallbackToken
+            ?: JellyfinSessions.headersFor(url)["X-Emby-Token"]
+            ?: return null
+        val playSessionId =
+          uri.getQueryParameter("playSessionId")
+            ?: uri.getQueryParameter("PlaySessionId")
+            ?: UUID.randomUUID().toString().replace("-", "")
+        val mediaSourceId =
+          uri.getQueryParameter("mediaSourceId")
+            ?: uri.getQueryParameter("MediaSourceId")
+            ?: itemId
+
+        val scheme = uri.scheme ?: "http"
+        val authority = uri.encodedAuthority ?: return null
+        val subPathSegments = pathSegments.subList(0, mediaIndex)
+        val baseUrl =
+          if (subPathSegments.isEmpty()) {
+            "$scheme://$authority"
+          } else {
+            "$scheme://$authority/" + subPathSegments.joinToString("/")
+          }
+
+        Log.d(
+          TAG,
+          "Created JellyfinSessionReporter: baseUrl=$baseUrl, itemId=$itemId, playSessionId=$playSessionId, mediaSourceId=$mediaSourceId",
+        )
+        return JellyfinSessionReporter(
+          baseUrl = baseUrl,
+          itemId = itemId,
+          apiKey = apiKey,
+          playSessionId = playSessionId,
+          mediaSourceId = mediaSourceId,
+          httpClient = httpClient ?: defaultHttpClient,
+        )
+      } catch (e: Exception) {
+        Log.e(TAG, "Failed to parse Jellyfin URL: ${e.message}")
+        return null
+      }
     }
   }
 
+  @Serializable
+  private data class PlaybackStartInfo(
+    val ItemId: String,
+    val PlaySessionId: String? = null,
+    val MediaSourceId: String? = null,
+    val PositionTicks: Long? = null,
+    val CanSeek: Boolean = true,
+    val IsPaused: Boolean = false,
+    val IsMuted: Boolean = false,
+    val PlayMethod: String = "DirectPlay",
+  )
+
+  @Serializable
+  private data class PlaybackProgressInfo(
+    val ItemId: String,
+    val PlaySessionId: String? = null,
+    val MediaSourceId: String? = null,
+    val PositionTicks: Long? = null,
+    val CanSeek: Boolean = true,
+    val IsPaused: Boolean = false,
+    val IsMuted: Boolean = false,
+    val PlayMethod: String = "DirectPlay",
+    val EventName: String? = null,
+  )
+
+  @Serializable
+  private data class PlaybackStopInfo(
+    val ItemId: String,
+    val PlaySessionId: String? = null,
+    val MediaSourceId: String? = null,
+    val PositionTicks: Long? = null,
+  )
+
   fun reportPlaybackStart(positionMs: Long) {
-    coroutineScope.launch(Dispatchers.IO) {
-      repository.reportPlaybackStart(identity, positionMs.toTicks())
+    reporterScope.launch {
+      val urlString = "$baseUrl/Sessions/Playing"
+      val info =
+        PlaybackStartInfo(
+          ItemId = itemId,
+          PlaySessionId = playSessionId,
+          MediaSourceId = mediaSourceId,
+          PositionTicks = (positionMs.coerceAtLeast(0L)) * TICKS_PER_MILLISECOND,
+          PlayMethod = "DirectPlay",
+        )
+      val jsonBody = json.encodeToString(info)
+      sendPostRequest(urlString, jsonBody)
     }
   }
 
   fun reportPlaybackProgress(
     positionMs: Long,
     isPaused: Boolean,
+    eventName: String? = null,
   ) {
-    coroutineScope.launch(Dispatchers.IO) {
-      repository.reportPlaybackProgress(identity, positionMs.toTicks(), isPaused)
+    reporterScope.launch {
+      val urlString = "$baseUrl/Sessions/Playing/Progress"
+      val info =
+        PlaybackProgressInfo(
+          ItemId = itemId,
+          PlaySessionId = playSessionId,
+          MediaSourceId = mediaSourceId,
+          PositionTicks = (positionMs.coerceAtLeast(0L)) * TICKS_PER_MILLISECOND,
+          IsPaused = isPaused,
+          PlayMethod = "DirectPlay",
+          EventName = eventName,
+        )
+      val jsonBody = json.encodeToString(info)
+      sendPostRequest(urlString, jsonBody)
     }
   }
 
   fun reportPlaybackStop(positionMs: Long) {
-    coroutineScope.launch(Dispatchers.IO) {
-      repository.reportPlaybackStopped(identity, positionMs.toTicks())
+    reporterScope.launch {
+      val urlString = "$baseUrl/Sessions/Playing/Stopped"
+      val info =
+        PlaybackStopInfo(
+          ItemId = itemId,
+          PlaySessionId = playSessionId,
+          MediaSourceId = mediaSourceId,
+          PositionTicks = (positionMs.coerceAtLeast(0L)) * TICKS_PER_MILLISECOND,
+        )
+      val jsonBody = json.encodeToString(info)
+      if (!sendPostRequest(urlString, jsonBody)) {
+        // Koin is absent in isolated tests; the position is then only reported, not queued.
+        runCatching {
+          GlobalContext
+            .get()
+            .get<JellyfinRepository>()
+            .queueUnsentStop(urlString, apiKey, itemId, positionMs.coerceAtLeast(0L) * TICKS_PER_MILLISECOND)
+        }.onFailure { Log.w(TAG, "Could not keep the unsent playback position", it) }
+      }
     }
   }
 
-  private fun Long.toTicks(): Long = (this.coerceAtLeast(0L) * TICKS_PER_MILLISECOND)
+  /** False when the server could not be reached, so the report is worth keeping. */
+  private suspend fun sendPostRequest(
+    urlString: String,
+    jsonBody: String,
+  ): Boolean {
+    try {
+      val request =
+        Request
+          .Builder()
+          .url(urlString)
+          .addJellyfinHeaders(apiKey)
+          .header("Content-Type", "application/json")
+          .header("User-Agent", "QuantumMPV/${JellyfinClient.VERSION}")
+          .post(jsonBody.toRequestBody(JSON_MEDIA_TYPE))
+          .build()
+
+      return httpClient.newCall(request).awaitResponse().use { response ->
+        if (response.isSuccessful) {
+          Log.d(TAG, "Successfully reported status to Jellyfin ($urlString): ${response.code}")
+        } else {
+          Log.e(TAG, "Failed to report status to Jellyfin ($urlString): ${response.code} ${response.message}")
+        }
+        response.code < 500
+      }
+    } catch (cancellation: CancellationException) {
+      throw cancellation
+    } catch (e: Exception) {
+      Log.e(TAG, "Error sending playback report to Jellyfin: ${e.message}", e)
+      return false
+    }
+  }
 }

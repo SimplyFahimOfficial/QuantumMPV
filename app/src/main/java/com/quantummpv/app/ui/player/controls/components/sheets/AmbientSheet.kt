@@ -9,13 +9,13 @@
 
 package com.quantummpv.app.ui.player.controls.components.sheets
 
-import android.content.res.Configuration
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -44,21 +44,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.quantummpv.app.R
 import com.quantummpv.app.presentation.components.PlayerSheet
 import com.quantummpv.app.presentation.components.SliderItem
 import com.quantummpv.app.ui.components.themedSegmentedButtonColors
 import com.quantummpv.app.ui.icons.Icons
+import com.quantummpv.app.ui.player.AmbientShaderPresets
 import com.quantummpv.app.ui.player.AmbientStyle
+import com.quantummpv.app.ui.player.FxAmbientPresets
 import com.quantummpv.app.ui.player.PlayerViewModel
-import com.quantummpv.app.ui.player.ambientPresetsFor
-import com.quantummpv.app.ui.player.ambientSampleRange
 import com.quantummpv.app.ui.player.components.expressive.SectionHeader
+import com.quantummpv.app.ui.player.matchesFxPreset
 import com.quantummpv.app.ui.player.matchesGlowPreset
 import com.quantummpv.app.ui.theme.AppMotion
 import com.quantummpv.app.ui.theme.spacing
@@ -79,74 +78,273 @@ fun AmbientSheet(
   val warmth by viewModel.ambientWarmth.collectAsState()
   val fadeCurve by viewModel.ambientFadeCurve.collectAsState()
   val opacity by viewModel.ambientOpacity.collectAsState()
-  val sampleRange = ambientSampleRange(ambientStyle)
+  val glowEdgeBlend by viewModel.ambientGlowEdgeBlend.collectAsState()
+  val youTubeEdgeBlend by viewModel.ambientYouTubeEdgeBlend.collectAsState()
+  val edgeBlend =
+    when (ambientStyle) {
+      AmbientStyle.Glow -> glowEdgeBlend
+      AmbientStyle.YouTube -> youTubeEdgeBlend
+      else -> 0f // Cinema/Echo/Mirror: no exposed edge-blend parameter
+    }
   val isFast =
     remember(
-      ambientStyle, blurSamples, maxRadius, glowIntensity, satBoost, vignetteStrength, warmth, fadeCurve, opacity,
+      ambientStyle,
+      blurSamples,
+      maxRadius,
+      glowIntensity,
+      satBoost,
+      vignetteStrength,
+      warmth,
+      fadeCurve,
+      opacity,
     ) {
-      matchesGlowPreset(ambientPresetsFor(ambientStyle).first, blurSamples, maxRadius, glowIntensity, satBoost, vignetteStrength, warmth, fadeCurve, opacity)
+      when (ambientStyle) {
+        AmbientStyle.Glow ->
+          matchesGlowPreset(
+            AmbientShaderPresets.glowFast,
+            blurSamples,
+            maxRadius,
+            glowIntensity,
+            satBoost,
+            vignetteStrength,
+            warmth,
+            fadeCurve,
+            opacity,
+          )
+        AmbientStyle.Ambilight ->
+          matchesFxPreset(
+            FxAmbientPresets.ambilightFast,
+            blurSamples,
+            maxRadius,
+            glowIntensity,
+            satBoost,
+            vignetteStrength,
+            warmth,
+            fadeCurve,
+            opacity,
+          )
+        AmbientStyle.Cinema ->
+          matchesFxPreset(
+            FxAmbientPresets.cinemaFast,
+            blurSamples,
+            maxRadius,
+            glowIntensity,
+            satBoost,
+            vignetteStrength,
+            warmth,
+            fadeCurve,
+            opacity,
+          )
+        AmbientStyle.Echo ->
+          matchesFxPreset(
+            FxAmbientPresets.echoFast,
+            blurSamples,
+            maxRadius,
+            glowIntensity,
+            satBoost,
+            vignetteStrength,
+            warmth,
+            fadeCurve,
+            opacity,
+          )
+        AmbientStyle.Mirror ->
+          matchesFxPreset(
+            FxAmbientPresets.mirrorFast,
+            blurSamples,
+            maxRadius,
+            glowIntensity,
+            satBoost,
+            vignetteStrength,
+            warmth,
+            fadeCurve,
+            opacity,
+          )
+        AmbientStyle.YouTube -> false
+      }
     }
   val isBalanced =
     remember(
-      ambientStyle, blurSamples, maxRadius, glowIntensity, satBoost, vignetteStrength, warmth, fadeCurve, opacity,
+      ambientStyle,
+      blurSamples,
+      maxRadius,
+      glowIntensity,
+      satBoost,
+      vignetteStrength,
+      warmth,
+      fadeCurve,
+      opacity,
     ) {
-      matchesGlowPreset(ambientPresetsFor(ambientStyle).second, blurSamples, maxRadius, glowIntensity, satBoost, vignetteStrength, warmth, fadeCurve, opacity)
+      when (ambientStyle) {
+        AmbientStyle.Glow ->
+          matchesGlowPreset(
+            AmbientShaderPresets.glowBalanced,
+            blurSamples,
+            maxRadius,
+            glowIntensity,
+            satBoost,
+            vignetteStrength,
+            warmth,
+            fadeCurve,
+            opacity,
+          )
+        AmbientStyle.Ambilight ->
+          matchesFxPreset(
+            FxAmbientPresets.ambilightBalanced,
+            blurSamples,
+            maxRadius,
+            glowIntensity,
+            satBoost,
+            vignetteStrength,
+            warmth,
+            fadeCurve,
+            opacity,
+          )
+        AmbientStyle.Cinema ->
+          matchesFxPreset(
+            FxAmbientPresets.cinemaBalanced,
+            blurSamples,
+            maxRadius,
+            glowIntensity,
+            satBoost,
+            vignetteStrength,
+            warmth,
+            fadeCurve,
+            opacity,
+          )
+        AmbientStyle.Echo ->
+          matchesFxPreset(
+            FxAmbientPresets.echoBalanced,
+            blurSamples,
+            maxRadius,
+            glowIntensity,
+            satBoost,
+            vignetteStrength,
+            warmth,
+            fadeCurve,
+            opacity,
+          )
+        AmbientStyle.Mirror ->
+          matchesFxPreset(
+            FxAmbientPresets.mirrorBalanced,
+            blurSamples,
+            maxRadius,
+            glowIntensity,
+            satBoost,
+            vignetteStrength,
+            warmth,
+            fadeCurve,
+            opacity,
+          )
+        AmbientStyle.YouTube -> false
+      }
     }
   val isHQ =
     remember(
-      ambientStyle, blurSamples, maxRadius, glowIntensity, satBoost, vignetteStrength, warmth, fadeCurve, opacity,
+      ambientStyle,
+      blurSamples,
+      maxRadius,
+      glowIntensity,
+      satBoost,
+      vignetteStrength,
+      warmth,
+      fadeCurve,
+      opacity,
     ) {
-      matchesGlowPreset(ambientPresetsFor(ambientStyle).third, blurSamples, maxRadius, glowIntensity, satBoost, vignetteStrength, warmth, fadeCurve, opacity)
+      when (ambientStyle) {
+        AmbientStyle.Glow ->
+          matchesGlowPreset(
+            AmbientShaderPresets.glowHighQuality,
+            blurSamples,
+            maxRadius,
+            glowIntensity,
+            satBoost,
+            vignetteStrength,
+            warmth,
+            fadeCurve,
+            opacity,
+          )
+        AmbientStyle.Ambilight ->
+          matchesFxPreset(
+            FxAmbientPresets.ambilightHighQuality,
+            blurSamples,
+            maxRadius,
+            glowIntensity,
+            satBoost,
+            vignetteStrength,
+            warmth,
+            fadeCurve,
+            opacity,
+          )
+        AmbientStyle.Cinema ->
+          matchesFxPreset(
+            FxAmbientPresets.cinemaHighQuality,
+            blurSamples,
+            maxRadius,
+            glowIntensity,
+            satBoost,
+            vignetteStrength,
+            warmth,
+            fadeCurve,
+            opacity,
+          )
+        AmbientStyle.Echo ->
+          matchesFxPreset(
+            FxAmbientPresets.echoHighQuality,
+            blurSamples,
+            maxRadius,
+            glowIntensity,
+            satBoost,
+            vignetteStrength,
+            warmth,
+            fadeCurve,
+            opacity,
+          )
+        AmbientStyle.Mirror ->
+          matchesFxPreset(
+            FxAmbientPresets.mirrorHighQuality,
+            blurSamples,
+            maxRadius,
+            glowIntensity,
+            satBoost,
+            vignetteStrength,
+            warmth,
+            fadeCurve,
+            opacity,
+          )
+        AmbientStyle.YouTube -> false
+      }
     }
-  val configuration = LocalConfiguration.current
-  val customMaxHeight =
-    if (configuration.orientation == Configuration.ORIENTATION_PORTRAIT) {
-      (configuration.screenHeightDp * 0.5f).dp
-    } else {
-      null
-    }
-
   PlayerSheet(
     onDismissRequest = onDismissRequest,
-    customMaxHeight = customMaxHeight,
+    title =
+      androidx.compose.ui.res
+        .stringResource(com.quantummpv.app.R.string.ui_ambience_mode),
   ) {
     Column(
       modifier =
         Modifier
           .fillMaxWidth()
           .verticalScroll(rememberScrollState())
-          .padding(vertical = MaterialTheme.spacing.medium),
-      verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small),
+          .padding(vertical = 8.dp),
+      verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-      // ── Title ────────────────────────────────────────────────────────
-      Text(
-        text =
-          androidx.compose.ui.res
-            .stringResource(com.quantummpv.app.R.string.ui_ambience_mode),
-        style = MaterialTheme.typography.titleLarge,
-        fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.onSurface,
-        textAlign = TextAlign.Center,
+      Row(
         modifier =
           Modifier
             .fillMaxWidth()
-            .padding(bottom = 4.dp),
-      )
-
-      SingleChoiceSegmentedButtonRow(
-        modifier =
-          Modifier
-            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 8.dp),
       ) {
-        AmbientStyle.entries.forEachIndexed { index, style ->
-          SegmentedButton(
-            selected = ambientStyle == style,
-            onClick = { viewModel.setAmbientStyle(style) },
-            shape = SegmentedButtonDefaults.itemShape(index, AmbientStyle.entries.size),
-            colors = themedSegmentedButtonColors(),
-          ) {
-            Text(text = stringResource(style.titleRes))
+        SingleChoiceSegmentedButtonRow {
+          AmbientStyle.entries.forEachIndexed { index, style ->
+            SegmentedButton(
+              selected = ambientStyle == style,
+              onClick = { viewModel.setAmbientStyle(style) },
+              shape = SegmentedButtonDefaults.itemShape(index, AmbientStyle.entries.size),
+              colors = themedSegmentedButtonColors(),
+            ) {
+              Text(text = stringResource(style.titleRes))
+            }
           }
         }
       }
@@ -156,291 +354,323 @@ fun AmbientSheet(
         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
       )
 
+      // Edge-blend is only relevant for modes where it is a tunable parameter.
+      // Cinema, Echo, and Mirror blend the transition internally at fixed values.
+      if (ambientStyle == AmbientStyle.Glow || ambientStyle == AmbientStyle.YouTube) {
+        SliderItem(
+          label = stringResource(R.string.ambient_edge_blend),
+          valueText = "%.1f%%".format(edgeBlend * 100f),
+          value = edgeBlend,
+          onChange = { viewModel.setAmbientEdgeBlend(ambientStyle, it) },
+          min = 0f,
+          max = 0.1f,
+          steps = 19,
+          icon = {
+            AppSymbolIcon(
+              imageVector = Icons.RoundedFilled.Gradient,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.size(20.dp),
+            )
+          },
+        )
+      }
+
       if (ambientStyle != AmbientStyle.YouTube) {
-      // ── Quality Presets ──────────────────────────────────────────────
-      Row(
-        modifier =
-          Modifier
-            .fillMaxWidth()
-            .padding(horizontal = MaterialTheme.spacing.medium),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        ExpressivePresetButton(
-          label = "Fast",
-          selected = isFast,
-          onClick = { viewModel.applyAmbientProfileFast() },
-        )
-        ExpressivePresetButton(
-          label = "Balanced",
-          selected = isBalanced,
-          onClick = { viewModel.applyAmbientProfileBalanced() },
-        )
-        ExpressivePresetButton(
-          label = "HQ",
-          selected = isHQ,
-          onClick = { viewModel.applyAmbientProfileHighQuality() },
-        )
-      }
-
-      HorizontalDivider(
-        modifier = Modifier.padding(horizontal = MaterialTheme.spacing.medium),
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
-      )
-
-      // ── Section: Glow ────────────────────────────────────────────────
-      var glowExpanded by remember { mutableStateOf(true) }
-      SectionHeader(
-        title = stringResource(ambientStyle.titleRes),
-        isExpanded = glowExpanded,
-        onClick = { glowExpanded = !glowExpanded },
-      )
-      AnimatedVisibility(
-        visible = glowExpanded,
-        enter =
-          expandVertically(
-            animationSpec =
-              spring(
-                dampingRatio = AppMotion.Spatial.Expressive.dampingRatio,
-                stiffness = AppMotion.Spatial.Expressive.stiffness,
-              ),
-          ) +
-            fadeIn(animationSpec = spring(stiffness = AppMotion.Effect.Alpha.stiffness)),
-        exit =
-          shrinkVertically(
-            animationSpec =
-              spring(
-                dampingRatio = AppMotion.Spatial.Expressive.dampingRatio,
-                stiffness = AppMotion.Spatial.Expressive.stiffness,
-              ),
-          ) +
-            fadeOut(animationSpec = spring(stiffness = AppMotion.Effect.Alpha.stiffness)),
-      ) {
-        Column(
-          verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small),
+        // ── Quality Presets ──────────────────────────────────────────────
+        Row(
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .padding(horizontal = MaterialTheme.spacing.medium),
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          verticalAlignment = Alignment.CenterVertically,
         ) {
-          SliderItem(
-            label = "Blur Samples",
-            valueText = "$blurSamples",
-            value = blurSamples.coerceIn(sampleRange),
-            onChange = { viewModel.updateAmbientParams(blurSamples = it) },
-            min = sampleRange.start,
-            max = sampleRange.endInclusive,
-            icon = {
-              AppSymbolIcon(
-                imageVector = Icons.RoundedFilled.BlurOn,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
-              )
-            },
+          ExpressivePresetButton(
+            label = "Fast",
+            selected = isFast,
+            onClick = { viewModel.applyAmbientProfileFast() },
           )
-
-          SliderItem(
-            label = "Spread",
-            valueText = "%.2f".format(maxRadius),
-            value = maxRadius,
-            onChange = { viewModel.updateAmbientParams(maxRadius = it) },
-            min = 0.05f,
-            max = 0.80f,
-            steps = 75,
-            icon = {
-              AppSymbolIcon(
-                imageVector = Icons.RoundedFilled.Gradient,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
-              )
-            },
+          ExpressivePresetButton(
+            label = "Balanced",
+            selected = isBalanced,
+            onClick = { viewModel.applyAmbientProfileBalanced() },
           )
-
-          SliderItem(
-            label = "Glow Intensity",
-            valueText = "%.1f".format(glowIntensity),
-            value = glowIntensity,
-            onChange = { viewModel.updateAmbientParams(glowIntensity = it) },
-            min = 0.5f,
-            max = 3.0f,
-            steps = 25,
-            icon = {
-              AppSymbolIcon(
-                imageVector = Icons.RoundedFilled.Brightness6,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
-              )
-            },
-          )
-
-          SliderItem(
-            label = "Fade Curve",
-            valueText = "%.1f".format(fadeCurve),
-            value = fadeCurve,
-            onChange = { viewModel.updateAmbientParams(fadeCurve = it) },
-            min = 0.5f,
-            max = 3.0f,
-            steps = 25,
-            icon = {
-              AppSymbolIcon(
-                imageVector = Icons.RoundedFilled.WbSunny,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
-              )
-            },
+          ExpressivePresetButton(
+            label = "HQ",
+            selected = isHQ,
+            onClick = { viewModel.applyAmbientProfileHighQuality() },
           )
         }
-      }
 
-      HorizontalDivider(
-        modifier = Modifier.padding(horizontal = MaterialTheme.spacing.medium),
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
-      )
+        HorizontalDivider(
+          modifier = Modifier.padding(horizontal = MaterialTheme.spacing.medium),
+          color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
+        )
 
-      // ── Section: Color ───────────────────────────────────────────────
-      var colorExpanded by remember { mutableStateOf(true) }
-      SectionHeader(
-        title = stringResource(R.string.ambient_color),
-        isExpanded = colorExpanded,
-        onClick = { colorExpanded = !colorExpanded },
-      )
-      AnimatedVisibility(
-        visible = colorExpanded,
-        enter =
-          expandVertically(
-            animationSpec =
-              spring(
-                dampingRatio = AppMotion.Spatial.Expressive.dampingRatio,
-                stiffness = AppMotion.Spatial.Expressive.stiffness,
-              ),
-          ) +
-            fadeIn(animationSpec = spring(stiffness = AppMotion.Effect.Alpha.stiffness)),
-        exit =
-          shrinkVertically(
-            animationSpec =
-              spring(
-                dampingRatio = AppMotion.Spatial.Expressive.dampingRatio,
-                stiffness = AppMotion.Spatial.Expressive.stiffness,
-              ),
-          ) +
-            fadeOut(animationSpec = spring(stiffness = AppMotion.Effect.Alpha.stiffness)),
-      ) {
-        Column(
-          verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small),
+        // ── Section: Mode Effect ─────────────────────────────────────────
+        var effectExpanded by remember { mutableStateOf(true) }
+        SectionHeader(
+          title = stringResource(ambientStyle.titleRes),
+          isExpanded = effectExpanded,
+          onClick = { effectExpanded = !effectExpanded },
+        )
+        AnimatedVisibility(
+          visible = effectExpanded,
+          enter =
+            expandVertically(
+              animationSpec =
+                spring(
+                  dampingRatio = AppMotion.Spatial.Expressive.dampingRatio,
+                  stiffness = AppMotion.Spatial.Expressive.stiffness,
+                ),
+            ) +
+              fadeIn(animationSpec = spring(stiffness = AppMotion.Effect.Alpha.stiffness)),
+          exit =
+            shrinkVertically(
+              animationSpec =
+                spring(
+                  dampingRatio = AppMotion.Spatial.Expressive.dampingRatio,
+                  stiffness = AppMotion.Spatial.Expressive.stiffness,
+                ),
+            ) +
+              fadeOut(animationSpec = spring(stiffness = AppMotion.Effect.Alpha.stiffness)),
         ) {
-          SliderItem(
-            label = "Saturation",
-            valueText = "%.1f".format(satBoost),
-            value = satBoost,
-            onChange = { viewModel.updateAmbientParams(satBoost = it) },
-            min = 0.0f,
-            max = 3.0f,
-            steps = 30,
-            icon = {
-              AppSymbolIcon(
-                imageVector = Icons.RoundedFilled.Palette,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
-              )
-            },
-          )
+          Column(
+            verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small),
+          ) {
+            val minSamples = if (ambientStyle == AmbientStyle.Mirror || ambientStyle == AmbientStyle.Echo) 3 else 4
+            val maxSamples =
+              when (ambientStyle) {
+                AmbientStyle.Glow -> 64
+                AmbientStyle.Ambilight -> 32
+                AmbientStyle.Cinema -> 32
+                AmbientStyle.Echo -> 15
+                AmbientStyle.Mirror -> 9
+                AmbientStyle.YouTube -> 32
+              }
+            SliderItem(
+              label = "Blur Samples",
+              valueText = "$blurSamples",
+              value = blurSamples,
+              onChange = { viewModel.updateAmbientParams(blurSamples = it) },
+              min = minSamples,
+              max = maxSamples,
+              icon = {
+                AppSymbolIcon(
+                  imageVector = Icons.RoundedFilled.BlurOn,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.size(20.dp),
+                )
+              },
+            )
 
-          SliderItem(
-            label = "Warmth",
-            valueText = if (warmth == 0f) "0" else "%.2f".format(warmth),
-            value = warmth,
-            onChange = { viewModel.updateAmbientParams(warmth = it) },
-            min = -1.0f,
-            max = 1.0f,
-            steps = 40,
-            icon = {
-              AppSymbolIcon(
-                imageVector = Icons.RoundedFilled.Thermostat,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
-              )
-            },
-          )
+            SliderItem(
+              label = "Spread",
+              valueText = "%.2f".format(maxRadius),
+              value = maxRadius,
+              onChange = { viewModel.updateAmbientParams(maxRadius = it) },
+              min = 0.02f,
+              max = if (ambientStyle == AmbientStyle.Glow) 0.80f else 0.40f,
+              steps = if (ambientStyle == AmbientStyle.Glow) 75 else 38,
+              icon = {
+                AppSymbolIcon(
+                  imageVector = Icons.RoundedFilled.Gradient,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.size(20.dp),
+                )
+              },
+            )
+
+            SliderItem(
+              label = if (ambientStyle == AmbientStyle.Glow) "Glow Intensity" else "Intensity",
+              valueText = "%.1f".format(glowIntensity),
+              value = glowIntensity,
+              onChange = { viewModel.updateAmbientParams(glowIntensity = it) },
+              min = 0.2f,
+              max = 3.0f,
+              steps = 28,
+              icon = {
+                AppSymbolIcon(
+                  imageVector = Icons.RoundedFilled.Brightness6,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.size(20.dp),
+                )
+              },
+            )
+
+            SliderItem(
+              label = "Fade Curve",
+              valueText = "%.1f".format(fadeCurve),
+              value = fadeCurve,
+              onChange = { viewModel.updateAmbientParams(fadeCurve = it) },
+              min = 0.5f,
+              max = 3.0f,
+              steps = 25,
+              icon = {
+                AppSymbolIcon(
+                  imageVector = Icons.RoundedFilled.WbSunny,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.size(20.dp),
+                )
+              },
+            )
+          }
         }
-      }
 
-      HorizontalDivider(
-        modifier = Modifier.padding(horizontal = MaterialTheme.spacing.medium),
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
-      )
+        HorizontalDivider(
+          modifier = Modifier.padding(horizontal = MaterialTheme.spacing.medium),
+          color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
+        )
 
-      // ── Section: Compositing ─────────────────────────────────────────
-      var compositingExpanded by remember { mutableStateOf(true) }
-      SectionHeader(
-        title = stringResource(R.string.ambient_compositing),
-        isExpanded = compositingExpanded,
-        onClick = { compositingExpanded = !compositingExpanded },
-      )
-      AnimatedVisibility(
-        visible = compositingExpanded,
-        enter =
-          expandVertically(
-            animationSpec =
-              spring(
-                dampingRatio = AppMotion.Spatial.Expressive.dampingRatio,
-                stiffness = AppMotion.Spatial.Expressive.stiffness,
-              ),
-          ) +
-            fadeIn(animationSpec = spring(stiffness = AppMotion.Effect.Alpha.stiffness)),
-        exit =
-          shrinkVertically(
-            animationSpec =
-              spring(
-                dampingRatio = AppMotion.Spatial.Expressive.dampingRatio,
-                stiffness = AppMotion.Spatial.Expressive.stiffness,
-              ),
-          ) +
-            fadeOut(animationSpec = spring(stiffness = AppMotion.Effect.Alpha.stiffness)),
-      ) {
-        Column(
-          verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small),
+        // ── Section: Color ───────────────────────────────────────────────
+        var colorExpanded by remember { mutableStateOf(true) }
+        SectionHeader(
+          title = stringResource(R.string.ambient_color),
+          isExpanded = colorExpanded,
+          onClick = { colorExpanded = !colorExpanded },
+        )
+        AnimatedVisibility(
+          visible = colorExpanded,
+          enter =
+            expandVertically(
+              animationSpec =
+                spring(
+                  dampingRatio = AppMotion.Spatial.Expressive.dampingRatio,
+                  stiffness = AppMotion.Spatial.Expressive.stiffness,
+                ),
+            ) +
+              fadeIn(animationSpec = spring(stiffness = AppMotion.Effect.Alpha.stiffness)),
+          exit =
+            shrinkVertically(
+              animationSpec =
+                spring(
+                  dampingRatio = AppMotion.Spatial.Expressive.dampingRatio,
+                  stiffness = AppMotion.Spatial.Expressive.stiffness,
+                ),
+            ) +
+              fadeOut(animationSpec = spring(stiffness = AppMotion.Effect.Alpha.stiffness)),
         ) {
-          SliderItem(
-            label = "Opacity",
-            valueText = "%.2f".format(opacity),
-            value = opacity,
-            onChange = { viewModel.updateAmbientParams(opacity = it) },
-            min = 0.0f,
-            max = 1.0f,
-            steps = 20,
-            icon = {
-              AppSymbolIcon(
-                imageVector = Icons.RoundedFilled.Opacity,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
-              )
-            },
-          )
+          Column(
+            verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small),
+          ) {
+            SliderItem(
+              label = "Saturation",
+              valueText = "%.1f".format(satBoost),
+              value = satBoost,
+              onChange = { viewModel.updateAmbientParams(satBoost = it) },
+              min = 0.0f,
+              max = 3.0f,
+              steps = 30,
+              icon = {
+                AppSymbolIcon(
+                  imageVector = Icons.RoundedFilled.Palette,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.size(20.dp),
+                )
+              },
+            )
 
-          SliderItem(
-            label = "Vignette",
-            valueText = "%.1f".format(vignetteStrength),
-            value = vignetteStrength,
-            onChange = { viewModel.updateAmbientParams(vignetteStrength = it) },
-            min = 0.0f,
-            max = 1.0f,
-            steps = 10,
-            icon = {
-              AppSymbolIcon(
-                imageVector = Icons.RoundedFilled.Vignette,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
-              )
-            },
-          )
+            SliderItem(
+              label = "Warmth",
+              valueText = if (warmth == 0f) "0" else "%.2f".format(warmth),
+              value = warmth,
+              onChange = { viewModel.updateAmbientParams(warmth = it) },
+              min = -1.0f,
+              max = 1.0f,
+              steps = 40,
+              icon = {
+                AppSymbolIcon(
+                  imageVector = Icons.RoundedFilled.Thermostat,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.size(20.dp),
+                )
+              },
+            )
+          }
         }
-      }
 
-      Spacer(modifier = Modifier.height(8.dp))
+        HorizontalDivider(
+          modifier = Modifier.padding(horizontal = MaterialTheme.spacing.medium),
+          color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
+        )
+
+        // ── Section: Compositing ─────────────────────────────────────────
+        var compositingExpanded by remember { mutableStateOf(true) }
+        SectionHeader(
+          title = stringResource(R.string.ambient_compositing),
+          isExpanded = compositingExpanded,
+          onClick = { compositingExpanded = !compositingExpanded },
+        )
+        AnimatedVisibility(
+          visible = compositingExpanded,
+          enter =
+            expandVertically(
+              animationSpec =
+                spring(
+                  dampingRatio = AppMotion.Spatial.Expressive.dampingRatio,
+                  stiffness = AppMotion.Spatial.Expressive.stiffness,
+                ),
+            ) +
+              fadeIn(animationSpec = spring(stiffness = AppMotion.Effect.Alpha.stiffness)),
+          exit =
+            shrinkVertically(
+              animationSpec =
+                spring(
+                  dampingRatio = AppMotion.Spatial.Expressive.dampingRatio,
+                  stiffness = AppMotion.Spatial.Expressive.stiffness,
+                ),
+            ) +
+              fadeOut(animationSpec = spring(stiffness = AppMotion.Effect.Alpha.stiffness)),
+        ) {
+          Column(
+            verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small),
+          ) {
+            SliderItem(
+              label = "Opacity",
+              valueText = "%.2f".format(opacity),
+              value = opacity,
+              onChange = { viewModel.updateAmbientParams(opacity = it) },
+              min = 0.0f,
+              max = 1.0f,
+              steps = 20,
+              icon = {
+                AppSymbolIcon(
+                  imageVector = Icons.RoundedFilled.Opacity,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.size(20.dp),
+                )
+              },
+            )
+
+            SliderItem(
+              label = "Vignette",
+              valueText = "%.1f".format(vignetteStrength),
+              value = vignetteStrength,
+              onChange = { viewModel.updateAmbientParams(vignetteStrength = it) },
+              min = 0.0f,
+              max = 1.0f,
+              steps = 10,
+              icon = {
+                AppSymbolIcon(
+                  imageVector = Icons.RoundedFilled.Vignette,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.size(20.dp),
+                )
+              },
+            )
+          }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
       } else {
         Text(
           text = stringResource(R.string.ambient_youtube_auto_hint),

@@ -58,6 +58,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -83,7 +84,6 @@ import com.quantummpv.app.ui.icons.AppIcon
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
 import com.quantummpv.app.ui.theme.AppMotion
-import com.quantummpv.app.ui.theme.Dimens
 import com.quantummpv.app.ui.utils.LocalBackStack
 import com.quantummpv.app.ui.utils.LocalShowSettingsBackArrow
 import com.quantummpv.app.ui.utils.popSafely
@@ -111,16 +111,14 @@ object SupportScreen : Screen {
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val scrollState = rememberScrollState()
-    val searchHighlight =
-      rememberSettingsSearchHighlight(SupportScreen, scrollState, MaterialTheme.colorScheme.primary)
     val reduceMotion = AppMotion.shouldReduceMotion()
-    var showLargeQr by remember { mutableStateOf(false) }
+    var showLargeQr by rememberSaveable { mutableStateOf(false) }
     val haptics = rememberAppHaptics()
 
     // Fade and rise in a graphics layer only, so layout never shifts; starts settled under reduced motion.
     val entrance = remember { Animatable(if (reduceMotion) 1f else 0f) }
-    val entranceSpec = AppMotion.tween<Float>(AppMotion.Duration.MEDIUM1)
-    val entranceOffsetPx = with(LocalDensity.current) { Dimens.StaggerOffset.toPx() }
+    val entranceSpec = tween<Float>(250)
+    val entranceOffsetPx = with(LocalDensity.current) { 16.dp.toPx() }
     LaunchedEffect(Unit) { entrance.animateTo(1f, entranceSpec) }
 
     val qrBitmap by produceState<Bitmap?>(initialValue = null) {
@@ -138,9 +136,10 @@ object SupportScreen : Screen {
     val qrSaveFailed = stringResource(R.string.support_qr_save_failed)
     val saveLauncher =
       rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
-        val bitmap = qrBitmap
-        if (uri == null || bitmap == null) return@rememberLauncherForActivityResult
+        if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
+          // A rotation inside the file picker recreates the screen before the code is ready again.
+          val bitmap = qrBitmap ?: withContext(Dispatchers.Default) { SupportIntents.createQrBitmap(QR_SIZE_PX) }
           val ok =
             withContext(Dispatchers.IO) {
               runCatching {
@@ -187,8 +186,7 @@ object SupportScreen : Screen {
             .graphicsLayer {
               alpha = entrance.value
               translationY = (1f - entrance.value) * entranceOffsetPx
-            }.then(searchHighlight)
-            .verticalScroll(scrollState),
+            }            .verticalScroll(scrollState),
       ) {
         // Introduction: plain text under the title rather than a card, so the whole screen fits without scrolling.
         Row(modifier = Modifier.padding(horizontal = 24.dp), verticalAlignment = Alignment.Top) {

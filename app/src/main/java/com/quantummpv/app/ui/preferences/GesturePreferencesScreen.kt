@@ -15,16 +15,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,26 +37,24 @@ import com.quantummpv.app.R
 import com.quantummpv.app.preferences.GesturePreferences
 import com.quantummpv.app.preferences.PlayerPreferences
 import com.quantummpv.app.preferences.preference.collectAsState
-import com.quantummpv.app.presentation.Screen
-import com.quantummpv.app.ui.icons.Icon
-import com.quantummpv.app.ui.icons.Icons
 import com.quantummpv.app.ui.player.CustomKeyCodes
 import com.quantummpv.app.ui.player.SingleActionGesture
 import com.quantummpv.app.ui.player.controls.components.sheets.toFixed
 import com.quantummpv.app.ui.preferences.components.SwitchPreference
 import com.quantummpv.app.ui.utils.LocalBackStack
-import com.quantummpv.app.ui.utils.LocalShowSettingsBackArrow
 import com.quantummpv.app.ui.utils.popSafely
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.serialization.Serializable
 import me.zhanghai.compose.preference.FooterPreference
-import me.zhanghai.compose.preference.ListPreference
-import me.zhanghai.compose.preference.ProvidePreferenceLocals
-import me.zhanghai.compose.preference.SliderPreference
 import org.koin.compose.koinInject
+import com.quantummpv.app.presentation.components.AppAlertDialog as AlertDialog
+import com.quantummpv.app.presentation.components.AppDialogTextButton as TextButton
+import com.quantummpv.app.presentation.components.AppTextField as OutlinedTextField
+import com.quantummpv.app.ui.preferences.components.AppListPreference as ListPreference
+import com.quantummpv.app.ui.preferences.components.AppSliderPreference as SliderPreference
 
 @Serializable
-object GesturePreferencesScreen : Screen {
+object GesturePreferencesScreen : ScrollableSettingsScreen {
   @OptIn(ExperimentalMaterial3Api::class)
   @Composable
   override fun Content() {
@@ -70,41 +62,28 @@ object GesturePreferencesScreen : Screen {
     val playerPreferences = koinInject<PlayerPreferences>()
     val resources = LocalResources.current
     val backstack = LocalBackStack.current
+    val useSingleTapForLeft by preferences.useSingleTapForLeft.collectAsState()
     val useSingleTapForCenter by preferences.useSingleTapForCenter.collectAsState()
+    val useSingleTapForRight by preferences.useSingleTapForRight.collectAsState()
 
     var showCustomSeekDialog by remember { mutableStateOf(false) }
     var customSeekValue by remember { mutableStateOf("") }
 
     Scaffold(
+      contentWindowInsets = settingsContentWindowInsets(),
       topBar = {
-        TopAppBar(
-          title = {
-            Text(
-              text = stringResource(R.string.pref_gesture),
-              style = MaterialTheme.typography.headlineSmall,
-              fontWeight = FontWeight.ExtraBold,
-              color = MaterialTheme.colorScheme.primary,
-            )
-          },
-          navigationIcon = {
-            if (LocalShowSettingsBackArrow.current) {
-              IconButton(onClick = { backstack.popSafely() }) {
-                Icon(
-                  Icons.RoundedFilled.ArrowBack,
-                  contentDescription = stringResource(R.string.back),
-                  tint = MaterialTheme.colorScheme.secondary,
-                )
-              }
-            }
-          },
+        SettingsTopAppBar(
+          title = stringResource(R.string.pref_gesture),
+          onBack = { backstack.popSafely() },
         )
       },
     ) { padding ->
-      ProvidePreferenceLocals {
+      ProvideExpressivePreferenceLocals {
         val (settingsListState, settingsHighlight) =
           rememberSettingsSearchList(GesturePreferencesScreen, MaterialTheme.colorScheme.primary)
         LazyColumn(
           state = settingsListState,
+          contentPadding = settingsContentPadding(),
           modifier =
             Modifier
               .fillMaxSize()
@@ -114,12 +93,60 @@ object GesturePreferencesScreen : Screen {
           // ── Swipe & Speed ──────────────────────────────────────────────
           item {
             PreferenceSectionHeader(
+              position = PreferenceSectionPosition.First,
               title = stringResource(R.string.pref_section_swipe_speed),
               modifier = Modifier.settingsSearchTarget(R.string.pref_gesture),
             )
           }
           item {
             PreferenceCard {
+              val hapticFeedbackEnabled by preferences.hapticFeedbackEnabled.collectAsState()
+              SwitchPreference(
+                modifier = Modifier.settingsSearchTarget(R.string.pref_haptic_feedback_title),
+                value = hapticFeedbackEnabled,
+                onValueChange = preferences.hapticFeedbackEnabled::set,
+                title = { Text(stringResource(R.string.pref_haptic_feedback_title)) },
+                summary = { Text(stringResource(R.string.pref_haptic_feedback_summary)) },
+              )
+              PreferenceDivider()
+
+              com.quantummpv.app.ui.preferences.components.AppPreference(
+                title = { Text(stringResource(R.string.pref_video_swipe_title)) },
+                onClick = { backstack.add(VideoSwipePreferencesScreen) },
+                modifier = Modifier.settingsSearchTarget(R.string.pref_video_swipe_title),
+              )
+              PreferenceDivider()
+
+              val mainPageSwipesEnabled by preferences.mainPageSwipesEnabled.collectAsState()
+              SwitchPreference(
+                modifier = Modifier.settingsSearchTarget(R.string.pref_main_page_swipes_title),
+                value = mainPageSwipesEnabled,
+                onValueChange = preferences.mainPageSwipesEnabled::set,
+                title = { Text(stringResource(R.string.pref_main_page_swipes_title)) },
+                summary = { Text(stringResource(R.string.pref_main_page_swipes_summary)) },
+              )
+              PreferenceDivider()
+
+              val nestedTabSwipesEnabled by preferences.nestedTabSwipesEnabled.collectAsState()
+              SwitchPreference(
+                modifier = Modifier.settingsSearchTarget(R.string.pref_nested_tab_swipes_title),
+                value = nestedTabSwipesEnabled,
+                onValueChange = preferences.nestedTabSwipesEnabled::set,
+                title = { Text(stringResource(R.string.pref_nested_tab_swipes_title)) },
+                summary = { Text(stringResource(R.string.pref_nested_tab_swipes_summary)) },
+              )
+              PreferenceDivider()
+
+              val confirmBackToExit by preferences.confirmBackToExit.collectAsState()
+              SwitchPreference(
+                modifier = Modifier.settingsSearchTarget(R.string.pref_confirm_back_to_exit_title),
+                value = confirmBackToExit,
+                onValueChange = preferences.confirmBackToExit::set,
+                title = { Text(stringResource(R.string.pref_confirm_back_to_exit_title)) },
+                summary = { Text(stringResource(R.string.pref_confirm_back_to_exit_summary)) },
+              )
+              PreferenceDivider()
+
               val brightnessGesture by playerPreferences.brightnessGesture.collectAsState()
               SwitchPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_player_gestures_brightness),
@@ -162,7 +189,6 @@ object GesturePreferencesScreen : Screen {
 
               val twoFingerSpeedSwipe by preferences.twoFingerSpeedSwipe.collectAsState()
               SwitchPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_player_gestures_two_finger_speed_swipe),
                 value = twoFingerSpeedSwipe,
                 onValueChange = preferences.twoFingerSpeedSwipe::set,
                 title = { Text(stringResource(R.string.pref_player_gestures_two_finger_speed_swipe)) },
@@ -183,7 +209,10 @@ object GesturePreferencesScreen : Screen {
 
               val swipeSubtitlesInvertDirection by preferences.swipeSubtitlesInvertDirection.collectAsState()
               SwitchPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_player_gestures_swipe_subtitles_invert_direction),
+                modifier =
+                  Modifier.settingsSearchTarget(
+                    R.string.pref_player_gestures_swipe_subtitles_invert_direction,
+                  ),
                 value = swipeSubtitlesInvertDirection,
                 onValueChange = preferences.swipeSubtitlesInvertDirection::set,
                 title = { Text(stringResource(R.string.pref_player_gestures_swipe_subtitles_invert_direction)) },
@@ -207,6 +236,19 @@ object GesturePreferencesScreen : Screen {
 
               PreferenceDivider()
 
+              val showSeekbarDuringHorizontalSeeking by
+                preferences.showSeekbarDuringHorizontalSeeking.collectAsState()
+              SwitchPreference(
+                modifier = Modifier.settingsSearchTarget(R.string.pref_gesture_show_seekbar_horizontal_title),
+                value = showSeekbarDuringHorizontalSeeking,
+                onValueChange = preferences.showSeekbarDuringHorizontalSeeking::set,
+                title = { Text(stringResource(R.string.pref_gesture_show_seekbar_horizontal_title)) },
+                summary = { Text(stringResource(R.string.pref_gesture_show_seekbar_horizontal_summary)) },
+                enabled = horizontalSwipeToSeek,
+              )
+
+              PreferenceDivider()
+
               val enableCenterSwipeUpGesture by preferences.enableCenterSwipeUpGesture.collectAsState()
               SwitchPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_player_gestures_enable_center_swipe_up_gesture),
@@ -218,110 +260,133 @@ object GesturePreferencesScreen : Screen {
               PreferenceDivider()
 
               val horizontalSwipeSensitivity by playerPreferences.horizontalSwipeSensitivity.collectAsState()
-              SliderPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_player_gestures_horizontal_swipe_sensitivity),
-                value = horizontalSwipeSensitivity,
-                onValueChange = { playerPreferences.horizontalSwipeSensitivity.set(it.toFixed(3)) },
-                title = { Text(stringResource(R.string.pref_player_gestures_horizontal_swipe_sensitivity)) },
-                valueRange = 0.020f..0.1f,
-                summary = {
-                  val pct = (horizontalSwipeSensitivity * 1000).toInt()
-                  val level =
-                    when {
-                      pct < 30 -> stringResource(R.string.pref_sensitivity_low)
-                      pct < 55 -> stringResource(R.string.pref_sensitivity_medium)
-                      else -> stringResource(R.string.pref_sensitivity_high)
-                    }
-                  Text(
-                    stringResource(R.string.pref_swipe_sensitivity_summary, pct, level),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-                onSliderValueChange = { playerPreferences.horizontalSwipeSensitivity.set(it.toFixed(3)) },
-                sliderValue = horizontalSwipeSensitivity,
-              )
+              ExpressivePreferenceItem {
+                SliderPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_player_gestures_horizontal_swipe_sensitivity),
+                  value = horizontalSwipeSensitivity,
+                  onValueChange = { playerPreferences.horizontalSwipeSensitivity.set(it.toFixed(3)) },
+                  title = { Text(stringResource(R.string.pref_player_gestures_horizontal_swipe_sensitivity)) },
+                  valueRange = 0.020f..0.1f,
+                  summary = {
+                    val pct = (horizontalSwipeSensitivity * 1000).toInt()
+                    val level =
+                      when {
+                        pct < 30 -> stringResource(R.string.pref_sensitivity_low)
+                        pct < 55 -> stringResource(R.string.pref_sensitivity_medium)
+                        else -> stringResource(R.string.pref_sensitivity_high)
+                      }
+                    Text(
+                      stringResource(R.string.pref_swipe_sensitivity_summary, pct, level),
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                  onSliderValueChange = { playerPreferences.horizontalSwipeSensitivity.set(it.toFixed(3)) },
+                  sliderValue = horizontalSwipeSensitivity,
+                )
+              }
 
               PreferenceDivider()
 
               val holdForMultipleSpeed by playerPreferences.holdForMultipleSpeed.collectAsState()
               val holdSpeedSliderValue = snapHoldSpeedBoost(holdForMultipleSpeed)
-              SliderPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_player_gestures_hold_for_multiple_speed),
-                value = holdSpeedSliderValue,
-                onValueChange = { playerPreferences.holdForMultipleSpeed.set(snapHoldSpeedBoost(it).toFixed(2)) },
-                title = { Text(stringResource(R.string.pref_player_gestures_hold_for_multiple_speed)) },
-                valueRange = 0f..8f,
-                summary = {
-                  Text(
-                    if (holdSpeedSliderValue == 0f) {
-                      stringResource(R.string.generic_disabled)
-                    } else {
-                      stringResource(R.string.pref_hold_speed_summary_format, holdSpeedSliderValue)
-                    },
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-                onSliderValueChange = { playerPreferences.holdForMultipleSpeed.set(snapHoldSpeedBoost(it).toFixed(2)) },
-                sliderValue = holdSpeedSliderValue,
-              )
+              ExpressivePreferenceItem {
+                SliderPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_player_gestures_hold_for_multiple_speed),
+                  value = holdSpeedSliderValue,
+                  onValueChange = { playerPreferences.holdForMultipleSpeed.set(snapHoldSpeedBoost(it).toFixed(2)) },
+                  title = { Text(stringResource(R.string.pref_player_gestures_hold_for_multiple_speed)) },
+                  valueRange = 0f..4f,
+                  summary = {
+                    Text(
+                      if (holdSpeedSliderValue == 0f) {
+                        stringResource(R.string.generic_disabled)
+                      } else {
+                        stringResource(R.string.pref_hold_speed_summary_format, holdSpeedSliderValue)
+                      },
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                  onSliderValueChange = {
+                    playerPreferences.holdForMultipleSpeed.set(
+                      snapHoldSpeedBoost(it).toFixed(2),
+                    )
+                  },
+                  sliderValue = holdSpeedSliderValue,
+                )
+              }
 
               PreferenceDivider()
 
               val rememberHoldSpeed by playerPreferences.rememberHoldSpeed.collectAsState()
               SwitchPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_player_gestures_remember_hold_speed),
                 value = rememberHoldSpeed,
                 enabled = holdSpeedSliderValue != 0f,
-                onValueChange = { playerPreferences.rememberHoldSpeed.set(it) },
+                onValueChange = playerPreferences.rememberHoldSpeed::set,
                 title = { Text(stringResource(R.string.pref_player_gestures_remember_hold_speed)) },
                 summary = { Text(stringResource(R.string.pref_player_gestures_remember_hold_speed_summary)) },
               )
             }
           }
 
-          // ── Double Tap ─────────────────────────────────────────────────
+          // ── Tap Gestures ───────────────────────────────────────────────
           item {
-            PreferenceSectionHeader(title = stringResource(R.string.pref_gesture_double_tap_title))
+            PreferenceSectionHeader(
+              position = PreferenceSectionPosition.Middle,
+              title = stringResource(R.string.pref_gesture_double_tap_title),
+            )
           }
 
           item {
             PreferenceCard {
+              val requireDoubleTapForEverySeek by preferences.requireDoubleTapForEverySeek.collectAsState()
+              SwitchPreference(
+                modifier = Modifier.settingsSearchTarget(R.string.pref_gesture_require_double_tap_title),
+                value = requireDoubleTapForEverySeek,
+                onValueChange = preferences.requireDoubleTapForEverySeek::set,
+                title = { Text(stringResource(R.string.pref_gesture_require_double_tap_title)) },
+                summary = { Text(stringResource(R.string.pref_gesture_require_double_tap_summary)) },
+              )
+
+              PreferenceDivider()
+
               val doubleTapSeekDuration by preferences.doubleTapToSeekDuration.collectAsState()
               val predefinedValues = listOf(3, 5, 10, 15, 20, 25, 30)
               val isCustomValue = !predefinedValues.contains(doubleTapSeekDuration)
 
-              ListPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_player_double_tap_seek_duration),
-                value = if (isCustomValue) -1 else doubleTapSeekDuration,
-                onValueChange = { newValue ->
-                  if (newValue == -1) {
-                    customSeekValue = doubleTapSeekDuration.toString()
-                    showCustomSeekDialog = true
-                  } else {
-                    preferences.doubleTapToSeekDuration.set(newValue)
-                  }
-                },
-                values = predefinedValues + listOf(-1),
-                valueToText = { value ->
-                  if (value == -1) {
-                    AnnotatedString(stringResource(R.string.pref_gesture_double_tap_custom))
-                  } else {
-                    AnnotatedString("${value}s")
-                  }
-                },
-                title = { Text(text = stringResource(id = R.string.pref_player_double_tap_seek_duration)) },
-                summary = {
-                  Text(
-                    text =
-                      if (isCustomValue) {
-                        stringResource(R.string.pref_custom_seek_summary_format, doubleTapSeekDuration)
-                      } else {
-                        "${doubleTapSeekDuration}s"
-                      },
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
+              ExpressivePreferenceItem {
+                ListPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_player_double_tap_seek_duration),
+                  value = if (isCustomValue) -1 else doubleTapSeekDuration,
+                  onValueChange = { newValue ->
+                    if (newValue == -1) {
+                      customSeekValue = doubleTapSeekDuration.toString()
+                      showCustomSeekDialog = true
+                    } else {
+                      preferences.doubleTapToSeekDuration.set(newValue)
+                    }
+                  },
+                  values = predefinedValues + listOf(-1),
+                  valueToText = { value ->
+                    if (value == -1) {
+                      AnnotatedString(stringResource(R.string.pref_gesture_double_tap_custom))
+                    } else {
+                      AnnotatedString("${value}s")
+                    }
+                  },
+                  title = { Text(text = stringResource(id = R.string.pref_player_double_tap_seek_duration)) },
+                  summary = {
+                    Text(
+                      text =
+                        if (isCustomValue) {
+                          stringResource(R.string.pref_custom_seek_summary_format, doubleTapSeekDuration)
+                        } else {
+                          "${doubleTapSeekDuration}s"
+                        },
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                )
+              }
 
               PreferenceDivider()
 
@@ -369,98 +434,129 @@ object GesturePreferencesScreen : Screen {
               val doubleTapSeekAreaWidth by preferences.doubleTapSeekAreaWidth.collectAsState()
               val seekAreaValues = listOf(20, 25, 30, 35, 40, 45)
 
-              ListPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_double_tap_seek_area_width_title),
-                value = doubleTapSeekAreaWidth,
-                onValueChange = { preferences.doubleTapSeekAreaWidth.set(it) },
-                values = seekAreaValues,
-                valueToText = { AnnotatedString("$it%") },
-                title = { Text(text = stringResource(R.string.pref_double_tap_seek_area_width_title)) },
-                summary = {
-                  Text(
-                    text = stringResource(R.string.pref_double_tap_seek_area_width_summary, doubleTapSeekAreaWidth),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
+              ExpressivePreferenceItem {
+                ListPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_double_tap_seek_area_width_title),
+                  value = doubleTapSeekAreaWidth,
+                  onValueChange = { preferences.doubleTapSeekAreaWidth.set(it) },
+                  values = seekAreaValues,
+                  valueToText = { AnnotatedString("$it%") },
+                  title = { Text(text = stringResource(R.string.pref_double_tap_seek_area_width_title)) },
+                  summary = {
+                    Text(
+                      text = stringResource(R.string.pref_double_tap_seek_area_width_summary, doubleTapSeekAreaWidth),
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                )
+              }
 
               PreferenceDivider()
 
               val leftDoubleTap by preferences.leftSingleActionGesture.collectAsState()
-              ListPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_gesture_double_tap_left_title),
-                value = leftDoubleTap,
-                onValueChange = { preferences.leftSingleActionGesture.set(it) },
-                values = SingleActionGesture.entries,
-                valueToText = { AnnotatedString(resources.getString(it.titleRes)) },
-                title = { Text(text = stringResource(R.string.pref_gesture_double_tap_left_title)) },
-                summary = {
-                  Text(
-                    text = stringResource(leftDoubleTap.titleRes),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
+              ExpressivePreferenceItem {
+                ListPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_gesture_double_tap_left_title),
+                  value = leftDoubleTap,
+                  onValueChange = { preferences.leftSingleActionGesture.set(it) },
+                  values = SingleActionGesture.entries,
+                  valueToText = { AnnotatedString(resources.getString(it.titleRes)) },
+                  title = {
+                    Text(
+                      stringResource(
+                        if (useSingleTapForLeft) {
+                          R.string.pref_gesture_single_tap_left_title
+                        } else {
+                          R.string.pref_gesture_double_tap_left_title
+                        },
+                      ),
+                    )
+                  },
+                  summary = {
+                    Text(
+                      text = stringResource(leftDoubleTap.titleRes),
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                )
+              }
 
               PreferenceDivider()
 
               val centerDoubleTap by preferences.centerSingleActionGesture.collectAsState()
-              ListPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_gesture_double_tap_center_title),
-                value = centerDoubleTap,
-                onValueChange = { preferences.centerSingleActionGesture.set(it) },
-                values =
-                  listOf(
-                    SingleActionGesture.None,
-                    SingleActionGesture.PlayPause,
-                    SingleActionGesture.Custom,
-                  ),
-                valueToText = { AnnotatedString(resources.getString(it.titleRes)) },
-                title = {
-                  Text(
-                    text =
-                      stringResource(
-                        if (useSingleTapForCenter) R.string.pref_gesture_single_tap_center_title else R.string.pref_gesture_double_tap_center_title,
-                      ),
-                  )
-                },
-                summary = {
-                  Text(
-                    text = stringResource(centerDoubleTap.titleRes),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
+              ExpressivePreferenceItem {
+                ListPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_gesture_double_tap_center_title),
+                  value = centerDoubleTap,
+                  onValueChange = { preferences.centerSingleActionGesture.set(it) },
+                  values =
+                    listOf(
+                      SingleActionGesture.None,
+                      SingleActionGesture.PlayPause,
+                      SingleActionGesture.Custom,
+                    ),
+                  valueToText = { AnnotatedString(resources.getString(it.titleRes)) },
+                  title = {
+                    Text(
+                      text =
+                        stringResource(
+                          if (useSingleTapForCenter) {
+                            R.string.pref_gesture_single_tap_center_title
+                          } else {
+                            R.string.pref_gesture_double_tap_center_title
+                          },
+                        ),
+                    )
+                  },
+                  summary = {
+                    Text(
+                      text = stringResource(centerDoubleTap.titleRes),
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                )
+              }
 
               PreferenceDivider()
 
               val rightDoubleTap by preferences.rightSingleActionGesture.collectAsState()
-              ListPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_gesture_double_tap_right_title),
-                value = rightDoubleTap,
-                onValueChange = { preferences.rightSingleActionGesture.set(it) },
-                values = SingleActionGesture.entries,
-                valueToText = { AnnotatedString(resources.getString(it.titleRes)) },
-                title = { Text(text = stringResource(R.string.pref_gesture_double_tap_right_title)) },
-                summary = {
-                  Text(
-                    text = stringResource(rightDoubleTap.titleRes),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
+              ExpressivePreferenceItem {
+                ListPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_gesture_double_tap_right_title),
+                  value = rightDoubleTap,
+                  onValueChange = { preferences.rightSingleActionGesture.set(it) },
+                  values = SingleActionGesture.entries,
+                  valueToText = { AnnotatedString(resources.getString(it.titleRes)) },
+                  title = {
+                    Text(
+                      stringResource(
+                        if (useSingleTapForRight) {
+                          R.string.pref_gesture_single_tap_right_title
+                        } else {
+                          R.string.pref_gesture_double_tap_right_title
+                        },
+                      ),
+                    )
+                  },
+                  summary = {
+                    Text(
+                      text = stringResource(rightDoubleTap.titleRes),
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                )
+              }
 
               PreferenceDivider()
 
-              val useSingleTapForLeft by preferences.useSingleTapForLeft.collectAsState()
               SwitchPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_gesture_use_single_tap_for_left_title),
                 value = useSingleTapForLeft,
-                onValueChange = { preferences.useSingleTapForLeft.set(it) },
-                title = { Text(text = stringResource(id = R.string.pref_gesture_use_single_tap_for_left_title)) },
+                onValueChange = preferences.useSingleTapForLeft::set,
+                title = { Text(stringResource(R.string.pref_gesture_use_single_tap_for_left_title)) },
                 summary = {
                   Text(
-                    text = stringResource(id = R.string.pref_gesture_use_single_tap_for_left_summary),
+                    text = stringResource(R.string.pref_gesture_use_single_tap_for_left_summary),
                     color = MaterialTheme.colorScheme.outline,
                   )
                 },
@@ -468,39 +564,6 @@ object GesturePreferencesScreen : Screen {
 
               PreferenceDivider()
 
-              val useSingleTapForRight by preferences.useSingleTapForRight.collectAsState()
-              SwitchPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_gesture_use_single_tap_for_right_title),
-                value = useSingleTapForRight,
-                onValueChange = { preferences.useSingleTapForRight.set(it) },
-                title = { Text(text = stringResource(id = R.string.pref_gesture_use_single_tap_for_right_title)) },
-                summary = {
-                  Text(
-                    text = stringResource(id = R.string.pref_gesture_use_single_tap_for_right_summary),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
-
-              PreferenceDivider()
-
-              val confirmBackToExit by preferences.confirmBackToExit.collectAsState()
-              SwitchPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_confirm_back_to_exit_title),
-                value = confirmBackToExit,
-                onValueChange = { preferences.confirmBackToExit.set(it) },
-                title = { Text(text = stringResource(id = R.string.pref_confirm_back_to_exit_title)) },
-                summary = {
-                  Text(
-                    text = stringResource(id = R.string.pref_confirm_back_to_exit_summary),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
-
-              PreferenceDivider()
-
-              val useSingleTapForCenter by preferences.useSingleTapForCenter.collectAsState()
               SwitchPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_gesture_use_single_tap_for_center_title),
                 value = useSingleTapForCenter,
@@ -512,7 +575,7 @@ object GesturePreferencesScreen : Screen {
                 },
                 summary = {
                   Text(
-                    text = stringResource(id = R.string.pref_gesture_use_single_tap_for_center_summary),
+                    text = stringResource(R.string.pref_gesture_use_single_tap_for_center_summary),
                     color = MaterialTheme.colorScheme.outline,
                   )
                 },
@@ -520,15 +583,14 @@ object GesturePreferencesScreen : Screen {
 
               PreferenceDivider()
 
-              val waitForDoubleTapEverywhere by preferences.waitForDoubleTapEverywhere.collectAsState()
               SwitchPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_gesture_wait_for_double_tap_title),
-                value = waitForDoubleTapEverywhere,
-                onValueChange = preferences.waitForDoubleTapEverywhere::set,
-                title = { Text(text = stringResource(R.string.pref_gesture_wait_for_double_tap_title)) },
+                modifier = Modifier.settingsSearchTarget(R.string.pref_gesture_use_single_tap_for_right_title),
+                value = useSingleTapForRight,
+                onValueChange = preferences.useSingleTapForRight::set,
+                title = { Text(stringResource(R.string.pref_gesture_use_single_tap_for_right_title)) },
                 summary = {
                   Text(
-                    text = stringResource(R.string.pref_gesture_wait_for_double_tap_summary),
+                    text = stringResource(R.string.pref_gesture_use_single_tap_for_right_summary),
                     color = MaterialTheme.colorScheme.outline,
                   )
                 },
@@ -557,96 +619,133 @@ object GesturePreferencesScreen : Screen {
                   CustomKeyCodes.DoubleTapCenter,
                   CustomKeyCodes.DoubleTapRight,
                 ).map { it.keyCode }.toImmutableList()
-              FooterPreference(
-                summary = {
-                  var annotatedString =
-                    buildAnnotatedString {
-                      append(stringResource(R.string.pref_gesture_double_tap_custom_info))
+              ExpressivePreferenceItem {
+                FooterPreference(
+                  summary = {
+                    var annotatedString =
+                      buildAnnotatedString {
+                        append(stringResource(R.string.pref_gesture_double_tap_custom_info))
+                      }
+
+                    doubleTapKeyCodes.forEach { keyCode ->
+                      annotatedString =
+                        buildAnnotatedString {
+                          val startIndex = annotatedString.indexOf(keyCode)
+                          val endIndex = startIndex + keyCode.length
+                          append(annotatedString)
+                          addStyle(
+                            style = SpanStyle(fontWeight = FontWeight.Bold),
+                            start = startIndex,
+                            end = endIndex,
+                          )
+                        }
                     }
 
-                  doubleTapKeyCodes.forEach { keyCode ->
-                    annotatedString =
-                      buildAnnotatedString {
-                        val startIndex = annotatedString.indexOf(keyCode)
-                        val endIndex = startIndex + keyCode.length
-                        append(annotatedString)
-                        addStyle(
-                          style = SpanStyle(fontWeight = FontWeight.Bold),
-                          start = startIndex,
-                          end = endIndex,
-                        )
-                      }
-                  }
-
-                  Text(
-                    text = annotatedString,
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
+                    Text(
+                      text = annotatedString,
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                )
+              }
             }
           }
 
           item {
-            PreferenceSectionHeader(title = stringResource(R.string.pref_gesture_media_title))
+            PreferenceSectionHeader(
+              position = PreferenceSectionPosition.Last,
+              title = stringResource(R.string.pref_gesture_media_title),
+            )
           }
 
           item {
             PreferenceCard {
               val mediaPreviousGesture by preferences.mediaPreviousGesture.collectAsState()
-              ListPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_gesture_media_previous),
-                value = mediaPreviousGesture,
-                onValueChange = { preferences.mediaPreviousGesture.set(it) },
-                values = SingleActionGesture.entries,
-                valueToText = { AnnotatedString(resources.getString(it.titleRes)) },
-                title = { Text(text = stringResource(R.string.pref_gesture_media_previous)) },
-                summary = {
-                  Text(
-                    text = stringResource(mediaPreviousGesture.titleRes),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
+              ExpressivePreferenceItem {
+                ListPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_gesture_media_previous),
+                  value = mediaPreviousGesture,
+                  onValueChange = { preferences.mediaPreviousGesture.set(it) },
+                  values = SingleActionGesture.entries,
+                  valueToText = {
+                    AnnotatedString(
+                      resources.getString(
+                        if (it == SingleActionGesture.Seek) R.string.pref_gesture_media_previous else it.titleRes,
+                      ),
+                    )
+                  },
+                  title = { Text(text = stringResource(R.string.pref_gesture_media_previous)) },
+                  summary = {
+                    Text(
+                      text =
+                        stringResource(
+                          if (mediaPreviousGesture == SingleActionGesture.Seek) {
+                            R.string.pref_gesture_media_previous
+                          } else {
+                            mediaPreviousGesture.titleRes
+                          },
+                        ),
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                )
+              }
 
               PreferenceDivider()
               val mediaPlayGesture by preferences.mediaPlayGesture.collectAsState()
-              ListPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_gesture_media_play),
-                value = mediaPlayGesture,
-                onValueChange = { preferences.mediaPlayGesture.set(it) },
-                values =
-                  listOf(
-                    SingleActionGesture.None,
-                    SingleActionGesture.PlayPause,
-                    SingleActionGesture.Custom,
-                  ),
-                valueToText = { AnnotatedString(resources.getString(it.titleRes)) },
-                title = { Text(text = stringResource(R.string.pref_gesture_media_play)) },
-                summary = {
-                  Text(
-                    text = stringResource(mediaPlayGesture.titleRes),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
+              ExpressivePreferenceItem {
+                ListPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_gesture_media_play),
+                  value = mediaPlayGesture,
+                  onValueChange = { preferences.mediaPlayGesture.set(it) },
+                  values =
+                    listOf(
+                      SingleActionGesture.None,
+                      SingleActionGesture.PlayPause,
+                      SingleActionGesture.Custom,
+                    ),
+                  valueToText = { AnnotatedString(resources.getString(it.titleRes)) },
+                  title = { Text(text = stringResource(R.string.pref_gesture_media_play)) },
+                  summary = {
+                    Text(
+                      text = stringResource(mediaPlayGesture.titleRes),
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                )
+              }
 
               PreferenceDivider()
               val mediaNextGesture by preferences.mediaNextGesture.collectAsState()
-              ListPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_gesture_media_next),
-                value = mediaNextGesture,
-                onValueChange = { preferences.mediaNextGesture.set(it) },
-                values = SingleActionGesture.entries,
-                valueToText = { AnnotatedString(resources.getString(it.titleRes)) },
-                title = { Text(text = stringResource(R.string.pref_gesture_media_next)) },
-                summary = {
-                  Text(
-                    text = stringResource(mediaNextGesture.titleRes),
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
+              ExpressivePreferenceItem {
+                ListPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_gesture_media_next),
+                  value = mediaNextGesture,
+                  onValueChange = { preferences.mediaNextGesture.set(it) },
+                  values = SingleActionGesture.entries,
+                  valueToText = {
+                    AnnotatedString(
+                      resources.getString(
+                        if (it == SingleActionGesture.Seek) R.string.pref_gesture_media_next else it.titleRes,
+                      ),
+                    )
+                  },
+                  title = { Text(text = stringResource(R.string.pref_gesture_media_next)) },
+                  summary = {
+                    Text(
+                      text =
+                        stringResource(
+                          if (mediaNextGesture == SingleActionGesture.Seek) {
+                            R.string.pref_gesture_media_next
+                          } else {
+                            mediaNextGesture.titleRes
+                          },
+                        ),
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                )
+              }
 
               val mediaKeyCodes =
                 listOf(
@@ -654,33 +753,35 @@ object GesturePreferencesScreen : Screen {
                   CustomKeyCodes.MediaPlay,
                   CustomKeyCodes.MediaNext,
                 ).map { it.keyCode }.toImmutableList()
-              FooterPreference(
-                summary = {
-                  var annotatedString =
-                    buildAnnotatedString {
-                      append(stringResource(R.string.pref_gesture_media_custom_info))
+              ExpressivePreferenceItem {
+                FooterPreference(
+                  summary = {
+                    var annotatedString =
+                      buildAnnotatedString {
+                        append(stringResource(R.string.pref_gesture_media_custom_info))
+                      }
+
+                    mediaKeyCodes.forEach { keyCode ->
+                      annotatedString =
+                        buildAnnotatedString {
+                          val startIndex = annotatedString.indexOf(keyCode)
+                          val endIndex = startIndex + keyCode.length
+                          append(annotatedString)
+                          addStyle(
+                            style = SpanStyle(fontWeight = FontWeight.Bold),
+                            start = startIndex,
+                            end = endIndex,
+                          )
+                        }
                     }
 
-                  mediaKeyCodes.forEach { keyCode ->
-                    annotatedString =
-                      buildAnnotatedString {
-                        val startIndex = annotatedString.indexOf(keyCode)
-                        val endIndex = startIndex + keyCode.length
-                        append(annotatedString)
-                        addStyle(
-                          style = SpanStyle(fontWeight = FontWeight.Bold),
-                          start = startIndex,
-                          end = endIndex,
-                        )
-                      }
-                  }
-
-                  Text(
-                    text = annotatedString,
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
+                    Text(
+                      text = annotatedString,
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                )
+              }
             }
           }
 
@@ -691,8 +792,7 @@ object GesturePreferencesScreen : Screen {
   }
 }
 
-private val holdSpeedBoostValues =
-  listOf(0.5f, 1f, 1.5f, 2f, 2.5f, 3f, 3.5f, 4f, 4.5f, 5f, 5.5f, 6f, 6.5f, 7f, 7.5f, 8f)
+private val holdSpeedBoostValues = listOf(0.5f, 1f, 1.5f, 2f, 2.5f, 3f, 3.5f, 4f)
 
 private fun snapHoldSpeedBoost(value: Float): Float =
   if (value < 0.25f) {

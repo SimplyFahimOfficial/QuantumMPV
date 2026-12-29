@@ -9,86 +9,124 @@
 
 package com.quantummpv.app.ui.player.controls.components
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.quantummpv.app.ui.icons.AppIcon
-import com.quantummpv.app.ui.icons.Icon
-import com.quantummpv.app.ui.icons.Icons
-import com.quantummpv.app.ui.liquidglass.liquidGlassSurface
-import com.quantummpv.app.ui.player.controls.LocalPlayerButtonsClickEvent
-import com.quantummpv.app.ui.player.controls.LocalPlayerGlassBackdrop
+import com.quantummpv.app.ui.liquidglass.AdaptiveControlsButton
+import com.quantummpv.app.ui.liquidglass.LocalKyantPlayerBackdrop
+import com.quantummpv.app.ui.liquidglass.PlayerLiquidTokens
+import com.quantummpv.app.ui.liquidglass.liquidControlBackground
+import com.quantummpv.app.ui.liquidglass.liquidGlassActive
 import com.quantummpv.app.ui.player.controls.PlayerButtonAlpha
-import com.quantummpv.app.ui.theme.AppMotion
 import com.quantummpv.app.ui.theme.LocalDarkAppColorScheme
+import com.quantummpv.app.ui.theme.controlColor
 import com.quantummpv.app.ui.theme.spacing
-
-private const val PRESSED_SCALE = 0.92f
 
 @Suppress("CompositionLocalAllowlist")
 internal val LocalForceDarkPlayerButtonsBackground = staticCompositionLocalOf { false }
 
+/** Drawer tiles supply their own surface; their embedded controls remain borderless. */
 @Suppress("CompositionLocalAllowlist")
-internal val LocalHidePlayerButtonsBackground = staticCompositionLocalOf { false }
+internal val LocalBorderlessPlayerControls = staticCompositionLocalOf { false }
 
-/** Player button background opacity level, see [PlayerButtonAlpha.background]. */
 @Suppress("CompositionLocalAllowlist")
 internal val LocalPlayerButtonsOpacity = staticCompositionLocalOf { PlayerButtonAlpha.DEFAULT_BACKGROUND_LEVEL }
 
-/** Spoken name for a player button whose caller did not pass a title. */
-@Suppress("CompositionLocalAllowlist")
-internal val LocalPlayerButtonLabel = staticCompositionLocalOf<String?> { null }
+/** This color with its alpha mapped through the player button background-opacity setting. */
+@Composable
+internal fun Color.asPlayerButtonBackground(): Color =
+  copy(alpha = PlayerButtonAlpha.background(alpha, LocalPlayerButtonsOpacity.current))
 
 @Composable
-private fun playerButtonColorScheme(
+internal fun playerButtonColorScheme(
   forceDark: Boolean =
-    LocalForceDarkPlayerButtonsBackground.current && !LocalHidePlayerButtonsBackground.current,
+    LocalForceDarkPlayerButtonsBackground.current && !LocalBorderlessPlayerControls.current,
 ): ColorScheme =
   if (forceDark) LocalDarkAppColorScheme.current ?: MaterialTheme.colorScheme else MaterialTheme.colorScheme
 
 @Composable
 internal fun playerButtonContainerColor(): Color =
-  playerButtonColorScheme().surfaceContainer.copy(
-    alpha = PlayerButtonAlpha.background(PlayerButtonAlpha.CONTAINER, LocalPlayerButtonsOpacity.current),
-  )
+  playerButtonColorScheme().surfaceContainerHigh.copy(alpha = PlayerButtonAlpha.CONTAINER).asPlayerButtonBackground()
 
 @Composable
-internal fun playerButtonContentColor(): Color = playerButtonColorScheme().onSurface
+internal fun playerButtonContentColor(): Color =
+  if (!LocalBorderlessPlayerControls.current && LocalPlayerButtonsOpacity.current <= 0f) {
+    controlColor
+  } else {
+    playerButtonColorScheme().onSurface
+  }
 
 @Composable
 internal fun playerButtonBorderColor(): Color =
-  playerButtonColorScheme().outlineVariant.copy(
-    alpha = PlayerButtonAlpha.background(PlayerButtonAlpha.BORDER, LocalPlayerButtonsOpacity.current),
-  )
+  playerButtonColorScheme().outlineVariant.copy(alpha = PlayerButtonAlpha.BORDER).asPlayerButtonBackground()
 
-@Suppress("ModifierClickableOrder")
-@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun PlayerControlSurface(
+  shape: Shape,
+  modifier: Modifier = Modifier,
+  baseColor: Color? = null,
+  content: @Composable () -> Unit,
+) {
+  Box(modifier) {
+    if (liquidGlassActive()) {
+      val level = LocalPlayerButtonsOpacity.current
+      val alpha = PlayerButtonAlpha.glassLayer(level)
+      if (alpha > 0f) {
+        val base = baseColor ?: PlayerLiquidTokens.surfaceColor
+        val tint = base.copy(alpha = PlayerButtonAlpha.glassTint(base.alpha, level))
+        val opacity =
+          if (alpha < 1f) {
+            Modifier.graphicsLayer {
+              this.alpha = alpha
+              compositingStrategy = CompositingStrategy.ModulateAlpha
+            }
+          } else {
+            Modifier
+          }
+        Spacer(
+          Modifier
+            .matchParentSize()
+            .then(opacity)
+            .liquidControlBackground(LocalKyantPlayerBackdrop.current, shape, tint),
+        )
+      }
+    } else {
+      val fill = baseColor?.asPlayerButtonBackground() ?: playerButtonContainerColor()
+      if (fill.alpha > 0f) {
+        Spacer(
+          Modifier
+            .matchParentSize()
+            .background(fill, shape)
+            .then(
+              if (baseColor == null) {
+                Modifier.border(1.dp, playerButtonBorderColor(), shape)
+              } else {
+                Modifier
+              },
+            ),
+        )
+      }
+    }
+    content()
+  }
+}
+
 @Composable
 fun ControlsButton(
   icon: AppIcon,
@@ -98,82 +136,24 @@ fun ControlsButton(
   title: String? = null,
   color: Color? = null,
   enabled: Boolean = true,
+  onLongClickLabel: String? = null,
+  active: Boolean? = null,
 ) {
-  val interactionSource = remember { MutableInteractionSource() }
-  val hideBackground = LocalHidePlayerButtonsBackground.current
-  val resolvedColor = color ?: playerButtonContentColor()
-  val label = title ?: LocalPlayerButtonLabel.current
-
-  val clickEvent = LocalPlayerButtonsClickEvent.current
-  // Live glass over the video while the experimental player glass is on; null keeps the solid button below.
-  val glassBackdrop = LocalPlayerGlassBackdrop.current.takeIf { !hideBackground }
-  // Same press language as the dock and menu tiles: a short spring down to 0.92, read in the layer
-  // phase so it never recomposes the HUD. Off under Reduced motion.
-  val isPressed by interactionSource.collectIsPressedAsState()
-  val reduceMotion = AppMotion.shouldReduceMotion()
-  val pressScale by animateFloatAsState(
-    targetValue = if (isPressed && enabled && !reduceMotion) PRESSED_SCALE else 1f,
-    animationSpec = AppMotion.spatial(AppMotion.Spatial.Snappy, AppMotion.ReducedAlpha),
-    label = "controls_button_press",
+  AdaptiveControlsButton(
+    onClick = onClick,
+    modifier = modifier,
+    icon = icon,
+    onLongClick = onLongClick,
+    title = title,
+    color =
+      color ?: if (LocalBorderlessPlayerControls.current) LocalContentColor.current else playerButtonContentColor(),
+    enabled = enabled,
+    onLongClickLabel = onLongClickLabel,
+    borderless = LocalBorderlessPlayerControls.current,
+    useGlass = true,
+    buttonSize = PlayerLiquidTokens.ButtonSize,
+    active = active,
   )
-  // At least 48 dp to touch and to accessibility services, whatever size the HUD draws it at.
-  Surface(
-    modifier =
-      Modifier
-        .minimumInteractiveComponentSize()
-        .then(modifier)
-        .graphicsLayer {
-          scaleX = pressScale
-          scaleY = pressScale
-        }.tvFocusHighlight(CircleShape, enabled)
-        .then(
-          if (glassBackdrop != null) {
-            Modifier.liquidGlassSurface(glassBackdrop, CircleShape, playerButtonContainerColor(), lightweight = true)
-          } else {
-            Modifier
-          },
-        ).clip(CircleShape)
-        .combinedClickable(
-          enabled = enabled,
-          onClick = {
-            clickEvent()
-            onClick()
-          },
-          onLongClick = {
-            clickEvent()
-            onLongClick()
-          },
-          interactionSource = interactionSource,
-          indication = ripple(),
-          role = Role.Button,
-        ),
-    shape = CircleShape,
-    color = if (hideBackground || glassBackdrop != null) Color.Transparent else playerButtonContainerColor(),
-    contentColor = resolvedColor,
-    tonalElevation = 0.dp,
-    shadowElevation = 0.dp,
-    border =
-      if (hideBackground || glassBackdrop != null) {
-        null
-      } else {
-        BorderStroke(
-          1.dp,
-          playerButtonBorderColor(),
-        )
-      },
-  ) {
-    Box(contentAlignment = Alignment.Center) {
-      Icon(
-        imageVector = icon,
-        contentDescription = label,
-        tint = if (enabled) resolvedColor else resolvedColor.copy(alpha = 0.38f),
-        modifier =
-          Modifier
-            .padding(MaterialTheme.spacing.small)
-            .size(20.dp),
-      )
-    }
-  }
 }
 
 @Composable
@@ -188,16 +168,7 @@ fun ControlsGroup(
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement =
       androidx.compose.foundation.layout.Arrangement
-        .spacedBy(spacing.extraSmall),
+        .spacedBy(if (LocalBorderlessPlayerControls.current) 0.dp else spacing.extraSmall),
     content = content,
-  )
-}
-
-@Preview
-@Composable
-private fun PreviewControlsButton() {
-  ControlsButton(
-    Icons.RoundedFilled.CatchingPokemon,
-    onClick = {},
   )
 }

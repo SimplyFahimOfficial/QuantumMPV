@@ -46,13 +46,34 @@ data class ClipCrop(
   val rotation: Int,
 )
 
+/** A player track selected for output; it does not mutate playback track choice. */
+data class ClipTrackOption(
+  val id: Int,
+  val type: String,
+  val ordinal: Int,
+  val title: String,
+  val language: String,
+  val externalFile: String? = null,
+  val isExternal: Boolean = externalFile != null,
+  val codec: String = "",
+  val demuxId: Int? = null,
+) {
+  val displayLabel: String
+    get() =
+      listOfNotNull(
+        title.takeIf { it.isNotBlank() },
+        language.takeIf { it.isNotBlank() },
+      ).joinToString(" · ").ifBlank { "$type #$id" }
+}
+
 data class ClipRequest(
   val item: PlaybackItem,
   val startSeconds: Double,
   val endSeconds: Double,
   val crop: ClipCrop? = null,
-  /** The external SRT/WebVTT subtitle to burn in, or null for none (mpvRx 01f2c499). */
-  val subtitle: ClipSubtitleSource? = null,
+  val audioTrack: ClipTrackOption? = null,
+  val subtitleTrack: ClipTrackOption? = null,
+  val subtitleDelaySeconds: Double = 0.0,
 )
 
 sealed interface ClipExportState {
@@ -112,78 +133,75 @@ object ClipExportManager {
       }
 
     val appContext = context.applicationContext
-    // Read while the request still refers to the playing item.
-    val subtitleDelayMs = ((PlaybackSession.getPropertyDouble("sub-delay") ?: 0.0) * 1000).toLong()
     lateinit var job: Job
-    job = scope.launch(start = CoroutineStart.LAZY) {
-      var resolvedSource: ResolvedSource? = null
-      var temporaryOutput: File? = null
-      try {
-        // A subtitle the user asked for must be in the clip; one that cannot be read fails the export instead.
-        // A subtitle the user asked for must be in the clip: one that cannot be read, or is too large, fails the export.
-        // One that holds no cues exports without them, as before.
-        val subtitle = request.subtitle
-        val cues =
-          try {
-            subtitle?.let { loadClipCues(appContext, it, subtitleDelayMs) }?.takeIf { it.isNotEmpty() }
-          } catch (error: java.io.IOException) {
-            val message = if (error is ClipSubtitleTooLargeException) com.quantummpv.app.R.string.clip_subtitles_too_large else com.quantummpv.app.R.string.clip_subtitles_unreadable
-            _state.value = ClipExportState.Error(appContext.getString(message, subtitle?.name.orEmpty()))
-            return@launch
-          } catch (error: SecurityException) {
-            _state.value = ClipExportState.Error(appContext.getString(com.quantummpv.app.R.string.clip_subtitles_unreadable, subtitle?.name.orEmpty()))
+    job =
+      scope.launch(start = CoroutineStart.LAZY) {
+        var resolvedSource: ResolvedSource? = null
+        var temporaryOutput: File? = null
+        try {
+          resolvedSource = resolveSource(appContext, request.item)
+          temporaryOutput = createTemporaryOutput(appContext)
+
+          val subtitleCues =
+            request.subtitleTrack?.let { track ->
+              ClipSubtitleLoader.load(
+                appContext,
+                resolvedSource.uri,
+                track,
+                request.item.headers,
+                request.startSeconds,
+                request.endSeconds,
+                request.subtitleDelaySeconds,
+              )
+            }
+          val error =
+            Media3ClipExporter.export(
+              context = appContext,
+              source = resolvedSource.uri,
+              output = temporaryOutput.absolutePath,
+              startSeconds = request.startSeconds,
+              endSeconds = request.endSeconds,
+              crop = request.crop,
+              cropFrameWidth = cropFrameSize?.first ?: 0,
+              cropFrameHeight = cropFrameSize?.second ?: 0,
+              headers = request.item.headers,
+              audioTrack = request.audioTrack,
+              subtitleCues = subtitleCues,
+              onProgress = { progress ->
+                val current = _state.value as? ClipExportState.Exporting
+                _state.value =
+                  ClipExportState.Exporting(
+                    progress = progress.toFloat().coerceIn(0f, 1f),
+                    cancelling = current?.cancelling == true,
+                  )
+              },
+            )
+
+          if (error != null) {
+            _state.value = ClipExportState.Error(error)
             return@launch
           }
-        resolvedSource = resolveSource(appContext, request.item)
-        temporaryOutput = createTemporaryOutput(appContext)
 
-        val error =
-          Media3ClipExporter.export(
-            context = appContext,
-            source = resolvedSource.uri,
-            output = temporaryOutput.absolutePath,
-            startSeconds = request.startSeconds,
-            endSeconds = request.endSeconds,
-            crop = request.crop,
-            cropFrameWidth = cropFrameSize?.first ?: 0,
-            cropFrameHeight = cropFrameSize?.second ?: 0,
-            headers = request.item.headers,
-            subtitles = cues,
-            onProgress = { progress ->
-              val current = _state.value as? ClipExportState.Exporting
-              _state.value =
-                ClipExportState.Exporting(
-                  progress = progress.toFloat().coerceIn(0f, 1f),
-                  cancelling = current?.cancelling == true,
-                )
-            },
-          )
+          if (!temporaryOutput.exists() || temporaryOutput.length() <= 0L) {
+            error("Clip export finished without producing an output video")
+          }
 
-        if (error != null) {
-          _state.value = ClipExportState.Error(error)
-          return@launch
+          val displayName = buildDisplayName(request.item)
+          val savedUri = saveToVideoLibrary(appContext, temporaryOutput, displayName)
+          temporaryOutput = null
+          _state.value = ClipExportState.Success(savedUri, displayName)
+        } catch (error: CancellationException) {
+          throw error
+        } catch (error: Throwable) {
+          _state.value =
+            ClipExportState.Error(
+              error.message?.takeIf { it.isNotBlank() } ?: "Unable to save this clip",
+            )
+        } finally {
+          resolvedSource?.close?.invoke()
+          temporaryOutput?.delete()
         }
-
-        if (!temporaryOutput.exists() || temporaryOutput.length() <= 0L) {
-          error("Clip export finished without producing an output video")
-        }
-
-        val displayName = buildDisplayName(request.item)
-        val savedUri = saveToVideoLibrary(appContext, temporaryOutput, displayName)
-        temporaryOutput = null
-        _state.value = ClipExportState.Success(savedUri, displayName)
-      } catch (error: CancellationException) {
-        throw error
-      } catch (error: Throwable) {
-        _state.value =
-          ClipExportState.Error(
-            error.message?.takeIf { it.isNotBlank() } ?: "Unable to save this clip",
-          )
-      } finally {
-        resolvedSource?.close?.invoke()
-        temporaryOutput?.delete()
       }
-    }
     activeJob = job
     job.invokeOnCompletion { error ->
       if (activeJob === job) {
@@ -250,7 +268,7 @@ object ClipExportManager {
         )
       return ResolvedSource(
         uri = uri,
-        close = { runCatching { proxy.unregisterStream(streamId) } },
+        close = { val _ = runCatching { proxy.unregisterStream(streamId) } },
       )
     }
 
@@ -283,7 +301,7 @@ object ClipExportManager {
         ContentValues().apply {
           put(MediaStore.Video.Media.DISPLAY_NAME, displayName)
           put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-          put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/mpvRx/Clips")
+          put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/QuantumMPV/Clips")
           put(MediaStore.Video.Media.IS_PENDING, 1)
         }
       val uri =
@@ -311,8 +329,8 @@ object ClipExportManager {
     // storage access, fall back to the app's external Movies directory rather than losing output.
     val publicResult =
       runCatching {
-        val directory = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "mpvRx/Clips")
-        check(directory.exists() || directory.mkdirs()) { "Unable to create Movies/mpvRx/Clips" }
+        val directory = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "QuantumMPV/Clips")
+        check(directory.exists() || directory.mkdirs()) { "Unable to create Movies/QuantumMPV/Clips" }
         val target = uniqueFile(directory, displayName)
         source.copyTo(target)
         source.delete()

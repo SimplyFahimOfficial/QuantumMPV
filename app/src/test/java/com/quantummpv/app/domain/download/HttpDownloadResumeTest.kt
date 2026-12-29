@@ -1,5 +1,6 @@
 package com.quantummpv.app.domain.download
 
+import android.app.Application
 import androidx.room.Room
 import com.quantummpv.app.database.MpvRxDatabase
 import com.quantummpv.app.database.dao.DownloadItemDao
@@ -43,7 +44,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE, sdk = [34])
+@Config(application = Application::class, sdk = [34])
 class HttpDownloadResumeTest {
   @get:Rule val tmp = TemporaryFolder()
 
@@ -148,11 +149,14 @@ class HttpDownloadResumeTest {
         Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), MpvRxDatabase::class.java).allowMainThreadQueries().build()
       try {
         val dao = db.downloadItemDao()
-        block(AppDownloadManager(RuntimeEnvironment.getApplication(), dao, mockk(relaxed = true)), dao)
+        block(manager(dao), dao)
       } finally {
         db.close()
       }
     }
+
+  private fun manager(dao: DownloadItemDao) =
+    AppDownloadManager(RuntimeEnvironment.getApplication(), dao, mockk(relaxed = true), mockk(relaxed = true))
 
   private suspend fun insertQueued(
     dao: DownloadItemDao,
@@ -164,7 +168,7 @@ class HttpDownloadResumeTest {
     return dao.findById(id)!!
   }
 
-  private fun partialFile(entity: DownloadItemEntity) = AppDownloadManager.jobPartialFile(entity)
+  private fun partialFile(entity: DownloadItemEntity) = java.io.File(entity.dirPath, ".quantummpv-download-${entity.id}-${entity.timeQueued}.part")
 
   private fun resumeFile(entity: DownloadItemEntity) =
     java.io.File(partialFile(entity).parentFile, partialFile(entity).name + ".resume")
@@ -281,21 +285,6 @@ class HttpDownloadResumeTest {
           runCatching { manager.runDownload(entity) {} }
           assertFalse(java.io.File(dir, "file.bin").exists())
           assertEquals(AppDownloadStatus.FAILED.name, dao.findById(entity.id)?.status)
-        }
-    }
-
-  @Test
-  fun subtitleWithoutAnOwnershipRecordIsRolledBackInsteadOfLeftUntracked() =
-    withDb { manager, dao ->
-      val dir = tmp.newFolder("sidecar-rollback")
-      // A directory in place of the manifest makes recording ownership fail.
-      AppDownloadManager.sidecarManifestFile(dir, "Film.mkv").mkdirs()
-      TestHttpServer { _, out -> respond(out, 200, mapOf("Content-Length" to "5"), "1\nabc".toByteArray()) }
-        .use { server ->
-          manager.enqueueSubtitleSidecars(dir, "Film.mkv", listOf(com.quantummpv.app.utils.media.PlaybackSubtitleTrack(server.url + ".srt", "en", "en")))
-          awaitCondition { server.requests.isNotEmpty() }
-          kotlinx.coroutines.delay(500)
-          assertTrue(dir.listFiles().orEmpty().none { it.name.startsWith("Film.") && it.name.endsWith(".srt") })
         }
     }
 
@@ -446,7 +435,7 @@ class HttpDownloadResumeTest {
           manager.runDownload(entity) {}
           val failed = dao.findById(entity.id)!!
           assertEquals(AppDownloadStatus.FAILED.name, failed.status)
-          assertTrue(failed.failureReason.orEmpty().startsWith("Temporary failure"))
+          assertEquals("HTTP 503", failed.failureReason)
           assertEquals("hello ", partialFile(entity).readText())
           assertTrue(resumeFile(entity).exists())
 
@@ -514,7 +503,6 @@ class HttpDownloadResumeTest {
           manager.runDownload(entity) {}
           val failed = dao.findById(entity.id)!!
           assertEquals(AppDownloadStatus.FAILED.name, failed.status)
-          assertTrue(failed.failureReason.orEmpty().contains("Truncated"))
           assertEquals("hello wo", partialFile(entity).readText())
           assertTrue(resumeFile(entity).exists())
 
@@ -595,86 +583,4 @@ class HttpDownloadResumeTest {
     assertEquals(null, HttpResumeMetadata.parse("etag=W/\"weak\"\ntotal=100\nurlHash=${saved.urlHash}\n"))
   }
 
-  @Test
-  fun directServiceTimeoutStopsClaimingAndPreservesPartialForRecovery() {
-    val dir = tmp.newFolder("service-timeout")
-    val payload = "0123456789abcdefghij".toByteArray()
-    val calls = AtomicInteger(0)
-    val server =
-      TestHttpServer { request, out ->
-        if (calls.incrementAndGet() == 1) {
-          respond(out, 200, mapOf("ETag" to "\"v1\"", "Content-Length" to payload.size.toString()), ByteArray(0))
-          try {
-            out.write(payload, 0, 5)
-            out.flush()
-            while (true) {
-              Thread.sleep(50)
-              out.write(ByteArray(0))
-            }
-          } catch (_: Exception) {
-            // Timed out transfer was cancelled.
-          }
-        } else {
-          assertEquals("bytes=5-", request.header("Range"))
-          respond(
-            out,
-            206,
-            mapOf(
-              "ETag" to "\"v1\"",
-              "Content-Range" to "bytes 5-19/20",
-              "Content-Length" to "15",
-            ),
-            payload.copyOfRange(5, 20),
-          )
-        }
-      }
-    val db =
-      Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), MpvRxDatabase::class.java).allowMainThreadQueries().build()
-    val dao = db.downloadItemDao()
-    val manager = AppDownloadManager(RuntimeEnvironment.getApplication(), dao, mockk(relaxed = true))
-    try {
-      runBlocking {
-        val entity = insertQueued(dao, server.url, dir)
-        startKoin { modules(module { single { manager } }) }
-        val service =
-          Robolectric.buildService(DirectDownloadService::class.java)
-            .create()
-            .get()
-        val job = CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { manager.runDownload(entity) {} }
-        val drainField = DirectDownloadService::class.java.getDeclaredField("drainJob")
-        drainField.isAccessible = true
-        drainField.set(service, job)
-        awaitCondition { partialFile(entity).length() >= 5 }
-        service.onTimeout(1, 0)
-        assertTrue(shadowOf(service).isStoppedBySelf)
-        awaitCondition { dao.findById(entity.id)?.status == AppDownloadStatus.FAILED.name }
-        assertEquals(5L, partialFile(entity).length())
-        assertTrue(resumeFile(entity).exists())
-
-        // Recovery: a later retry resumes the preserved partial instead of starting over.
-        val failed = dao.findById(entity.id)!!
-        dao.update(failed.copy(status = AppDownloadStatus.QUEUED.name))
-        manager.runDownload(failed) {}
-        assertEquals(payload.decodeToString(), java.io.File(dir, "file.bin").readText())
-        assertEquals(AppDownloadStatus.SUCCESS.name, dao.findById(entity.id)?.status)
-        assertEquals(2, calls.get())
-      }
-    } finally {
-      server.close()
-      db.close()
-    }
-  }
-
-  @Test
-  fun ytdlpServiceTimeoutCancelsEngineAndStopsService() {
-    val engine = mockk<YtdlpDownloadEngine>(relaxed = true)
-    startKoin { modules(module { single { engine } }) }
-    val service =
-      Robolectric.buildService(YtdlpDownloadService::class.java)
-        .create()
-        .get()
-    service.onTimeout(1, 0)
-    verify(exactly = 1) { engine.onTimeout() }
-    assertTrue(shadowOf(service).isStoppedBySelf)
-  }
 }

@@ -12,48 +12,59 @@ package com.quantummpv.app.domain.seerr
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-enum class MediaType(val value: String) {
+enum class MediaType(
+  val value: String,
+) {
   MOVIE("movie"),
-  TV("tv");
+  TV("tv"),
+  ;
 
   companion object {
-    fun fromApiString(value: String): MediaType = when (value.lowercase()) {
-      "movie" -> MOVIE
-      "tv" -> TV
-      else -> MOVIE
-    }
+    fun fromApiString(value: String): MediaType =
+      when (value.lowercase()) {
+        "movie" -> MOVIE
+        "tv" -> TV
+        else -> MOVIE
+      }
   }
 }
 
-enum class MediaStatus(val value: Int) {
+enum class MediaStatus(
+  val value: Int,
+) {
   UNKNOWN(1),
   PENDING(2),
   PROCESSING(3),
   PARTIALLY_AVAILABLE(4),
   AVAILABLE(5),
   BLACKLISTED(6),
-  DELETED(7);
+  DELETED(7),
+  ;
 
   companion object {
-    fun fromValue(value: Int?): MediaStatus = when (value) {
-      1 -> UNKNOWN
-      2 -> PENDING
-      3 -> PROCESSING
-      4 -> PARTIALLY_AVAILABLE
-      5 -> AVAILABLE
-      6 -> BLACKLISTED
-      7 -> DELETED
-      else -> UNKNOWN
-    }
+    fun fromValue(value: Int?): MediaStatus =
+      when (value) {
+        1 -> UNKNOWN
+        2 -> PENDING
+        3 -> PROCESSING
+        4 -> PARTIALLY_AVAILABLE
+        5 -> AVAILABLE
+        6 -> BLACKLISTED
+        7 -> DELETED
+        else -> UNKNOWN
+      }
   }
 }
 
-enum class RequestStatus(val value: Int) {
+enum class RequestStatus(
+  val value: Int,
+) {
   PENDING(1),
   APPROVED(2),
   DECLINED(3),
   FAILED(4),
-  COMPLETED(5);
+  COMPLETED(5),
+  ;
 
   companion object {
     fun fromValue(value: Int?): RequestStatus = entries.firstOrNull { it.value == value } ?: PENDING
@@ -83,11 +94,12 @@ data class SearchResultItem(
 ) {
   fun getDisplayTitle(): String = title ?: name ?: originalTitle ?: originalName ?: "Unknown"
 
-  fun getMediaType(): MediaType = try {
-    MediaType.fromApiString(mediaType)
-  } catch (_: Exception) {
-    MediaType.MOVIE
-  }
+  fun getMediaType(): MediaType =
+    try {
+      MediaType.fromApiString(mediaType)
+    } catch (_: Exception) {
+      MediaType.MOVIE
+    }
 
   fun getPosterUrl(baseUrl: String = "https://image.tmdb.org/t/p/w500"): String? =
     posterPath?.let {
@@ -107,14 +119,10 @@ data class SearchResultItem(
       }
     }
 
-  fun hasExistingRequest(): Boolean =
-    mediaInfo?.status != null &&
-      mediaInfo.status != MediaStatus.UNKNOWN.value &&
-      mediaInfo.status != MediaStatus.DELETED.value
-
   fun getMediaStatus(): MediaStatus? {
     val standardStatus = mediaInfo?.status
     val status4k = mediaInfo?.status4k
+
     fun isValid(status: Int?) = status != null && status != 1
     return when {
       isValid(standardStatus) -> MediaStatus.fromValue(standardStatus)
@@ -134,18 +142,15 @@ data class SearchResultItem(
     return status
   }
 
-  fun getRating(): String? = voteAverage?.let {
-    if (it > 0) String.format("%.1f", it) else null
-  }
+  fun getRating(): String? =
+    voteAverage?.let {
+      if (it > 0) String.format("%.1f", it) else null
+    }
 
   fun getReleaseYear(): String? {
     val date = releaseDate ?: firstAirDate
     return date?.take(4)
   }
-
-  fun isAvailableOrPartial(): Boolean =
-    mediaInfo?.status == MediaStatus.AVAILABLE.value ||
-      mediaInfo?.status == MediaStatus.PARTIALLY_AVAILABLE.value
 }
 
 @Serializable
@@ -204,21 +209,20 @@ data class MediaDetails(
       }
     }
 
-  fun getRating(): String? = voteAverage?.let {
-    if (it > 0) String.format("%.1f", it) else null
-  }
+  fun getRating(): String? =
+    voteAverage?.let {
+      if (it > 0) String.format("%.1f", it) else null
+    }
 
   fun getYear(): String? {
     val date = releaseDate ?: firstAirDate
     return date?.take(4)
   }
 
-  fun getDirector(): String? =
-    credits?.crew?.firstOrNull { it.job == "Director" }?.name
-
   fun getMediaStatus(): MediaStatus? {
     val standardStatus = mediaInfo?.status
     val status4k = mediaInfo?.status4k
+
     fun isValid(status: Int?) = status != null && status != 1
     return when {
       isValid(standardStatus) -> MediaStatus.fromValue(standardStatus)
@@ -328,12 +332,6 @@ data class MediaInfo(
       }
     }
 
-  fun isFullyAvailable(): Boolean =
-    status == MediaStatus.AVAILABLE.value && !jellyfinMediaId.isNullOrBlank()
-
-  fun isPartiallyAvailable(): Boolean =
-    status == MediaStatus.PARTIALLY_AVAILABLE.value
-
   fun getJellyfinItemId(): String? {
     val raw = jellyfinMediaId ?: jellyfinMediaId4k ?: return null
     return if (raw.length == 32 && !raw.contains("-")) {
@@ -342,8 +340,9 @@ data class MediaInfo(
       raw
     }
   }
-  fun toSearchResultItem(): SearchResultItem {
-    return SearchResultItem(
+
+  fun toSearchResultItem(): SearchResultItem =
+    SearchResultItem(
       id = tmdbId ?: id,
       mediaType = mediaType,
       title = title,
@@ -354,7 +353,6 @@ data class MediaInfo(
       firstAirDate = firstAirDate,
       mediaInfo = this,
     )
-  }
 }
 
 @Serializable
@@ -387,11 +385,12 @@ data class JellyseerrRequest(
 ) {
   fun getRequestStatus(): RequestStatus = RequestStatus.fromValue(status)
 
-  fun getMediaType(): MediaType = try {
-    MediaType.fromApiString(media.mediaType)
-  } catch (_: Exception) {
-    MediaType.MOVIE
-  }
+  fun getMediaType(): MediaType =
+    try {
+      MediaType.fromApiString(media.mediaType)
+    } catch (_: Exception) {
+      MediaType.MOVIE
+    }
 }
 
 @Serializable
@@ -430,13 +429,6 @@ data class CreateRequestBody(
   @SerialName("mediaId") val mediaId: Int,
   @SerialName("seasons") val seasons: List<Int>? = null,
   @SerialName("is4k") val is4k: Boolean = false,
-  @SerialName("serverId") val serverId: Int? = null,
-  @SerialName("profileId") val profileId: Int? = null,
-  @SerialName("rootFolder") val rootFolder: String? = null,
-)
-
-@Serializable
-data class ApproveRequestBody(
   @SerialName("serverId") val serverId: Int? = null,
   @SerialName("profileId") val profileId: Int? = null,
   @SerialName("rootFolder") val rootFolder: String? = null,
@@ -493,33 +485,9 @@ data class SeerrSonarrServerResponse(
 )
 
 @Serializable
-data class DiscoverSlider(
-  @SerialName("id") val id: Int,
-  @SerialName("type") val type: Int? = null,
-  @SerialName("title") val title: String? = null,
-  @SerialName("isBuiltIn") val isBuiltIn: Boolean = false,
-  @SerialName("enabled") val enabled: Boolean = true,
-  @SerialName("data") val data: String? = null,
-)
-
-@Serializable
-data class GenreSliderItem(
-  @SerialName("id") val id: Int,
-  @SerialName("name") val name: String,
-  @SerialName("backdrops") val backdrops: List<String>? = null,
-)
-
-@Serializable
 data class Genre(
   @SerialName("id") val id: Int,
   @SerialName("name") val name: String,
-)
-
-@Serializable
-data class Studio(
-  @SerialName("id") val id: Int,
-  @SerialName("name") val name: String,
-  @SerialName("logoPath") val logoPath: String? = null,
 )
 
 @Serializable
@@ -543,31 +511,7 @@ data class JellyseerrUser(
   @SerialName("requestCount") val requestCount: Int = 0,
 ) {
   fun isAdmin(): Boolean = Permissions.hasPermission(permissions, Permissions.ADMIN)
-  fun canRequest(): Boolean = Permissions.hasPermission(permissions, Permissions.REQUEST) || isAdmin()
-  fun canAutoApprove(): Boolean = Permissions.hasPermission(permissions, Permissions.AUTO_APPROVE) || isAdmin()
-  fun canManageRequests(): Boolean = Permissions.hasPermission(permissions, Permissions.MANAGE_REQUESTS) || isAdmin()
 }
-
-@Serializable
-data class PublicSettings(
-  @SerialName("initialized") val initialized: Boolean = false,
-  @SerialName("version") val version: String? = null,
-)
-
-@Serializable
-data class UserQuotaResponse(
-  @SerialName("movie") val movie: QuotaInfo? = null,
-  @SerialName("tv") val tv: QuotaInfo? = null,
-)
-
-@Serializable
-data class QuotaInfo(
-  @SerialName("days") val days: Int? = null,
-  @SerialName("limit") val limit: Int? = null,
-  @SerialName("used") val used: Int = 0,
-  @SerialName("remaining") val remaining: Int = 0,
-  @SerialName("restricted") val restricted: Boolean = false,
-)
 
 object Permissions {
   const val NONE = 0L
@@ -588,7 +532,10 @@ object Permissions {
   const val AUTO_APPROVE_4K_MOVIE = 1L shl 15
   const val AUTO_APPROVE_4K_TV = 1L shl 16
 
-  fun hasPermission(permissions: Long, permission: Long): Boolean {
+  fun hasPermission(
+    permissions: Long,
+    permission: Long,
+  ): Boolean {
     if ((permissions and ADMIN) == ADMIN) return true
     return (permissions and permission) == permission
   }

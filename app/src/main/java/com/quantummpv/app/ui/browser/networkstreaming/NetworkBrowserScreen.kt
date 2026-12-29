@@ -17,8 +17,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridItemScope
+import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -38,6 +42,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -48,13 +53,19 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.quantummpv.app.R
-import com.quantummpv.app.domain.media.model.Video
+import com.quantummpv.app.database.repository.PlaylistItemInput
+import com.quantummpv.app.database.repository.PlaylistRepository
+import com.quantummpv.app.domain.network.DlnaPath
 import com.quantummpv.app.domain.network.NetworkConnection
 import com.quantummpv.app.domain.network.NetworkFile
 import com.quantummpv.app.domain.network.NetworkPath
+import com.quantummpv.app.domain.network.NetworkPlaybackUri
+import com.quantummpv.app.domain.network.NetworkProtocol
+import com.quantummpv.app.domain.network.isNetworkImageFile
 import com.quantummpv.app.preferences.BrowserPreferences
 import com.quantummpv.app.preferences.MediaLayoutMode
 import com.quantummpv.app.preferences.NetworkBookmarkPreferences
@@ -62,26 +73,43 @@ import com.quantummpv.app.preferences.NetworkFolderBookmark
 import com.quantummpv.app.preferences.NetworkSortType
 import com.quantummpv.app.preferences.SortOrder
 import com.quantummpv.app.preferences.preference.collectAsState
-import com.quantummpv.app.presentation.Screen
 import com.quantummpv.app.presentation.components.pullrefresh.PullRefreshBox
+import com.quantummpv.app.ui.browser.LocalNavigationBarHeight
+import com.quantummpv.app.ui.browser.cards.MediaSelectionGridGap
+import com.quantummpv.app.ui.browser.cards.MediaSelectionListGap
 import com.quantummpv.app.ui.browser.cards.NetworkFolderCard
+import com.quantummpv.app.ui.browser.cards.NetworkImageCard
 import com.quantummpv.app.ui.browser.cards.NetworkVideoCard
+import com.quantummpv.app.ui.browser.cards.mediaSelectionNeighbors
+import com.quantummpv.app.ui.browser.components.BrowserBottomActionButton
 import com.quantummpv.app.ui.browser.components.BrowserTopBar
 import com.quantummpv.app.ui.browser.components.ExpressiveScrollBar
+import com.quantummpv.app.ui.browser.components.NetworkMediaType
 import com.quantummpv.app.ui.browser.components.fastScrollGlyph
 import com.quantummpv.app.ui.browser.dialogs.AddToPlaylistDialog
 import com.quantummpv.app.ui.browser.dialogs.NetworkSortDialog
+import com.quantummpv.app.ui.browser.dialogs.PlaylistAddCandidate
+import com.quantummpv.app.ui.browser.fab.FabPlacement
 import com.quantummpv.app.ui.browser.playlist.PlaylistDetailScreen
+import com.quantummpv.app.ui.browser.selection.rememberSelectionManager
 import com.quantummpv.app.ui.browser.states.EmptyState
 import com.quantummpv.app.ui.components.InlineSearchBar
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
+import com.quantummpv.app.ui.imageviewer.ImageViewerItem
+import com.quantummpv.app.ui.imageviewer.ImageViewerScreen
 import com.quantummpv.app.ui.preferences.PreferencesScreen
+import com.quantummpv.app.ui.utils.BottomOverlayAwareScreen
 import com.quantummpv.app.ui.utils.LocalBackStack
 import com.quantummpv.app.ui.utils.navigateTo
 import com.quantummpv.app.ui.utils.popSafely
+import com.quantummpv.app.ui.utils.popUpTo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import org.koin.compose.koinInject
+import com.quantummpv.app.ui.components.AppToast as Toast
 import com.quantummpv.app.ui.utils.NavigationBackHandler as BackHandler
 
 @Serializable
@@ -89,14 +117,26 @@ data class NetworkBrowserScreen(
   val connectionId: Long,
   val connectionName: String,
   val currentPath: String = "/",
-) : Screen {
+  val currentFolderName: String? = null,
+  /**
+   * When set, the browser runs as a picker for that playlist: selecting files is enabled and
+   * confirming writes them via `PlaylistRepository`. Null means the normal browse/play mode.
+   */
+  val targetPlaylistId: Int? = null,
+  /** Media type of the target playlist; decides what the picker may offer. Null outside picker use. */
+  val targetPlaylistIsAudio: Boolean? = null,
+) : BottomOverlayAwareScreen {
   @OptIn(ExperimentalMaterial3Api::class)
   @Composable
   override fun Content() {
     val backstack = LocalBackStack.current
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val browserPreferences = koinInject<BrowserPreferences>()
     val bookmarkPreferences = koinInject<NetworkBookmarkPreferences>()
+    val playlistRepository = koinInject<PlaylistRepository>()
+
+    val isPickerMode = targetPlaylistId != null
 
     val networkSortType by browserPreferences.networkSortType.collectAsState()
     val networkSortOrder by browserPreferences.networkSortOrder.collectAsState()
@@ -105,6 +145,7 @@ data class NetworkBrowserScreen(
     val videoGridColumnsPortrait by browserPreferences.videoGridColumnsPortrait.collectAsState()
     val videoGridColumnsLandscape by browserPreferences.videoGridColumnsLandscape.collectAsState()
     val includeAudioInBrowser by browserPreferences.includeAudioBrowser.collectAsState()
+    val includeImagesInBrowser by browserPreferences.includeImagesInBrowser.collectAsState()
     val bookmarks by bookmarkPreferences.bookmarks.collectAsState()
     val normalizedPath = remember(currentPath) { NetworkPath.from(currentPath) }
     val canBookmarkCurrentFolder = normalizedPath.segments.isNotEmpty()
@@ -128,17 +169,31 @@ data class NetworkBrowserScreen(
     val connection by viewModel.connection.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
     val error by viewModel.error.collectAsState()
+    val isDlna = connection?.protocol == NetworkProtocol.DLNA
+    val orderedDlnaFolder = isDlna && DlnaPath.isOrderedContainer(normalizedPath)
+    val showAudio = isDlna || includeAudioInBrowser
+
+    // Keep the last successful directory listing in place on transient failures, but
+    // report the failed operation rather than silently swallowing its error.
+    LaunchedEffect(error, files.isNotEmpty()) {
+      if (error != null && files.isNotEmpty()) {
+        Toast.makeText(context, error, Toast.LENGTH_SHORT).show()
+      }
+    }
 
     // UI State
     val isRefreshing = remember { mutableStateOf(false) }
     val sortDialogOpen = rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var isSearching by rememberSaveable { mutableStateOf(false) }
-    var playlistVideo by remember { mutableStateOf<Video?>(null) }
     val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(isSearching) {
+      if (isSearching) focusRequester.requestFocus()
+    }
 
-    // Load files when connectionId or currentPath changes
-    LaunchedEffect(connectionId, currentPath) {
+    // Each resolved path has its own ViewModel. Reload when that particular
+    // owner changes, including when Navigation 3 restores a previous entry.
+    LaunchedEffect(viewModel) {
       viewModel.loadFiles()
     }
 
@@ -148,16 +203,90 @@ data class NetworkBrowserScreen(
       }
     }
 
-    BackHandler {
+    // Picker mode: what may be added is decided by the target playlist's own media type, matching
+    // how the local flow filters (video.path == isAudio). Outside picker mode the browser keeps
+    // following its include-audio preference.
+    fun isSelectable(file: NetworkFile): Boolean =
+      when (targetPlaylistIsAudio) {
+        null -> file.isPlayableNetworkMedia(showAudio)
+        true -> file.isPlayableNetworkAudio()
+        false -> file.isPlayableNetworkVideo()
+      }
+
+    // Only the media files currently visible (search applied) are selectable, so select-all and
+    // select-invert match what the user can actually see.
+    val selectableVideos =
+      remember(files, showAudio, searchQuery, targetPlaylistIsAudio) {
+        val visible =
+          if (searchQuery.isBlank()) files else files.filter { it.name.contains(searchQuery, ignoreCase = true) }
+        visible.filter(::isSelectable)
+      }
+
+    // Membership set: the list also renders files the picker cannot add (e.g. .m3u), and toggling
+    // one would count it without getSelectedItems() ever returning it.
+    val selectablePaths = remember(selectableVideos) { selectableVideos.mapTo(mutableSetOf()) { it.path } }
+
+    // The picker writes straight into the playlist it was opened for; the ordinary browser has no
+    // target, so it collects a selection and hands it to AddToPlaylistDialog instead.
+    val selectionManager =
+      rememberSelectionManager(
+        items = selectableVideos,
+        getId = { it.path },
+        onDeleteItems = { _, _ -> Pair(0, 0) },
+      )
+    val addToPlaylistDialogOpen = rememberSaveable { mutableStateOf(false) }
+
+    // The manager counts the ids it holds, while getSelectedItems() resolves them against the list
+    // it was given. Editing a search query can leave a selected id pointing at a file that is no
+    // longer listed, so every count shown here is taken from the resolved list — otherwise the
+    // bottom bar promises more files than the dialog can actually add.
+    val selectedFiles = selectionManager.getSelectedItems()
+
+    fun addSelectedToPlaylist() {
+      val target = targetPlaylistId ?: return
+      val selected = selectionManager.getSelectedItems()
+      if (selected.isEmpty()) return
+      scope.launch {
+        withContext(Dispatchers.IO) {
+          playlistRepository.addItemsToPlaylist(
+            target,
+            selected.map { file ->
+              PlaylistItemInput(
+                filePath = NetworkPlaybackUri.create(connectionId, file.path),
+                fileName = file.name,
+                // -1 means the share did not report a size.
+                fileSize = file.size.takeIf { it > 0L },
+              )
+            },
+          )
+        }
+        Toast
+          .makeText(
+            context,
+            context.getString(R.string.playlist_add_videos_success, selected.size),
+            Toast.LENGTH_SHORT,
+          ).show()
+        // Leave the whole picker flow (this browser plus the source picker that opened it).
+        backstack.popUpTo { it is PlaylistDetailScreen }
+      }
+    }
+
+    // Leaving the screen is the navigation host's Back, so the gesture can preview it.
+    BackHandler(enabled = isSearching || selectionManager.isInSelectionMode) {
       if (isSearching) {
         isSearching = false
         searchQuery = ""
       } else {
-        backstack.popSafely()
+        selectionManager.clear()
       }
     }
 
+    val hasBottomAction = selectedFiles.isNotEmpty()
     Scaffold(
+      contentWindowInsets = FabPlacement.scaffoldInsets(),
+      containerColor =
+        com.quantummpv.app.ui.theme
+          .wallpaperAwareBackgroundColor(),
       topBar = {
         if (isSearching) {
           InlineSearchBar(
@@ -197,11 +326,19 @@ data class NetworkBrowserScreen(
         } else {
           BrowserTopBar(
             title = connectionName,
-            isInSelectionMode = false,
-            selectedCount = 0,
-            totalCount = files.size,
-            onBackClick = { backstack.popSafely() },
-            onCancelSelection = {},
+            isInSelectionMode = selectionManager.isInSelectionMode,
+            selectedCount = selectedFiles.size,
+            // Folders and playlist files are not selectable here, so the selectable media is the
+            // only meaningful total for select-all.
+            totalCount = selectableVideos.size,
+            onBackClick = {
+              if (selectionManager.isInSelectionMode) {
+                selectionManager.clear()
+              } else {
+                backstack.popSafely()
+              }
+            },
+            onCancelSelection = { selectionManager.clear() },
             onSortClick = { sortDialogOpen.value = true },
             onSearchClick = { isSearching = true },
             onSettingsClick = {
@@ -213,9 +350,9 @@ data class NetworkBrowserScreen(
             onInfoClick = null,
             onShareClick = null,
             onPlayClick = null,
-            onSelectAll = null,
-            onInvertSelection = null,
-            onDeselectAll = null,
+            onSelectAll = { selectionManager.selectAll() },
+            onInvertSelection = { selectionManager.invertSelection() },
+            onDeselectAll = { selectionManager.clear() },
             additionalActions = {
               if (canBookmarkCurrentFolder) {
                 IconButton(
@@ -224,7 +361,7 @@ data class NetworkBrowserScreen(
                       NetworkFolderBookmark(
                         connectionId = connectionId,
                         path = normalizedPath.value,
-                        folderName = normalizedPath.segments.last(),
+                        folderName = currentFolderName ?: normalizedPath.segments.last(),
                       ),
                     )
                   },
@@ -252,6 +389,13 @@ data class NetworkBrowserScreen(
           )
         }
       },
+      bottomBar = {
+        if (hasBottomAction) {
+          BrowserBottomActionButton(stringResource(R.string.playlist_add_videos_button, selectedFiles.size)) {
+            if (isPickerMode) addSelectedToPlaylist() else addToPlaylistDialogOpen.value = true
+          }
+        }
+      },
     ) { padding ->
       NetworkBrowserContent(
         files = files,
@@ -265,8 +409,11 @@ data class NetworkBrowserScreen(
         manualGridColumnsEnabled = manualGridColumnsEnabled,
         videoGridColumnsPortrait = videoGridColumnsPortrait,
         videoGridColumnsLandscape = videoGridColumnsLandscape,
-        includeAudio = includeAudioInBrowser,
+        // Upstream added the manual-grid columns; the picker keeps overriding include-audio.
+        includeAudio = targetPlaylistIsAudio ?: showAudio,
+        preserveServerOrder = orderedDlnaFolder,
         searchQuery = searchQuery,
+        bottomClearance = if (hasBottomAction) 0.dp else LocalNavigationBarHeight.current,
         onRefresh = { viewModel.loadFiles() },
         onFolderClick = { folder ->
           backstack.navigateTo(
@@ -274,34 +421,150 @@ data class NetworkBrowserScreen(
               connectionId = connectionId,
               connectionName = connectionName,
               currentPath = folder.path,
+              currentFolderName = folder.name,
+              targetPlaylistId = targetPlaylistId,
+              targetPlaylistIsAudio = targetPlaylistIsAudio,
             ),
           )
         },
         onVideoClick = { video ->
-          viewModel.openMedia(video)
+          if (isPickerMode || selectionManager.isInSelectionMode) {
+            if (video.path in selectablePaths) selectionManager.toggleFromUser(video)
+          } else {
+            viewModel.openMedia(video)
+          }
         },
-        onAddToPlaylist = { file ->
-          connection?.let { activeConnection ->
-            playlistVideo = file.toPlaylistVideo(activeConnection.id)
+        onVideoLongClick = { video ->
+          // Playlist files are listed here but cannot be added to a playlist, so they must not
+          // open selection mode either.
+          if (video.path in selectablePaths) selectionManager.handleLongClick(video)
+        },
+        isVideoSelected = { video -> selectionManager.isSelected(video) },
+        includeImages = includeImagesInBrowser,
+        onImageClick = { image, visibleImages ->
+          val index = visibleImages.indexOfFirst { it.path == image.path }
+          if (index >= 0) {
+            backstack.navigateTo(
+              ImageViewerScreen(
+                connectionId = connectionId,
+                folderPath = currentPath,
+                items =
+                  visibleImages.map {
+                    ImageViewerItem(
+                      path = it.path,
+                      name = it.name,
+                      lastModified = it.lastModified,
+                    )
+                  },
+                initialIndex = index,
+              ),
+            )
           }
         },
         modifier = Modifier.padding(padding),
       )
 
+      if (!isPickerMode) {
+        AddToPlaylistDialog(
+          isOpen = addToPlaylistDialogOpen.value,
+          candidates =
+            selectedFiles.map { file ->
+              PlaylistAddCandidate(
+                path = NetworkPlaybackUri.create(connectionId, file.path),
+                name = file.name,
+                isAudio = file.isPlayableNetworkAudio(),
+              )
+            },
+          onDismiss = { addToPlaylistDialogOpen.value = false },
+          onSuccess = { selectionManager.clear() },
+        )
+      }
+
       NetworkSortDialog(
         isOpen = sortDialogOpen.value,
         onDismiss = { sortDialogOpen.value = false },
-      )
-
-      AddToPlaylistDialog(
-        isOpen = playlistVideo != null,
-        videos = listOfNotNull(playlistVideo),
-        onDismiss = { playlistVideo = null },
-        onSuccess = { playlistVideo = null },
+        showSortOptions = !orderedDlnaFolder,
       )
     }
   }
 }
+
+/** Minimum total item count before the scrollbar is shown. */
+private const val SCROLLBAR_MIN_ITEM_COUNT = 20
+
+@Composable
+private fun BrowserSectionHeader(
+  text: String,
+  topPadding: Dp = 16.dp,
+) {
+  Text(
+    text = text,
+    style = MaterialTheme.typography.titleMedium,
+    color = MaterialTheme.colorScheme.primary,
+    modifier = Modifier.padding(start = 16.dp, top = topPadding, bottom = 8.dp),
+  )
+}
+
+private inline fun LazyGridScope.browserSection(
+  gridColumns: Int,
+  items: List<NetworkFile>,
+  headerText: String?,
+  topPadding: Dp = 16.dp,
+  crossinline itemContent: @Composable LazyGridItemScope.(NetworkFile) -> Unit,
+) {
+  if (items.isNotEmpty()) {
+    headerText?.let { header ->
+      item(span = { GridItemSpan(gridColumns) }) {
+        BrowserSectionHeader(header, topPadding)
+      }
+    }
+    items(
+      items,
+      key = { it.path },
+      contentType = { if (it.isDirectory) "network_folder" else "network_file" },
+    ) { itemContent(it) }
+  }
+}
+
+private inline fun LazyListScope.browserSection(
+  items: List<NetworkFile>,
+  headerText: String?,
+  topPadding: Dp = 16.dp,
+  crossinline itemContent: @Composable LazyItemScope.(NetworkFile) -> Unit,
+) {
+  if (items.isNotEmpty()) {
+    headerText?.let { header ->
+      item {
+        BrowserSectionHeader(header, topPadding)
+      }
+    }
+    items(
+      items,
+      key = { it.path },
+      contentType = { if (it.isDirectory) "network_folder" else "network_file" },
+    ) { itemContent(it) }
+  }
+}
+
+/**
+ * Corner label for a row in the videos or images run, or null when it should carry none.
+ *
+ * Images are only badged while the Images toggle is on — that is the only time the two kinds share
+ * one list, and with images off this row set is unambiguous. Audio and playlist rows are left
+ * unlabelled on purpose: they share the videos run but calling them "Video" would be a lie.
+ */
+private fun mediaTypeBadgeFor(
+  file: NetworkFile,
+  includeImages: Boolean,
+  isImage: Boolean,
+): NetworkMediaType? =
+  when {
+    isImage -> NetworkMediaType.IMAGE.takeIf { includeImages }
+    !includeImages -> null
+    file.isPlayableNetworkVideo() -> NetworkMediaType.VIDEO
+    file.isPlayableNetworkAudio() -> NetworkMediaType.AUDIO
+    else -> null
+  }
 
 @Composable
 private fun NetworkBrowserContent(
@@ -317,16 +580,21 @@ private fun NetworkBrowserContent(
   videoGridColumnsPortrait: Int,
   videoGridColumnsLandscape: Int,
   includeAudio: Boolean,
+  preserveServerOrder: Boolean,
   searchQuery: String,
+  bottomClearance: Dp,
   onRefresh: suspend () -> Unit,
   onFolderClick: (NetworkFile) -> Unit,
   onVideoClick: (NetworkFile) -> Unit,
-  onAddToPlaylist: (NetworkFile) -> Unit,
+  onVideoLongClick: ((NetworkFile) -> Unit)? = null,
+  isVideoSelected: (NetworkFile) -> Boolean = { false },
+  includeImages: Boolean = false,
+  onImageClick: (NetworkFile, List<NetworkFile>) -> Unit = { _, _ -> },
   modifier: Modifier = Modifier,
 ) {
   val sortedFiles =
-    remember(files, networkSortType, networkSortOrder) {
-      files.sortedForNetworkBrowser(networkSortType, networkSortOrder)
+    remember(files, networkSortType, networkSortOrder, preserveServerOrder) {
+      if (preserveServerOrder) files else files.sortedForNetworkBrowser(networkSortType, networkSortOrder)
     }
 
   val filteredFiles =
@@ -354,7 +622,7 @@ private fun NetworkBrowserContent(
       }
     }
 
-    error != null -> {
+    error != null && files.isEmpty() -> {
       Box(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.Center,
@@ -375,7 +643,7 @@ private fun NetworkBrowserContent(
         EmptyState(
           icon = Icons.RoundedFilled.Folder,
           title = stringResource(R.string.ui_empty_folder),
-          message = "This folder contains no files or directories",
+          message = stringResource(R.string.ui_folder_no_files_or_folders),
         )
       }
     }
@@ -388,7 +656,7 @@ private fun NetworkBrowserContent(
         EmptyState(
           icon = Icons.RoundedFilled.Search,
           title = stringResource(R.string.settings_search_title),
-          message = "No items match '$searchQuery'",
+          message = stringResource(R.string.ui_no_items_match, searchQuery),
         )
       }
     }
@@ -399,21 +667,50 @@ private fun NetworkBrowserContent(
         remember(filteredFiles, includeAudio) {
           filteredFiles.filter { it.isPlayableNetworkMedia(includeAudio) || it.isNetworkPlaylistFile() }
         }
+      val videoIndices = remember(videos) { videos.mapIndexed { index, file -> file.path to index }.toMap() }
+      val images =
+        remember(filteredFiles, includeImages) {
+          if (includeImages) filteredFiles.filter { it.isNetworkImageFile() } else emptyList()
+        }
+      // Images hidden by the toggle still count as "the folder has content" — reporting an empty
+      // folder here would be wrong and leaves the user no way to discover the toggle.
+      val hasHiddenImages = !includeImages && filteredFiles.any { it.isNetworkImageFile() }
+      if (folders.isEmpty() && videos.isEmpty() && images.isEmpty()) {
+        Box(
+          modifier = modifier.fillMaxSize(),
+          contentAlignment = Alignment.Center,
+        ) {
+          EmptyState(
+            icon = Icons.RoundedFilled.Image,
+            title = stringResource(R.string.ui_no_items),
+            message =
+              when {
+                hasHiddenImages -> stringResource(R.string.ui_folder_only_images_hidden)
+                includeImages -> stringResource(R.string.ui_folder_no_media)
+                else -> stringResource(R.string.ui_folder_no_videos_or_folders)
+              },
+          )
+        }
+        return
+      }
+
       val isGrid = networkLayoutMode == MediaLayoutMode.GRID
 
       val configuration = LocalConfiguration.current
       val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
       val isTablet = configuration.smallestScreenWidthDp >= 600
+      val dynamicVideos = if (isTablet || isLandscape) 4 else 2
       val gridColumns =
         if (manualGridColumnsEnabled) {
-          if (isLandscape) videoGridColumnsLandscape else videoGridColumnsPortrait
+          val pref = if (isLandscape) videoGridColumnsLandscape else videoGridColumnsPortrait
+          pref.coerceIn(1, dynamicVideos + 4)
         } else {
-          if (isTablet || isLandscape) 4 else 2
+          dynamicVideos
         }
 
       val listState = rememberLazyListState()
       val gridState = rememberLazyGridState()
-      val hasEnoughItems = (folders.size + videos.size) > 20
+      val hasEnoughItems = (folders.size + videos.size + images.size) > SCROLLBAR_MIN_ITEM_COUNT
 
       val scrollbarAlpha by androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (hasEnoughItems) 1f else 0f,
@@ -432,25 +729,21 @@ private fun NetworkBrowserContent(
         modifier = modifier.fillMaxSize(),
       ) {
         val scrollbarLabels =
-          remember(folders, videos) {
+          remember(folders, videos, images) {
             buildList<String?> {
+              // Only the folders run renders a header item, so only it needs a placeholder slot for
+              // the glyph list to stay aligned with the rows.
               if (folders.isNotEmpty()) {
                 add(null)
                 addAll(folders.map { it.name })
               }
-              if (videos.isNotEmpty()) {
-                add(null)
-                addAll(videos.map { it.name })
-              }
+              addAll(videos.map { it.name })
+              addAll(images.map { it.name })
             }
           }
-        val navigationBarHeight = com.quantummpv.app.ui.browser.LocalNavigationBarHeight.current
-        Box(
-          modifier =
-            Modifier
-              .fillMaxSize()
-              .padding(bottom = navigationBarHeight),
-        ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+          val folderHeaderText = stringResource(R.string.pref_folders_title)
+
           if (isGrid) {
             LazyVerticalGrid(
               columns = GridCells.Fixed(gridColumns),
@@ -461,58 +754,46 @@ private fun NetworkBrowserContent(
                   start = 8.dp,
                   end = 8.dp,
                   top = 8.dp,
-                  bottom = navigationBarHeight,
+                  bottom = bottomClearance,
                 ),
-              horizontalArrangement = Arrangement.spacedBy(4.dp),
-              verticalArrangement = Arrangement.spacedBy(4.dp),
+              horizontalArrangement = Arrangement.spacedBy(MediaSelectionGridGap),
+              verticalArrangement = Arrangement.spacedBy(MediaSelectionGridGap),
             ) {
-              if (folders.isNotEmpty()) {
-                item(span = { GridItemSpan(gridColumns) }) {
-                  Text(
-                    text = stringResource(R.string.pref_folders_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp),
-                  )
-                }
-                items(
-                  items = folders,
-                  key = { it.path },
-                ) { folder ->
-                  NetworkFolderCard(
-                    file = folder,
-                    onClick = { onFolderClick(folder) },
+              browserSection(gridColumns, folders, folderHeaderText, topPadding = 8.dp) { folder ->
+                NetworkFolderCard(
+                  file = folder,
+                  onClick = { onFolderClick(folder) },
+                  isGridMode = true,
+                )
+              }
+              browserSection(gridColumns, videos, null) { video ->
+                connection?.let { conn ->
+                  NetworkVideoCard(
+                    file = video,
+                    connection = conn,
+                    onClick = { onVideoClick(video) },
+                    onLongClick = onVideoLongClick?.let { handler -> { handler(video) } },
+                    isSelected = isVideoSelected(video),
+                    selectionNeighbors =
+                      mediaSelectionNeighbors(
+                        videoIndices[video.path] ?: -1,
+                        videos.size,
+                        gridColumns,
+                      ) { neighbor -> isVideoSelected(videos[neighbor]) },
                     isGridMode = true,
-                    modifier = Modifier,
+                    mediaType = mediaTypeBadgeFor(video, includeImages, isImage = false),
                   )
                 }
               }
-
-              if (videos.isNotEmpty()) {
-                item(span = { GridItemSpan(gridColumns) }) {
-                  Text(
-                    text = stringResource(R.string.ui_videos),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp),
+              browserSection(gridColumns, images, null) { image ->
+                connection?.let { conn ->
+                  NetworkImageCard(
+                    file = image,
+                    connection = conn,
+                    onClick = { onImageClick(image, images) },
+                    isGridMode = true,
+                    mediaType = mediaTypeBadgeFor(image, includeImages, isImage = true),
                   )
-                }
-                items(
-                  items = videos,
-                  key = { it.path },
-                ) { video ->
-                  connection?.let { conn ->
-                    NetworkVideoCard(
-                      file = video,
-                      connection = conn,
-                      onClick = { onVideoClick(video) },
-                      onLongClick = {
-                        if (video.isPlayableNetworkMedia(includeAudio)) onAddToPlaylist(video)
-                      },
-                      isGridMode = true,
-                      modifier = Modifier,
-                    )
-                  }
                 }
               }
             }
@@ -520,61 +801,50 @@ private fun NetworkBrowserContent(
             LazyColumn(
               state = listState,
               modifier = Modifier.fillMaxSize(),
+              verticalArrangement = Arrangement.spacedBy(MediaSelectionListGap),
               contentPadding =
                 PaddingValues(
                   start = 8.dp,
                   end = 8.dp,
                   top = 8.dp,
-                  bottom = navigationBarHeight,
+                  bottom = bottomClearance,
                 ),
             ) {
-              if (folders.isNotEmpty()) {
-                item {
-                  Text(
-                    text = stringResource(R.string.pref_folders_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp),
-                  )
-                }
-                items(
-                  items = folders,
-                  key = { it.path },
-                ) { folder ->
-                  NetworkFolderCard(
-                    file = folder,
-                    onClick = { onFolderClick(folder) },
+              browserSection(folders, folderHeaderText, topPadding = 8.dp) { folder ->
+                NetworkFolderCard(
+                  file = folder,
+                  onClick = { onFolderClick(folder) },
+                  isGridMode = false,
+                )
+              }
+              browserSection(videos, null) { video ->
+                connection?.let { conn ->
+                  NetworkVideoCard(
+                    file = video,
+                    connection = conn,
+                    onClick = { onVideoClick(video) },
+                    onLongClick = onVideoLongClick?.let { handler -> { handler(video) } },
+                    isSelected = isVideoSelected(video),
+                    selectionNeighbors =
+                      mediaSelectionNeighbors(
+                        videoIndices[video.path] ?: -1,
+                        videos.size,
+                        1,
+                      ) { neighbor -> isVideoSelected(videos[neighbor]) },
                     isGridMode = false,
-                    modifier = Modifier,
+                    mediaType = mediaTypeBadgeFor(video, includeImages, isImage = false),
                   )
                 }
               }
-
-              if (videos.isNotEmpty()) {
-                item {
-                  Text(
-                    text = stringResource(R.string.ui_videos),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp),
+              browserSection(images, null) { image ->
+                connection?.let { conn ->
+                  NetworkImageCard(
+                    file = image,
+                    connection = conn,
+                    onClick = { onImageClick(image, images) },
+                    isGridMode = false,
+                    mediaType = mediaTypeBadgeFor(image, includeImages, isImage = true),
                   )
-                }
-                items(
-                  items = videos,
-                  key = { it.path },
-                ) { video ->
-                  connection?.let { conn ->
-                    NetworkVideoCard(
-                      file = video,
-                      connection = conn,
-                      onClick = { onVideoClick(video) },
-                      onLongClick = {
-                        if (video.isPlayableNetworkMedia(includeAudio)) onAddToPlaylist(video)
-                      },
-                      isGridMode = false,
-                      modifier = Modifier,
-                    )
-                  }
                 }
               }
             }
@@ -590,7 +860,7 @@ private fun NetworkBrowserContent(
               modifier =
                 Modifier
                   .align(Alignment.CenterEnd)
-                  .padding(end = 4.dp)
+                  .padding(end = 4.dp, bottom = bottomClearance)
                   .graphicsLayer { alpha = scrollbarAlpha },
             )
           }

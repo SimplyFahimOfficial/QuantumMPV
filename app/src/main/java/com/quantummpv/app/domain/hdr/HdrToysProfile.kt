@@ -9,8 +9,8 @@
 
 package com.quantummpv.app.domain.hdr
 
+/** The hdr-toys shader chains of the HDR screen modes, as in upstream's hdr-toys.conf. */
 enum class HdrToysProfile(
-  val configSection: String,
   val targetPrim: String,
   val targetTrc: String,
   val shaderPaths: List<String>,
@@ -19,7 +19,6 @@ enum class HdrToysProfile(
   val outputsHdr: Boolean = false,
 ) {
   BT_2100_PQ(
-    configSection = "bt.2100-pq",
     targetPrim = "bt.2020",
     targetTrc = "pq",
     shaderPaths =
@@ -33,7 +32,6 @@ enum class HdrToysProfile(
     shaderOptions = listOf("auto_exposure_limit_positive" to "1.02"),
   ),
   BT_2100_HLG(
-    configSection = "bt.2100-hlg",
     targetPrim = "bt.2020",
     targetTrc = "hlg",
     shaderPaths =
@@ -46,7 +44,6 @@ enum class HdrToysProfile(
       ),
   ),
   BT_2020(
-    configSection = "bt.2020",
     targetPrim = "bt.2020",
     targetTrc = "bt.1886",
     shaderPaths =
@@ -58,12 +55,11 @@ enum class HdrToysProfile(
   ),
 
   /**
-   * hdr-toys' recipe for an HDR display (mpvRx d9bbe4fe): the BT.2100 PQ chain, but Astra maps to
-   * the display's peak ([shaderOptionsValue] sets reference_white to it) and pq.glsl encodes PQ
-   * instead of BT.1886. The output stays BT.2020, so no gamut mapping is needed.
+   * hdr-toys' recipe for an HDR display: the BT.2100 PQ chain, but Astra maps to the display's
+   * peak ([shaderOptionsValue] sets reference_white to it) and pq.glsl encodes PQ instead of
+   * BT.1886. The output stays BT.2020, so no gamut mapping is needed.
    */
   LINEAR_PASSTHROUGH(
-    configSection = "bt.2100-pq-hdr",
     targetPrim = "bt.2020",
     targetTrc = "pq",
     shaderPaths =
@@ -87,7 +83,8 @@ enum class HdrToysProfile(
    * reference white to [displayPeakNits].
    */
   fun shaderOptionsValue(displayPeakNits: Int): String {
-    val options = if (outputsHdr) shaderOptions + ("reference_white" to displayPeakNits.toString()) else shaderOptions
+    val options =
+      if (outputsHdr) shaderOptions + ("reference_white" to displayPeakNits.toString()) else shaderOptions
     return options.joinToString(",") { (name, value) -> "$name=$value" }
   }
 

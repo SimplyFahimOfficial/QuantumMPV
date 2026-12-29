@@ -12,7 +12,7 @@ package com.quantummpv.app.utils.media
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.util.Log
+import com.quantummpv.app.utils.logging.Log
 
 /**
  * Broadcast receiver that listens for media scanner events

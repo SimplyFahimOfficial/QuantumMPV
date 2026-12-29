@@ -18,15 +18,12 @@ import androidx.room.Transaction
 import androidx.room.Update
 import com.quantummpv.app.database.entities.PlaylistEntity
 import com.quantummpv.app.database.entities.PlaylistItemEntity
-import com.quantummpv.app.database.entities.PlaylistItemPositionUpdate
 import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface PlaylistDao {
   // Playlist operations
-  // ABORT, never REPLACE: replacing a parent row deletes it first, and the CASCADE foreign key
-  // would silently drop every item (and favorite flag) of the playlist being "replaced".
-  @Insert(onConflict = OnConflictStrategy.ABORT)
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insertPlaylist(playlist: PlaylistEntity): Long
 
   @Update
@@ -40,12 +37,6 @@ interface PlaylistDao {
 
   @Query("SELECT * FROM PlaylistEntity ORDER BY updatedAt DESC")
   suspend fun getAllPlaylists(): List<PlaylistEntity>
-
-  @Query("SELECT * FROM PlaylistEntity WHERE isAudio = :isAudio ORDER BY updatedAt DESC")
-  fun observePlaylistsByAudio(isAudio: Boolean): Flow<List<PlaylistEntity>>
-
-  @Query("SELECT * FROM PlaylistEntity WHERE isAudio = :isAudio ORDER BY updatedAt DESC")
-  suspend fun getPlaylistsByAudio(isAudio: Boolean): List<PlaylistEntity>
 
   @Query("SELECT * FROM PlaylistEntity WHERE id = :playlistId")
   suspend fun getPlaylistById(playlistId: Int): PlaylistEntity?
@@ -84,59 +75,6 @@ interface PlaylistDao {
     items.chunked(PLAYLIST_WRITE_CHUNK_SIZE).forEach { chunk -> insertPlaylistItems(chunk) }
   }
 
-  /**
-   * Puts removed rows back (Undo) in one transaction.
-   *
-   * A removed row is skipped when it is already present (same id), or when a row for the same file
-   * or stream was created after the removal ([createdAfterId]: ids are AUTOINCREMENT, so later rows
-   * always have larger ids). Each such newer row stands in for at most one removed row, so a
-   * playlist that legitimately holds the same path twice gets back exactly the rows it lost, while
-   * an M3U refresh that re-added a stream is not duplicated.
-   *
-   * Survivors are merged by their stored position values (positions may have gaps after earlier
-   * removals), with a restored row placed before a survivor of equal value, then every row is
-   * renumbered 0..n-1 so no two rows share a position.
-   */
-  @Transaction
-  suspend fun restorePlaylistItems(
-    playlistId: Int,
-    removed: List<PlaylistItemEntity>,
-    createdAfterId: Int,
-  ) {
-    val current = getPlaylistItems(playlistId)
-    val currentIds = current.mapTo(HashSet()) { it.id }
-    val newerByPath =
-      current.filter { it.id > createdAfterId }.groupingBy { it.filePath }.eachCount().toMutableMap()
-    val toRestore =
-      removed
-        .filter { it.playlistId == playlistId && it.id !in currentIds }
-        .sortedBy { it.position }
-        .filter { item ->
-          val newer = newerByPath[item.filePath] ?: 0
-          if (newer > 0) {
-            newerByPath[item.filePath] = newer - 1
-            false
-          } else {
-            true
-          }
-        }
-    if (toRestore.isEmpty()) return
-    val restoredIds = toRestore.mapTo(HashSet()) { it.id }
-    val merged =
-      (current + toRestore).sortedWith(
-        compareBy<PlaylistItemEntity>({ it.position }, { if (it.id in restoredIds) 0 else 1 }),
-      )
-    val renumbered = merged.mapIndexed { index, item -> item to index }
-    insertPlaylistItemsAtomically(
-      renumbered.filter { (item, _) -> item.id in restoredIds }.map { (item, index) -> item.copy(position = index) },
-    )
-    updateItemPositions(
-      renumbered
-        .filter { (item, index) -> item.id !in restoredIds && item.position != index }
-        .map { (item, index) -> PlaylistItemPositionUpdate(id = item.id, position = index) },
-    )
-  }
-
   /** Inserts playlist metadata and every item atomically, assigning the generated parent id. */
   @Transaction
   suspend fun insertPlaylistWithItems(
@@ -162,26 +100,54 @@ interface PlaylistDao {
     updatePlaylist(playlist)
   }
 
-  @Update
-  suspend fun updatePlaylistItem(item: PlaylistItemEntity)
-
-  @Delete
-  suspend fun deletePlaylistItem(item: PlaylistItemEntity)
-
   @Delete
   suspend fun deletePlaylistItems(items: List<PlaylistItemEntity>)
-
-  @Query("DELETE FROM PlaylistItemEntity WHERE id = :itemId")
-  suspend fun deletePlaylistItemById(itemId: Int)
-
-  @Query("DELETE FROM PlaylistItemEntity WHERE id IN (:itemIds)")
-  suspend fun deletePlaylistItemsByIds(itemIds: List<Int>)
 
   @Query("SELECT * FROM PlaylistItemEntity WHERE playlistId = :playlistId ORDER BY position ASC")
   fun observePlaylistItems(playlistId: Int): Flow<List<PlaylistItemEntity>>
 
+  @Query("SELECT * FROM PlaylistItemEntity WHERE playlistId = :playlistId ORDER BY position ASC, id ASC LIMIT 1")
+  fun observeFirstPlaylistItem(playlistId: Int): Flow<PlaylistItemEntity?>
+
+  @Query("SELECT * FROM PlaylistItemEntity WHERE playlistId = :playlistId ORDER BY position ASC, id ASC LIMIT :limit")
+  fun observePlaylistPreviewItems(
+    playlistId: Int,
+    limit: Int = 2,
+  ): Flow<List<PlaylistItemEntity>>
+
+  @Query("SELECT * FROM PlaylistItemEntity WHERE playlistId = :playlistId ORDER BY position ASC, id ASC LIMIT :limit")
+  suspend fun getPlaylistPreviewItems(
+    playlistId: Int,
+    limit: Int,
+  ): List<PlaylistItemEntity>
+
   @Query("SELECT * FROM PlaylistItemEntity WHERE playlistId = :playlistId ORDER BY position ASC")
   suspend fun getPlaylistItems(playlistId: Int): List<PlaylistItemEntity>
+
+  /** The paths saved in every playlist of this name, e.g. all favorites of one kind of media. */
+  @Query(
+    """
+    SELECT item.filePath FROM PlaylistItemEntity AS item
+    INNER JOIN PlaylistEntity AS playlist ON playlist.id = item.playlistId
+    WHERE playlist.name = :name COLLATE NOCASE AND playlist.isAudio = :isAudio
+    """,
+  )
+  fun observePlaylistItemPaths(
+    name: String,
+    isAudio: Boolean,
+  ): Flow<List<String>>
+
+  @Query(
+    """
+    SELECT item.filePath FROM PlaylistItemEntity AS item
+    INNER JOIN PlaylistEntity AS playlist ON playlist.id = item.playlistId
+    WHERE playlist.name = :name COLLATE NOCASE AND playlist.isAudio = :isAudio
+    """,
+  )
+  suspend fun getPlaylistItemPaths(
+    name: String,
+    isAudio: Boolean,
+  ): List<String>
 
   @Query("SELECT COUNT(*) FROM PlaylistItemEntity WHERE playlistId = :playlistId")
   suspend fun getPlaylistItemCount(playlistId: Int): Int
@@ -198,18 +164,14 @@ interface PlaylistDao {
     newPosition: Int,
   )
 
-  @Update(entity = PlaylistItemEntity::class)
-  suspend fun updateItemPositions(updates: List<PlaylistItemPositionUpdate>)
-
   @Transaction
   suspend fun reorderPlaylistItems(
     playlistId: Int,
     newOrder: List<Int>,
   ) {
-    val updates = newOrder.mapIndexed { index, itemId ->
-      PlaylistItemPositionUpdate(id = itemId, position = index)
+    newOrder.forEachIndexed { index, itemId ->
+      updateItemPosition(itemId, index)
     }
-    updateItemPositions(updates)
   }
 
   @Query("SELECT MAX(position) FROM PlaylistItemEntity WHERE playlistId = :playlistId")
@@ -229,6 +191,25 @@ interface PlaylistDao {
     timestamp: Long,
     position: Long,
   )
+
+  @Query("UPDATE PlaylistItemEntity SET lastPosition = 0, lastPlayedAt = 0, playCount = 0 WHERE filePath = :filePath")
+  suspend fun clearPlayHistoryForFile(filePath: String)
+
+  @Query("UPDATE PlaylistItemEntity SET lastPlayedAt = :timestamp WHERE filePath = :filePath")
+  suspend fun markFileLastPlayed(
+    filePath: String,
+    timestamp: Long,
+  )
+
+  @Query("UPDATE PlaylistItemEntity SET filePath = :newPath, fileName = :newName WHERE filePath = :oldPath")
+  suspend fun updateFileLocation(
+    oldPath: String,
+    newPath: String,
+    newName: String,
+  )
+
+  @Query("UPDATE PlaylistItemEntity SET lastPosition = 0 WHERE filePath = :filePath")
+  suspend fun clearResumePositionForFile(filePath: String)
 
   @Query(
     """
@@ -267,33 +248,8 @@ interface PlaylistDao {
     filePath: String,
   ): PlaylistItemEntity?
 
-  // Pagination support for large playlists
-  @Query(
-    """
-    SELECT * FROM PlaylistItemEntity
-    WHERE playlistId = :playlistId
-    ORDER BY position ASC
-    LIMIT :limit OFFSET :offset
-    """,
-  )
-  suspend fun getPlaylistItemsWindow(
-    playlistId: Int,
-    offset: Int,
-    limit: Int,
-  ): List<PlaylistItemEntity>
-
-  @Query(
-    """
-    SELECT * FROM PlaylistItemEntity
-    WHERE playlistId = :playlistId AND position >= :startPosition AND position < :endPosition
-    ORDER BY position ASC
-    """,
-  )
-  suspend fun getPlaylistItemsInRange(
-    playlistId: Int,
-    startPosition: Int,
-    endPosition: Int,
-  ): List<PlaylistItemEntity>
+  @Query("SELECT * FROM PlaylistItemEntity WHERE id = :itemId")
+  suspend fun getPlaylistItemById(itemId: Int): PlaylistItemEntity?
 
   // M3U category / group support
   @Query(
@@ -313,18 +269,6 @@ interface PlaylistDao {
     """,
   )
   suspend fun getDistinctCategories(playlistId: Int): List<String>
-
-  @Query(
-    """
-    SELECT * FROM PlaylistItemEntity
-    WHERE playlistId = :playlistId AND groupTitle = :category
-    ORDER BY position ASC
-    """,
-  )
-  fun observeItemsByCategory(
-    playlistId: Int,
-    category: String,
-  ): kotlinx.coroutines.flow.Flow<List<PlaylistItemEntity>>
 
   // Favorites
   @Query(
@@ -349,15 +293,6 @@ interface PlaylistDao {
     itemId: Int,
     isFavorite: Boolean,
   )
-
-  // Get favorite filePaths for a playlist (used to preserve favorites on refresh)
-  @Query(
-    """
-    SELECT filePath FROM PlaylistItemEntity
-    WHERE playlistId = :playlistId AND isFavorite = 1
-    """,
-  )
-  suspend fun getFavoriteFilePaths(playlistId: Int): List<String>
 
   companion object {
     private const val PLAYLIST_WRITE_CHUNK_SIZE = 500

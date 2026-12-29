@@ -1,10 +1,5 @@
 /*
  * SPDX-License-Identifier: AGPL-3.0-or-later
- *
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU Affero General Public License as published
- * by the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
  */
 
 package com.quantummpv.app.ui.player.controls.components.sheets
@@ -30,8 +25,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -54,14 +50,18 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.quantummpv.app.R
 import com.quantummpv.app.presentation.components.PlayerSheet
-import com.quantummpv.app.ui.icons.AppIcon
+import com.quantummpv.app.presentation.components.PlayerSheetAction
+import com.quantummpv.app.ui.components.AppSlider
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
 import com.quantummpv.app.ui.player.controls.components.tvFocusHighlight
+import com.quantummpv.app.utils.logging.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
+
+private const val TAG = "AudioOutputSheet"
 
 private val musicAttributes =
   AudioAttributes
@@ -70,39 +70,53 @@ private val musicAttributes =
     .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
     .build()
 
-/**
- * Where the sound goes and how loud (mpvRx c58c6dfa): the current media route, Android's own output
- * picker (Android 14+) or its Bluetooth/sound settings, and the media volume. The app never routes audio
- * itself, so no permission is needed; Android picks the device.
- */
 @Composable
-internal fun AudioOutputSheet(onDismissRequest: () -> Unit) {
+internal fun AudioOutputSheet(
+  onDismissRequest: () -> Unit,
+  onOpenAudioInfo: () -> Unit,
+) {
   val context = LocalContext.current
-  val activityContext = LocalActivity.current ?: context
-  val audioManager = remember(context) { context.getSystemService(AudioManager::class.java) }
+  val settingsContext = LocalActivity.current ?: context
+  val audioManager = remember(context) { checkNotNull(context.getSystemService(AudioManager::class.java)) }
   val lifecycle = LocalLifecycleOwner.current.lifecycle
-  var routes by remember { mutableStateOf(emptyList<OutputDevice>()) }
-  var volume by remember { mutableStateOf<MediaVolume?>(null) }
-  var volumeWriteVersion by remember { mutableIntStateOf(0) }
-  var pickerFailed by remember { mutableStateOf(false) }
-  var volumeFailed by remember { mutableStateOf(false) }
+  val shape = MaterialTheme.shapes.large
+  var routes by remember(audioManager) { mutableStateOf(emptyList<OutputDevice>()) }
+  var volume by remember(audioManager) { mutableStateOf<MediaVolume?>(null) }
+  var volumeWriteVersion by remember(audioManager) { mutableIntStateOf(0) }
+  var outputPickerFailed by remember { mutableStateOf(false) }
+  var volumeWriteFailed by remember { mutableStateOf(false) }
 
-  // Routes and volume change outside the app (a headset, the volume keys), so they are re-read while shown.
   LaunchedEffect(audioManager, lifecycle) {
-    if (audioManager == null) return@LaunchedEffect
     lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+      var canReadRoutes = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
       while (true) {
         val version = volumeWriteVersion
-        val (currentRoutes, currentVolume) = withContext(Dispatchers.IO) { audioManager.currentRoutes() to audioManager.mediaVolume() }
-        routes = currentRoutes
-        // A read that started before the last slider move must not pull the thumb back.
+        val (currentRoutes, currentVolume) =
+          withContext(Dispatchers.IO) {
+            val devices =
+              if (canReadRoutes) {
+                audioManager.readMediaOutputDevices()?.map {
+                  OutputDevice(it.type, it.productName.toString().trim())
+                }
+              } else {
+                null
+              }
+            devices to audioManager.readMediaVolume()
+          }
+        if (currentRoutes == null) canReadRoutes = false
+        routes = currentRoutes.orEmpty()
+        // A read begun before the last slider change must not move the thumb backwards.
         if (version == volumeWriteVersion) volume = currentVolume
         delay(500L)
       }
     }
   }
 
-  PlayerSheet(onDismissRequest = onDismissRequest, title = stringResource(R.string.pref_audio_output_title)) {
+  PlayerSheet(
+    title = stringResource(R.string.pref_audio_output_title),
+    onDismissRequest = onDismissRequest,
+    actions = { PlayerSheetAction(Icons.RoundedFilled.Close, stringResource(R.string.ui_close), onDismissRequest) },
+  ) {
     Column(
       modifier =
         Modifier
@@ -111,37 +125,40 @@ internal fun AudioOutputSheet(onDismissRequest: () -> Unit) {
           .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
       verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-      val shape = MaterialTheme.shapes.large
-      val rowColor = MaterialTheme.colorScheme.surfaceContainerHigh
       if (routes.isEmpty()) {
-        Surface(shape = shape, color = rowColor) {
-          OutputRow(stringResource(R.string.audio_output_system_managed), Icons.RoundedFilled.MediaOutput)
-        }
-      }
-      routes.forEach { device ->
-        Surface(shape = shape, color = MaterialTheme.colorScheme.secondaryContainer) {
+        Surface(shape = shape, color = playerSheetSelectionColor(false)) {
           OutputRow(
-            title =
-              if (device.isSpeaker) {
-                stringResource(R.string.audio_output_device_speakers)
-              } else {
-                device.name.ifBlank { stringResource(R.string.audio_output_system_managed) }
-              },
-            icon = device.icon,
-            subtitle = stringResource(R.string.audio_output_current_device),
-            selected = true,
+            title = stringResource(R.string.audio_output_system_managed),
+            icon = { AudioOutputGlyph() },
           )
         }
+      } else {
+        routes.forEach { device ->
+          Surface(shape = shape, color = playerSheetSelectionColor(true)) {
+            OutputRow(
+              title = device.label(),
+              subtitle = stringResource(R.string.audio_output_current_device),
+              icon = { Icon(device.icon, contentDescription = null, modifier = Modifier.size(20.dp)) },
+              trailing = {
+                Icon(
+                  Icons.RoundedFilled.Check,
+                  contentDescription = null,
+                  modifier = Modifier.size(20.dp),
+                )
+              },
+            )
+          }
+        }
       }
+
       Surface(
-        onClick = { pickerFailed = !openAndroidOutputPicker(activityContext) },
+        onClick = { outputPickerFailed = !openAndroidOutputPicker(settingsContext) },
         shape = shape,
-        color = rowColor,
+        color = playerSheetSelectionColor(false),
         modifier = Modifier.tvFocusHighlight(shape),
       ) {
         OutputRow(
           title = stringResource(R.string.audio_output_change_device),
-          icon = Icons.RoundedFilled.MediaOutput,
           subtitle =
             stringResource(
               if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -150,36 +167,47 @@ internal fun AudioOutputSheet(onDismissRequest: () -> Unit) {
                 R.string.audio_output_android_settings
               },
             ),
+          icon = { AudioOutputGlyph() },
+          trailing = {
+            Icon(
+              Icons.RoundedFilled.ChevronRight,
+              contentDescription = null,
+              modifier = Modifier.size(20.dp),
+            )
+          },
         )
       }
-      if (pickerFailed) Text(stringResource(R.string.audio_output_picker_unavailable), color = MaterialTheme.colorScheme.error)
+      if (outputPickerFailed) {
+        Text(stringResource(R.string.audio_output_picker_unavailable), color = MaterialTheme.colorScheme.error)
+      }
 
-      val current = volume
-      Surface(shape = shape, color = rowColor) {
+      Surface(shape = shape, color = playerSheetSelectionColor(false)) {
         Row(
           modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
           horizontalArrangement = Arrangement.spacedBy(12.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
+          val currentVolume = volume
           val label = stringResource(R.string.compressor_volume)
           Icon(
-            if (current?.fraction == 0f) Icons.RoundedFilled.VolumeOff else Icons.RoundedFilled.VolumeUp,
+            if (currentVolume?.fraction == 0f) Icons.RoundedFilled.VolumeOff else Icons.RoundedFilled.VolumeUp,
             contentDescription = null,
             modifier = Modifier.size(20.dp),
           )
-          Slider(
-            value = current?.fraction ?: 0f,
-            enabled = current?.adjustable == true && !volumeFailed && audioManager != null,
+          AppSlider(
+            value = currentVolume?.fraction ?: 0f,
+            enabled = currentVolume?.adjustable == true && !volumeWriteFailed,
             onValueChange = { fraction ->
-              if (current != null && audioManager != null) {
-                val target = current.levelAt(fraction)
-                if (target != current.level) {
+              if (currentVolume != null && currentVolume.adjustable) {
+                val target = currentVolume.min + (fraction.coerceIn(0f, 1f) * currentVolume.range).roundToInt()
+                if (target != currentVolume.level) {
                   try {
                     audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
                     volumeWriteVersion++
-                    volume = current.copy(level = target)
-                  } catch (_: SecurityException) {
-                    volumeFailed = true
+                    volume = currentVolume.copy(level = target)
+                  } catch (error: SecurityException) {
+                    Log.w(TAG, "Android rejected the media volume change", error)
+                    volumeWriteFailed = true
                   }
                 }
               }
@@ -188,54 +216,89 @@ internal fun AudioOutputSheet(onDismissRequest: () -> Unit) {
           )
         }
       }
-      when {
-        volumeFailed -> Text(stringResource(R.string.audio_output_volume_unavailable), color = MaterialTheme.colorScheme.error)
-        current?.adjustable == false ->
-          Text(stringResource(R.string.audio_output_volume_fixed), style = MaterialTheme.typography.bodySmall)
+      if (volumeWriteFailed) {
+        Text(stringResource(R.string.audio_output_volume_unavailable), color = MaterialTheme.colorScheme.error)
+      } else if (volume?.adjustable == false) {
+        Text(stringResource(R.string.audio_output_volume_fixed), style = MaterialTheme.typography.bodySmall)
+      }
+
+      Surface(
+        onClick = onOpenAudioInfo,
+        shape = shape,
+        color = playerSheetSelectionColor(false),
+        modifier = Modifier.tvFocusHighlight(shape),
+      ) {
+        OutputRow(
+          title = stringResource(R.string.audio_information_title),
+          icon = { Icon(Icons.RoundedFilled.Equalizer, contentDescription = null, modifier = Modifier.size(20.dp)) },
+          trailing = {
+            Icon(
+              Icons.RoundedFilled.ChevronRight,
+              contentDescription = null,
+              modifier = Modifier.size(20.dp),
+            )
+          },
+        )
       }
     }
   }
 }
 
 @Composable
+internal fun AudioOutputGlyph(
+  modifier: Modifier = Modifier,
+  label: String? = null,
+  tint: Color = LocalContentColor.current,
+) {
+  Icon(Icons.RoundedFilled.MediaOutput, contentDescription = label, modifier = modifier, tint = tint)
+}
+
+@Composable
 private fun OutputRow(
   title: String,
-  icon: AppIcon,
+  icon: @Composable () -> Unit,
   subtitle: String? = null,
-  selected: Boolean = false,
+  trailing: @Composable () -> Unit = {},
 ) {
   Row(
     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 14.dp, vertical = 8.dp),
     horizontalArrangement = Arrangement.spacedBy(12.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
-      Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
-      }
+    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+      Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) { icon() }
     }
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
       Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-      subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+      subtitle?.let {
+        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+      }
     }
-    if (selected) Icon(Icons.RoundedFilled.Check, contentDescription = null, modifier = Modifier.size(20.dp))
+    trailing()
   }
 }
 
-internal data class OutputDevice(
+private data class OutputDevice(
   val type: Int,
   val name: String,
 ) {
-  val isSpeaker: Boolean
-    get() = type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER || type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER_SAFE
+  @Composable
+  fun label(): String =
+    when (type) {
+      AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER_SAFE ->
+        stringResource(R.string.audio_output_device_speakers)
+      else -> name.ifBlank { stringResource(R.string.audio_output_system_managed) }
+    }
 
-  val icon: AppIcon
+  val icon
     get() =
       when (type) {
         AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET,
         AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET,
         -> Icons.RoundedFilled.Headset
-        AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_ACCESSORY, AudioDeviceInfo.TYPE_USB_HEADSET,
+        AudioDeviceInfo.TYPE_USB_DEVICE,
+        AudioDeviceInfo.TYPE_USB_ACCESSORY,
+        AudioDeviceInfo.TYPE_USB_HEADSET,
         -> Icons.RoundedFilled.Usb
         AudioDeviceInfo.TYPE_HDMI, AudioDeviceInfo.TYPE_HDMI_ARC, AudioDeviceInfo.TYPE_HDMI_EARC,
         -> Icons.RoundedFilled.Tv
@@ -243,30 +306,18 @@ internal data class OutputDevice(
       }
 }
 
-internal data class MediaVolume(
+private data class MediaVolume(
   val level: Int,
   val min: Int,
   val max: Int,
   val fixed: Boolean,
 ) {
-  private val range: Int get() = max - min
+  val range: Int get() = max - min
   val adjustable: Boolean get() = !fixed && range > 0
   val fraction: Float get() = if (range > 0) ((level - min).toFloat() / range).coerceIn(0f, 1f) else 0f
-
-  fun levelAt(fraction: Float): Int = min + (fraction.coerceIn(0f, 1f) * range).roundToInt()
 }
 
-/** The media route Android reports (API 33+); empty when it does not say, which the sheet shows as "Managed by Android". */
-private fun AudioManager.currentRoutes(): List<OutputDevice> =
-  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-    runCatching {
-      getAudioDevicesForAttributes(musicAttributes).distinctBy { it.id }.map { OutputDevice(it.type, it.productName.toString().trim()) }
-    }.getOrDefault(emptyList())
-  } else {
-    emptyList()
-  }
-
-private fun AudioManager.mediaVolume(): MediaVolume =
+private fun AudioManager.readMediaVolume(): MediaVolume =
   MediaVolume(
     level = getStreamVolume(AudioManager.STREAM_MUSIC),
     min = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) getStreamMinVolume(AudioManager.STREAM_MUSIC) else 0,
@@ -274,19 +325,35 @@ private fun AudioManager.mediaVolume(): MediaVolume =
     fixed = isVolumeFixed,
   )
 
+internal fun AudioManager.readMediaOutputDevices(): List<AudioDeviceInfo>? {
+  if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return null
+  return try {
+    getAudioDevicesForAttributes(musicAttributes).distinctBy { it.id }
+  } catch (error: SecurityException) {
+    Log.w(TAG, "Android did not expose the current media route", error)
+    null
+  }
+}
+
 private fun openAndroidOutputPicker(context: Context): Boolean {
   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-    val shown = runCatching { MediaRouter2.getInstance(context).showSystemOutputSwitcher() }.getOrDefault(false)
-    if (shown) return true
-  }
-  return listOf(Settings.ACTION_BLUETOOTH_SETTINGS, Settings.ACTION_SOUND_SETTINGS).any { action ->
     try {
-      context.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-      true
-    } catch (_: ActivityNotFoundException) {
-      false
-    } catch (_: SecurityException) {
-      false
+      if (MediaRouter2.getInstance(context).showSystemOutputSwitcher()) return true
+    } catch (error: SecurityException) {
+      Log.w(TAG, "Android did not allow the media output picker", error)
+    } catch (error: IllegalStateException) {
+      Log.w(TAG, "The media output picker is unavailable", error)
     }
   }
+  for (action in listOf(Settings.ACTION_BLUETOOTH_SETTINGS, Settings.ACTION_SOUND_SETTINGS)) {
+    try {
+      context.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+      return true
+    } catch (error: ActivityNotFoundException) {
+      Log.d(TAG, "No Android settings activity for $action", error)
+    } catch (error: SecurityException) {
+      Log.w(TAG, "Android did not allow opening $action", error)
+    }
+  }
+  return false
 }

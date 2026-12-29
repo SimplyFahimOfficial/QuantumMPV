@@ -20,11 +20,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -35,10 +35,11 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -46,19 +47,23 @@ import com.quantummpv.app.R
 import com.quantummpv.app.preferences.PlayerPreferences
 import com.quantummpv.app.preferences.preference.collectAsState
 import com.quantummpv.app.presentation.components.PlayerSheet
-import com.quantummpv.app.presentation.components.SliderItem
 import com.quantummpv.app.ui.components.IconSwitch
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
-import com.quantummpv.app.ui.player.PlaybackSession
 import com.quantummpv.app.ui.player.controls.components.tvFocusHighlight
+import com.quantummpv.app.ui.theme.AppConnectedShapeTokens
+import com.quantummpv.app.ui.theme.ConnectedLayout
+import com.quantummpv.app.ui.theme.connectedShape
 import com.quantummpv.app.ui.theme.spacing
+import com.quantummpv.app.ui.utils.rememberAdjustmentHaptics
 import org.koin.compose.koinInject
+import com.quantummpv.app.ui.components.AppSlider as Slider
 
 @Composable
 fun VideoZoomSheet(
   videoZoom: Float,
   onSetVideoZoom: (Float) -> Unit,
+  snapVideoZoom: (Float) -> Float,
   onResetVideoPan: () -> Unit,
   onDismissRequest: () -> Unit,
   zoomControlEnabled: Boolean = true,
@@ -72,31 +77,19 @@ fun VideoZoomSheet(
 
   val currentOnSetVideoZoom by rememberUpdatedState(onSetVideoZoom)
 
-  LaunchedEffect(Unit) {
-    val mpvZoom = PlaybackSession.getPropertyDouble("video-zoom")?.toFloat() ?: videoZoom
-    zoom = mpvZoom
-  }
-
   LaunchedEffect(zoom) {
     if (zoomControlEnabled) currentOnSetVideoZoom(zoom)
   }
 
-  PlayerSheet(onDismissRequest = onDismissRequest, title = stringResource(R.string.btn_label_zoom)) {
+  PlayerSheet(
+    onDismissRequest = onDismissRequest,
+    title = stringResource(R.string.btn_label_zoom),
+  ) {
     ZoomVideoSheet(
       zoom = zoom,
-      defaultZoom = defaultZoom,
       panAndZoomEnabled = panAndZoomEnabled,
       onZoomChange = { newZoom -> zoom = newZoom },
-      onSetAsDefault = {
-        if (zoomControlEnabled) playerPreferences.defaultVideoZoom.set(zoom)
-      },
-      onReset = {
-        if (zoomControlEnabled) {
-          zoom = 0f
-          playerPreferences.defaultVideoZoom.set(0f)
-        }
-        if (panControlEnabled) onResetVideoPan()
-      },
+      onZoomChangeFinished = { zoom = snapVideoZoom(zoom) },
       onPanAndZoomToggle = { enabled ->
         playerPreferences.panAndZoomEnabled.set(enabled)
         if (!enabled) {
@@ -106,37 +99,65 @@ fun VideoZoomSheet(
       zoomControlEnabled = zoomControlEnabled,
       panControlEnabled = panControlEnabled,
       modifier = modifier,
-    )
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+      ) {
+        Button(
+          onClick = { playerPreferences.defaultVideoZoom.set(zoom) },
+          enabled = zoomControlEnabled && zoom != defaultZoom,
+          modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+        ) {
+          Text(stringResource(R.string.set_as_default), style = MaterialTheme.typography.labelMedium)
+        }
+
+        FilledTonalButton(
+          onClick = {
+            if (zoomControlEnabled) {
+              zoom = 0f
+              playerPreferences.defaultVideoZoom.set(0f)
+            }
+            if (panControlEnabled) onResetVideoPan()
+          },
+          enabled = (zoomControlEnabled && zoom != 0f) || panControlEnabled,
+          modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+        ) {
+          Text(stringResource(R.string.generic_reset), style = MaterialTheme.typography.labelMedium)
+        }
+      }
+    }
   }
 }
 
 @Composable
 private fun ZoomVideoSheet(
   zoom: Float,
-  defaultZoom: Float,
   panAndZoomEnabled: Boolean,
   onZoomChange: (Float) -> Unit,
-  onSetAsDefault: () -> Unit,
-  onReset: () -> Unit,
+  onZoomChangeFinished: () -> Unit,
   onPanAndZoomToggle: (Boolean) -> Unit,
   zoomControlEnabled: Boolean,
   panControlEnabled: Boolean,
   modifier: Modifier = Modifier,
+  actions: @Composable () -> Unit,
 ) {
-  val isDefault = zoom == defaultZoom
-  val isZero = zoom == 0f
+  val preferences = koinInject<PlayerPreferences>()
+  val overlaysFollowZoom by preferences.overlaysFollowVideoZoom.collectAsState()
+  val zoomLabel = stringResource(R.string.player_sheets_zoom_slider_label)
+  val zoomValueText = "%.2fx".format(zoom)
+  val zoomHaptics = rememberAdjustmentHaptics(-1f, 3f)
 
   Column(
     modifier =
       modifier
         .fillMaxWidth()
         .verticalScroll(rememberScrollState())
-        .padding(vertical = 8.dp),
-      verticalArrangement = Arrangement.spacedBy(16.dp),
+        .padding(vertical = 4.dp),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
-    // Large readout, as in the speed sheet (mpvRx 979187fb).
     Text(
-      text = "%.2fx".format(zoom),
+      text = zoomValueText,
       modifier = Modifier.fillMaxWidth(),
       style = MaterialTheme.typography.headlineMedium,
       fontWeight = FontWeight.Bold,
@@ -158,26 +179,35 @@ private fun ZoomVideoSheet(
           onZoomChange(newZoom)
         },
         enabled = zoomControlEnabled,
-        modifier = Modifier.size(36.dp),
+        modifier = Modifier.size(48.dp),
       ) {
         Icon(
           Icons.RoundedFilled.Remove,
           contentDescription =
             androidx.compose.ui.res
               .stringResource(com.quantummpv.app.R.string.ui_decrease_zoom),
-          modifier = Modifier.size(18.dp),
+          modifier = Modifier.size(24.dp),
         )
       }
 
-      SliderItem(
-        label = stringResource(id = R.string.player_sheets_zoom_slider_label),
+      Slider(
         value = zoom,
-        valueText = "",
-        onChange = onZoomChange,
-        max = 3f,
-        min = -1f,
+        onValueChange = { newZoom ->
+          if (newZoom != zoom) {
+            onZoomChange(newZoom)
+            zoomHaptics.move(zoom, newZoom)
+          }
+        },
+        onValueChangeFinished = onZoomChangeFinished,
+        valueRange = -1f..3f,
         enabled = zoomControlEnabled,
-        modifier = Modifier.weight(1f),
+        modifier =
+          Modifier
+            .weight(1f)
+            .semantics {
+              contentDescription = zoomLabel
+              stateDescription = zoomValueText
+            }.tvFocusHighlight(MaterialTheme.shapes.small, enabled = zoomControlEnabled),
       )
 
       FilledTonalIconButton(
@@ -186,14 +216,14 @@ private fun ZoomVideoSheet(
           onZoomChange(newZoom)
         },
         enabled = zoomControlEnabled,
-        modifier = Modifier.size(36.dp),
+        modifier = Modifier.size(48.dp),
       ) {
         Icon(
           Icons.RoundedFilled.Add,
           contentDescription =
             androidx.compose.ui.res
               .stringResource(com.quantummpv.app.R.string.ui_increase_zoom),
-          modifier = Modifier.size(18.dp),
+          modifier = Modifier.size(24.dp),
         )
       }
     }
@@ -203,74 +233,71 @@ private fun ZoomVideoSheet(
       color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
     )
 
-    // Pan & Zoom toggle + action buttons
+    // Pan & Zoom toggles
     Column(
       modifier =
         Modifier
           .fillMaxWidth()
           .padding(horizontal = MaterialTheme.spacing.medium),
-      verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small),
+      verticalArrangement = Arrangement.spacedBy(AppConnectedShapeTokens.spacing),
     ) {
-      // Pan & Zoom: the whole row is one switch target with the switch trailing (mpvRx 979187fb).
-      Row(
-        modifier =
-          Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clip(MaterialTheme.shapes.medium)
-            .toggleable(
-              value = panAndZoomEnabled,
-              enabled = panControlEnabled,
-              role = Role.Switch,
-              onValueChange = onPanAndZoomToggle,
-            ).tvFocusHighlight(MaterialTheme.shapes.medium, enabled = panControlEnabled)
-            .padding(horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
+      ZoomOptionSwitch(
+        title = stringResource(R.string.ui_pan_zoom),
+        checked = panAndZoomEnabled,
+        onCheckedChange = onPanAndZoomToggle,
+        enabled = panControlEnabled,
+        groupIndex = 0,
+      )
+
+      ZoomOptionSwitch(
+        title = stringResource(R.string.player_zoom_overlays_follow),
+        summary = stringResource(R.string.player_zoom_overlays_follow_summary),
+        checked = overlaysFollowZoom,
+        onCheckedChange = { preferences.overlaysFollowVideoZoom.set(it) },
+        groupIndex = 1,
+      )
+    }
+    actions()
+  }
+}
+
+@Composable
+private fun ZoomOptionSwitch(
+  title: String,
+  checked: Boolean,
+  onCheckedChange: (Boolean) -> Unit,
+  groupIndex: Int,
+  summary: String? = null,
+  enabled: Boolean = true,
+) {
+  val shape = connectedShape(groupIndex, 2, ConnectedLayout.Vertical)
+  val contentAlpha = if (enabled) 1f else 0.38f
+  Row(
+    modifier =
+      Modifier
+        .fillMaxWidth()
+        .heightIn(min = 48.dp)
+        .tvFocusHighlight(shape, enabled = enabled, focusedScale = 1.01f)
+        .animatedPlayerSheetBackground(checked, shape)
+        .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
+        .padding(horizontal = 12.dp, vertical = 8.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
+  ) {
+    Column(Modifier.weight(1f)) {
+      Text(
+        title,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurface.copy(alpha = contentAlpha),
+      )
+      if (summary != null) {
         Text(
-          modifier = Modifier.weight(1f),
-          text =
-            androidx.compose.ui.res
-              .stringResource(com.quantummpv.app.R.string.ui_pan_zoom),
-          style = MaterialTheme.typography.bodyMedium,
-          color =
-            if (!panControlEnabled) {
-              MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-            } else if (panAndZoomEnabled) {
-              MaterialTheme.colorScheme.primary
-            } else {
-              MaterialTheme.colorScheme.onSurfaceVariant
-            },
+          summary,
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = contentAlpha),
         )
-        IconSwitch(
-          checked = panAndZoomEnabled,
-          onCheckedChange = null,
-          modifier = Modifier.scale(0.8f),
-          enabled = panControlEnabled,
-        )
-      }
-
-      // Action buttons
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        OutlinedButton(
-          onClick = onSetAsDefault,
-          enabled = zoomControlEnabled && !isDefault,
-          modifier = Modifier.weight(1f),
-        ) {
-          Text(stringResource(R.string.set_as_default), style = MaterialTheme.typography.labelMedium)
-        }
-
-        Button(
-          onClick = onReset,
-          enabled = (zoomControlEnabled && !isZero) || panControlEnabled,
-          modifier = Modifier.weight(1f),
-        ) {
-          Text(stringResource(R.string.generic_reset), style = MaterialTheme.typography.labelMedium)
-        }
       }
     }
+    IconSwitch(checked = checked, onCheckedChange = null, enabled = enabled)
   }
 }

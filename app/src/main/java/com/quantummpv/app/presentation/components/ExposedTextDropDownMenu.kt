@@ -9,28 +9,11 @@
 
 package com.quantummpv.app.presentation.components
 
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenu
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import kotlinx.collections.immutable.ImmutableList
-import com.quantummpv.app.presentation.components.AppDropdownMenuItem as DropdownMenuItem
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** String-list form of [AppComboBox], kept for existing callers. */
 @Composable
 fun ExposedTextDropDownMenu(
   selectedValue: String,
@@ -41,46 +24,15 @@ fun ExposedTextDropDownMenu(
   leadingIcon: (@Composable () -> Unit)? = null,
   enabled: Boolean = true,
 ) {
-  var expanded by remember { mutableStateOf(false) }
-
-  ExposedDropdownMenuBox(
-    expanded = expanded,
-    onExpandedChange = { if (enabled) expanded = !expanded },
+  AppComboBox(
+    options = options,
+    selected = selectedValue,
+    onSelect = onValueChangedEvent,
+    optionLabel = { it },
     modifier = modifier,
-  ) {
-    OutlinedTextField(
-      readOnly = true,
-      enabled = enabled,
-      value = selectedValue,
-      onValueChange = {},
-      label = { Text(text = label) },
-      trailingIcon = {
-        ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded)
-      },
-      leadingIcon = leadingIcon,
-      colors = OutlinedTextFieldDefaults.colors(),
-      modifier =
-        Modifier
-          .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryEditable)
-          .fillMaxWidth(),
-    )
-
-    ExposedDropdownMenu(
-      shape = com.quantummpv.app.ui.theme.AppShapeScale.largeIncreased,
-      containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-      expanded = expanded,
-      onDismissRequest = { expanded = false },
-      modifier = Modifier.heightIn(max = 300.dp),
-    ) {
-      options.forEachIndexed { index, option: String ->
-        DropdownMenuItem(index = index, itemCount = options.size,
-          text = { Text(text = option) },
-          onClick = {
-            expanded = false
-            onValueChangedEvent(option)
-          },
-        )
-      }
-    }
-  }
+    label = label,
+    valueText = selectedValue,
+    enabled = enabled,
+    leadingIcon = leadingIcon,
+  )
 }

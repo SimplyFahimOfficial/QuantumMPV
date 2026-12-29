@@ -20,7 +20,6 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import java.util.concurrent.TimeUnit
 
 @Serializable
 private data class TogModel(
@@ -35,16 +34,6 @@ private data class TogModel(
 private data class TogMessage(
   val role: String,
   val content: String,
-)
-
-@Serializable
-private data class TogErrorBody(
-  val error: TogErrorDetail? = null,
-)
-
-@Serializable
-private data class TogErrorDetail(
-  val message: String? = null,
 )
 
 @Serializable
@@ -65,27 +54,19 @@ class TogetherClient(
   }
 
   private val apiClient: OkHttpClient =
-    client
-      .newBuilder()
-      .connectTimeout(60, TimeUnit.SECONDS)
-      .readTimeout(120, TimeUnit.SECONDS)
-      .writeTimeout(60, TimeUnit.SECONDS)
-      .build()
+    client.withAiChatTimeouts()
 
   override suspend fun fetchModels(apiKey: String): Result<List<AiModelInfo>> =
     withContext(Dispatchers.IO) {
       runCatchingCancellable {
         val request =
-          Request
-            .Builder()
-            .url("$BASE_URL/models")
-            .header("Authorization", "Bearer $apiKey")
-            .get()
-            .build()
+          bearerGetRequest("$BASE_URL/models", apiKey)
 
         apiClient.newCall(request).awaitResponse().use { response ->
           val body = response.body.string()
-          if (!response.isSuccessful) throw Exception("Together API error ${response.code}: ${parseError(body)}")
+          if (!response.isSuccessful) {
+            throw Exception("Together API error ${response.code}: ${AiResponseParser.error(json, body, apiKey, 200)}")
+          }
 
           AiResponseParser
             .modelArray(json, body, "Together")
@@ -107,12 +88,7 @@ class TogetherClient(
     withContext(Dispatchers.IO) {
       runCatchingCancellable {
         val request =
-          Request
-            .Builder()
-            .url("$BASE_URL/models")
-            .header("Authorization", "Bearer $apiKey")
-            .get()
-            .build()
+          bearerGetRequest("$BASE_URL/models", apiKey)
 
         apiClient.newCall(request).awaitResponse().use { response ->
           if (!response.isSuccessful) throw Exception("Invalid API key: ${response.code}")
@@ -155,17 +131,13 @@ class TogetherClient(
 
         apiClient.newCall(request).awaitResponse().use { response ->
           val body = response.body.string()
-          if (!response.isSuccessful) throw Exception("Together generate error ${response.code}: ${parseError(body)}")
+          if (!response.isSuccessful) {
+            throw Exception(
+              "Together generate error ${response.code}: ${AiResponseParser.error(json, body, apiKey, 200)}",
+            )
+          }
           AiResponseParser.openAiCompatible(json, body, "Together")
         }
       }
-    }
-
-  private fun parseError(body: String): String =
-    try {
-      val error = json.decodeFromString<TogErrorBody>(body)
-      error.error?.message ?: body
-    } catch (_: Exception) {
-      body.take(200)
     }
 }

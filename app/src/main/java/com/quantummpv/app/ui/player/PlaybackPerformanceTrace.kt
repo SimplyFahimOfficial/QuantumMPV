@@ -11,8 +11,8 @@ package com.quantummpv.app.ui.player
 
 import android.os.SystemClock
 import android.os.Trace
-import android.util.Log
 import com.quantummpv.app.BuildConfig
+import com.quantummpv.app.utils.logging.Log
 import `is`.xyz.mpv.MPVLib
 import `is`.xyz.mpv.MPVNode
 import java.util.concurrent.ConcurrentHashMap

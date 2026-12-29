@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -57,7 +59,6 @@ fun PlaybackErrorCard(
   onOpenExternally: () -> Unit,
   onClose: () -> Unit,
   modifier: Modifier = Modifier,
-  onImportCookies: () -> Unit = {},
 ) {
   var showDetail by rememberSaveable(error) { mutableStateOf(false) }
   val (title, body) =
@@ -67,7 +68,6 @@ fun PlaybackErrorCard(
       PlaybackErrorKind.UNSUPPORTED_FORMAT -> R.string.playback_error_format_title to R.string.playback_error_format_body
       PlaybackErrorKind.DECODER -> R.string.playback_error_decoder_title to R.string.playback_error_decoder_body
       PlaybackErrorKind.TIMEOUT -> R.string.playback_error_timeout_title to R.string.playback_error_timeout_body
-      PlaybackErrorKind.YOUTUBE_SIGN_IN -> R.string.ytdlp_auth_required_title to R.string.ytdlp_auth_required_message
       PlaybackErrorKind.UNKNOWN -> R.string.playback_error_unknown_title to R.string.playback_error_unknown_body
     }
 
@@ -79,7 +79,12 @@ fun PlaybackErrorCard(
         modifier = Modifier.widthIn(max = 420.dp).padding(24.dp),
       ) {
         Column(
-          modifier = Modifier.padding(24.dp).semantics { liveRegion = LiveRegionMode.Polite },
+          // Scrolls so the actions stay reachable on a short landscape screen or with the details open.
+          modifier =
+            Modifier
+              .verticalScroll(rememberScrollState())
+              .padding(24.dp)
+              .semantics { liveRegion = LiveRegionMode.Polite },
           verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
           Icon(
@@ -110,9 +115,7 @@ fun PlaybackErrorCard(
               TextButton(onClick = onOpenExternally) { Text(stringResource(R.string.playback_error_open_with)) }
             }
             TextButton(onClick = onClose) { Text(stringResource(R.string.generic_close)) }
-            if (error.kind == PlaybackErrorKind.YOUTUBE_SIGN_IN) {
-              FilledTonalButton(onClick = onImportCookies) { Text(stringResource(R.string.ytdlp_cookies_import_retry)) }
-            } else if (error.canTrySoftwareDecoding) {
+            if (error.canTrySoftwareDecoding) {
               FilledTonalButton(onClick = onSoftwareDecoding) { Text(stringResource(R.string.playback_error_software_decoding)) }
             } else if (error.canRetry) {
               FilledTonalButton(onClick = onRetry) { Text(stringResource(R.string.playback_error_retry)) }

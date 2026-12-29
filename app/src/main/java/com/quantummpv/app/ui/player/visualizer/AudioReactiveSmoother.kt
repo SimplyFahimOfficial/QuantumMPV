@@ -28,6 +28,21 @@ internal data class AudioFeatureFrame(
   }
 }
 
+/** The volume-scaled features renderers feed to [AudioReactiveSmoother]. */
+internal fun AudioFeatures.scaledFrame(): AudioFeatureFrame =
+  AudioFeatureFrame(
+    energy = scaledEnergy(),
+    subBass = scaledSubBass(),
+    bass = scaledBass(),
+    lowMid = scaledLowMid(),
+    mid = scaledMid(),
+    highMid = scaledHighMid(),
+    treble = scaledTreble(),
+    centroid = scaledCentroid(),
+    beat = scaledBeat(),
+    spectralFlux = scaledSpectralFlux(),
+  )
+
 /**
  * Converts lower-rate Audio Visualizer callbacks into continuous, frame-rate-independent
  * motion. Fast attacks retain musical transients while slower releases avoid twitchy geometry.
@@ -39,7 +54,7 @@ internal class AudioReactiveSmoother {
     target: AudioFeatureFrame,
     deltaSeconds: Float,
   ): AudioFeatureFrame {
-    val dt = deltaSeconds.coerceIn(1f / 240f, 1f / 20f)
+    val dt = deltaSeconds.coerceIn(0f, 1f / 20f)
     current =
       AudioFeatureFrame(
         energy = approach(current.energy, target.energy, dt, 0.050f, 0.22f),

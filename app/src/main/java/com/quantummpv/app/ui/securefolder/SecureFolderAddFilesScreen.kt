@@ -7,27 +7,20 @@
  * (at your option) any later version.
  */
 
-@file:Suppress("LocalContextGetResourceValueCall")
-
 package com.quantummpv.app.ui.securefolder
 
 import android.app.Application
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -46,10 +39,11 @@ import com.quantummpv.app.domain.media.model.VideoFolder
 import com.quantummpv.app.preferences.BrowserPreferences
 import com.quantummpv.app.preferences.SecureFolderPreferences
 import com.quantummpv.app.preferences.preference.collectAsState
-import com.quantummpv.app.presentation.Screen
+import com.quantummpv.app.ui.browser.LocalNavigationBarHeight
 import com.quantummpv.app.ui.browser.cards.FolderCard
 import com.quantummpv.app.ui.browser.cards.VideoCard
 import com.quantummpv.app.ui.browser.cards.rememberVideoCardUiConfig
+import com.quantummpv.app.ui.browser.components.BrowserBottomActionButton
 import com.quantummpv.app.ui.browser.components.BrowserTopBar
 import com.quantummpv.app.ui.browser.dialogs.FolderSortDialog
 import com.quantummpv.app.ui.browser.dialogs.VideoSortDialog
@@ -58,12 +52,14 @@ import com.quantummpv.app.ui.browser.selection.rememberSelectionManager
 import com.quantummpv.app.ui.browser.states.EmptyState
 import com.quantummpv.app.ui.browser.videolist.VideoListViewModel
 import com.quantummpv.app.ui.icons.Icons
+import com.quantummpv.app.ui.utils.BottomOverlayAwareScreen
 import com.quantummpv.app.ui.utils.LocalBackStack
 import com.quantummpv.app.ui.utils.popSafely
 import com.quantummpv.app.utils.sort.SortUtils
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import org.koin.compose.koinInject
+import com.quantummpv.app.ui.components.AppToast as Toast
 
 /**
  * In-app file picker for the Secure Folder: browse storage folders (same folder browsing/sort
@@ -74,7 +70,7 @@ import org.koin.compose.koinInject
  * existing [SecureConfirmDialog] / [SecureFolderProgressDialog] flow.
  */
 @Serializable
-data object SecureFolderAddFilesScreen : Screen {
+data object SecureFolderAddFilesScreen : BottomOverlayAwareScreen {
   @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
   @Composable
   override fun Content() {
@@ -87,11 +83,8 @@ data object SecureFolderAddFilesScreen : Screen {
     val secureFolderPreferences = koinInject<SecureFolderPreferences>()
     val browserPreferences = koinInject<BrowserPreferences>()
     val videoCardUiConfig = rememberVideoCardUiConfig()
+    val showSubtitleIndicator by browserPreferences.showSubtitleIndicator.collectAsState()
     val videoListState = rememberLazyListState()
-    val isVideoListScrolling by
-      remember(videoListState) {
-        derivedStateOf { videoListState.isScrollInProgress }
-      }
 
     // Folder list step (mirrors FolderListScreen's browsing + sort)
     val folderListViewModel: FolderListViewModel =
@@ -99,9 +92,10 @@ data object SecureFolderAddFilesScreen : Screen {
     val videoFolders by folderListViewModel.videoFolders.collectAsState()
     val folderSortType by browserPreferences.folderSortType.collectAsState()
     val folderSortOrder by browserPreferences.folderSortOrder.collectAsState()
-    val sortedFolders = remember(videoFolders, folderSortType, folderSortOrder) {
-      SortUtils.sortFolders(videoFolders, folderSortType, folderSortOrder)
-    }
+    val sortedFolders =
+      remember(videoFolders, folderSortType, folderSortOrder) {
+        SortUtils.sortFolders(videoFolders, folderSortType, folderSortOrder)
+      }
 
     var selectedFolder by remember { mutableStateOf<VideoFolder?>(null) }
     val folder = selectedFolder
@@ -129,9 +123,10 @@ data object SecureFolderAddFilesScreen : Screen {
       }
     val videoSortType by browserPreferences.videoSortType.collectAsState()
     val videoSortOrder by browserPreferences.videoSortOrder.collectAsState()
-    val sortedVideos = remember(currentVideos, videoSortType, videoSortOrder) {
-      SortUtils.sortVideos(currentVideos, videoSortType, videoSortOrder)
-    }
+    val sortedVideos =
+      remember(currentVideos, videoSortType, videoSortOrder) {
+        SortUtils.sortVideos(currentVideos, videoSortType, videoSortOrder)
+      }
 
     val selectionManager =
       if (folder != null) {
@@ -162,21 +157,32 @@ data object SecureFolderAddFilesScreen : Screen {
                 context.getString(R.string.secure_folder_moved_partial, batch.succeededIds.size, batch.failedIds.size)
               }
             Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-          }.onFailure {
-            Toast.makeText(context, context.getString(R.string.secure_folder_move_failed), Toast.LENGTH_SHORT).show()
+          }.onFailure { error ->
+            Toast.error(
+              context,
+              context.getString(
+                R.string.secure_folder_move_failed_details,
+                error.localizedMessage ?: context.getString(R.string.generic_unknown_error),
+              ),
+            )
           }
-        selectionManager?.clear()
-        backstack.popSafely()
+        if (result.isSuccess) {
+          selectionManager?.clear()
+          backstack.popSafely()
+        }
       }
     }
 
-    BackHandler {
+    // Leaving the screen is the navigation host's Back, so the gesture can preview it.
+    BackHandler(enabled = selectionManager?.isInSelectionMode == true || folder != null) {
       when {
         selectionManager?.isInSelectionMode == true -> selectionManager.clear()
-        folder != null -> selectedFolder = null
-        else -> backstack.popSafely()
+        else -> selectedFolder = null
       }
     }
+
+    val selectedCount = selectionManager?.selectedCount ?: 0
+    val contentPadding = PaddingValues(bottom = if (selectedCount > 0) 0.dp else LocalNavigationBarHeight.current)
 
     Scaffold(
       topBar = {
@@ -206,20 +212,12 @@ data object SecureFolderAddFilesScreen : Screen {
         }
       },
       bottomBar = {
-        val selectedCount = selectionManager?.selectedCount ?: 0
         if (selectedCount > 0) {
-          Surface(tonalElevation = 3.dp) {
-            Button(
-              onClick = {
-                if (secureFolderPreferences.dontAskBeforeMove.get()) {
-                  addSelectedToSecureFolder()
-                } else {
-                  confirmOpen = true
-                }
-              },
-              modifier = Modifier.fillMaxWidth().padding(16.dp),
-            ) {
-              Text(stringResource(R.string.secure_folder_add_files_button, selectedCount))
+          BrowserBottomActionButton(stringResource(R.string.secure_folder_add_files_button, selectedCount)) {
+            if (secureFolderPreferences.dontAskBeforeMove.get()) {
+              addSelectedToSecureFolder()
+            } else {
+              confirmOpen = true
             }
           }
         }
@@ -234,7 +232,10 @@ data object SecureFolderAddFilesScreen : Screen {
             modifier = Modifier.padding(padding),
           )
         } else {
-          LazyColumn(modifier = Modifier.padding(padding)) {
+          LazyColumn(
+            modifier = Modifier.padding(padding),
+            contentPadding = contentPadding,
+          ) {
             items(
               items = sortedFolders,
               key = { it.bucketId },
@@ -243,6 +244,7 @@ data object SecureFolderAddFilesScreen : Screen {
               FolderCard(
                 folder = videoFolder,
                 onClick = { selectedFolder = videoFolder },
+                onThumbClick = { selectedFolder = videoFolder },
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
               )
             }
@@ -259,6 +261,7 @@ data object SecureFolderAddFilesScreen : Screen {
         LazyColumn(
           state = videoListState,
           modifier = Modifier.padding(padding),
+          contentPadding = contentPadding,
         ) {
           items(
             items = sortedVideos,
@@ -271,8 +274,8 @@ data object SecureFolderAddFilesScreen : Screen {
               onClick = { selectionManager?.toggle(video) },
               onThumbClick = { selectionManager?.toggle(video) },
               onLongClick = { selectionManager?.handleLongClick(video) },
-              allowThumbnailLoading = !isVideoListScrolling,
               uiConfig = videoCardUiConfig,
+              showSubtitleIndicator = showSubtitleIndicator,
               modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
             )
           }
@@ -288,6 +291,9 @@ data object SecureFolderAddFilesScreen : Screen {
         sortOrder = folderSortOrder,
         onSortTypeChange = { browserPreferences.folderSortType.set(it) },
         onSortOrderChange = { browserPreferences.folderSortOrder.set(it) },
+        embeddedAlbumView = true,
+        pickerMode = true,
+        fixedLayoutMode = com.quantummpv.app.preferences.MediaLayoutMode.LIST,
       )
     } else {
       VideoSortDialog(
@@ -297,6 +303,9 @@ data object SecureFolderAddFilesScreen : Screen {
         sortOrder = videoSortOrder,
         onSortTypeChange = { browserPreferences.videoSortType.set(it) },
         onSortOrderChange = { browserPreferences.videoSortOrder.set(it) },
+        enableViewModeOptions = false,
+        pickerMode = true,
+        fixedLayoutMode = com.quantummpv.app.preferences.MediaLayoutMode.LIST,
       )
     }
 

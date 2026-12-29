@@ -35,9 +35,11 @@ class PlayerIntentSanitizerTest {
     assertTrue(policy.isPrivatePath("/storage/emulated/0/../../../srv/app-data/files/a.mp4"))
     assertTrue(policy.isPrivatePath("/data/data/com.example.app/files/a.mp4"))
     assertTrue(policy.isPrivatePath("/data/user/10/com.example.app/cache/a.mp4"))
+    assertTrue(policy.isPrivateReference("data/data/com.example.app/files/a.mp4"))
     assertFalse(policy.isPrivatePath("/data/data/com.example.app.other/files/a.mp4"))
     assertFalse(policy.isPrivatePath("/storage/emulated/0/Movies/a.mp4"))
     assertTrue(policy.isPrivateUri(Uri.parse("content://com.example.app.provider/updates/x.apk")))
+    assertTrue(policy.isPrivateUri(Uri.parse("content://0@com.example.app.provider/updates/x.apk")))
     assertFalse(policy.isPrivateUri(Uri.parse("content://media/external/video/media/12")))
     assertFalse(policy.isPrivateUri(Uri.parse("https://example.com/video.mp4")))
   }
@@ -180,5 +182,14 @@ class PlayerIntentSanitizerTest {
 
     assertNull(traversal.resolveLocalPath(context))
     assertNull(traversal.openContentFd(context, allowFdFallback = false))
+  }
+
+  @Test
+  fun savedTokenStaysTrustedInANewProcess() {
+    val context = RuntimeEnvironment.getApplication()
+    val saved = "0123456789abcdef0123456789abcdef"
+    java.io.File(context.noBackupFilesDir, "internal_launch_token").writeText(saved)
+    InternalPlayerLaunch.init(context)
+    assertTrue(InternalPlayerLaunch.isInternal(Intent().putExtra(InternalPlayerLaunch.EXTRA_TOKEN, saved)))
   }
 }

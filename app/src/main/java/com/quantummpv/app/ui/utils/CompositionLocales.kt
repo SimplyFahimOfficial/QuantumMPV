@@ -17,8 +17,11 @@ import com.quantummpv.app.presentation.Screen
 val LocalBackStack: ProvidableCompositionLocal<NavBackStack<Screen>> =
   compositionLocalOf { error("LocalBackStack not initialized!") }
 
+val LocalRootBackStack: ProvidableCompositionLocal<NavBackStack<Screen>?> =
+  compositionLocalOf { null }
+
 val LocalShowSettingsBackArrow: ProvidableCompositionLocal<Boolean> =
   compositionLocalOf { true }
 
-/** Screens settings search may open; null is all. The player settings panel limits it to its own pages. */
-val LocalSettingsSearchScope: ProvidableCompositionLocal<Set<Screen>?> = compositionLocalOf { null }
+val LocalTwoPaneSettings: ProvidableCompositionLocal<Boolean> =
+  compositionLocalOf { false }

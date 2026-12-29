@@ -18,7 +18,6 @@ import com.quantummpv.app.domain.network.NetworkPath
 import com.quantummpv.app.network.SharedHttpClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -41,9 +40,7 @@ class DlnaClient(
     private const val MAX_ITEMS = 50_000
     private const val MAX_METADATA_ENTRIES = 4096
     private val soapType = "text/xml; charset=utf-8".toMediaType()
-    private val strayPercent = Regex("%(?![0-9A-Fa-f]{2})")
     private val contentRange = Regex("bytes\\s+(\\d+)-(\\d+)/(\\d+|\\*)", RegexOption.IGNORE_CASE)
-
     // OkHttp redirects stay off; DlnaRedirects follows only same-host ones, so a device cannot move the session elsewhere.
     private val sharedHttp by lazy {
       SharedHttpClient.derive {
@@ -53,15 +50,13 @@ class DlnaClient(
         addInterceptor(DlnaRedirects)
       }
     }
-
-    // A server that ignores Range sends the whole file; skipping to the offset is capped.
-    private const val MAX_SKIP_BYTES = 64L * 1024 * 1024
   }
 
+  @Volatile private var device: DlnaDevice? = null
+  private val metadata = LruCache<String, DlnaEntry>(MAX_METADATA_ENTRIES)
+
   // A server on a LAN that is not the default network is reached through that LAN, with its own pool so
-  // no socket from the default network is reused.
-  // A failed request drops it, so the next one looks the route up again: a factory bound to a LAN that
-  // went away cannot reach its replacement.
+  // no socket from the default network is reused. A failed socket drops it, so the next request looks again.
   @Volatile private var routedHttp: okhttp3.OkHttpClient? = null
   private val routedPool by lazy { okhttp3.ConnectionPool() }
   private val http: okhttp3.OkHttpClient
@@ -71,9 +66,6 @@ class DlnaClient(
           sharedHttp.newBuilder().socketFactory(factory).connectionPool(routedPool).build()
         } ?: sharedHttp
       ).also { routedHttp = it }
-
-  @Volatile private var device: DlnaDevice? = null
-  private val metadata = LruCache<String, DlnaEntry>(MAX_METADATA_ENTRIES)
 
   internal fun descriptionUrl(): HttpUrl {
     val builder =
@@ -87,10 +79,10 @@ class DlnaClient(
             .removeSuffix("]"),
         ).port(connection.port)
     // Keeps a trailing slash: /description/ and /description are different documents.
-    // Taken as already encoded, so a discovered "%2F" stays inside its segment. OkHttp still encodes
-    // characters a URL cannot hold (space, brackets); a typed "%" that starts no escape is encoded here.
-    // A saved "?query" is the description's query, not part of the last segment.
+    // Taken as already encoded, so a discovered "%2F" stays inside its segment. A typed "%" that starts
+    // no escape is encoded here. A saved "?query" is the description's query, not part of the last segment.
     val (path, query) = connection.path.trim().trimStart('/').split('?', limit = 2).let { it[0] to it.getOrNull(1) }
+    val strayPercent = Regex("%(?![0-9A-Fa-f]{2})")
     builder.addEncodedPathSegments(path.replace(strayPercent, "%25"))
     query?.takeIf { it.isNotEmpty() }?.let { builder.encodedQuery(it.replace(strayPercent, "%25")) }
     return builder.build()
@@ -109,7 +101,6 @@ class DlnaClient(
         val found =
           http.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw IOException("DLNA description failed with HTTP ${response.code}")
-            // DlnaRedirects keeps the final URL on the configured host; relative URLs resolve against it.
             DlnaXml.description(DlnaXml.readBounded(response.body.byteStream()), response.request.url)
           }
         currentCoroutineContext().ensureActive()
@@ -118,7 +109,6 @@ class DlnaClient(
       } catch (cancelled: CancellationException) {
         throw cancelled
       } catch (error: Exception) {
-        // Only a socket-level failure says the route may be gone; an HTTP error or timeout does not.
         if (error is java.net.SocketException) routedHttp = null
         device = null
         Result.failure(error)
@@ -173,17 +163,22 @@ class DlnaClient(
               val key = entry.kind to entry.id
               val duplicate = occurrences.getOrDefault(key, 0)
               occurrences[key] = duplicate + 1
-              // An object ID too long for a path segment would otherwise fail the whole folder.
-              val child = runCatching { DlnaPath.child(directory, entry.id, entry.kind, duplicate) }.getOrNull()
-                ?: return@forEach
+              val child = DlnaPath.child(directory, entry.id, entry.kind, duplicate)
               metadata.put(entry.id, entry)
+              val parent = metadata[id]
               files +=
                 NetworkFile(
                   entry.title,
                   child.value,
                   entry.size,
-                  entry.kind == 'd',
+                  entry.kind == 'd' || entry.kind == 'o',
                   mimeType = entry.mimeType,
+                  durationMs = entry.durationMs,
+                  artist = entry.artist ?: parent?.artist,
+                  album = entry.album ?: parent?.album,
+                  artworkUrl = (entry.artworkUrl ?: parent?.artworkUrl)?.toString(),
+                  trackNumber = entry.trackNumber,
+                  year = entry.year,
                 )
             }
             start += page.returned
@@ -196,7 +191,6 @@ class DlnaClient(
       } catch (cancelled: CancellationException) {
         throw cancelled
       } catch (error: Exception) {
-        // Only a socket-level failure says the route may be gone; an HTTP error or timeout does not.
         if (error is java.net.SocketException) routedHttp = null
         Result.failure(error)
       }
@@ -219,7 +213,6 @@ class DlnaClient(
       } catch (cancelled: CancellationException) {
         throw cancelled
       } catch (error: Exception) {
-        // Only a socket-level failure says the route may be gone; an HTTP error or timeout does not.
         if (error is java.net.SocketException) routedHttp = null
         Result.failure(error)
       }
@@ -251,8 +244,6 @@ class DlnaClient(
                 .header("Accept-Encoding", "identity")
                 .build()
             http.newCall(request).execute().use { response ->
-              // An error is a failed probe, not a stream of unknown length.
-              if (!response.isSuccessful) throw DlnaProbeHttpException(response.code)
               val range = contentRange.matchEntire(response.header("Content-Range").orEmpty())
               range?.groupValues?.get(3)?.toLongOrNull()
                 ?: if (response.code == 200) response.header("Content-Length")?.toLongOrNull() else null
@@ -263,7 +254,6 @@ class DlnaClient(
       } catch (cancelled: CancellationException) {
         throw cancelled
       } catch (error: Exception) {
-        // Only a socket-level failure says the route may be gone; an HTTP error or timeout does not.
         if (error is java.net.SocketException) routedHttp = null
         Result.failure(error)
       }
@@ -276,11 +266,10 @@ class DlnaClient(
     val total: Long?,
   )
 
-  /** Null when the server says the offset is past the end (416). */
   private fun open(
     url: HttpUrl,
     offset: Long,
-  ): RangedResponse? {
+  ): RangedResponse {
     val request =
       Request
         .Builder()
@@ -292,14 +281,9 @@ class DlnaClient(
         .build()
     val response = http.newCall(request).execute()
     try {
-      if (response.code == 416) {
-        response.close()
-        return null
-      }
       val length = response.body.contentLength()
       if (response.code == 200) {
         if (length >= 0 && offset > length) throw IOException("DLNA stream offset is out of range")
-        if (offset > MAX_SKIP_BYTES) throw IOException("DLNA server does not support byte ranges")
         val input = response.body.byteStream()
         val buffer = ByteArray(64 * 1024)
         var remaining = offset
@@ -325,6 +309,7 @@ class DlnaClient(
       }
       return RangedResponse(response, offset, end, total)
     } catch (error: Exception) {
+      if (error is java.net.SocketException) routedHttp = null
       response.close()
       throw error
     }
@@ -333,27 +318,12 @@ class DlnaClient(
   override suspend fun getFileStream(
     path: String,
     offset: Long,
-  ): Result<InputStream> {
-    // Outside withContext so a cancellation that discards a built stream can still close it.
-    var opened: InputStream? = null
-    try {
-      return getFileStreamIo(path, offset) { opened = it }
-    } catch (cancelled: CancellationException) {
-      opened?.let { stream -> withContext(NonCancellable + Dispatchers.IO) { stream.close() } }
-      throw cancelled
-    }
-  }
-
-  private suspend fun getFileStreamIo(
-    path: String,
-    offset: Long,
-    onOpened: (InputStream) -> Unit,
   ): Result<InputStream> =
     withContext(Dispatchers.IO) {
       try {
         require(offset >= 0) { "Stream offset must not be negative" }
         val url = requireNotNull(resolve(path).resource)
-        val first = open(url, offset) ?: throw IOException("DLNA stream offset is out of range")
+        val first = open(url, offset)
         Result.success(
           object : InputStream() {
             private var current = first
@@ -375,16 +345,14 @@ class DlnaClient(
             ): Int {
               if (off < 0 || len < 0 || off > b.size - len) throw IndexOutOfBoundsException()
               if (len == 0) return 0
-              if (closed) throw IOException("DLNA stream is closed")
+              check(!closed) { "DLNA stream is closed" }
               while (true) {
                 if (remaining == 0L) {
-                  val length = total
-                  if (length != null && position >= length) return -1
+                  val length = total ?: return -1
+                  if (position >= length) return -1
                   current.response.close()
-                  // With an unknown total ("bytes a-b/*") the end of the file is a 416.
-                  val next =
-                    open(url, position) ?: if (length == null) return -1 else throw IOException("DLNA range not satisfiable")
-                  if (next.total != null && length != null && next.total != length) {
+                  val next = open(url, position)
+                  if (next.total != null && next.total != length) {
                     next.response.close()
                     throw IOException("DLNA resource length changed during playback")
                   }
@@ -412,18 +380,12 @@ class DlnaClient(
               }
             }
           },
-        ).also { onOpened(it.getOrThrow()) }
+        )
       } catch (cancelled: CancellationException) {
         throw cancelled
       } catch (error: Exception) {
-        // Only a socket-level failure says the route may be gone; an HTTP error or timeout does not.
         if (error is java.net.SocketException) routedHttp = null
         Result.failure(error)
       }
     }
 }
-
-/** The server answered the size probe with an HTTP error; [code] tells a busy server from a rejection. */
-internal class DlnaProbeHttpException(
-  val code: Int,
-) : IOException("DLNA size probe failed with HTTP $code")

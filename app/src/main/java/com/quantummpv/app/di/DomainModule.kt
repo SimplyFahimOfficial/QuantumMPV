@@ -17,6 +17,7 @@ import com.quantummpv.app.domain.torrent.TorrentStreamingEngine
 import com.quantummpv.app.network.AndroidCookieJar
 import com.quantummpv.app.network.SharedHttpClient
 import com.quantummpv.app.preferences.AiPreferences
+import com.quantummpv.app.repository.GitHubContributorsRepository
 import com.quantummpv.app.repository.IntroDbRepository
 import com.quantummpv.app.repository.ai.AiClient
 import com.quantummpv.app.repository.ai.AiService
@@ -34,6 +35,7 @@ import com.quantummpv.app.repository.subtitle.OnlineSubtitleFileStore
 import com.quantummpv.app.repository.subtitle.OnlineSubtitleOrchestrator
 import com.quantummpv.app.repository.subtitlehub.MpvRxSubtitleHubRepository
 import com.quantummpv.app.repository.wyzie.WyzieSearchRepository
+import com.quantummpv.app.ui.player.MpvConfigCache
 import com.quantummpv.app.ui.player.PlaybackSessionShaderRuntime
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
@@ -53,13 +55,15 @@ val domainModule =
     }
     single { Anime4KManager(androidContext()) }
     single<MpvShaderRuntime> { PlaybackSessionShaderRuntime }
+    single { MpvConfigCache(androidContext(), get()) }
     single { HdrToysManager(androidContext(), get()) }
     single { GoogleFontsRepository(androidContext(), get()) }
     single { OnlineSubtitleFileStore(androidContext(), get()) }
     single { WyzieSearchRepository(androidContext(), get(), get(), get(), get()) }
     single { MpvRxSubtitleHubRepository(get(), get(), get(), get()) }
     single { OnlineSubtitleOrchestrator(get<WyzieSearchRepository>(), get<MpvRxSubtitleHubRepository>()) }
-    single { IntroDbRepository(get(), get()) }
+    single { IntroDbRepository(get(), get(), androidContext()) }
+    single { GitHubContributorsRepository(get(), get(), androidContext()) }
     single { OpenCodeClient(get(), get()) }
     single { GroqClient(get(), get()) }
     single { OpenAiClient(get(), get()) }
@@ -76,7 +80,13 @@ val domainModule =
     single<AiClient>(named("together")) { TogetherClient(get(), get()) }
     single<AiClient>(named("custom_openai")) {
       val preferences = get<AiPreferences>()
-      OpenAiClient(get(), get(), baseUrl = { preferences.customOpenAiBaseUrl.get() }, providerName = "Custom endpoint", compatible = true)
+      OpenAiClient(
+        get(),
+        get(),
+        baseUrl = { preferences.customOpenAiBaseUrl.get() },
+        providerName = "Custom OpenAI-compatible",
+        compatible = true,
+      )
     }
     single { SubtitleGenerationService(androidContext(), get(), get(), get(), get(), get()) }
     single { RealtimeSubtitleService(androidContext(), get(), get(), get(), get(), get(), get()) }
@@ -98,11 +108,45 @@ val domainModule =
       com.quantummpv.app.domain.syncplay
         .SyncplayManager(androidContext())
     }
-    single { com.quantummpv.app.data.lyrics.LrcLibApiService(get()) }
-    single { com.quantummpv.app.data.lyrics.LyricsTranslationService(get()) }
-    single { com.quantummpv.app.data.lyrics.ExtraLyricsProviders() }
-    single { com.quantummpv.app.data.artwork.OnlineCoverArt(androidContext()) }
-    single { com.quantummpv.app.repository.lyrics.LyricsRepository(androidContext(), get(), get(), get()) }
+    single {
+      com.quantummpv.app.data.lyrics
+        .LrcLibApiService(get())
+    }
+    single {
+      com.quantummpv.app.data.artwork
+        .AppleMusicArtworkRepository(get())
+    }
+    single {
+      com.quantummpv.app.data.artwork
+        .TidalArtworkRepository(get())
+    }
+    single {
+      com.quantummpv.app.data.artwork
+        .SpotifyToken(androidContext(), get(), get())
+    }
+    single {
+      com.quantummpv.app.data.artwork
+        .SpotifyArtworkRepository(get(), get())
+    }
+    single {
+      com.quantummpv.app.data.artwork
+        .MotionArtworkResolver(get(), get(), get())
+    }
+    single {
+      com.quantummpv.app.data.artwork
+        .HighQualityArtworkRepository(androidContext(), get(), get())
+    }
+    single {
+      com.quantummpv.app.data.lyrics
+        .LyricsTranslationService(get())
+    }
+    single {
+      com.quantummpv.app.repository.lyrics
+        .LyricsRepository(androidContext(), get(), get())
+    }
     single { TorrentStreamingEngine(androidContext()) }
-    single { com.quantummpv.app.repository.SeerrRepository(get(), get(), get()) }
+    single {
+      com.quantummpv.app.repository
+        .SeerrRepository(get(), get(), get())
+    }
   }

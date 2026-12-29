@@ -9,17 +9,7 @@
 
 package com.quantummpv.app.ui.securefolder
 
-import android.app.Activity
-import android.app.KeyguardManager
-import android.content.Context
-import android.content.ContextWrapper
-import android.os.Build
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.biometric.BiometricManager
-import androidx.biometric.BiometricPrompt
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,8 +27,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
@@ -47,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,8 +49,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
-import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.quantummpv.app.R
 import com.quantummpv.app.database.repository.VideoMetadataCacheRepository
@@ -70,30 +57,29 @@ import com.quantummpv.app.preferences.AppearancePreferences
 import com.quantummpv.app.preferences.BrowserPreferences
 import com.quantummpv.app.preferences.MediaLayoutMode
 import com.quantummpv.app.preferences.preference.collectAsState
-import com.quantummpv.app.presentation.Screen
-import com.quantummpv.app.presentation.components.ConfirmDialog
+import com.quantummpv.app.ui.browser.LocalNavigationBarHeight
 import com.quantummpv.app.ui.browser.cards.VideoCard
 import com.quantummpv.app.ui.browser.cards.VideoCardUiConfig
 import com.quantummpv.app.ui.browser.components.BrowserTopBar
 import com.quantummpv.app.ui.browser.components.ExpressiveScrollBar
 import com.quantummpv.app.ui.browser.components.fastScrollGlyph
 import com.quantummpv.app.ui.browser.dialogs.VideoSortDialog
+import com.quantummpv.app.ui.browser.fab.FabPlacement
 import com.quantummpv.app.ui.browser.states.EmptyState
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
+import com.quantummpv.app.ui.utils.BottomOverlayAwareScreen
 import com.quantummpv.app.ui.utils.LocalBackStack
 import com.quantummpv.app.ui.utils.navigateTo
 import com.quantummpv.app.ui.utils.popSafely
-import com.quantummpv.app.utils.FormatUtils
 import com.quantummpv.app.utils.media.MediaInfoOps
 import com.quantummpv.app.utils.media.MediaUtils
 import com.quantummpv.app.utils.sort.SortUtils
+import com.quantummpv.app.utils.storage.VideoScanUtils
 import kotlinx.serialization.Serializable
 import org.koin.compose.koinInject
 import java.io.File
 import kotlin.math.roundToInt
-import com.quantummpv.app.presentation.components.AppDropdownMenu as DropdownMenu
-import com.quantummpv.app.presentation.components.AppDropdownMenuItem as DropdownMenuItem
 
 /**
  * The unlocked Secure Folder: supports List and Grid layouts (reusing [VideoCard] from video list),
@@ -101,7 +87,7 @@ import com.quantummpv.app.presentation.components.AppDropdownMenuItem as Dropdow
  * for bulk restore/delete, plus overflow-menu actions to hide/unhide the entry point and change PIN.
  */
 @Serializable
-data object SecureFolderScreen : Screen {
+data object SecureFolderScreen : BottomOverlayAwareScreen {
   @OptIn(ExperimentalMaterial3Api::class)
   @Composable
   override fun Content() {
@@ -110,9 +96,6 @@ data object SecureFolderScreen : Screen {
     val backstack = LocalBackStack.current
     val viewModel: SecureFolderViewModel =
       viewModel(factory = SecureFolderViewModel.factory(context.applicationContext as android.app.Application))
-
-    val pinChangedMessage = stringResource(R.string.secure_folder_pin_changed)
-    val securityQuestionChangedMessage = stringResource(R.string.secure_folder_security_question_changed)
 
     val browserPreferences = koinInject<BrowserPreferences>()
     val appearancePreferences = koinInject<AppearancePreferences>()
@@ -124,7 +107,6 @@ data object SecureFolderScreen : Screen {
     val isBusy by viewModel.isBusy.collectAsState()
     val operationProgress by viewModel.operationProgress.collectAsState()
     val operationResult by viewModel.operationResult.collectAsState()
-    val isEntryPointHidden by viewModel.preferences.isEntryPointHidden.collectAsState()
 
     // Preferences for sorting, layout mode and video card UI config
     val videoSortType by browserPreferences.videoSortType.collectAsState()
@@ -137,6 +119,7 @@ data object SecureFolderScreen : Screen {
     val showResolutionChip by browserPreferences.showResolutionChip.collectAsState()
     val showFramerateInResolution by browserPreferences.showFramerateInResolution.collectAsState()
     val showProgressBar by browserPreferences.showProgressBar.collectAsState()
+    val grayscaleWatchedThumbnails by browserPreferences.grayscaleWatchedThumbnails.collectAsState()
     val showDateChip by browserPreferences.showDateChip.collectAsState()
     val showCodecSupportIndicator by browserPreferences.showCodecSupportIndicator.collectAsState()
     val showUnplayedOldVideoLabel by appearancePreferences.showUnplayedOldVideoLabel.collectAsState()
@@ -144,7 +127,6 @@ data object SecureFolderScreen : Screen {
     val showExtensionField by browserPreferences.showExtensionField.collectAsState()
     val showDurationField by browserPreferences.showDurationField.collectAsState()
     val centerGridTitles by browserPreferences.centerGridTitles.collectAsState()
-    val thumbnailQuality by browserPreferences.thumbnailQuality.collectAsState()
     val thumbnailGenerator by browserPreferences.thumbnailGenerator.collectAsState()
 
     val manualGridColumnsEnabled by browserPreferences.manualGridColumnsEnabled.collectAsState()
@@ -160,13 +142,13 @@ data object SecureFolderScreen : Screen {
         showFramerateInResolution,
         showCodecSupportIndicator,
         showProgressBar,
+        grayscaleWatchedThumbnails,
         showDateChip,
         showUnplayedOldVideoLabel,
         unplayedOldVideoDays,
         showExtensionField,
         showDurationField,
         centerGridTitles,
-        thumbnailQuality,
         thumbnailGenerator,
       ) {
         VideoCardUiConfig(
@@ -177,13 +159,13 @@ data object SecureFolderScreen : Screen {
           showFramerateInResolution = showFramerateInResolution,
           showCodecSupportIndicator = showCodecSupportIndicator,
           showProgressBar = showProgressBar,
+          grayscaleWatchedThumbnails = grayscaleWatchedThumbnails,
           showDateChip = showDateChip,
           showUnplayedOldVideoLabel = showUnplayedOldVideoLabel,
           unplayedOldVideoDays = unplayedOldVideoDays,
           showExtensionField = showExtensionField,
           showDurationField = showDurationField,
           centerGridTitles = centerGridTitles,
-          thumbnailQuality = thumbnailQuality,
           thumbnailGenerator = thumbnailGenerator,
         )
       }
@@ -215,7 +197,7 @@ data object SecureFolderScreen : Screen {
               duration = metadata?.durationMs ?: 0L,
               durationFormatted = metadata?.let { formatDuration(it.durationMs) } ?: "",
               size = entity.fileSize,
-              sizeFormatted = FormatUtils.formatFileSize(entity.fileSize),
+              sizeFormatted = MediaUtils.formatFileSize(entity.fileSize),
               dateModified = entity.dateHidden / 1000,
               dateAdded = entity.dateHidden / 1000,
               mimeType = entity.mimeType,
@@ -224,7 +206,14 @@ data object SecureFolderScreen : Screen {
               width = metadata?.width ?: 0,
               height = metadata?.height ?: 0,
               fps = metadata?.fps ?: 0f,
-              resolution = metadata?.let { formatResolutionWithFps(it.width, it.height, it.fps) } ?: "--",
+              resolution =
+                metadata?.let {
+                  VideoScanUtils.formatResolutionWithFps(
+                    it.width,
+                    it.height,
+                    it.fps,
+                  )
+                } ?: "--",
               isAudio = entity.mimeType.startsWith("audio/"),
             )
         }
@@ -244,89 +233,7 @@ data object SecureFolderScreen : Screen {
     val gridState = rememberLazyGridState()
 
     var pendingAction by remember { mutableStateOf<PendingAction?>(null) }
-    var changePinOpen by remember { mutableStateOf(false) }
-    var changeSecurityQuestionOpen by remember { mutableStateOf(false) }
-    var hideEntryPointConfirmOpen by remember { mutableStateOf(false) }
-    var biometricPinPromptOpen by remember { mutableStateOf(false) }
-    var entryPointPinPromptOpen by remember { mutableStateOf(false) }
-    var resetConfirmOpen by remember { mutableStateOf(false) }
-    var legacyPin by remember { mutableStateOf(viewModel.usesLegacyPinLength()) }
     var sortDialogOpen by rememberSaveable { mutableStateOf(false) }
-    var isScrollbarDragging by remember { mutableStateOf(false) }
-    val resetComplete by viewModel.resetComplete.collectAsState()
-
-    val resetTitle = stringResource(R.string.secure_folder_reset_device_credential_title)
-    val resetSubtitle = stringResource(R.string.secure_folder_reset_device_credential_subtitle)
-    val legacyPinNotice = stringResource(R.string.secure_folder_legacy_pin_notice)
-    val resetScreenLockLauncher =
-      rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == Activity.RESULT_OK && SecureFolderResetProof.completeLegacy()) {
-          viewModel.resetSecureFolder()
-        } else {
-          Toast.makeText(context, R.string.secure_folder_screen_lock_failed, Toast.LENGTH_SHORT).show()
-        }
-      }
-
-    val requestDeviceCredentialReset: () -> Unit = {
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        val canConfirm =
-          BiometricManager.from(context)
-            .canAuthenticate(BiometricManager.Authenticators.DEVICE_CREDENTIAL) == BiometricManager.BIOMETRIC_SUCCESS
-        val activity = context.findActivity() as? FragmentActivity
-        // The cipher is the proof: the reset runs only if the keystore accepts it after the user confirmed the lock.
-        val cipher = if (canConfirm && activity != null) SecureFolderResetProof.newCipher() else null
-        if (cipher == null || activity == null) {
-          Toast.makeText(context, R.string.secure_folder_reset_requires_screen_lock, Toast.LENGTH_SHORT).show()
-        } else {
-          val callback =
-            object : BiometricPrompt.AuthenticationCallback() {
-              override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                super.onAuthenticationSucceeded(result)
-                if (SecureFolderResetProof.complete(result.cryptoObject?.cipher)) {
-                  viewModel.resetSecureFolder()
-                } else {
-                  Toast.makeText(context, R.string.secure_folder_screen_lock_failed, Toast.LENGTH_SHORT).show()
-                }
-              }
-
-              override fun onAuthenticationError(
-                errorCode: Int,
-                errString: CharSequence,
-              ) {
-                super.onAuthenticationError(errorCode, errString)
-                SecureFolderResetProof.cancel(cipher)
-              }
-            }
-          val prompt = BiometricPrompt(activity, ContextCompat.getMainExecutor(context), callback)
-          prompt.authenticate(
-            BiometricPrompt.PromptInfo.Builder()
-              .setTitle(resetTitle)
-              .setSubtitle(resetSubtitle)
-              .setAllowedAuthenticators(BiometricManager.Authenticators.DEVICE_CREDENTIAL)
-              .build(),
-            BiometricPrompt.CryptoObject(cipher),
-          )
-        }
-      } else {
-        @Suppress("DEPRECATION")
-        val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
-        @Suppress("DEPRECATION")
-        val intent =
-          if (keyguard?.isDeviceSecure == true && SecureFolderResetProof.prepareLegacy()) {
-            keyguard.createConfirmDeviceCredentialIntent(
-              resetTitle,
-              resetSubtitle,
-            )
-          } else {
-            null
-          }
-        if (intent != null) {
-          resetScreenLockLauncher.launch(intent)
-        } else {
-          Toast.makeText(context, R.string.secure_folder_reset_requires_screen_lock, Toast.LENGTH_SHORT).show()
-        }
-      }
-    }
 
     LaunchedEffect(operationResult) {
       operationResult?.let {
@@ -335,19 +242,9 @@ data object SecureFolderScreen : Screen {
       }
     }
 
-    LaunchedEffect(Unit) {
-      if (legacyPin) snackbarHostState.showSnackbar(legacyPinNotice)
-    }
-
-    LaunchedEffect(resetComplete) {
-      if (resetComplete) {
-        viewModel.clearResetComplete()
-        Toast.makeText(context, R.string.secure_folder_reset_complete, Toast.LENGTH_SHORT).show()
-        backstack.popSafely()
-      }
-    }
-
+    val bottomClearance = LocalNavigationBarHeight.current
     Scaffold(
+      contentWindowInsets = FabPlacement.scaffoldInsets(),
       topBar = {
         BrowserTopBar(
           title = stringResource(R.string.secure_folder_title),
@@ -380,102 +277,24 @@ data object SecureFolderScreen : Screen {
               pendingAction = PendingAction.DELETE
             }
           },
-          additionalActions = {
-            if (!isInSelectionMode) {
-              var menuExpanded by remember { mutableStateOf(false) }
-              Box {
-                IconButton(onClick = { menuExpanded = true }) {
-                  Icon(
-                    Icons.RoundedFilled.MoreVert,
-                    contentDescription = stringResource(R.string.pref_server_more_options),
-                    modifier = Modifier.size(24.dp),
-                    tint = MaterialTheme.colorScheme.secondary,
-                  )
-                }
-                DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                  DropdownMenuItem(index = 0, itemCount = 5,
-                    text = {
-                      Text(
-                        if (isEntryPointHidden) {
-                          stringResource(R.string.secure_folder_show_in_preferences)
-                        } else {
-                          stringResource(R.string.secure_folder_hide_from_preferences)
-                        }
-                      )
-                    },
-                    leadingIcon = {
-                      Icon(
-                        if (isEntryPointHidden) Icons.RoundedFilled.Visibility else Icons.RoundedFilled.VisibilityOff,
-                        contentDescription = null,
-                      )
-                    },
-                    onClick = {
-                      entryPointPinPromptOpen = true
-                      menuExpanded = false
-                    },
-                  )
-                  DropdownMenuItem(index = 1, itemCount = 5,
-                    text = { Text(stringResource(R.string.secure_folder_change_pin)) },
-                    leadingIcon = { Icon(Icons.RoundedFilled.Lock, contentDescription = null) },
-                    onClick = {
-                      changePinOpen = true
-                      menuExpanded = false
-                    },
-                  )
-                  DropdownMenuItem(index = 2, itemCount = 5,
-                    text = { Text(stringResource(R.string.secure_folder_change_security_question)) },
-                    leadingIcon = { Icon(Icons.RoundedFilled.HelpOutline, contentDescription = null) },
-                    onClick = {
-                      changeSecurityQuestionOpen = true
-                      menuExpanded = false
-                    },
-                  )
-                  DropdownMenuItem(index = 3, itemCount = 5,
-                    text = {
-                      Text(
-                        if (viewModel.isBiometricEnabled()) {
-                          stringResource(R.string.secure_folder_disable_fingerprint)
-                        } else {
-                          stringResource(R.string.secure_folder_enable_fingerprint)
-                        }
-                      )
-                    },
-                    leadingIcon = {
-                      Icon(
-                        Icons.RoundedFilled.Fingerprint,
-                        contentDescription = null,
-                      )
-                    },
-                    onClick = {
-                      biometricPinPromptOpen = true
-                      menuExpanded = false
-                    },
-                  )
-                  DropdownMenuItem(index = 4, itemCount = 5,
-                    text = { Text(stringResource(R.string.secure_folder_reset_menu)) },
-                    leadingIcon = { Icon(Icons.RoundedFilled.Lock, contentDescription = null) },
-                    onClick = {
-                      resetConfirmOpen = true
-                      menuExpanded = false
-                    },
-                  )
-                }
-              }
-            }
-          },
         )
       },
       snackbarHost = {
-        SnackbarHost(snackbarHostState) { data ->
+        SnackbarHost(
+          snackbarHostState,
+          modifier = Modifier.padding(bottom = if (isInSelectionMode) bottomClearance else 0.dp),
+        ) { data ->
           Snackbar(snackbarData = data)
         }
       },
       floatingActionButton = {
         if (!isInSelectionMode) {
+          // The mini player stays on screen here, so the FAB must clear it like the browser FABs do.
           ExtendedFloatingActionButton(
             onClick = { backstack.navigateTo(SecureFolderAddFilesScreen) },
             icon = { Icon(Icons.RoundedFilled.Add, contentDescription = null) },
             text = { Text(stringResource(R.string.secure_folder_add_files)) },
+            modifier = FabPlacement.scaffoldButton(),
           )
         }
       },
@@ -501,24 +320,28 @@ data object SecureFolderScreen : Screen {
             val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
             val videoGridColumnsPref = if (isLandscape) videoGridColumnsLandscape else videoGridColumnsPortrait
             val contentHorizontalPadding = 8.dp
-            val itemSpacing = 4.dp
+            val itemSpacing = 2.dp
             val usableWidth = maxWidth - (contentHorizontalPadding * 2) - itemSpacing
+            val videoMinWidth = 130.dp
+            val dynamicVideos = (usableWidth / videoMinWidth).toInt().coerceAtLeast(1)
             val videoGridColumns =
               if (manualGridColumnsEnabled) {
-                videoGridColumnsPref.coerceAtLeast(1)
+                val maxSafeVideos = maxOf(dynamicVideos + 3, (usableWidth / 90.dp).toInt()).coerceAtLeast(1)
+                videoGridColumnsPref.coerceIn(1, maxSafeVideos)
               } else {
-                val videoMinWidth = 130.dp
-                (usableWidth / videoMinWidth).toInt().coerceAtLeast(1)
+                dynamicVideos
               }
 
             val thumbWidthDp =
               if (mediaLayoutMode == MediaLayoutMode.GRID) {
-                (usableWidth / videoGridColumns)
+                val cellWidth =
+                  (maxWidth - contentHorizontalPadding * 2 - itemSpacing * (videoGridColumns - 1)) / videoGridColumns
+                (cellWidth - 8.dp).coerceAtLeast(1.dp)
               } else {
                 128.dp
               }
             val thumbWidthPx = with(density) { thumbWidthDp.roundToPx() }
-            val aspect = 16f / 9f
+            val aspect = if (mediaLayoutMode == MediaLayoutMode.GRID) 16f / 10f else 16f / 9f
             val thumbHeightPx = (thumbWidthPx / aspect).roundToInt()
 
             val hasEnoughItems = sortedSecureMediaVideos.size > 10
@@ -533,15 +356,16 @@ data object SecureFolderScreen : Screen {
                 },
               label = "scrollbarAlpha",
             )
+            val scrollbarShown by remember { derivedStateOf { scrollbarAlpha > 0.01f } }
 
             if (mediaLayoutMode == MediaLayoutMode.GRID) {
               Box(modifier = Modifier.fillMaxSize()) {
                 LazyVerticalGrid(
                   columns = GridCells.Fixed(videoGridColumns),
                   state = gridState,
-                  contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 16.dp),
-                  horizontalArrangement = Arrangement.spacedBy(4.dp),
-                  verticalArrangement = Arrangement.spacedBy(4.dp),
+                  contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = bottomClearance + 16.dp),
+                  horizontalArrangement = Arrangement.spacedBy(2.dp),
+                  verticalArrangement = Arrangement.spacedBy(2.dp),
                   modifier = Modifier.fillMaxSize(),
                 ) {
                   items(sortedSecureMediaVideos, key = { it.first.id }) { (entity, video) ->
@@ -578,23 +402,21 @@ data object SecureFolderScreen : Screen {
                       thumbnailWidthPx = thumbWidthPx,
                       thumbnailHeightPx = thumbHeightPx,
                       allowThumbnailGeneration = true,
-                      allowThumbnailLoading = !isScrollbarDragging,
                       uiConfig = videoCardUiConfig,
                     )
                   }
                 }
 
-                if (hasEnoughItems && scrollbarAlpha > 0.01f) {
+                if (hasEnoughItems && scrollbarShown) {
                   ExpressiveScrollBar(
                     gridState = gridState,
                     dragLabelProvider = { index ->
                       fastScrollGlyph(sortedSecureMediaVideos.getOrNull(index)?.second?.displayName)
                     },
-                    onDragStateChanged = { isDragging -> isScrollbarDragging = isDragging },
                     modifier =
                       Modifier
                         .align(Alignment.CenterEnd)
-                        .padding(end = 2.dp, top = 6.dp, bottom = 6.dp)
+                        .padding(end = 2.dp, top = 6.dp, bottom = bottomClearance + 6.dp)
                         .graphicsLayer { alpha = scrollbarAlpha },
                   )
                 }
@@ -603,7 +425,7 @@ data object SecureFolderScreen : Screen {
               Box(modifier = Modifier.fillMaxSize()) {
                 LazyColumn(
                   state = listState,
-                  contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 16.dp),
+                  contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = bottomClearance + 16.dp),
                   modifier = Modifier.fillMaxSize(),
                 ) {
                   items(sortedSecureMediaVideos, key = { it.first.id }) { (entity, video) ->
@@ -637,23 +459,21 @@ data object SecureFolderScreen : Screen {
                       },
                       isGridMode = false,
                       allowThumbnailGeneration = true,
-                      allowThumbnailLoading = !isScrollbarDragging,
                       uiConfig = videoCardUiConfig,
                     )
                   }
                 }
 
-                if (hasEnoughItems && scrollbarAlpha > 0.01f) {
+                if (hasEnoughItems && scrollbarShown) {
                   ExpressiveScrollBar(
                     listState = listState,
                     dragLabelProvider = { index ->
                       fastScrollGlyph(sortedSecureMediaVideos.getOrNull(index)?.second?.displayName)
                     },
-                    onDragStateChanged = { isDragging -> isScrollbarDragging = isDragging },
                     modifier =
                       Modifier
                         .align(Alignment.CenterEnd)
-                        .padding(end = 2.dp, top = 6.dp, bottom = 6.dp)
+                        .padding(end = 2.dp, top = 6.dp, bottom = bottomClearance + 6.dp)
                         .graphicsLayer { alpha = scrollbarAlpha },
                   )
                 }
@@ -686,6 +506,7 @@ data object SecureFolderScreen : Screen {
       title = stringResource(R.string.secure_folder_delete_confirm_title, selectedIds.size),
       subtitle = stringResource(R.string.secure_folder_delete_confirm_subtitle),
       dontAskAgain = viewModel.preferences.dontAskBeforeDelete,
+      deletePaths = media.filter { it.id in selectedIds }.map { it.secureFilePath },
       onConfirm = {
         pendingAction = null
         viewModel.deleteSelectedForever()
@@ -693,78 +514,11 @@ data object SecureFolderScreen : Screen {
       onDismiss = { pendingAction = null },
     )
 
-    SecureConfirmDialog(
-      isOpen = hideEntryPointConfirmOpen,
-      title = stringResource(R.string.secure_folder_hide_entry_title),
-      subtitle = stringResource(R.string.secure_folder_hide_entry_subtitle),
-      dontAskAgain = viewModel.preferences.dontAskBeforeHideEntryPoint,
-      onConfirm = {
-        viewModel.toggleEntryPointHidden()
-        hideEntryPointConfirmOpen = false
-      },
-      onDismiss = { hideEntryPointConfirmOpen = false },
-    )
-
     SecureFolderProgressDialog(
       isOpen = isBusy,
       progress = operationProgress,
       label = stringResource(R.string.secure_folder_working_on_it),
       onCancel = { viewModel.cancelCurrentOperation() },
-    )
-
-    VerifyPinDialog(
-      isOpen = biometricPinPromptOpen,
-      title = stringResource(R.string.secure_folder_verify_pin_for_biometrics),
-      preferences = viewModel.preferences,
-      onVerified = {
-        biometricPinPromptOpen = false
-        viewModel.setBiometricEnabled(!viewModel.isBiometricEnabled())
-      },
-      onDismiss = { biometricPinPromptOpen = false },
-    )
-
-    VerifyPinDialog(
-      isOpen = entryPointPinPromptOpen,
-      title = stringResource(R.string.secure_folder_verify_pin_for_entry_point),
-      preferences = viewModel.preferences,
-      onVerified = {
-        entryPointPinPromptOpen = false
-        if (!isEntryPointHidden && !viewModel.preferences.dontAskBeforeHideEntryPoint.get()) {
-          hideEntryPointConfirmOpen = true
-        } else {
-          viewModel.toggleEntryPointHidden()
-        }
-      },
-      onDismiss = { entryPointPinPromptOpen = false },
-    )
-
-    if (resetConfirmOpen) {
-      ConfirmDialog(
-        title = stringResource(R.string.secure_folder_reset_confirm_title),
-        subtitle = stringResource(R.string.secure_folder_reset_confirm_subtitle),
-        onConfirm = {
-          resetConfirmOpen = false
-          requestDeviceCredentialReset()
-        },
-        onCancel = { resetConfirmOpen = false },
-      )
-    }
-
-    ChangePinDialog(
-      isOpen = changePinOpen,
-      preferences = viewModel.preferences,
-      onDismiss = { changePinOpen = false },
-      onChanged = {
-        legacyPin = false
-        Toast.makeText(context, pinChangedMessage, Toast.LENGTH_SHORT).show()
-      },
-    )
-
-    ChangeSecurityQuestionDialog(
-      isOpen = changeSecurityQuestionOpen,
-      preferences = viewModel.preferences,
-      onDismiss = { changeSecurityQuestionOpen = false },
-      onChanged = { Toast.makeText(context, securityQuestionChangedMessage, Toast.LENGTH_SHORT).show() },
     )
 
     VideoSortDialog(
@@ -782,13 +536,6 @@ data object SecureFolderScreen : Screen {
 }
 
 private enum class PendingAction { RESTORE, DELETE }
-
-private tailrec fun Context.findActivity(): Activity? =
-  when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
-  }
 
 private fun formatDuration(durationMs: Long): String {
   if (durationMs <= 0) return "0s"
@@ -808,29 +555,10 @@ private fun formatDuration(durationMs: Long): String {
 private fun formatResolution(
   width: Int,
   height: Int,
-): String {
-  if (width <= 0 || height <= 0) return "--"
-
-  return when {
-    width >= 7680 || height >= 4320 -> "4320p"
-    width >= 3840 || height >= 2160 -> "2160p"
-    width >= 2560 || height >= 1440 -> "1440p"
-    width >= 1920 || height >= 1080 -> "1080p"
-    width >= 1280 || height >= 720 -> "720p"
-    width >= 854 || height >= 480 -> "480p"
-    width >= 640 || height >= 360 -> "360p"
-    width >= 426 || height >= 240 -> "240p"
-    else -> "${height}p"
-  }
-}
+): String = VideoScanUtils.formatResolution(width, height)
 
 private fun formatResolutionWithFps(
   width: Int,
   height: Int,
   fps: Float,
-): String {
-  val baseResolution = formatResolution(width, height)
-  if (baseResolution == "--" || fps <= 0f) return baseResolution
-
-  return "$baseResolution@${fps.toInt()}"
-}
+): String = VideoScanUtils.formatResolutionWithFps(width, height, fps)

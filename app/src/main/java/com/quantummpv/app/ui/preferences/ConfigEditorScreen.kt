@@ -7,11 +7,9 @@
  * (at your option) any later version.
  */
 
-@file:Suppress("LocalContextGetResourceValueCall")
-
 package com.quantummpv.app.ui.preferences
 
-import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,7 +32,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.documentfile.provider.DocumentFile
@@ -42,23 +43,26 @@ import com.quantummpv.app.R
 import com.quantummpv.app.preferences.AdvancedPreferences
 import com.quantummpv.app.preferences.preference.collectAsState
 import com.quantummpv.app.presentation.Screen
+import com.quantummpv.app.utils.logging.Log
 import com.quantummpv.app.ui.editor.MpvHelpScreen
 import com.quantummpv.app.ui.editor.MpvScriptEditor
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
+import com.quantummpv.app.ui.player.MpvConfigCache
+import com.quantummpv.app.ui.tv.tvContentFocus
 import com.quantummpv.app.ui.utils.LocalBackStack
 import com.quantummpv.app.ui.utils.navigateTo
 import com.quantummpv.app.ui.utils.popSafely
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import org.koin.compose.koinInject
 import java.io.File
-import kotlin.io.path.createTempFile
-import kotlin.io.path.deleteIfExists
-import kotlin.io.path.outputStream
-import kotlin.io.path.readLines
+import com.quantummpv.app.presentation.components.AppAlertDialog as AlertDialog
+import com.quantummpv.app.presentation.components.AppDialogTextButton as TextButton
+import com.quantummpv.app.ui.components.AppToast as Toast
 
 @Serializable
 data class ConfigEditorScreen(
@@ -75,7 +79,15 @@ data class ConfigEditorScreen(
     val context = LocalContext.current
     val backStack = LocalBackStack.current
     val preferences = koinInject<AdvancedPreferences>()
+    val mpvConfigCache = koinInject<MpvConfigCache>()
     val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+
+    fun dismissKeyboard() {
+      focusManager.clearFocus(force = true)
+      keyboardController?.hide()
+    }
 
     val (fileName, initialValue) =
       when (configType) {
@@ -93,37 +105,81 @@ data class ConfigEditorScreen(
         ConfigType.INPUT_CONF -> "input.conf"
       }
 
-    var configText by remember { mutableStateOf(initialValue) }
-    var hasUnsavedChanges by remember { mutableStateOf(false) }
+    val drafts = remember { context.getSharedPreferences("sora_editor_drafts", android.content.Context.MODE_PRIVATE) }
+    val draftKey = "config:$fileName"
+    val initialDraft = remember(fileName) { drafts.getString(draftKey, null) }
+    var configText by remember(fileName) { mutableStateOf(initialDraft ?: initialValue) }
+    var hasUnsavedChanges by remember(fileName) { mutableStateOf(initialDraft != null) }
+    var showDiscardPrompt by remember { mutableStateOf(false) }
+
+    fun requestClose() {
+      if (hasUnsavedChanges) {
+        showDiscardPrompt = true
+      } else {
+        dismissKeyboard()
+        backStack.popSafely()
+      }
+    }
+
+    BackHandler { requestClose() }
+
+    LaunchedEffect(configText, hasUnsavedChanges) {
+      if (hasUnsavedChanges) {
+        delay(800)
+        drafts.edit().putString(draftKey, configText).apply()
+      }
+    }
+
+    if (showDiscardPrompt) {
+      AlertDialog(
+        onDismissRequest = { showDiscardPrompt = false },
+        title = { Text("Discard unsaved changes?") },
+        text = { Text("Your edits have not been saved to $fileName.") },
+        confirmButton = {
+          TextButton(onClick = {
+            drafts.edit().remove(draftKey).apply()
+            showDiscardPrompt = false
+            dismissKeyboard()
+            backStack.popSafely()
+          }) { Text("Discard") }
+        },
+        dismissButton = {
+          TextButton(onClick = { showDiscardPrompt = false }) { Text("Keep editing") }
+        },
+      )
+    }
     val mpvConfStorageLocation by preferences.mpvConfStorageUri.collectAsState()
 
     // Load from external storage if a folder is configured
     LaunchedEffect(mpvConfStorageLocation) {
       if (mpvConfStorageLocation.isBlank()) return@LaunchedEffect
       withContext(Dispatchers.IO) {
-        val tempFile = createTempFile()
         runCatching {
           val tree = DocumentFile.fromTreeUri(context, mpvConfStorageLocation.toUri())
           val configFile = tree?.findFile(fileName)
           if (configFile != null && configFile.exists()) {
-            context.contentResolver.openInputStream(configFile.uri)?.copyTo(tempFile.outputStream())
-            val content = tempFile.readLines().joinToString("\n")
-            withContext(Dispatchers.Main) { configText = content }
+            val content =
+              context.contentResolver.openInputStream(configFile.uri)?.bufferedReader()?.use { reader ->
+                reader.readText()
+              }
+            if (content != null) {
+              withContext(Dispatchers.Main) {
+                // Never let a slow SAF read overwrite edits made while it was loading.
+                if (!hasUnsavedChanges) configText = content
+              }
+            }
           }
+        }.onFailure { error ->
+          Log.w("ConfigEditorScreen", "Failed to load config file", error)
         }
-        tempFile.deleteIfExists()
       }
     }
 
     fun saveConfig() {
+      dismissKeyboard()
+      val contentToSave = configText
       scope.launch(Dispatchers.IO) {
         try {
-          when (configType) {
-            ConfigType.MPV_CONF -> preferences.mpvConf.set(configText)
-            ConfigType.INPUT_CONF -> preferences.inputConf.set(configText)
-          }
-          File(context.filesDir, fileName).writeText(configText)
-
           if (mpvConfStorageLocation.isNotBlank()) {
             val tree = DocumentFile.fromTreeUri(context, mpvConfStorageLocation.toUri())
             if (tree == null) {
@@ -151,16 +207,34 @@ data class ConfigEditorScreen(
                 }
                 return@launch
               }
-            context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
-              out.write(configText.toByteArray())
+            val output =
+              checkNotNull(context.contentResolver.openOutputStream(uri, "wt")) {
+                context.getString(R.string.ui_failed_to_open_output_stream)
+              }
+            output.use { out ->
+              out.write(contentToSave.toByteArray(Charsets.UTF_8))
               out.flush()
             }
           }
 
+          when (configType) {
+            ConfigType.MPV_CONF -> mpvConfigCache.update(contentToSave)
+            ConfigType.INPUT_CONF -> {
+              preferences.inputConf.set(contentToSave)
+              File(context.filesDir, fileName).writeText(contentToSave)
+            }
+          }
+
           withContext(Dispatchers.Main) {
-            hasUnsavedChanges = false
-            Toast.makeText(context, "$fileName saved", Toast.LENGTH_SHORT).show()
-            backStack.popSafely()
+            if (configText == contentToSave) {
+              hasUnsavedChanges = false
+              drafts.edit().remove(draftKey).apply()
+              Toast.makeText(context, "$fileName saved", Toast.LENGTH_SHORT).show()
+              backStack.popSafely()
+            } else {
+              // User kept editing during asynchronous storage save: preserve new edits.
+              Toast.makeText(context, "$fileName saved; newer edits remain unsaved", Toast.LENGTH_SHORT).show()
+            }
           }
         } catch (e: Exception) {
           withContext(Dispatchers.Main) {
@@ -187,23 +261,31 @@ data class ConfigEditorScreen(
           Column {
             Text(
               text = screenTitle,
-              style = MaterialTheme.typography.headlineSmall,
-              fontWeight = FontWeight.ExtraBold,
+              style = MaterialTheme.typography.titleLarge,
+              fontWeight = FontWeight.Bold,
               color = MaterialTheme.colorScheme.primary,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
             )
             if (hasUnsavedChanges) {
               Text(
                 text =
                   androidx.compose.ui.res
                     .stringResource(com.quantummpv.app.R.string.ui_unsaved_changes),
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.secondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
               )
             }
           }
         },
         navigationIcon = {
-          IconButton(onClick = { backStack.popSafely() }) {
+          IconButton(
+            onClick = {
+              requestClose()
+            },
+          ) {
             Icon(
               Icons.RoundedFilled.ArrowBack,
               contentDescription =
@@ -216,7 +298,16 @@ data class ConfigEditorScreen(
         actions = {
           IconButton(
             onClick = {
-              backStack.navigateTo(MpvHelpScreen())
+              backStack.navigateTo(
+                MpvHelpScreen(
+                  initialFilter =
+                    if (configType == ConfigEditorScreen.ConfigType.MPV_CONF) {
+                      com.quantummpv.app.ui.editor.HelpEntryKind.OPTION
+                    } else {
+                      com.quantummpv.app.ui.editor.HelpEntryKind.COMMAND
+                    },
+                ),
+              )
             },
             modifier = Modifier.padding(end = 4.dp).size(40.dp),
             colors =
@@ -234,7 +325,7 @@ data class ConfigEditorScreen(
           IconButton(
             onClick = { saveConfig() },
             enabled = hasUnsavedChanges,
-            modifier = Modifier.padding(horizontal = 12.dp).size(40.dp),
+            modifier = Modifier.padding(horizontal = 6.dp).size(40.dp),
             colors =
               IconButtonDefaults.iconButtonColors(
                 containerColor =
@@ -269,6 +360,7 @@ data class ConfigEditorScreen(
         modifier =
           Modifier
             .fillMaxSize()
+            .tvContentFocus()
             .weight(1f)
             .imePadding(),
       ) {

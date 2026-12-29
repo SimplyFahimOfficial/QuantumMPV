@@ -9,11 +9,18 @@
 
 package com.quantummpv.app.ui.player.controls.components
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.Icon
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,126 +31,157 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.quantummpv.app.R
+import com.quantummpv.app.ui.icons.AppIcon
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
-import com.quantummpv.app.ui.theme.AppShapeScale
-import com.quantummpv.app.ui.theme.spacing
+import com.quantummpv.app.ui.liquidglass.LocalKyantPlayerBackdrop
+import com.quantummpv.app.ui.liquidglass.liquidGlassActive
+import com.quantummpv.app.ui.liquidglass.liquidGlassEffects
+import com.quantummpv.app.ui.liquidglass.rememberLiquidGlassSettings
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.highlight.Highlight
+import com.kyant.backdrop.shadow.InnerShadow
+import com.kyant.backdrop.shadow.Shadow
 
 fun percentage(
   value: Float,
   range: ClosedFloatingPointRange<Float>,
 ): Float = ((value - range.start) / (range.endInclusive - range.start)).coerceIn(0f, 1f)
 
-fun percentage(
-  value: Int,
-  range: ClosedRange<Int>,
-): Float = ((value - range.start - 0f) / (range.endInclusive - range.start)).coerceIn(0f, 1f)
+private val LevelPillWidth = 52.dp
+private val LevelPillHeight = 200.dp
+private val LevelPillInset = 16.dp
+private val LevelPillIconSize = 24.dp
+private val LevelPillLabelHeight = 20.dp
 
+/**
+ * Android TV style level indicator: one capsule filled from the bottom with the theme gradient,
+ * the value inside at the top and the icon inside at the bottom. Label and icon switch to the
+ * fill's content colour once the level rises under them, so they stay readable at any level.
+ */
 @Composable
-fun VerticalSlider(
-  value: Float,
-  range: ClosedFloatingPointRange<Float>,
+private fun LevelPill(
+  fraction: Float,
+  overflowFraction: Float,
+  label: String,
+  icon: AppIcon,
   modifier: Modifier = Modifier,
-  overflowValue: Float? = null,
-  overflowRange: ClosedFloatingPointRange<Float>? = null,
-  colorStart: Color = MaterialTheme.colorScheme.primaryContainer,
-  colorEnd: Color = MaterialTheme.colorScheme.primary,
 ) {
-  val coercedValue = value.coerceIn(range)
-  val gradientBrush = remember(colorStart, colorEnd) { Brush.verticalGradient(listOf(colorStart, colorEnd)) }
+  val colors = MaterialTheme.colorScheme
+  val enableLiquidGlass = liquidGlassActive()
+  val glassSettings = rememberLiquidGlassSettings()
+  // Glass needs the player's sampled video layer. Until it exists (first frames, renderer switches)
+  // the pill keeps its regular darker form instead of drawing a glass rim around nothing.
+  val glassBackdrop = LocalKyantPlayerBackdrop.current?.takeIf { enableLiquidGlass }
+  val density = LocalDensity.current
+  val shape = CircleShape
+  val fillSpring = spring<Float>(dampingRatio = 0.85f, stiffness = 380f)
+  val level by animateFloatAsState(fraction.coerceIn(0f, 1f), fillSpring, label = "level_pill_fill")
+  val overflow by animateFloatAsState(overflowFraction.coerceIn(0f, 1f), fillSpring, label = "level_pill_overflow")
+  val covered = maxOf(level, overflow)
+  val iconCovered = covered >= (LevelPillInset + LevelPillIconSize / 2) / LevelPillHeight
+  val labelCovered = covered >= 1f - (LevelPillInset + LevelPillLabelHeight / 2) / LevelPillHeight
+  val overflowOnTop = overflow >= level
+  val iconTint by animateColorAsState(
+    when {
+      !iconCovered -> Color.White
+      overflowOnTop -> colors.onError
+      else -> colors.onPrimary
+    },
+    label = "level_pill_icon",
+  )
+  val labelColor by animateColorAsState(
+    when {
+      !labelCovered -> Color.White
+      overflowOnTop -> colors.onErrorContainer
+      else -> colors.onPrimaryContainer
+    },
+    label = "level_pill_label",
+  )
+  // Same gradient as before: primaryContainer at the top of the fill, primary at its base.
+  val fillBrush =
+    remember(colors.primaryContainer, colors.primary) {
+      Brush.verticalGradient(listOf(colors.primaryContainer, colors.primary))
+    }
+  val overflowBrush =
+    remember(colors.errorContainer, colors.error) {
+      Brush.verticalGradient(listOf(colors.errorContainer, colors.error))
+    }
+
   Box(
     modifier =
       modifier
-        .height(130.dp)
-        .width(36.dp)
-        .clip(AppShapeScale.largeIncreased)
-        .background(Color.Black.copy(alpha = 0.3f)),
-    contentAlignment = Alignment.BottomCenter,
+        .size(LevelPillWidth, LevelPillHeight)
+        .then(
+          if (glassBackdrop != null) {
+            Modifier.drawBackdrop(
+              backdrop = glassBackdrop,
+              shape = { shape },
+              effects = {
+                liquidGlassEffects(
+                  glassSettings,
+                  with(density) { 16.dp.toPx() },
+                  with(density) { 16.dp.toPx() },
+                  with(density) { 24.dp.toPx() },
+                )
+              },
+              highlight = { glassSettings.highlight(Highlight.Default) },
+              shadow = { Shadow(color = Color.Black.copy(alpha = 0.25f), radius = 12.dp) },
+              innerShadow = { InnerShadow(color = Color.White.copy(alpha = 0.15f), radius = 2.dp) },
+            )
+          } else {
+            Modifier
+          },
+        ).clip(shape)
+        .background(Color.Black.copy(alpha = if (glassBackdrop != null) 0.25f else 0.45f))
+        .border(1.dp, Color.White.copy(alpha = 0.12f), shape),
   ) {
-    val targetHeight by animateFloatAsState(
-      percentage(coercedValue, range),
-      animationSpec = spring(dampingRatio = 0.75f, stiffness = 300f),
-      label = "vsliderheight",
-    )
     Box(
       Modifier
+        .align(Alignment.BottomCenter)
         .fillMaxWidth()
-        .fillMaxHeight(targetHeight.coerceAtLeast(0.05f)) // Keep a tiny amount visible
-        .clip(AppShapeScale.largeIncreased)
-        .background(gradientBrush),
+        .fillMaxHeight(level)
+        .background(fillBrush),
     )
-    if (overflowRange != null && overflowValue != null) {
-      val overflowHeight by animateFloatAsState(
-        percentage(overflowValue, overflowRange),
-        label = "vslideroverflowheight",
-      )
+    if (overflow > 0f) {
       Box(
         Modifier
+          .align(Alignment.BottomCenter)
           .fillMaxWidth()
-          .fillMaxHeight(overflowHeight)
-          .clip(AppShapeScale.largeIncreased)
-          .background(MaterialTheme.colorScheme.errorContainer),
+          .fillMaxHeight(overflow)
+          .background(overflowBrush),
       )
     }
-  }
-}
-
-@Composable
-fun VerticalSlider(
-  value: Int,
-  range: ClosedRange<Int>,
-  modifier: Modifier = Modifier,
-  overflowValue: Int? = null,
-  overflowRange: ClosedRange<Int>? = null,
-  colorStart: Color = MaterialTheme.colorScheme.primaryContainer,
-  colorEnd: Color = MaterialTheme.colorScheme.primary,
-) {
-  val coercedValue = value.coerceIn(range)
-  val gradientBrush = remember(colorStart, colorEnd) { Brush.verticalGradient(listOf(colorStart, colorEnd)) }
-  Box(
-    modifier =
-      modifier
-        .height(130.dp)
-        .width(36.dp)
-        .clip(AppShapeScale.largeIncreased)
-        .background(Color.Black.copy(alpha = 0.3f)),
-    contentAlignment = Alignment.BottomCenter,
-  ) {
-    val targetHeight by animateFloatAsState(
-      percentage(coercedValue, range),
-      animationSpec = spring(dampingRatio = 0.75f, stiffness = 300f),
-      label = "vsliderheight",
-    )
-    Box(
-      Modifier
-        .fillMaxWidth()
-        .fillMaxHeight(targetHeight.coerceAtLeast(0.05f))
-        .clip(AppShapeScale.largeIncreased)
-        .background(gradientBrush),
-    )
-    if (overflowRange != null && overflowValue != null) {
-      val overflowHeight by animateFloatAsState(
-        percentage(overflowValue, overflowRange),
-        label = "vslideroverflowheight",
-      )
-      Box(
+    Text(
+      text = label,
+      style = MaterialTheme.typography.labelLarge.withTabularDigits(),
+      fontWeight = FontWeight.Bold,
+      textAlign = TextAlign.Center,
+      color = labelColor,
+      maxLines = 1,
+      modifier =
         Modifier
-          .fillMaxWidth()
-          .fillMaxHeight(overflowHeight)
-          .clip(AppShapeScale.largeIncreased)
-          .background(MaterialTheme.colorScheme.errorContainer),
-      )
-    }
+          .align(Alignment.TopCenter)
+          .padding(top = LevelPillInset)
+          .height(LevelPillLabelHeight)
+          .stableNumericWidth(label),
+    )
+    Icon(
+      imageVector = icon,
+      contentDescription = null,
+      tint = iconTint,
+      modifier =
+        Modifier
+          .align(Alignment.BottomCenter)
+          .padding(bottom = LevelPillInset)
+          .size(LevelPillIconSize),
+    )
   }
 }
 
@@ -157,51 +195,20 @@ fun BrightnessSlider(
   val coercedBrightness = brightness.coerceIn(-negativeRange.endInclusive, positiveRange.endInclusive)
   val percentInt = (coercedBrightness * 100).toInt()
   val percentText = remember(percentInt) { "$percentInt%" }
-  val label = stringResource(R.string.player_brightness_label)
-  // Announced politely so hardware-key and gesture changes are spoken without flooding TalkBack.
-  PlayerGlassSurface(
-    modifier =
-      modifier.semantics(mergeDescendants = true) {
-        contentDescription = label
-        stateDescription = percentText
-        liveRegion = LiveRegionMode.Polite
+  val level = percentage(coercedBrightness.coerceIn(0f, positiveRange.endInclusive), positiveRange)
+  LevelPill(
+    fraction = level,
+    overflowFraction = percentage((-coercedBrightness).coerceIn(0f, negativeRange.endInclusive), negativeRange),
+    label = percentText,
+    icon =
+      when {
+        coercedBrightness < 0 -> Icons.RoundedFilled.Brightness6
+        level <= 0.3f -> Icons.RoundedFilled.BrightnessLow
+        level <= 0.6f -> Icons.RoundedFilled.BrightnessMedium
+        else -> Icons.RoundedFilled.BrightnessHigh
       },
-    shape = AppShapeScale.extraLarge,
-    color = Color.Black.copy(alpha = 0.5f),
-    contentColor = Color.White,
-  ) {
-    Column(
-      modifier = Modifier.padding(horizontal = 14.dp, vertical = 20.dp),
-      horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.medium),
-    ) {
-      Text(
-        text = percentText,
-        style = MaterialTheme.typography.titleSmall,
-        fontWeight = FontWeight.Bold,
-        textAlign = TextAlign.Center,
-        modifier = Modifier.widthIn(min = 48.dp),
-      )
-      VerticalSlider(
-        coercedBrightness.coerceIn(0f, positiveRange.endInclusive),
-        positiveRange,
-        overflowValue = (-coercedBrightness).coerceIn(0f, negativeRange.endInclusive),
-        overflowRange = negativeRange,
-        colorStart = MaterialTheme.colorScheme.primaryContainer,
-        colorEnd = MaterialTheme.colorScheme.primary,
-      )
-      Icon(
-        when {
-          coercedBrightness < 0 -> Icons.RoundedFilled.Brightness6
-          percentage(coercedBrightness, positiveRange) <= 0.3f -> Icons.RoundedFilled.BrightnessLow
-          percentage(coercedBrightness, positiveRange) <= 0.6f -> Icons.RoundedFilled.BrightnessMedium
-          else -> Icons.RoundedFilled.BrightnessHigh
-        },
-        contentDescription = null,
-        tint = MaterialTheme.colorScheme.primary,
-      )
-    }
-  }
+    modifier = modifier,
+  )
 }
 
 @Composable
@@ -214,58 +221,37 @@ fun VolumeSlider(
   modifier: Modifier = Modifier,
   displayAsPercentage: Boolean = false,
 ) {
-  val percentage = volumePercentage.coerceIn(0, 100)
-  val label = stringResource(R.string.player_volume_label)
-  val spokenVolume = if (mpvVolume > 100) "$mpvVolume%" else "$percentage%"
-  PlayerGlassSurface(
-    modifier =
-      modifier.semantics(mergeDescendants = true) {
-        contentDescription = label
-        stateDescription = spokenVolume
-        liveRegion = LiveRegionMode.Polite
-      },
-    shape = AppShapeScale.extraLarge,
-    color = Color.Black.copy(alpha = 0.5f),
-    contentColor = Color.White,
-  ) {
-    Column(
-      modifier = Modifier.padding(horizontal = 14.dp, vertical = 20.dp),
-      horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.medium),
-    ) {
-      val boostVolume = mpvVolume - 100
-      val textStr = getVolumeSliderText(volume, mpvVolume, boostVolume, percentage, displayAsPercentage)
-      val volumeText = remember(textStr, displayAsPercentage) {
-        textStr + if (displayAsPercentage && !textStr.contains('%')) "%" else ""
-      }
-      Text(
-        text = volumeText,
-        style = MaterialTheme.typography.titleSmall,
-        fontWeight = FontWeight.Bold,
-        textAlign = TextAlign.Center,
-        modifier = Modifier.widthIn(min = 48.dp),
-      )
-      VerticalSlider(
-        if (displayAsPercentage) percentage else volume,
-        if (displayAsPercentage) 0..100 else range,
-        overflowValue = boostVolume,
-        overflowRange = boostRange,
-        colorStart = MaterialTheme.colorScheme.primaryContainer,
-        colorEnd = MaterialTheme.colorScheme.primary,
-      )
-      Icon(
-        when (percentage) {
-          0 -> Icons.RoundedFilled.VolumeOff
-          in 0..30 -> Icons.RoundedFilled.VolumeMute
-          in 30..60 -> Icons.RoundedFilled.VolumeDown
-          in 60..100 -> Icons.RoundedFilled.VolumeUp
-          else -> Icons.RoundedFilled.VolumeOff
-        },
-        contentDescription = null,
-        tint = MaterialTheme.colorScheme.primary,
-      )
+  val volumePercent = volumePercentage.coerceIn(0, 100)
+  val boostVolume = mpvVolume - 100
+  val textStr = getVolumeSliderText(volume, mpvVolume, boostVolume, volumePercent, displayAsPercentage)
+  val volumeText =
+    remember(textStr, displayAsPercentage) {
+      textStr + if (displayAsPercentage && !textStr.contains('%')) "%" else ""
     }
-  }
+  val level =
+    if (displayAsPercentage) {
+      volumePercent / 100f
+    } else {
+      percentage(volume.toFloat(), range.start.toFloat()..range.endInclusive.toFloat())
+    }
+  val boostLevel =
+    boostRange?.let {
+      percentage(boostVolume.toFloat(), it.start.toFloat()..it.endInclusive.toFloat())
+    } ?: 0f
+  LevelPill(
+    fraction = level,
+    overflowFraction = boostLevel,
+    label = volumeText,
+    icon =
+      when (volumePercent) {
+        0 -> Icons.RoundedFilled.VolumeOff
+        in 0..30 -> Icons.RoundedFilled.VolumeMute
+        in 30..60 -> Icons.RoundedFilled.VolumeDown
+        in 60..100 -> Icons.RoundedFilled.VolumeUp
+        else -> Icons.RoundedFilled.VolumeOff
+      },
+    modifier = modifier,
+  )
 }
 
 @Composable
@@ -275,8 +261,8 @@ fun getVolumeSliderText(
   boostVolume: Int,
   percentage: Int,
   displayAsPercentage: Boolean,
-): String {
-  return when {
+): String =
+  when {
     mpvVolume == 100 ->
       if (displayAsPercentage) {
         "$percentage"
@@ -300,4 +286,3 @@ fun getVolumeSliderText(
       }
     }
   }
-}

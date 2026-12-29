@@ -9,18 +9,22 @@
 
 package com.quantummpv.app.ui.components
 
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchColors
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import com.quantummpv.app.ui.icons.Icon
+import com.quantummpv.app.ui.icons.AnimatedIcon
 import com.quantummpv.app.ui.icons.Icons
-import com.quantummpv.app.ui.theme.AppMotion
+import com.quantummpv.app.ui.liquidglass.LiquidControlColors
+import com.quantummpv.app.ui.liquidglass.LiquidToggle
+import com.quantummpv.app.ui.liquidglass.LocalKyantPlayerBackdrop
+import com.quantummpv.app.ui.liquidglass.liquidGlassActive
+import com.quantummpv.app.ui.theme.rememberLowEndDevice
+import com.quantummpv.app.ui.utils.rememberAppHaptics
+import com.kyant.backdrop.backdrops.rememberCanvasBackdrop
 
 @Composable
 fun IconSwitch(
@@ -28,36 +32,52 @@ fun IconSwitch(
   onCheckedChange: ((Boolean) -> Unit)?,
   modifier: Modifier = Modifier,
   enabled: Boolean = true,
-  colors: SwitchColors = SwitchDefaults.colors(),
 ) {
+  val haptics = rememberAppHaptics()
+  val liquidGlassEnabled = liquidGlassActive()
+
+  // Avoid a separate sampled glass layer for each settings switch on budget devices.
+  val lowEndDevice = rememberLowEndDevice()
+  if (liquidGlassEnabled && !lowEndDevice) {
+    val switchBackdropColor = MaterialTheme.colorScheme.surfaceContainer
+    val canvasBackdrop = rememberCanvasBackdrop { drawRect(switchBackdropColor) }
+    val backdrop = LocalKyantPlayerBackdrop.current ?: canvasBackdrop
+    LiquidToggle(
+      selected = { checked },
+      onSelect = { newValue ->
+        if (enabled && newValue != checked) {
+          onCheckedChange?.invoke(newValue)
+          haptics.selection(newValue)
+        }
+      },
+      backdrop = backdrop,
+      modifier = modifier,
+      accentColor = LiquidControlColors.accent,
+      enabled = enabled,
+      isInteractive = onCheckedChange != null,
+    )
+    return
+  }
+
   Switch(
     checked = checked,
-    onCheckedChange = onCheckedChange,
+    onCheckedChange =
+      onCheckedChange?.let { callback ->
+        { value ->
+          if (value != checked) {
+            callback(value)
+            haptics.selection(value)
+          }
+        }
+      },
     modifier = modifier,
     enabled = enabled,
-    colors = colors,
     thumbContent = {
-      Crossfade(
-        targetState = checked,
-        animationSpec = tween(durationMillis = AppMotion.Duration.SHORT4),
-        label = "SwitchIconAnimation",
-      ) { isChecked ->
-        if (isChecked) {
-          Icon(
-            Icons.RoundedFilled.Check,
-            contentDescription = null,
-            modifier = Modifier.size(SwitchDefaults.IconSize),
-            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-          )
-        } else {
-          Icon(
-            Icons.RoundedFilled.Close,
-            contentDescription = null,
-            modifier = Modifier.size(SwitchDefaults.IconSize),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
-      }
+      AnimatedIcon(
+        imageVector = if (checked) Icons.RoundedFilled.Check else Icons.RoundedFilled.Close,
+        contentDescription = null,
+        modifier = Modifier.size(SwitchDefaults.IconSize),
+      )
     },
   )
 }

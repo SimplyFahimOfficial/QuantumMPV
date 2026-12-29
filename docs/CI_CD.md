@@ -4,7 +4,7 @@ QuantumMPV is a single-module Android app (`:app`, Kotlin, Jetpack Compose, AGP 
 Gradle wrapper 9.6, JDK 17, compileSdk 37.2, targetSdk 36, minSdk 26) with native
 libmpv/FFmpeg AARs fetched from pinned, checksummed GitHub releases
 (`native-artifacts.json`). It ships three product flavors (`standard`, `noVulkan`,
-`fongmi`) and three build types (`debug`, `preview`, `release`). Releases publish signed APKs and a signed Standard-flavor AAB on GitHub. The AAB is used for Google Play.
+`fongmi`) and three build types (`debug`, `preview`, `release`). Releases publish signed APKs (including `fdroid`) and a signed `playstore`-flavor AAB on GitHub. The AAB is used for Google Play.
 
 The pipeline has three stages:
 
@@ -34,7 +34,7 @@ The pipeline has three stages:
 | CI/CD Build | `build.yml` | manual | Builds unsigned release APKs of the selected flavors and uploads them for 14 days | Not a gate |
 | Preview Build | `preview.yml` | push to master (app paths), manual | Signed preview APKs published to GitHub Pages and `latest.json` for the preview update channel | Not a gate |
 | Prepare Release | `prepare-release.yml` | manual | Verifies master is prepared for a version, verifies its checks, creates the tag through the API and dispatches the release workflow | Release entry point |
-| Make release | `release.yml` | `v1.X.Y` or `v2.X.Y` tag push, manual | Stable release pipeline (see below) | Release |
+| Make release | `release.yml` | `v1.X.Y`, `v2.X.Y` or `v3.X.Y` tag push, manual | Stable release pipeline (see below) | Release |
 | Make Pre Release | `pre-release.yml` | `vX.Y.Z-preview.N` tag push, manual | Tagged preview release | Release |
 | Check upstream release | `upstream-sync-check.yml` | daily, manual | Opens a review PR (or issue on conflict) for new mpvRx upstream releases | Not a gate |
 
@@ -58,14 +58,14 @@ resolve ──► instrumented (API 30, 34) ──┐
 
 | Job | Permissions | Does |
 | --- | --- | --- |
-| `resolve` | `contents: read`, `checks: read` | Validates `v1.MINOR.PATCH` or `v2.MINOR.PATCH`, resolves the tag to a commit, requires that commit to be on `master`, requires `versionName` and the first `CHANGELOG.md` heading to match, and waits for the required checks on that commit (`tools/verify_commit_checks.py`) |
+| `resolve` | `contents: read`, `checks: read` | Validates `v1.MINOR.PATCH`, `v2.MINOR.PATCH` or `v3.MINOR.PATCH`, resolves the tag to a commit, requires that commit to be on `master`, requires `versionName` and the first `CHANGELOG.md` heading to match, and waits for the required checks on that commit (`tools/verify_commit_checks.py`) |
 | `instrumented` | `contents: read` | Calls `instrumented-tests.yml` on the tagged commit |
-| `build` | `contents: read` | Builds the three release flavors without a Gradle cache, checks application ID, `versionName`, expected APK codes and that no APK is debuggable, verifies APK native contents and the standard AAB manifest/version code/native contents, uploads unsigned artifacts (5-day retention) |
+| `build` | `contents: read` | Builds the release flavors without a Gradle cache, checks application ID, `versionName`, expected APK codes and that no APK is debuggable, verifies APK native contents and the playstore AAB manifest/permissions/version code/native contents, uploads unsigned artifacts (5-day retention) |
 | `sign` | none, `production` environment | Fails first if `vars.RELEASE_SIGNING_CERT_SHA256` is unset or malformed, then signs APKs with `apksigner` and the AAB with `jarsigner`, verifies signatures, checks that every artifact uses the expected certificate, and uploads signed artifacts (5-day retention). No Gradle or repository code runs here. |
 | `publish` | `contents: write`, `id-token: write`, `attestations: write` | Re-verifies native contents, writes `SHA256SUMS`, exports the SPDX SBOM from the dependency graph, creates build provenance attestations and creates the GitHub release |
 
 Published assets: `QuantumMPV-{universal,arm64-v8a,armeabi-v7a,x86,x86_64}-vX.Y.Z.apk`,
-`QuantumMPV-fongmi-vX.Y.Z.apk`, `QuantumMPV-no-vulkan-vX.Y.Z.apk`, `QuantumMPV-standard-vX.Y.Z.aab`,
+`QuantumMPV-fongmi-vX.Y.Z.apk`, `QuantumMPV-no-vulkan-vX.Y.Z.apk`, `QuantumMPV-fdroid-vX.Y.Z.apk`, `QuantumMPV-playstore-vX.Y.Z.aab`,
 `QuantumMPV-vX.Y.Z-SHA256SUMS.txt` and `QuantumMPV-vX.Y.Z-sbom.spdx.json`. The in-app
 updater only considers assets that start with `QuantumMPV-` and end with `.apk`.
 It reads checksums from the asset digest or the release notes, so the extra files
@@ -76,7 +76,7 @@ ABI strategy: the build config enables ABI splits for `arm64-v8a`, `armeabi-v7a`
 universal-only (`universalOnlyDistributions`). The pipeline publishes exactly
 those outputs and fails if any is missing. AGP 9.5.1's App Bundle task fails when
 ABI APK splits produce multiple shrunk-resources outputs, so CI builds the AAB
-with `./gradlew -PbundleWithoutAbiSplits=true bundleStandardRelease`, then builds
+with `./gradlew -PbundleWithoutAbiSplits=true bundlePlaystoreRelease`, then builds
 APKs normally. The AAB receives version-code suffix 9, above the APK suffixes 0–4.
 
 ## Security hardening applied to all workflows

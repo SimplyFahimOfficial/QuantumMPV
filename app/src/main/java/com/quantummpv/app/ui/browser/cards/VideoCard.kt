@@ -10,13 +10,8 @@
 package com.quantummpv.app.ui.browser.cards
 
 import android.graphics.Bitmap
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,39 +22,30 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawOutline
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.selected
@@ -75,28 +61,21 @@ import com.quantummpv.app.domain.thumbnail.ThumbnailRepository
 import com.quantummpv.app.preferences.AppearancePreferences
 import com.quantummpv.app.preferences.BrowserPreferences
 import com.quantummpv.app.preferences.ThumbnailGenerator
-import com.quantummpv.app.preferences.ThumbnailQuality
+import com.quantummpv.app.preferences.VideoSwipeAction
 import com.quantummpv.app.preferences.preference.collectAsState
+import com.quantummpv.app.ui.theme.AppTheme
+import com.quantummpv.app.presentation.components.RemoteImage
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
+import com.quantummpv.app.ui.player.controls.components.tvContextMenu
 import com.quantummpv.app.ui.player.controls.components.tvFocusHighlight
-import com.quantummpv.app.ui.theme.AppMotion
 import com.quantummpv.app.ui.theme.AppShapeScale
-import com.quantummpv.app.ui.theme.AppTheme
-import com.quantummpv.app.ui.theme.DesignTokens.LocalGlassConfig
-import com.quantummpv.app.ui.theme.DesignTokens.SurfaceStyle
-import com.quantummpv.app.ui.theme.Dimens
-import com.quantummpv.app.ui.theme.GlassComponents
-import com.quantummpv.app.ui.theme.LocalAppTheme
-import com.quantummpv.app.ui.theme.LocalReduceMotion
-import com.quantummpv.app.ui.utils.PlayerLaunchOrigin
-import com.quantummpv.app.ui.utils.pressScale
-import com.quantummpv.app.utils.media.VideoCodecLabelCache
+import com.quantummpv.app.ui.tv.tvFocusMemory
+import com.quantummpv.app.utils.storage.VideoScanUtils
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
+import androidx.compose.ui.graphics.Brush
 import kotlin.math.roundToInt
 
 @Immutable
@@ -109,18 +88,16 @@ data class VideoCardUiConfig(
   val showCodecSupportIndicator: Boolean,
   val showProgressBar: Boolean,
   val showDateChip: Boolean,
-  val grayscaleWatchedThumbnails: Boolean = false,
   val showUnplayedOldVideoLabel: Boolean,
   val unplayedOldVideoDays: Int,
+  val grayscaleWatchedThumbnails: Boolean = true,
   val showExtensionField: Boolean = true,
   val showDurationField: Boolean = true,
   val centerGridTitles: Boolean = false,
-  val thumbnailQuality: ThumbnailQuality = ThumbnailQuality.High,
-  val thumbnailGenerator: ThumbnailGenerator = ThumbnailGenerator.Native,
+  val swipeLeft: VideoSwipeAction = VideoSwipeAction.AddToPlaylist,
+  val swipeRight: VideoSwipeAction = VideoSwipeAction.ToggleWatched,
+  val thumbnailGenerator: ThumbnailGenerator = ThumbnailGenerator.Auto,
 )
-
-internal val WatchedThumbnailFilter =
-  androidx.compose.ui.graphics.ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(0f) })
 
 /** Hoist this once per screen and pass the result to every card rather than collecting per item. */
 @Composable
@@ -135,15 +112,16 @@ fun rememberVideoCardUiConfig(): VideoCardUiConfig {
   val showFramerateInResolutionConfig by browserPreferences.showFramerateInResolution.collectAsState()
   val showCodecSupportIndicator by browserPreferences.showCodecSupportIndicator.collectAsState()
   val showProgressBarConfig by browserPreferences.showProgressBar.collectAsState()
-  val grayscaleWatchedConfig by browserPreferences.grayscaleWatchedThumbnails.collectAsState()
+  val grayscaleWatchedThumbnailsConfig by browserPreferences.grayscaleWatchedThumbnails.collectAsState()
   val showDateChipConfig by browserPreferences.showDateChip.collectAsState()
   val showUnplayedOldVideoLabelConfig by appearancePreferences.showUnplayedOldVideoLabel.collectAsState()
   val unplayedOldVideoDaysConfig by appearancePreferences.unplayedOldVideoDays.collectAsState()
   val showExtensionField by browserPreferences.showExtensionField.collectAsState()
   val showDurationFieldConfig by browserPreferences.showDurationField.collectAsState()
   val centerGridTitles by browserPreferences.centerGridTitles.collectAsState()
-  val thumbnailQuality by browserPreferences.thumbnailQuality.collectAsState()
   val thumbnailGenerator by browserPreferences.thumbnailGenerator.collectAsState()
+  val swipeLeft by browserPreferences.videoSwipeLeft.collectAsState()
+  val swipeRight by browserPreferences.videoSwipeRight.collectAsState()
 
   return remember(
     unlimitedNameLines,
@@ -153,15 +131,16 @@ fun rememberVideoCardUiConfig(): VideoCardUiConfig {
     showFramerateInResolutionConfig,
     showCodecSupportIndicator,
     showProgressBarConfig,
-    grayscaleWatchedConfig,
+    grayscaleWatchedThumbnailsConfig,
     showDateChipConfig,
     showUnplayedOldVideoLabelConfig,
     unplayedOldVideoDaysConfig,
     showExtensionField,
     showDurationFieldConfig,
     centerGridTitles,
-    thumbnailQuality,
     thumbnailGenerator,
+    swipeLeft,
+    swipeRight,
   ) {
     VideoCardUiConfig(
       unlimitedNameLines = unlimitedNameLines,
@@ -171,23 +150,64 @@ fun rememberVideoCardUiConfig(): VideoCardUiConfig {
       showFramerateInResolution = showFramerateInResolutionConfig,
       showCodecSupportIndicator = showCodecSupportIndicator,
       showProgressBar = showProgressBarConfig,
-      grayscaleWatchedThumbnails = grayscaleWatchedConfig,
+      grayscaleWatchedThumbnails = grayscaleWatchedThumbnailsConfig,
       showDateChip = showDateChipConfig,
       showUnplayedOldVideoLabel = showUnplayedOldVideoLabelConfig,
       unplayedOldVideoDays = unplayedOldVideoDaysConfig,
       showExtensionField = showExtensionField,
       showDurationField = showDurationFieldConfig,
       centerGridTitles = centerGridTitles,
-      thumbnailQuality = thumbnailQuality,
       thumbnailGenerator = thumbnailGenerator,
+      swipeLeft = swipeLeft,
+      swipeRight = swipeRight,
     )
   }
 }
 
-/**
- * Displays a video in a list or grid with metadata, playback progress, and selection state.
- * Uses the configured glass surface for unselected cards in non-Classic, non-Minimal styles.
- */
+@Composable
+private fun VideoTopStartBadges(
+  isPinned: Boolean,
+  showNewLabel: Boolean,
+  modifier: Modifier = Modifier,
+) {
+  if (!isPinned && !showNewLabel) return
+  Row(
+    modifier = modifier,
+    horizontalArrangement = Arrangement.spacedBy(4.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    if (isPinned) {
+      Surface(
+        shape = AppShapeScale.full,
+        color = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
+        shadowElevation = 3.dp,
+        modifier = Modifier.rotate(-18f),
+      ) {
+        Icon(
+          imageVector = Icons.RoundedFilled.PushPin,
+          contentDescription = stringResource(R.string.ui_pinned_video),
+          modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp).size(12.dp),
+        )
+      }
+    }
+    if (showNewLabel) {
+      Box(
+        modifier =
+          Modifier
+            .cardOverlay(containerColor = MaterialTheme.colorScheme.tertiaryContainer)
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+      ) {
+        Text(
+          text = stringResource(R.string.video_label_new),
+          style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+          color = MaterialTheme.colorScheme.onTertiaryContainer,
+        )
+      }
+    }
+  }
+}
+
 @Composable
 fun VideoCard(
   video: Video,
@@ -199,6 +219,7 @@ fun VideoCard(
   progressPercentage: Float? = null,
   isOldAndUnplayed: Boolean = false,
   isWatched: Boolean = false,
+  isPinned: Boolean = false,
   onThumbClick: () -> Unit = {},
   isGridMode: Boolean = false,
   gridColumns: Int = 1,
@@ -211,182 +232,193 @@ fun VideoCard(
   allowThumbnailGeneration: Boolean = true,
   allowThumbnailLoading: Boolean = true,
   uiConfig: VideoCardUiConfig? = null,
-  cleanTitle: com.quantummpv.app.utils.media.CleanTitle? = null,
-  resumeRemaining: String? = null,
-  isInSelectionMode: Boolean = false,
+  onSwipeAction: ((Video, Boolean, VideoSwipeAction) -> Unit)? = null,
+  /** Source badge shown ahead of the metadata chips, e.g. "Local". Null renders nothing. */
+  sourceLabel: String? = null,
+  sourceColor: Color? = null,
+  /** Path line under the title, mirroring the network card's source line. */
+  sourceSubtitle: String? = null,
+  titleAction: (@Composable () -> Unit)? = null,
+  selectionNeighbors: MediaSelectionNeighbors = MediaSelectionNeighbors(),
 ) {
   // Screens hoist this once and pass it down; collecting per card would register a dozen
   // preference observers for every visible item in a grid.
+  val thumbnailCacheRevision by koinInject<ThumbnailRepository>().cacheRevision.collectAsState()
   val resolvedUiConfig = uiConfig ?: rememberVideoCardUiConfig()
+  val appTheme by koinInject<AppearancePreferences>().appTheme.collectAsState()
   val maxLines = if (resolvedUiConfig.unlimitedNameLines) Int.MAX_VALUE else 2
 
   val showThumbnails = resolvedUiConfig.showThumbnails
-  val thumbnailQuality = resolvedUiConfig.thumbnailQuality
   val thumbnailGenerator = resolvedUiConfig.thumbnailGenerator
   val showFramerateInResolution = resolvedUiConfig.showFramerateInResolution
   val showCodecSupportIndicator = resolvedUiConfig.showCodecSupportIndicator
   val showProgressBar = resolvedUiConfig.showProgressBar
-  val thumbnailColorFilter = if (isWatched && resolvedUiConfig.grayscaleWatchedThumbnails) WatchedThumbnailFilter else null
   val showDateChip = resolvedUiConfig.showDateChip
   val showUnplayedOldVideoLabel = resolvedUiConfig.showUnplayedOldVideoLabel
-  val unplayedOldVideoDays = resolvedUiConfig.unplayedOldVideoDays
   val showDurationField = resolvedUiConfig.showDurationField
-  val displayName =
-    if (cleanTitle != null) {
-      if (resolvedUiConfig.showExtensionField && !video.isAudio) {
-        cleanTitle.title + video.displayName.substringAfterLast('.', "").let { if (it.isEmpty()) "" else ".$it" }
-      } else {
-        cleanTitle.title
-      }
-    } else if (resolvedUiConfig.showExtensionField) {
-      video.displayName
-    } else if (video.isAudio && video.title.isNotBlank()) {
-      video.title
-    } else {
-      com.quantummpv.app.utils.storage.FileTypeUtils.stripExtension(video.displayName)
-    }
-
-  val selectionInset = 2.dp
-  val selectionContainerColor =
-    if (isSelected) {
-      MaterialTheme.colorScheme.tertiary.copy(alpha = 0.3f)
-    } else {
-      Color.Transparent
-    }
-
-  // Use override parameters if provided, otherwise use preferences
   val showSizeChip = overrideShowSizeChip ?: resolvedUiConfig.showSizeChip
   val showResolutionChip = overrideShowResolutionChip ?: resolvedUiConfig.showResolutionChip
-
-  val cardShape = AppShapeScale.large
-  val appTheme = LocalAppTheme.current
-  val surfaceStyle = LocalGlassConfig.current.style
-  val useGlassCardSurface = surfaceStyle != SurfaceStyle.CLASSIC && surfaceStyle != SurfaceStyle.MINIMAL
-  val cardContainerColor =
-    if (isSelected) {
-      MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.88f)
-    } else if (useGlassCardSurface) {
-      Color.Transparent
-    } else {
-      MaterialTheme.colorScheme.surfaceContainerLow.copy(
-        alpha = if (appTheme == AppTheme.Aurora) 0.82f else 1f,
-      )
+  val hasDuration = showDurationField && video.durationFormatted.isNotBlank() && video.durationFormatted != "--"
+  val hasSizeChip =
+    showSizeChip &&
+      video.sizeFormatted.isNotBlank() &&
+      video.sizeFormatted != "0 B" &&
+      video.sizeFormatted != "--"
+  // Built from the stored dimensions every time, so every screen labels a video the way its
+  // MediaStore size does; a cached label string can be stale or missing ("--").
+  val resolutionBase =
+    VideoScanUtils.formatResolution(video.width, video.height).takeUnless { it == "--" }
+      ?: video.resolution
+        .substringBefore("@")
+        .trim()
+        .takeUnless { it.isBlank() || it == "--" }
+  val hasResolution = !video.isAudio && resolutionBase != null
+  // Some sources keep the frame rate in Video.fps without an '@' suffix in resolution.
+  // Prefer the numeric metadata, then fall back to older cached resolution strings.
+  val fpsOnly =
+    video.fps.takeIf { it.isFinite() && it > 0f }?.let { fps ->
+      if (fps % 1f == 0f) {
+        fps.toInt().toString()
+      } else {
+        "%.2f".format(java.util.Locale.US, fps).trimEnd('0').trimEnd('.')
+      }
+    } ?: video.resolution
+      .substringAfter("@", "")
+      .trim()
+      .removeSuffix("FPS")
+      .removeSuffix("fps")
+      .trim()
+  val hasFps = !video.isAudio && fpsOnly.isNotBlank()
+  val resolutionText =
+    resolutionBase.orEmpty().let { base ->
+      if (showFramerateInResolution && hasFps) "$base@$fpsOnly" else base
     }
-  val cardBrush =
-    if (appTheme == AppTheme.Aurora && !isSelected) {
-      Brush.linearGradient(
-        listOf(
-          MaterialTheme.colorScheme.surfaceContainerLow,
-          MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
-          MaterialTheme.colorScheme.tertiary.copy(alpha = 0.06f),
-        ),
-      )
+  val hasCodecChip = showCodecSupportIndicator && !video.isAudio && video.videoCodec.isNotBlank()
+  val hasSubtitleChips =
+    showSubtitleIndicator &&
+      !video.isAudio &&
+      (video.hasEmbeddedSubtitles || video.subtitleCodec.isNotBlank())
+  val subtitleCodecs =
+    video.subtitleCodec
+      .split(" ")
+      .filter(String::isNotBlank)
+      .ifEmpty { listOf("TEXT") }
+  val hasDateMetadataChip = showDateChip && video.dateModified > 0
+  val hasResolutionMetadataChip = !isGridMode && showResolutionChip && hasResolution
+  val hasFramerateMetadataChip =
+    !isGridMode && showFramerateInResolution && hasFps && !(showResolutionChip && hasResolution)
+  val hasMetadataChips =
+    sourceLabel != null ||
+      hasCodecChip ||
+      hasSubtitleChips ||
+      hasSizeChip ||
+      hasResolutionMetadataChip ||
+      hasFramerateMetadataChip ||
+      hasDateMetadataChip
+  // Display only: drops a downloader's trailing "[id]"; the file keeps its name.
+  val displayName =
+    remember(video.displayName, video.title, video.isAudio, resolvedUiConfig.showExtensionField) {
+      if (video.isAudio && video.title.isNotBlank() && !resolvedUiConfig.showExtensionField) {
+        video.title
+      } else {
+        val stem =
+          com.quantummpv.app.utils.storage.FileTypeUtils
+            .stripExtension(video.displayName)
+        val clean = com.quantummpv.app.utils.media.cleanTitle(stem).title
+        if (resolvedUiConfig.showExtensionField) clean + video.displayName.removePrefix(stem) else clean
+      }
+    }
+
+  val selectionContainerColor = animatedSelectionColor(isSelected)
+  val showSelectionBadge = isSelected || selectionContainerColor.alpha > 0.001f
+  val thumbnailColorFilter =
+    if (isWatched &&
+      resolvedUiConfig.grayscaleWatchedThumbnails
+    ) {
+      WatchedThumbnailFilter
     } else {
       null
     }
 
-  val cardInteractionSource = remember { MutableInteractionSource() }
-  // Plain holder (not state): only read when a tap launches the player.
-  val thumbnailCoordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
-  val reduceMotionForLaunch = LocalReduceMotion.current
-  val recordLaunchOrigin = {
-    if (!reduceMotionForLaunch) {
-      thumbnailCoordinates[0]?.takeIf { it.isAttached }?.let { PlayerLaunchOrigin.record(it.boundsInWindow()) }
-    }
+  // Hold the last displayed thumbnail for this file across grid/list size changes.
+  // Repository memory remains the source of truth for new requests.
+  var retainedThumbnail by remember(
+    video.path,
+    video.dateModified,
+    video.size,
+    thumbnailGenerator,
+    thumbnailCacheRevision,
+  ) {
+    mutableStateOf<Bitmap?>(null)
   }
-  // Read only inside draw/layer lambdas, so selecting animates without recomposing the card.
-  val selectionProgress by animateFloatAsState(
-    targetValue = if (isSelected) 1f else 0f,
-    animationSpec = AppMotion.fastEffects(),
-    label = "video_card_selection",
-  )
-  val selectionColor = MaterialTheme.colorScheme.primary
-  Card(
+
+  val cardShape = rememberMediaSelectionShape(isSelected, isGridMode, selectionNeighbors)
+  val (swipeLeftAction, swipeRightAction) =
+    rememberSwipeActions(video.isAudio, resolvedUiConfig.swipeLeft, resolvedUiConfig.swipeRight)
+
+  VideoSwipeSurface(
+    identity = video.path,
+    leftAction = swipeLeftAction,
+    rightAction = swipeRightAction,
+    isAudio = video.isAudio,
+    isWatched = isWatched,
+    enabled =
+      !isGridMode &&
+        !isSelected &&
+        (
+          video.path.startsWith('/') ||
+            (
+              com.quantummpv.app.BuildConfig.SCOPED_STORAGE_ONLY &&
+                video.uri.scheme == "content" &&
+                android.provider.DocumentsContract.isDocumentUri(
+                  androidx.compose.ui.platform.LocalContext.current,
+                  video.uri,
+                )
+            )
+        ),
+    onAction = onSwipeAction?.let { action -> { swipe -> action(video, isWatched, swipe) } },
     modifier =
       modifier
-        .then(
-          if (isGridMode) Modifier.fillMaxWidth() else Modifier.fillMaxWidth(),
-        ).tvFocusHighlight(cardShape, focusedScale = 1.03f)
-        .pressScale(cardInteractionSource)
-        .graphicsLayer {
-          val p = selectionProgress
-          if (p > 0f) {
-            shape = cardShape
-            shadowElevation = Dimens.SelectionGlow.toPx() * p
-            ambientShadowColor = selectionColor
-            spotShadowColor = selectionColor
-          }
-        }.drawWithContent {
-          drawContent()
-          val p = selectionProgress
-          if (p > 0f) {
-            drawOutline(
-              outline = cardShape.createOutline(size, layoutDirection, this),
-              color = selectionColor.copy(alpha = p),
-              style = Stroke(width = Dimens.SelectionBorder.toPx() * 2f),
-            )
-          }
-        }.clip(cardShape)
-        .combinedClickable(
-          interactionSource = cardInteractionSource,
-          indication = ripple(),
-          onClick = {
-            recordLaunchOrigin()
-            onClick()
-          },
+        .fillMaxWidth()
+        .tvFocusMemory("video:${video.path}")
+        .tvFocusHighlight(cardShape, focusedScale = 1.03f)
+        .clip(cardShape)
+        .semantics { selected = isSelected }
+        .tvContextMenu(onLongClick)
+        .mediaCardClickable(
+          onClick = onClick,
           onLongClick = onLongClick,
-          onLongClickLabel =
-            if (onLongClick != null) {
-              androidx.compose.ui.res.stringResource(com.quantummpv.app.R.string.a11y_select_item)
-            } else {
-              null
-            },
-        ).semantics { selected = isSelected },
+        ),
     shape = cardShape,
-    colors = CardDefaults.cardColors(containerColor = cardContainerColor),
+    colors = CardDefaults.cardColors(containerColor = Color.Transparent),
   ) {
-    Box(
-      modifier =
-        Modifier
-          .fillMaxWidth()
-          .then(cardBrush?.let { Modifier.background(it, cardShape) } ?: Modifier),
-    ) {
-      if (useGlassCardSurface && !isSelected) {
-        GlassComponents.GlassMediaCardSurface(
-          modifier = Modifier.matchParentSize(),
-          shape = cardShape,
-        ) {}
+    // Measure visible content so short titles and fewer chips leave no reserved footer.
+    Box(modifier = Modifier.fillMaxWidth()) {
+      if (appTheme == AppTheme.Aurora && !isSelected) {
+        Box(Modifier.matchParentSize().clip(cardShape).background(auroraCardBrush()))
       }
-
-      if (isSelected) {
-        Box(
-          modifier =
-            Modifier
-              .matchParentSize()
-              .padding(selectionInset)
-              .clip(cardShape)
-              .background(selectionContainerColor),
-        )
-      }
+      Box(
+        modifier =
+          Modifier
+            .matchParentSize()
+            .clip(cardShape)
+            .background(selectionContainerColor),
+      )
 
       if (isGridMode) {
         val centerGridTitles = resolvedUiConfig.centerGridTitles
-        val horizontalAlignment =
-          if (gridColumns == 1) {
-            Alignment.Start
-          } else {
-            if (centerGridTitles) Alignment.CenterHorizontally else Alignment.Start
-          }
+        val horizontalAlignment = if (centerGridTitles) Alignment.CenterHorizontally else Alignment.Start
         // GRID LAYOUT - Vertical arrangement
         Column(
           modifier =
             Modifier
               .fillMaxWidth()
-              .padding(12.dp),
+              .padding(horizontal = 4.dp, vertical = 6.dp),
           horizontalAlignment = horizontalAlignment,
+          verticalArrangement = if (sourceLabel != null) Arrangement.spacedBy(6.dp) else Arrangement.Top,
         ) {
           val thumbnailRepository = koinInject<ThumbnailRepository>()
-          val aspect = if (video.isAudio) 1f else 16f / 9f
+          val aspect = if (video.isAudio) 1f else 16f / 10f
           // Screens that know their grid-cell dimensions pass them here. This is
           // essential for a one-column grid, whose full-width artwork used to be
           // rendered from a fixed 160 dp thumbnail.
@@ -405,52 +437,49 @@ fun VideoCard(
               video.duration,
               resolvedThumbWidthPx,
               resolvedThumbHeightPx,
-              thumbnailQuality,
               thumbnailGenerator,
+              thumbnailCacheRevision,
             ) {
               Any()
             }
 
-          var thumbnail by remember(thumbnailRequestKey) {
-            mutableStateOf<Bitmap?>(null)
-          }
-
-          LaunchedEffect(thumbnailRequestKey, allowThumbnailGeneration, allowThumbnailLoading, showThumbnails) {
-            if (!allowThumbnailGeneration && allowThumbnailLoading && thumbnail == null && showThumbnails) {
-              thumbnail =
-                withContext(Dispatchers.IO) {
-                  thumbnailRepository.getThumbnailFromMemory(video, resolvedThumbWidthPx, resolvedThumbHeightPx)
-                }
+          // Seeded during composition: reading the cache asynchronously shows the placeholder icon
+          // for a frame first, which flickers every visible card when the list recomposes.
+          val exactMemoryThumbnail =
+            remember(thumbnailRequestKey) {
+              thumbnailRepository.peekThumbnailFromMemory(video, resolvedThumbWidthPx, resolvedThumbHeightPx)
             }
+          var thumbnail by remember(thumbnailRequestKey) {
+            mutableStateOf<Bitmap?>(exactMemoryThumbnail ?: retainedThumbnail)
+          }
+          var showingSoftPreview by remember(thumbnailRequestKey) {
+            mutableStateOf(exactMemoryThumbnail == null && retainedThumbnail != null)
           }
 
-          // Update thumbnail when the repository emits that this key became ready (folder prefetch or any other source).
-          LaunchedEffect(thumbnailRequestKey, allowThumbnailLoading) {
-            if (!allowThumbnailLoading) return@LaunchedEffect
-            thumbnailRepository.thumbnailReadyKeys
-              .filter { key -> thumbnailRepository.isThumbnailKeyForVideo(key, video) }
-              .flowOn(Dispatchers.IO)
-              .collect {
-                thumbnail =
-                  withContext(Dispatchers.IO) {
+          // Read cached thumbnail immediately from disk if not in memory, or generate if permitted
+          LaunchedEffect(thumbnailRequestKey, allowThumbnailGeneration, allowThumbnailLoading, showThumbnails) {
+            thumbnail?.let { retainedThumbnail = it }
+            // A fallback frame from another size is displayed immediately; fetch the exact size
+            // without clearing it. Memory hits require no disk read or decoding.
+            if (allowThumbnailLoading && exactMemoryThumbnail == null && showThumbnails) {
+              val loaded =
+                withContext(Dispatchers.IO) {
+                  if (allowThumbnailGeneration) {
+                    thumbnailRepository.getThumbnail(video, resolvedThumbWidthPx, resolvedThumbHeightPx)
+                  } else {
                     thumbnailRepository.getCachedThumbnail(video, resolvedThumbWidthPx, resolvedThumbHeightPx)
                   }
-              }
-          }
-
-          // Optional immediate generation (used on screens that don't run folder-wide sequential generation).
-          LaunchedEffect(thumbnailRequestKey, allowThumbnailGeneration, allowThumbnailLoading, showThumbnails) {
-            if (allowThumbnailGeneration && allowThumbnailLoading && thumbnail == null && showThumbnails) {
-              thumbnail =
-                withContext(Dispatchers.IO) {
-                  thumbnailRepository.getThumbnail(video, resolvedThumbWidthPx, resolvedThumbHeightPx)
                 }
+              if (loaded != null) {
+                thumbnail = loaded
+                retainedThumbnail = loaded
+                showingSoftPreview = false
+              }
             }
           }
 
           val thumbnailBitmap = remember(thumbnail) { thumbnail?.asImageBitmap() }
-          val thumbnailAlpha = rememberThumbnailFadeAlpha(thumbnailRequestKey, thumbnailBitmap != null)
-          val thumbnailOpaque = rememberThumbnailOpaque(thumbnailAlpha)
+          val thumbnailReveal = rememberThumbnailReveal(thumbnail != null, thumbnailRequestKey)
 
           // Thumbnail
           Box(
@@ -460,38 +489,49 @@ fun VideoCard(
                 .aspectRatio(aspect)
                 .clip(AppShapeScale.medium)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .onPlaced { thumbnailCoordinates[0] = it }
-                .combinedClickable(
-                  onClick = {
-                    recordLaunchOrigin()
-                    onThumbClick()
-                  },
+                .mediaCardClickable(
+                  onClick = onThumbClick,
                   onLongClick = onLongClick,
                 ),
             contentAlignment = Alignment.Center,
           ) {
             if (showThumbnails) {
-              // Placeholder stays underneath until a fading thumbnail is fully opaque.
-              if (thumbnailBitmap == null || !thumbnailOpaque) {
-                Icon(
-                  if (video.isAudio) Icons.RoundedFilled.Audiotrack else Icons.RoundedFilled.PlayArrow,
-                  contentDescription =
-                    androidx.compose.ui.res
-                      .stringResource(com.quantummpv.app.R.string.ui_play),
-                  modifier = Modifier.size(48.dp),
-                  tint = MaterialTheme.colorScheme.secondary,
-                )
-              }
-              thumbnailBitmap?.let {
-                Image(
-                  bitmap = it,
-                  contentDescription =
-                    androidx.compose.ui.res
-                      .stringResource(com.quantummpv.app.R.string.ui_thumbnail),
-                  modifier = Modifier.matchParentSize().graphicsLayer { alpha = thumbnailAlpha.value },
+              if (!video.artworkUrl.isNullOrBlank() &&
+                !com.quantummpv.app.domain.thumbnail
+                  .isLocalArtworkSource(video.path)
+              ) {
+                RemoteImage(
+                  url = video.artworkUrl,
+                  contentDescription = stringResource(R.string.ui_thumbnail),
+                  modifier = Modifier.matchParentSize(),
                   contentScale = ContentScale.Crop,
                   colorFilter = thumbnailColorFilter,
                 )
+              } else {
+                thumbnailBitmap?.let {
+                  Image(
+                    bitmap = it,
+                    contentDescription =
+                      androidx.compose.ui.res
+                        .stringResource(com.quantummpv.app.R.string.ui_thumbnail),
+                    modifier =
+                      Modifier
+                        .matchParentSize()
+                        .then(if (showingSoftPreview) Modifier.blur(2.dp) else Modifier)
+                        .thumbnailReveal(thumbnailReveal),
+                    contentScale = ContentScale.Crop,
+                    colorFilter = thumbnailColorFilter,
+                  )
+                } ?: run {
+                  Icon(
+                    if (video.isAudio) Icons.RoundedFilled.Audiotrack else Icons.RoundedFilled.PlayArrow,
+                    contentDescription =
+                      androidx.compose.ui.res
+                        .stringResource(com.quantummpv.app.R.string.ui_play),
+                    modifier = Modifier.size(48.dp),
+                    tint = MaterialTheme.colorScheme.secondary,
+                  )
+                }
               }
             } else {
               Icon(
@@ -504,144 +544,153 @@ fun VideoCard(
               )
             }
 
-            // Show "NEW" label for recently added unplayed videos if enabled (top-left corner)
-            // Like MX Player: show NEW for videos added within threshold days that haven't been played
-            if (showUnplayedOldVideoLabel && isOldAndUnplayed && !isInSelectionMode) {
-              // Check if video is recently modified (within threshold days)
-              val currentTime = System.currentTimeMillis()
-              val videoAge = currentTime - (video.dateModified * 1000) // dateModified is in seconds
-              val thresholdMillis = unplayedOldVideoDays * 24L * 60L * 60L * 1000L
+            VideoTopStartBadges(
+              // The pin always stays visible, including on a selected card: it says the video is
+              // pinned, not anything about the current selection.
+              isPinned = isPinned,
+              showNewLabel = showUnplayedOldVideoLabel && isOldAndUnplayed && !showSelectionBadge,
+              modifier = Modifier.align(Alignment.TopStart).padding(6.dp),
+            )
 
-              if (unplayedOldVideoDays == 0 || videoAge <= thresholdMillis) {
-                Box(
-                  modifier =
-                    Modifier
-                      .align(Alignment.TopStart)
-                      .padding(6.dp)
-                      .clip(AppShapeScale.extraSmall)
-                      .background(Color(0xFFD32F2F)) // Warning red color
-                      .padding(horizontal = 8.dp, vertical = 3.dp),
-                ) {
-                  Text(
-                    text = stringResource(R.string.video_label_new),
-                    style =
-                      MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.Bold,
-                      ),
-                    color = Color.White,
+            SelectionIndicator(isSelected, Modifier.align(Alignment.TopEnd).padding(6.dp))
+
+            if (
+              !showSelectionBadge &&
+              (isWatched || (showCodecSupportIndicator && !video.isAudio && video.videoCodec.isNotBlank()))
+            ) {
+              Row(
+                modifier = Modifier.align(Alignment.TopEnd).padding(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                if (isWatched) {
+                  Icon(
+                    imageVector = Icons.RoundedFilled.Check,
+                    contentDescription = stringResource(R.string.video_label_watched),
+                    modifier = Modifier.size(24.dp),
+                    tint = Color.White,
                   )
+                }
+                if (showCodecSupportIndicator && !video.isAudio && video.videoCodec.isNotBlank()) {
+                  CodecSupportIndicator(video = video, compact = true)
                 }
               }
             }
 
-            if (showCodecSupportIndicator && !video.isAudio && video.videoCodec.isNotBlank()) {
-              CodecSupportIndicator(
-                video = video,
-                compact = true,
-                modifier = Modifier.align(Alignment.TopEnd).padding(6.dp),
-              )
-            }
-
             // Duration overlay
-            if (showDurationField) {
+            if (hasDuration) {
               Box(
                 modifier =
                   Modifier
                     .align(Alignment.BottomEnd)
-                    // Sits above the progress bar so the two never overlap.
-                    .padding(
-                      start = 6.dp,
-                      top = 6.dp,
-                      end = 6.dp,
-                      bottom = if (progressPercentage != null && showProgressBar) 8.dp + Dimens.ThumbnailProgressHeight else 6.dp,
-                    ).clip(AppShapeScale.extraSmall)
-                    .background(Color.Black.copy(alpha = 0.65f))
+                    .padding(6.dp)
+                    .cardOverlay()
                     .padding(horizontal = 6.dp, vertical = 2.dp),
               ) {
                 Text(
                   text = video.durationFormatted,
-                  style = MaterialTheme.typography.labelSmall.copy(
-                    fontFeatureSettings = "tnum"
-                  ),
+                  style = MaterialTheme.typography.labelSmall,
                   color = Color.White,
                 )
               }
             }
 
-            if (progressPercentage != null && showProgressBar) {
-              ThumbnailProgressBar(progressPercentage, Modifier.align(Alignment.BottomCenter))
+            if (isGridMode && ((showResolutionChip && hasResolution) || (showFramerateInResolution && hasFps))) {
+              val displayResolution =
+                if (showResolutionChip && hasResolution) resolutionText else "$fpsOnly FPS"
+              Box(
+                modifier =
+                  Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(6.dp)
+                    .cardOverlay()
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+              ) {
+                Text(
+                  text = displayResolution,
+                  style = MaterialTheme.typography.labelSmall,
+                  color = Color.White,
+                )
+              }
             }
-            if (isInSelectionMode) {
-              SelectionCheck(isSelected, Modifier.align(Alignment.TopStart).padding(6.dp))
+
+            // Progress bar
+            if (progressPercentage != null && showProgressBar) {
+              Box(
+                modifier =
+                  Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(4.dp),
+              ) {
+                Box(modifier = Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.6f)))
+                Box(
+                  modifier =
+                    Modifier
+                      .fillMaxHeight()
+                      .fillMaxWidth(progressPercentage)
+                      .background(MaterialTheme.colorScheme.primary),
+                )
+              }
             }
           }
 
-          Spacer(modifier = Modifier.height(8.dp))
+          Spacer(modifier = Modifier.height(4.dp))
 
           // Title below thumbnail
-          Text(
-            text = displayName,
-            style =
-              if (useFolderNameStyle) {
-                MaterialTheme.typography.titleSmall
-              } else {
-                if (gridColumns == 1) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall
-              }.let { baseStyle ->
-                if (isRecentlyPlayed) baseStyle.copy(fontStyle = FontStyle.Italic) else baseStyle
-              },
-            color =
-              if (isRecentlyPlayed) {
-                MaterialTheme.colorScheme.tertiary
-              } else if (isWatched) {
-                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-              } else {
-                MaterialTheme.colorScheme.onSurface
-              },
-            minLines = if (gridColumns > 1) 2 else 1,
-            maxLines = maxLines,
-            overflow = TextOverflow.Ellipsis,
-            textAlign =
-              if (useFolderNameStyle) {
-                if (centerGridTitles) TextAlign.Center else TextAlign.Start
-              } else {
-                if (gridColumns == 1) {
-                  TextAlign.Start
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = if (centerGridTitles) Arrangement.Center else Arrangement.Start,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              text = displayName,
+              modifier = if (titleAction != null) Modifier.weight(1f) else Modifier,
+              style =
+                MaterialTheme.typography.titleMedium.let { baseStyle ->
+                  if (isRecentlyPlayed) baseStyle.copy(fontStyle = FontStyle.Italic) else baseStyle
+                },
+              color =
+                if (isRecentlyPlayed) {
+                  MaterialTheme.colorScheme.tertiary
+                } else if (isWatched) {
+                  MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                 } else {
-                  if (centerGridTitles) TextAlign.Center else TextAlign.Start
-                }
-              },
-          )
-          if (gridColumns == 1) {
-            Spacer(modifier = Modifier.height(4.dp))
+                  MaterialTheme.colorScheme.onSurface
+                },
+              maxLines = maxLines,
+              overflow = TextOverflow.Ellipsis,
+              textAlign = if (centerGridTitles) TextAlign.Center else TextAlign.Start,
+            )
+            titleAction?.invoke()
+          }
+          if (!sourceSubtitle.isNullOrBlank()) {
+            Text(
+              text = sourceSubtitle,
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+          if (hasMetadataChips) {
+            Spacer(modifier = Modifier.height(if (sourceLabel != null) 0.dp else 4.dp))
             FlowRow(
+              modifier = Modifier.fillMaxWidth(),
               horizontalArrangement =
                 androidx.compose.foundation.layout.Arrangement
-                  .spacedBy(4.dp),
+                  .spacedBy(4.dp, if (centerGridTitles) Alignment.CenterHorizontally else Alignment.Start),
               verticalArrangement =
                 androidx.compose.foundation.layout.Arrangement
                   .spacedBy(4.dp),
             ) {
-              if (showCodecSupportIndicator && !video.isAudio && video.videoCodec.isNotBlank()) {
-                CodecSupportIndicator(video = video)
+              if (sourceLabel != null) {
+                SourceChip(label = sourceLabel, color = sourceColor ?: MaterialTheme.colorScheme.surfaceContainerHigh)
               }
-              if (showSubtitleIndicator && !video.isAudio) {
-                if (video.hasEmbeddedSubtitles && video.subtitleCodec.isNotBlank()) {
-                  video.subtitleCodec.split(" ").forEach { codec ->
-                    Text(
-                      text = codec,
-                      style = MaterialTheme.typography.labelSmall,
-                      modifier =
-                        Modifier
-                          .background(
-                            MaterialTheme.colorScheme.primary,
-                            AppShapeScale.small,
-                          ).padding(horizontal = 8.dp, vertical = 4.dp),
-                      color = MaterialTheme.colorScheme.onPrimary,
-                    )
-                  }
-                }
+              if (hasSubtitleChips) {
+                SubtitleMetadataChips(subtitleCodecs)
               }
-              if (showSizeChip && video.sizeFormatted != "0 B" && video.sizeFormatted != "--") {
+              if (hasSizeChip) {
                 Text(
                   video.sizeFormatted,
                   style = MaterialTheme.typography.labelSmall,
@@ -655,20 +704,10 @@ fun VideoCard(
                 )
               }
 
-              val fpsOnly = video.resolution.substringAfter("@", "")
-              val hasFps = fpsOnly.isNotEmpty()
-
-              if (showResolutionChip && !video.isAudio) {
-                if (video.resolution != "--") {
-                  val displayResolution =
-                    if (showFramerateInResolution) {
-                      video.resolution
-                    } else {
-                      video.resolution.substringBefore("@")
-                    }
-
+              if (!isGridMode && showResolutionChip && !video.isAudio) {
+                if (hasResolution) {
                   Text(
-                    displayResolution,
+                    resolutionText,
                     style = MaterialTheme.typography.labelSmall,
                     modifier =
                       Modifier
@@ -679,7 +718,8 @@ fun VideoCard(
                     color = MaterialTheme.colorScheme.onSurface,
                   )
                 }
-              } else if (showFramerateInResolution && hasFps) {
+              }
+              if (!video.isAudio && showFramerateInResolution && hasFps && !(showResolutionChip && hasResolution)) {
                 Text(
                   "$fpsOnly FPS",
                   style = MaterialTheme.typography.labelSmall,
@@ -693,9 +733,9 @@ fun VideoCard(
                 )
               }
 
-              if (showDateChip && video.dateModified > 0) {
+              if (hasDateMetadataChip) {
                 Text(
-                  formatDate(video.dateModified),
+                  formatVideoCardDate(video.dateModified),
                   style = MaterialTheme.typography.labelSmall,
                   modifier =
                     Modifier
@@ -714,7 +754,7 @@ fun VideoCard(
           modifier =
             Modifier
               .fillMaxWidth()
-              .padding(12.dp),
+              .padding(horizontal = 8.dp, vertical = 2.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
           val thumbnailRepository = koinInject<ThumbnailRepository>()
@@ -723,7 +763,9 @@ fun VideoCard(
           // Respect a caller-supplied size (e.g. the configurable Music cover-art size) instead of
           // always hardcoding 128dp, otherwise controls like the Cover Art Size slider have no effect
           // on this list layout.
-          val thumbWidthPx = thumbnailWidthPx?.takeIf { it > 0 } ?: with(LocalDensity.current) { (if (video.isAudio) 56.dp else 128.dp).roundToPx() }
+          val thumbWidthPx =
+            thumbnailWidthPx?.takeIf { it > 0 }
+              ?: with(LocalDensity.current) { (if (video.isAudio) 56.dp else 128.dp).roundToPx() }
           val thumbWidthDp = with(LocalDensity.current) { thumbWidthPx.toDp() }
           val thumbHeightPx = thumbnailHeightPx?.takeIf { it > 0 } ?: (thumbWidthPx / aspect).roundToInt()
 
@@ -738,53 +780,49 @@ fun VideoCard(
               video.duration,
               thumbWidthPx,
               thumbHeightPx,
-              thumbnailQuality,
               thumbnailGenerator,
+              thumbnailCacheRevision,
             ) {
               Any()
             }
 
-          // Try to get from memory cache immediately (synchronous, no flicker)
-          var thumbnail by remember(thumbnailRequestKey) {
-            mutableStateOf<Bitmap?>(null)
-          }
-
-          LaunchedEffect(thumbnailRequestKey, allowThumbnailGeneration, allowThumbnailLoading, showThumbnails) {
-            if (!allowThumbnailGeneration && allowThumbnailLoading && thumbnail == null && showThumbnails) {
-              thumbnail =
-                withContext(Dispatchers.IO) {
-                  thumbnailRepository.getThumbnailFromMemory(video, thumbWidthPx, thumbHeightPx)
-                }
+          // Seeded during composition: reading the cache asynchronously shows the placeholder icon
+          // for a frame first, which flickers every visible card when the list recomposes.
+          val exactMemoryThumbnail =
+            remember(thumbnailRequestKey) {
+              thumbnailRepository.peekThumbnailFromMemory(video, thumbWidthPx, thumbHeightPx)
             }
+          var thumbnail by remember(thumbnailRequestKey) {
+            mutableStateOf<Bitmap?>(exactMemoryThumbnail ?: retainedThumbnail)
+          }
+          var showingSoftPreview by remember(thumbnailRequestKey) {
+            mutableStateOf(exactMemoryThumbnail == null && retainedThumbnail != null)
           }
 
-          // Update thumbnail when the repository emits that this key became ready (folder prefetch or any other source).
-          LaunchedEffect(thumbnailRequestKey, allowThumbnailLoading) {
-            if (!allowThumbnailLoading) return@LaunchedEffect
-            thumbnailRepository.thumbnailReadyKeys
-              .filter { key -> thumbnailRepository.isThumbnailKeyForVideo(key, video) }
-              .flowOn(Dispatchers.IO)
-              .collect {
-                thumbnail =
-                  withContext(Dispatchers.IO) {
+          // Read cached thumbnail immediately from disk if not in memory, or generate if permitted
+          LaunchedEffect(thumbnailRequestKey, allowThumbnailGeneration, allowThumbnailLoading, showThumbnails) {
+            thumbnail?.let { retainedThumbnail = it }
+            // A fallback frame from another size is displayed immediately; fetch the exact size
+            // without clearing it. Memory hits require no disk read or decoding.
+            if (allowThumbnailLoading && exactMemoryThumbnail == null && showThumbnails) {
+              val loaded =
+                withContext(Dispatchers.IO) {
+                  if (allowThumbnailGeneration) {
+                    thumbnailRepository.getThumbnail(video, thumbWidthPx, thumbHeightPx)
+                  } else {
                     thumbnailRepository.getCachedThumbnail(video, thumbWidthPx, thumbHeightPx)
                   }
-              }
-          }
-
-          // Optional immediate generation (used on screens that don't run folder-wide sequential generation).
-          LaunchedEffect(thumbnailRequestKey, allowThumbnailGeneration, allowThumbnailLoading, showThumbnails) {
-            if (allowThumbnailGeneration && allowThumbnailLoading && thumbnail == null && showThumbnails) {
-              thumbnail =
-                withContext(Dispatchers.IO) {
-                  thumbnailRepository.getThumbnail(video, thumbWidthPx, thumbHeightPx)
                 }
+              if (loaded != null) {
+                thumbnail = loaded
+                retainedThumbnail = loaded
+                showingSoftPreview = false
+              }
             }
           }
 
           val listThumbnailBitmap = remember(thumbnail) { thumbnail?.asImageBitmap() }
-          val thumbnailAlpha = rememberThumbnailFadeAlpha(thumbnailRequestKey, listThumbnailBitmap != null)
-          val thumbnailOpaque = rememberThumbnailOpaque(thumbnailAlpha)
+          val listThumbnailReveal = rememberThumbnailReveal(thumbnail != null, thumbnailRequestKey)
 
           Box(
             modifier =
@@ -793,38 +831,49 @@ fun VideoCard(
                 .aspectRatio(aspect)
                 .clip(AppShapeScale.medium)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .onPlaced { thumbnailCoordinates[0] = it }
-                .combinedClickable(
-                  onClick = {
-                    recordLaunchOrigin()
-                    onThumbClick()
-                  },
+                .mediaCardClickable(
+                  onClick = onThumbClick,
                   onLongClick = onLongClick,
                 ),
             contentAlignment = Alignment.Center,
           ) {
             if (showThumbnails) {
-              // Placeholder stays underneath until a fading thumbnail is fully opaque.
-              if (listThumbnailBitmap == null || !thumbnailOpaque) {
-                Icon(
-                  if (video.isAudio) Icons.RoundedFilled.Audiotrack else Icons.RoundedFilled.PlayArrow,
-                  contentDescription =
-                    androidx.compose.ui.res
-                      .stringResource(com.quantummpv.app.R.string.ui_play),
-                  modifier = Modifier.size(48.dp),
-                  tint = MaterialTheme.colorScheme.secondary,
-                )
-              }
-              listThumbnailBitmap?.let {
-                Image(
-                  bitmap = it,
-                  contentDescription =
-                    androidx.compose.ui.res
-                      .stringResource(com.quantummpv.app.R.string.ui_thumbnail),
-                  modifier = Modifier.matchParentSize().graphicsLayer { alpha = thumbnailAlpha.value },
+              if (!video.artworkUrl.isNullOrBlank() &&
+                !com.quantummpv.app.domain.thumbnail
+                  .isLocalArtworkSource(video.path)
+              ) {
+                RemoteImage(
+                  url = video.artworkUrl,
+                  contentDescription = stringResource(R.string.ui_thumbnail),
+                  modifier = Modifier.matchParentSize(),
                   contentScale = ContentScale.Crop,
                   colorFilter = thumbnailColorFilter,
                 )
+              } else {
+                listThumbnailBitmap?.let {
+                  Image(
+                    bitmap = it,
+                    contentDescription =
+                      androidx.compose.ui.res
+                        .stringResource(com.quantummpv.app.R.string.ui_thumbnail),
+                    modifier =
+                      Modifier
+                        .matchParentSize()
+                        .then(if (showingSoftPreview) Modifier.blur(2.dp) else Modifier)
+                        .thumbnailReveal(listThumbnailReveal),
+                    contentScale = ContentScale.Crop,
+                    colorFilter = thumbnailColorFilter,
+                  )
+                } ?: run {
+                  Icon(
+                    if (video.isAudio) Icons.RoundedFilled.Audiotrack else Icons.RoundedFilled.PlayArrow,
+                    contentDescription =
+                      androidx.compose.ui.res
+                        .stringResource(com.quantummpv.app.R.string.ui_play),
+                    modifier = Modifier.size(48.dp),
+                    tint = MaterialTheme.colorScheme.secondary,
+                  )
+                }
               }
             } else {
               Icon(
@@ -837,202 +886,216 @@ fun VideoCard(
               )
             }
 
-            // Show "NEW" label for recently added unplayed videos if enabled (top-left corner)
-            // Like MX Player: show NEW for videos added within threshold days that haven't been played
-            if (showUnplayedOldVideoLabel && isOldAndUnplayed && !isInSelectionMode) {
-              // Check if video is recently modified (within threshold days)
-              val currentTime = System.currentTimeMillis()
-              val videoAge = currentTime - (video.dateModified * 1000) // dateModified is in seconds
-              val thresholdMillis = unplayedOldVideoDays * 24L * 60L * 60L * 1000L
+            VideoTopStartBadges(
+              // The pin always stays visible, including on a selected card: it says the video is
+              // pinned, not anything about the current selection.
+              isPinned = isPinned,
+              showNewLabel = showUnplayedOldVideoLabel && isOldAndUnplayed && !showSelectionBadge,
+              modifier = Modifier.align(Alignment.TopStart).padding(6.dp),
+            )
 
-              if (unplayedOldVideoDays == 0 || videoAge <= thresholdMillis) {
-                Box(
-                  modifier =
-                    Modifier
-                      .align(Alignment.TopStart)
-                      .padding(6.dp)
-                      .clip(AppShapeScale.extraSmall)
-                      .background(Color(0xFFD32F2F)) // Warning red color
-                      .padding(horizontal = 8.dp, vertical = 3.dp),
-                ) {
-                  Text(
-                    text = stringResource(R.string.video_label_new),
-                    style =
-                      MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.Bold,
-                      ),
-                    color = Color.White,
-                  )
-                }
-              }
+            SelectionIndicator(isSelected, Modifier.align(Alignment.TopEnd).padding(6.dp))
+
+            if (isWatched && !showSelectionBadge) {
+              Icon(
+                imageVector = Icons.RoundedFilled.Check,
+                contentDescription = stringResource(R.string.video_label_watched),
+                modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(24.dp),
+                tint = Color.White,
+              )
             }
 
-            // Duration timestamp overlay at bottom-right of the thumbnail
-            if (showDurationField) {
+            // Duration timestamp overlay at bottom-right of the thumbnail (video only in list view)
+            if (hasDuration && !video.isAudio) {
               Box(
                 modifier =
                   Modifier
                     .align(Alignment.BottomEnd)
-                    // Sits above the progress bar so the two never overlap.
-                    .padding(
-                      start = 6.dp,
-                      top = 6.dp,
-                      end = 6.dp,
-                      bottom = if (progressPercentage != null && showProgressBar) 8.dp + Dimens.ThumbnailProgressHeight else 6.dp,
-                    ).clip(AppShapeScale.extraSmall)
-                    .background(Color.Black.copy(alpha = 0.65f))
+                    .padding(6.dp)
+                    .cardOverlay()
                     .padding(horizontal = 6.dp, vertical = 2.dp),
               ) {
                 Text(
                   text = video.durationFormatted,
-                  style = MaterialTheme.typography.labelSmall.copy(
-                    fontFeatureSettings = "tnum"
-                  ),
+                  style = MaterialTheme.typography.labelSmall,
                   color = Color.White,
                 )
               }
             }
 
+            // Progress bar at bottom of thumbnail
             if (progressPercentage != null && showProgressBar) {
-              ThumbnailProgressBar(progressPercentage, Modifier.align(Alignment.BottomCenter))
-            }
-            if (isInSelectionMode) {
-              SelectionCheck(isSelected, Modifier.align(Alignment.TopStart).padding(6.dp))
+              Box(
+                modifier =
+                  Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(4.dp),
+              ) {
+                // Background (unwatched portion)
+                Box(
+                  modifier =
+                    Modifier
+                      .matchParentSize()
+                      .background(Color.Black.copy(alpha = 0.6f)),
+                )
+                // Progress (watched portion)
+                Box(
+                  modifier =
+                    Modifier
+                      .fillMaxHeight()
+                      .fillMaxWidth(progressPercentage)
+                      .background(MaterialTheme.colorScheme.primary),
+                )
+              }
             }
           }
-          Spacer(modifier = Modifier.width(16.dp))
+          Spacer(modifier = Modifier.width(12.dp))
           Column(
             modifier = Modifier.weight(1f),
+            // Mirror M3UVideoCard's line rhythm when a source line is present, so the two card
+            // types produce the same text-block height in a mixed playlist and stay aligned.
+            verticalArrangement = if (sourceLabel != null) Arrangement.spacedBy(6.dp) else Arrangement.Top,
           ) {
-            Text(
-              displayName,
-              style =
-                if (useFolderNameStyle) {
-                  MaterialTheme.typography.titleMedium
-                } else {
-                  MaterialTheme.typography.titleSmall
-                }.let { baseStyle ->
-                  if (isRecentlyPlayed) baseStyle.copy(fontStyle = FontStyle.Italic) else baseStyle
-                },
-              color =
-                if (isRecentlyPlayed) {
-                  MaterialTheme.colorScheme.tertiary
-                } else if (isWatched) {
-                  MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                } else {
-                  MaterialTheme.colorScheme.onSurface
-                },
-              maxLines = maxLines,
-              overflow = TextOverflow.Ellipsis,
-            )
-            cleanTitle?.id?.let { sourceId ->
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
               Text(
-                text = sourceId,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                displayName,
+                modifier = Modifier.weight(1f),
+                style =
+                  if (useFolderNameStyle) {
+                    MaterialTheme.typography.titleMedium
+                  } else {
+                    MaterialTheme.typography.titleSmall
+                  }.let { baseStyle ->
+                    if (isRecentlyPlayed) baseStyle.copy(fontStyle = FontStyle.Italic) else baseStyle
+                  },
+                color =
+                  if (isRecentlyPlayed) {
+                    MaterialTheme.colorScheme.tertiary
+                  } else if (isWatched) {
+                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                  } else {
+                    MaterialTheme.colorScheme.onSurface
+                  },
+                maxLines = maxLines,
+                overflow = TextOverflow.Ellipsis,
+              )
+              titleAction?.invoke()
+            }
+            if (!sourceSubtitle.isNullOrBlank()) {
+              Text(
+                text = sourceSubtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
               )
             }
-            if (isRecentlyPlayed && resumeRemaining != null) {
-              Text(
-                text = stringResource(R.string.ui_resume_remaining, resumeRemaining),
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary,
-              )
-            }
-            Spacer(modifier = Modifier.height(4.dp))
-            FlowRow(
-              // Reserves one chip line so lazily loaded chips never shift the card height.
-              modifier = Modifier.heightIn(min = Dimens.MetadataChipRowHeight),
-              horizontalArrangement =
-                androidx.compose.foundation.layout.Arrangement
-                  .spacedBy(4.dp),
-              verticalArrangement =
-                androidx.compose.foundation.layout.Arrangement
-                  .spacedBy(4.dp),
-            ) {
-              if (showCodecSupportIndicator && !video.isAudio && video.videoCodec.isNotBlank()) {
-                CodecSupportIndicator(video = video)
-              }
-              if (showSubtitleIndicator && !video.isAudio) {
-                if (video.hasEmbeddedSubtitles && video.subtitleCodec.isNotBlank()) {
-                  video.subtitleCodec.split(" ").forEach { codec ->
+            if (hasMetadataChips) {
+              Spacer(modifier = Modifier.height(if (sourceLabel != null) 0.dp else 4.dp))
+              FlowRow(
+                horizontalArrangement =
+                  androidx.compose.foundation.layout.Arrangement
+                    .spacedBy(4.dp),
+                verticalArrangement =
+                  androidx.compose.foundation.layout.Arrangement
+                    .spacedBy(4.dp),
+              ) {
+                if (sourceLabel != null) {
+                  SourceChip(label = sourceLabel, color = sourceColor ?: MaterialTheme.colorScheme.surfaceContainerHigh)
+                }
+                if (showCodecSupportIndicator && !video.isAudio && video.videoCodec.isNotBlank()) {
+                  CodecSupportIndicator(video = video)
+                }
+                if (hasSubtitleChips) {
+                  SubtitleMetadataChips(subtitleCodecs)
+                }
+                if (hasSizeChip) {
+                  Text(
+                    video.sizeFormatted,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier =
+                      Modifier
+                        .background(
+                          MaterialTheme.colorScheme.surfaceContainerHigh,
+                          AppShapeScale.small,
+                        ).padding(horizontal = 8.dp, vertical = 4.dp),
+                    color = MaterialTheme.colorScheme.onSurface,
+                  )
+                }
+                // Resolution and Framerate logic (List view)
+                if (showResolutionChip && !video.isAudio) {
+                  if (hasResolution) {
                     Text(
-                      text = codec,
+                      resolutionText,
                       style = MaterialTheme.typography.labelSmall,
                       modifier =
                         Modifier
                           .background(
-                            MaterialTheme.colorScheme.primary,
+                            MaterialTheme.colorScheme.surfaceContainerHigh,
                             AppShapeScale.small,
                           ).padding(horizontal = 8.dp, vertical = 4.dp),
-                      color = MaterialTheme.colorScheme.onPrimary,
+                      color = MaterialTheme.colorScheme.onSurface,
                     )
                   }
                 }
-              }
-              if (showSizeChip && video.sizeFormatted != "0 B" && video.sizeFormatted != "--") {
-                Text(
-                  video.sizeFormatted,
-                  style = MaterialTheme.typography.labelSmall,
-                  modifier =
-                    Modifier
-                      .background(
-                        MaterialTheme.colorScheme.surfaceContainerHigh,
-                        AppShapeScale.small,
-                      ).padding(horizontal = 8.dp, vertical = 4.dp),
-                  color = MaterialTheme.colorScheme.onSurface,
-                )
-              }
-              if (showDateChip && video.dateModified > 0) {
-                Text(
-                  formatDate(video.dateModified),
-                  style = MaterialTheme.typography.labelSmall,
-                  modifier =
-                    Modifier
-                      .background(
-                        MaterialTheme.colorScheme.surfaceContainerHigh,
-                        AppShapeScale.small,
-                      ).padding(horizontal = 8.dp, vertical = 4.dp),
-                  color = MaterialTheme.colorScheme.onSurface,
-                )
-              }
-              // Resolution (+ codec) last: the lazily loaded codec only ever extends the row's end.
-              val fpsOnly = video.resolution.substringAfter("@", "")
-              val hasFps = fpsOnly.isNotEmpty()
-              if (showResolutionChip && !video.isAudio) {
-                val displayResolution =
-                  when {
-                    video.resolution == "--" -> null
-                    showFramerateInResolution -> video.resolution
-                    else -> video.resolution.substringBefore("@")
-                  }
-                MetadataChip(
-                  video = video,
-                  resolution = displayResolution,
-                  // The codec support chip already names the codec.
-                  includeCodec = !(showCodecSupportIndicator && video.videoCodec.isNotBlank()),
-                )
-              } else if (showFramerateInResolution && hasFps) {
-                Text(
-                  "$fpsOnly FPS",
-                  style = MaterialTheme.typography.labelSmall,
-                  modifier =
-                    Modifier
-                      .background(
-                        MaterialTheme.colorScheme.surfaceContainerHigh,
-                        AppShapeScale.small,
-                      ).padding(horizontal = 8.dp, vertical = 4.dp),
-                  color = MaterialTheme.colorScheme.onSurface,
-                )
+                if (!video.isAudio && showFramerateInResolution && hasFps && !(showResolutionChip && hasResolution)) {
+                  // Resolution is hidden, but framerate is enabled -> show only framerate
+                  Text(
+                    "$fpsOnly FPS",
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier =
+                      Modifier
+                        .background(
+                          MaterialTheme.colorScheme.surfaceContainerHigh,
+                          AppShapeScale.small,
+                        ).padding(horizontal = 8.dp, vertical = 4.dp),
+                    color = MaterialTheme.colorScheme.onSurface,
+                  )
+                }
+
+                if (hasDateMetadataChip) {
+                  Text(
+                    formatVideoCardDate(video.dateModified),
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier =
+                      Modifier
+                        .background(
+                          MaterialTheme.colorScheme.surfaceContainerHigh,
+                          AppShapeScale.small,
+                        ).padding(horizontal = 8.dp, vertical = 4.dp),
+                    color = MaterialTheme.colorScheme.onSurface,
+                  )
+                }
               }
             }
+          }
+          if (video.isAudio && hasDuration) {
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+              text = video.durationFormatted,
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
           }
         }
       }
     }
+  }
+}
+
+@Composable
+private fun SubtitleMetadataChips(codecs: List<String>) {
+  codecs.forEach { codec ->
+    Text(
+      text = codec,
+      modifier =
+        Modifier
+          .background(MaterialTheme.colorScheme.primary, AppShapeScale.small)
+          .padding(horizontal = 8.dp, vertical = 4.dp),
+      style = MaterialTheme.typography.labelSmall,
+      color = MaterialTheme.colorScheme.onPrimary,
+    )
   }
 }
 
@@ -1059,23 +1122,20 @@ private fun CodecSupportIndicator(
       com.quantummpv.app.utils.media.VideoDecodeSupport.UNSUPPORTED -> if (compact) "NO" else "Unsupported"
       com.quantummpv.app.utils.media.VideoDecodeSupport.UNKNOWN -> "Unknown"
     }
-  Row(
+  Text(
+    text = "${support.codecLabel} · $statusLabel",
     modifier =
       modifier
-        .clip(AppShapeScale.small)
-        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-        .padding(horizontal = if (compact) 6.dp else 8.dp, vertical = if (compact) 3.dp else 4.dp),
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    Text(
-      text = "${support.codecLabel} · $statusLabel",
-      style = MaterialTheme.typography.labelSmall,
-      fontWeight = FontWeight.Bold,
-      color = MaterialTheme.colorScheme.onSurface,
-      maxLines = 1,
-      overflow = TextOverflow.Ellipsis,
-    )
-  }
+        .cardOverlay(
+          shape = AppShapeScale.small,
+          containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ).padding(horizontal = if (compact) 6.dp else 8.dp, vertical = if (compact) 3.dp else 4.dp),
+    style = MaterialTheme.typography.labelSmall,
+    fontWeight = FontWeight.Bold,
+    color = MaterialTheme.colorScheme.onSurface,
+    maxLines = 1,
+    overflow = TextOverflow.Ellipsis,
+  )
 }
 
 // Hoisted because a card formats a date on every recomposition and SimpleDateFormat construction
@@ -1085,143 +1145,15 @@ private val CARD_DATE_FORMATTER: java.time.format.DateTimeFormatter =
     .ofPattern("MMM dd, yyyy")
     .withZone(java.time.ZoneId.systemDefault())
 
-private fun formatDate(timestampSeconds: Long): String =
+internal fun formatVideoCardDate(timestampSeconds: Long): String =
   CARD_DATE_FORMATTER.format(java.time.Instant.ofEpochSecond(timestampSeconds))
 
-/** Watched progress along the thumbnail's bottom edge; the fill has rounded ends. */
 @Composable
-private fun ThumbnailProgressBar(
-  progress: Float,
-  modifier: Modifier = Modifier,
-) {
-  Box(
-    modifier =
-      modifier
-        .fillMaxWidth()
-        .height(Dimens.ThumbnailProgressHeight)
-        .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.55f)),
-  ) {
-    Box(
-      modifier =
-        Modifier
-          .fillMaxHeight()
-          .fillMaxWidth(progress)
-          .clip(CircleShape)
-          .background(MaterialTheme.colorScheme.primary),
-    )
-  }
-}
-
-/**
- * Selection-mode check: springs in when selection mode starts, then morphs from an empty ring to a
- * filled primary circle with a check that pops in. Visual only; the card carries the selected state.
- */
-@Composable
-private fun SelectionCheck(
-  selected: Boolean,
-  modifier: Modifier = Modifier,
-) {
-  val reduceMotion = LocalReduceMotion.current
-  val appear = remember { Animatable(if (reduceMotion) 1f else 0f) }
-  LaunchedEffect(Unit) { appear.animateTo(1f, if (reduceMotion) snap() else AppMotion.PopSpring) }
-  val fill by animateFloatAsState(
-    targetValue = if (selected) 1f else 0f,
-    animationSpec = if (reduceMotion) snap() else AppMotion.PopSpring,
-    label = "selection_check_fill",
+private fun auroraCardBrush(): Brush =
+  Brush.linearGradient(
+    listOf(
+      MaterialTheme.colorScheme.surfaceContainerLow,
+      MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
+      MaterialTheme.colorScheme.tertiary.copy(alpha = 0.06f),
+    ),
   )
-  val ring = MaterialTheme.colorScheme.onSurface
-  val primary = MaterialTheme.colorScheme.primary
-  val ringBackdrop = MaterialTheme.colorScheme.surface.copy(alpha = 0.6f)
-  Box(
-    modifier =
-      modifier
-        .size(24.dp)
-        .graphicsLayer {
-          scaleX = appear.value
-          scaleY = appear.value
-        }.drawBehind {
-          val radius = size.minDimension / 2f
-          drawCircle(ringBackdrop, radius)
-          drawCircle(primary, radius * fill.coerceIn(0f, 1f))
-          drawCircle(ring.copy(alpha = 1f - fill.coerceIn(0f, 1f)), radius - 1.dp.toPx(), style = Stroke(2.dp.toPx()))
-        },
-    contentAlignment = Alignment.Center,
-  ) {
-    Icon(
-      imageVector = Icons.RoundedFilled.Check,
-      contentDescription = null,
-      tint = MaterialTheme.colorScheme.onPrimary,
-      modifier =
-        Modifier
-          .size(16.dp)
-          .graphicsLayer {
-            val f = fill
-            alpha = f.coerceIn(0f, 1f)
-            scaleX = f
-            scaleY = f
-          },
-    )
-  }
-}
-
-/**
- * "1080p · HEVC". Resolution comes from the scan; the codec comes from the scan when known, otherwise
- * from a header-only probe that runs off the main thread, only while the row is composed (visible),
- * and is cached. The codec part fades in when it arrives.
- */
-@Composable
-private fun MetadataChip(
-  video: Video,
-  resolution: String?,
-  includeCodec: Boolean,
-) {
-  val context = androidx.compose.ui.platform.LocalContext.current
-  var codec by remember(video.path, includeCodec) {
-    mutableStateOf(initialMetadataCodec(video, includeCodec))
-  }
-  val codecAlpha = remember(video.path) { Animatable(if (codec != null) 1f else 0f) }
-  val fadeSpec = AppMotion.fastEffects<Float>()
-  LaunchedEffect(video.path, includeCodec) {
-    if (!shouldLoadMetadataCodec(video, includeCodec, codec)) return@LaunchedEffect
-    val loaded = VideoCodecLabelCache.load(context, video) ?: return@LaunchedEffect
-    codec = loaded
-    codecAlpha.animateTo(1f, fadeSpec)
-  }
-  if (resolution == null && codec == null) return
-  MetadataChipContent(resolution, codec, codecAlpha.value)
-}
-
-private fun initialMetadataCodec(video: Video, includeCodec: Boolean): String? {
-  if (!includeCodec) return null
-  val scannedCodec = video.videoCodec.takeIf { it.isNotBlank() }?.uppercase()
-  return scannedCodec ?: VideoCodecLabelCache.peek(video)?.ifEmpty { null }
-}
-
-private fun shouldLoadMetadataCodec(video: Video, includeCodec: Boolean, codec: String?): Boolean =
-  includeCodec && codec == null && VideoCodecLabelCache.peek(video) == null
-
-@Composable
-private fun MetadataChipContent(
-  resolution: String?,
-  codec: String?,
-  codecAlpha: Float,
-) {
-  Row(
-    modifier =
-      Modifier
-        .background(MaterialTheme.colorScheme.surfaceContainerHigh, AppShapeScale.small)
-        .padding(horizontal = 8.dp, vertical = 4.dp),
-  ) {
-    resolution?.let {
-      Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface)
-    }
-    codec?.let {
-      Text(
-        text = if (resolution != null) " · $it" else it,
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.graphicsLayer { alpha = codecAlpha },
-      )
-    }
-  }
-}

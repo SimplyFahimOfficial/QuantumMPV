@@ -20,7 +20,6 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import java.util.concurrent.TimeUnit
 
 @Serializable
 private data class GroqModel(
@@ -40,16 +39,6 @@ private data class GroqMessage(
   val content: String,
 )
 
-@Serializable
-private data class GroqErrorBody(
-  val error: GroqErrorDetail? = null,
-)
-
-@Serializable
-private data class GroqErrorDetail(
-  val message: String? = null,
-)
-
 class GroqClient(
   private val client: OkHttpClient,
   private val json: Json,
@@ -60,29 +49,18 @@ class GroqClient(
   }
 
   private val apiClient: OkHttpClient =
-    client
-      .newBuilder()
-      .connectTimeout(60, TimeUnit.SECONDS)
-      .readTimeout(120, TimeUnit.SECONDS)
-      .writeTimeout(60, TimeUnit.SECONDS)
-      .build()
+    client.withAiChatTimeouts()
 
   override suspend fun fetchModels(apiKey: String): Result<List<AiModelInfo>> =
     withContext(Dispatchers.IO) {
       runCatchingCancellable {
         val request =
-          Request
-            .Builder()
-            .url("$BASE_URL/models")
-            .header("Authorization", "Bearer $apiKey")
-            .get()
-            .build()
+          bearerGetRequest("$BASE_URL/models", apiKey)
 
         apiClient.newCall(request).awaitResponse().use { response ->
           val body = response.body.string()
           if (!response.isSuccessful) {
-            val errorMsg = parseError(body)
-            throw Exception("Groq API error ${response.code}: $errorMsg")
+            throw Exception("Groq API error ${response.code}: ${AiResponseParser.error(json, body, apiKey, 200)}")
           }
 
           val parsed = json.decodeFromString<GroqModelListResponse>(body)
@@ -102,12 +80,7 @@ class GroqClient(
     withContext(Dispatchers.IO) {
       runCatchingCancellable {
         val request =
-          Request
-            .Builder()
-            .url("$BASE_URL/models")
-            .header("Authorization", "Bearer $apiKey")
-            .get()
-            .build()
+          bearerGetRequest("$BASE_URL/models", apiKey)
 
         apiClient.newCall(request).awaitResponse().use { response ->
           if (!response.isSuccessful) {
@@ -154,20 +127,11 @@ class GroqClient(
         apiClient.newCall(request).awaitResponse().use { response ->
           val body = response.body.string()
           if (!response.isSuccessful) {
-            val errorMsg = parseError(body)
-            throw Exception("Groq generate error ${response.code}: $errorMsg")
+            throw Exception("Groq generate error ${response.code}: ${AiResponseParser.error(json, body, apiKey, 200)}")
           }
           AiResponseParser.openAiCompatible(json, body, "Groq")
         }
       }
-    }
-
-  private fun parseError(body: String): String =
-    try {
-      val error = json.decodeFromString<GroqErrorBody>(body)
-      error.error?.message ?: body
-    } catch (_: Exception) {
-      body.take(200)
     }
 }
 

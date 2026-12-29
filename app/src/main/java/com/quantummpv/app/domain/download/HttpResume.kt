@@ -4,7 +4,6 @@
 
 package com.quantummpv.app.domain.download
 
-import java.io.IOException
 import java.security.MessageDigest
 
 /** Identity of a remote resource that is safe to resume with byte ranges. */
@@ -97,17 +96,3 @@ internal object HttpResumeValidation {
     return range
   }
 }
-
-internal class PermanentDownloadException(
-  message: String,
-) : IOException(message)
-
-internal class TransientDownloadException(
-  message: String,
-  cause: Throwable? = null,
-) : IOException(message, cause)
-
-internal class RestartRequiredDownloadException(
-  message: String,
-  cause: Throwable? = null,
-) : IOException(message, cause)

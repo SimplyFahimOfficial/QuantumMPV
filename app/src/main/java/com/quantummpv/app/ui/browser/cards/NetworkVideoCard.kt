@@ -12,7 +12,6 @@ package com.quantummpv.app.ui.browser.cards
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -42,6 +41,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -51,14 +52,14 @@ import com.quantummpv.app.domain.thumbnail.ThumbnailRepository
 import com.quantummpv.app.preferences.AppearancePreferences
 import com.quantummpv.app.preferences.BrowserPreferences
 import com.quantummpv.app.preferences.preference.collectAsState
+import com.quantummpv.app.ui.browser.components.MediaTypeBadge
+import com.quantummpv.app.ui.browser.components.NetworkMediaType
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
+import com.quantummpv.app.ui.player.controls.components.tvContextMenu
 import com.quantummpv.app.ui.player.controls.components.tvFocusHighlight
 import com.quantummpv.app.ui.theme.AppShapeScale
-import com.quantummpv.app.ui.theme.DesignTokens.LocalGlassConfig
-import com.quantummpv.app.ui.theme.DesignTokens.SurfaceStyle
-import com.quantummpv.app.ui.theme.GlassComponents
-import com.quantummpv.app.utils.FormatUtils
+import com.quantummpv.app.ui.tv.tvFocusMemory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -73,6 +74,9 @@ fun NetworkVideoCard(
   onLongClick: (() -> Unit)? = null,
   isSelected: Boolean = false,
   isGridMode: Boolean = false,
+  selectionNeighbors: MediaSelectionNeighbors = MediaSelectionNeighbors(),
+  /** Corner label naming the media type; null hides it (shown only when images are mixed in). */
+  mediaType: NetworkMediaType? = null,
 ) {
   val appearancePreferences = koinInject<AppearancePreferences>()
   val browserPreferences = koinInject<BrowserPreferences>()
@@ -101,8 +105,6 @@ fun NetworkVideoCard(
           widthPx = thumbSizePx,
           heightPx = thumbSizePx,
           connection = connection,
-          fileSize = file.size,
-          lastModified = file.lastModified,
         )
       } else {
         null
@@ -125,7 +127,6 @@ fun NetworkVideoCard(
                 connection = connection,
                 fileSize = file.size,
                 mimeType = file.mimeType,
-                lastModified = file.lastModified,
               )
             }
         }
@@ -146,7 +147,6 @@ fun NetworkVideoCard(
             connection = connection,
             fileSize = file.size,
             mimeType = file.mimeType,
-            lastModified = file.lastModified,
           )
         }
       if (thumbnail != null) return@LaunchedEffect
@@ -155,191 +155,100 @@ fun NetworkVideoCard(
   }
 
   val displayName = if (showExtensionField) file.name else file.name.substringBeforeLast('.', file.name)
-  val surfaceStyle = LocalGlassConfig.current.style
-  val useGlassSurface = surfaceStyle != SurfaceStyle.CLASSIC && surfaceStyle != SurfaceStyle.MINIMAL
+  val cardShape = rememberMediaSelectionShape(isSelected, isGridMode, selectionNeighbors)
+  val selectionColor = animatedSelectionColor(isSelected)
 
   Card(
     modifier =
       modifier
         .fillMaxWidth()
-        .tvFocusHighlight(AppShapeScale.large, focusedScale = 1.03f)
-        .clip(AppShapeScale.large)
-        .combinedClickable(
+        .tvFocusMemory("network:${file.path}")
+        .tvFocusHighlight(cardShape, focusedScale = 1.03f)
+        .clip(cardShape)
+        .semantics { selected = isSelected }
+        .tvContextMenu(onLongClick)
+        .mediaCardClickable(
           onClick = onClick,
           onLongClick = onLongClick,
         ),
-    shape = AppShapeScale.large,
+    shape = cardShape,
     colors = CardDefaults.cardColors(containerColor = Color.Transparent),
   ) {
+    // Measure visible content so short titles and fewer chips leave no reserved footer.
     Box(modifier = Modifier.fillMaxWidth()) {
-      if (useGlassSurface) {
-        GlassComponents.GlassMediaCardSurface(
-          modifier = Modifier.matchParentSize(),
-          shape = AppShapeScale.large,
-        ) {}
-      }
-
-      if (isSelected) {
-        Box(
-          modifier =
-            Modifier
-              .matchParentSize()
-              .padding(2.dp)
-              .clip(AppShapeScale.large)
-              .background(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.3f)),
-        )
-      }
+      Box(
+        modifier = Modifier.matchParentSize().clip(cardShape).background(selectionColor),
+      )
 
       if (isGridMode) {
         Column(
           modifier =
             Modifier
               .fillMaxWidth()
-              .padding(12.dp),
+              .padding(horizontal = 4.dp, vertical = 6.dp),
           horizontalAlignment = if (centerGridTitles) Alignment.CenterHorizontally else Alignment.Start,
         ) {
-        Box(
-          modifier =
-            Modifier
-              .fillMaxWidth()
-              .aspectRatio(16f / 9f)
-              .clip(AppShapeScale.medium)
-              .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-          contentAlignment = Alignment.Center,
-        ) {
-          val thumbnailBitmap = remember(thumbnail) { thumbnail?.asImageBitmap() }
-          if (thumbnailBitmap != null) {
-            Image(
-              bitmap = thumbnailBitmap,
-              contentDescription =
-                androidx.compose.ui.res
-                  .stringResource(com.quantummpv.app.R.string.ui_thumbnail),
-              modifier = Modifier.matchParentSize(),
-              contentScale = ContentScale.Crop,
-            )
-          } else {
-            Icon(
-              Icons.RoundedFilled.PlayArrow,
-              contentDescription =
-                androidx.compose.ui.res
-                  .stringResource(com.quantummpv.app.R.string.ui_play),
-              modifier = Modifier.size(48.dp),
-              tint = MaterialTheme.colorScheme.secondary,
-            )
+          Box(
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 10f)
+                .clip(AppShapeScale.medium)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            contentAlignment = Alignment.Center,
+          ) {
+            val thumbnailBitmap = remember(thumbnail) { thumbnail?.asImageBitmap() }
+            if (thumbnailBitmap != null) {
+              Image(
+                bitmap = thumbnailBitmap,
+                contentDescription =
+                  androidx.compose.ui.res
+                    .stringResource(com.quantummpv.app.R.string.ui_thumbnail),
+                modifier = Modifier.matchParentSize(),
+                contentScale = ContentScale.Crop,
+              )
+            } else {
+              Icon(
+                Icons.RoundedFilled.PlayArrow,
+                contentDescription =
+                  androidx.compose.ui.res
+                    .stringResource(com.quantummpv.app.R.string.ui_play),
+                modifier = Modifier.size(48.dp),
+                tint = MaterialTheme.colorScheme.secondary,
+              )
+            }
+            if (mediaType != null) {
+              MediaTypeBadge(
+                type = mediaType,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp),
+              )
+            }
           }
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-          displayName,
-          style = MaterialTheme.typography.titleSmall,
-          color = MaterialTheme.colorScheme.onSurface,
-          maxLines = maxLines,
-          overflow = TextOverflow.Ellipsis,
-          textAlign = if (centerGridTitles) TextAlign.Center else TextAlign.Start,
-          modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        FlowRow(
-          horizontalArrangement =
-            if (centerGridTitles) androidx.compose.foundation.layout.Arrangement.Center
-            else androidx.compose.foundation.layout.Arrangement.Start,
-          verticalArrangement =
-            androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp),
-        ) {
-          if (showSizeChip && file.size > 0) {
-            Text(
-              FormatUtils.formatFileSize(file.size),
-              style = MaterialTheme.typography.labelSmall,
-              modifier =
-                Modifier
-                  .background(
-                    MaterialTheme.colorScheme.surfaceContainerHigh,
-                    AppShapeScale.small,
-                  ).padding(horizontal = 8.dp, vertical = 4.dp),
-              color = MaterialTheme.colorScheme.onSurface,
-            )
-          }
-          if (showDateChip && file.lastModified > 0) {
-            Text(
-              formatDate(file.lastModified),
-              style = MaterialTheme.typography.labelSmall,
-              modifier =
-                Modifier
-                  .background(
-                    MaterialTheme.colorScheme.surfaceContainerHigh,
-                    AppShapeScale.small,
-                  ).padding(horizontal = 8.dp, vertical = 4.dp),
-              color = MaterialTheme.colorScheme.onSurface,
-            )
-          }
-        }
-        }
-      } else {
-        Row(
-          modifier =
-            Modifier
-              .fillMaxWidth()
-              .padding(16.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-        // Match the normal video list thumbnail footprint.
-        Box(
-          modifier =
-            Modifier
-              .width(thumbSizeDp)
-              .aspectRatio(16f / 9f)
-              .clip(AppShapeScale.medium)
-              .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-              .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick,
-              ),
-          contentAlignment = Alignment.Center,
-        ) {
-          val listThumbnailBitmap = remember(thumbnail) { thumbnail?.asImageBitmap() }
-          if (listThumbnailBitmap != null) {
-            Image(
-              bitmap = listThumbnailBitmap,
-              contentDescription =
-                androidx.compose.ui.res
-                  .stringResource(com.quantummpv.app.R.string.ui_thumbnail),
-              modifier = Modifier.matchParentSize(),
-              contentScale = ContentScale.Crop,
-            )
-          } else {
-            Icon(
-              Icons.RoundedFilled.PlayArrow,
-              contentDescription =
-                androidx.compose.ui.res
-                  .stringResource(com.quantummpv.app.R.string.ui_play),
-              modifier = Modifier.size(48.dp),
-              tint = MaterialTheme.colorScheme.secondary,
-            )
-          }
-        }
-        Spacer(modifier = Modifier.width(16.dp))
-        Column(
-          modifier = Modifier.weight(1f),
-        ) {
+          Spacer(modifier = Modifier.height(4.dp))
           Text(
             displayName,
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = maxLines,
             overflow = TextOverflow.Ellipsis,
+            textAlign = if (centerGridTitles) TextAlign.Center else TextAlign.Start,
+            modifier = Modifier.fillMaxWidth(),
           )
           Spacer(modifier = Modifier.height(4.dp))
           FlowRow(
             horizontalArrangement =
-              androidx.compose.foundation.layout.Arrangement
-                .spacedBy(4.dp),
+              if (centerGridTitles) {
+                androidx.compose.foundation.layout.Arrangement.Center
+              } else {
+                androidx.compose.foundation.layout.Arrangement.Start
+              },
             verticalArrangement =
               androidx.compose.foundation.layout.Arrangement
                 .spacedBy(4.dp),
           ) {
             if (showSizeChip && file.size > 0) {
               Text(
-                FormatUtils.formatFileSize(file.size),
+                formatCardFileSize(file.size),
                 style = MaterialTheme.typography.labelSmall,
                 modifier =
                   Modifier
@@ -352,7 +261,7 @@ fun NetworkVideoCard(
             }
             if (showDateChip && file.lastModified > 0) {
               Text(
-                formatDate(file.lastModified),
+                formatCardDate(file.lastModified),
                 style = MaterialTheme.typography.labelSmall,
                 modifier =
                   Modifier
@@ -364,19 +273,107 @@ fun NetworkVideoCard(
               )
             }
           }
+        }
+      } else {
+        Row(
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 8.dp, vertical = 2.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          // Match the normal video list thumbnail footprint.
+          Box(
+            modifier =
+              Modifier
+                .width(thumbSizeDp)
+                .aspectRatio(16f / 9f)
+                .clip(AppShapeScale.medium)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .mediaCardClickable(
+                  onClick = onClick,
+                  onLongClick = onLongClick,
+                ),
+            contentAlignment = Alignment.Center,
+          ) {
+            val listThumbnailBitmap = remember(thumbnail) { thumbnail?.asImageBitmap() }
+            if (listThumbnailBitmap != null) {
+              Image(
+                bitmap = listThumbnailBitmap,
+                contentDescription =
+                  androidx.compose.ui.res
+                    .stringResource(com.quantummpv.app.R.string.ui_thumbnail),
+                modifier = Modifier.matchParentSize(),
+                contentScale = ContentScale.Crop,
+              )
+            } else {
+              Icon(
+                Icons.RoundedFilled.PlayArrow,
+                contentDescription =
+                  androidx.compose.ui.res
+                    .stringResource(com.quantummpv.app.R.string.ui_play),
+                modifier = Modifier.size(48.dp),
+                tint = MaterialTheme.colorScheme.secondary,
+              )
+            }
+            if (mediaType != null) {
+              MediaTypeBadge(
+                type = mediaType,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp),
+              )
+            }
+          }
+          Spacer(modifier = Modifier.width(12.dp))
+          Column(
+            modifier = Modifier.weight(1f),
+          ) {
+            Text(
+              displayName,
+              style = MaterialTheme.typography.titleSmall,
+              color = MaterialTheme.colorScheme.onSurface,
+              maxLines = maxLines,
+              overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            FlowRow(
+              horizontalArrangement =
+                androidx.compose.foundation.layout.Arrangement
+                  .spacedBy(4.dp),
+              verticalArrangement =
+                androidx.compose.foundation.layout.Arrangement
+                  .spacedBy(4.dp),
+            ) {
+              if (showSizeChip && file.size > 0) {
+                Text(
+                  formatCardFileSize(file.size),
+                  style = MaterialTheme.typography.labelSmall,
+                  modifier =
+                    Modifier
+                      .background(
+                        MaterialTheme.colorScheme.surfaceContainerHigh,
+                        AppShapeScale.small,
+                      ).padding(horizontal = 8.dp, vertical = 4.dp),
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+              }
+              if (showDateChip && file.lastModified > 0) {
+                Text(
+                  formatCardDate(file.lastModified),
+                  style = MaterialTheme.typography.labelSmall,
+                  modifier =
+                    Modifier
+                      .background(
+                        MaterialTheme.colorScheme.surfaceContainerHigh,
+                        AppShapeScale.small,
+                      ).padding(horizontal = 8.dp, vertical = 4.dp),
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+              }
+            }
           }
         }
       }
+      SelectionIndicator(isSelected, Modifier.align(Alignment.TopEnd).padding(6.dp))
     }
   }
 }
-
-// Hoisted because a card formats a date on every recomposition and SimpleDateFormat construction
-// parses the pattern and clones a Calendar each time.
-private val NETWORK_CARD_DATE_FORMATTER: java.time.format.DateTimeFormatter =
-  java.time.format.DateTimeFormatter
-    .ofPattern("MMM dd")
-    .withZone(java.time.ZoneId.systemDefault())
-
-private fun formatDate(timestamp: Long): String =
-  NETWORK_CARD_DATE_FORMATTER.format(java.time.Instant.ofEpochMilli(timestamp))

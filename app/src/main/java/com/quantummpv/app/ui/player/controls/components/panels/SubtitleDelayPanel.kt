@@ -14,7 +14,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
@@ -28,14 +31,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import com.quantummpv.app.R
 import com.quantummpv.app.preferences.SubtitlesPreferences
 import com.quantummpv.app.presentation.components.OutlinedNumericChooser
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
 import com.quantummpv.app.ui.player.PlaybackSession
+import com.quantummpv.app.ui.theme.AppConnectedControlShapeTokens
+import com.quantummpv.app.ui.theme.ConnectedLayout
+import com.quantummpv.app.ui.theme.rememberConnectedShape
 import com.quantummpv.app.ui.theme.spacing
 import com.quantummpv.app.ui.utils.currentMpvConfigOverrideOptions
 import kotlinx.coroutines.delay
@@ -49,16 +57,31 @@ fun SubtitleDelayPanel(
 ) {
   val preferences = koinInject<SubtitlesPreferences>()
   val configOwnedOptions = currentMpvConfigOverrideOptions()
-  val delayEnabled = "sub-delay" !in configOwnedOptions
+  val delayEnabled = SUB_DELAY_PROPERTY !in configOwnedOptions
+  val secondaryDelayEnabled = SECONDARY_SUB_DELAY_PROPERTY !in configOwnedOptions
   val speedEnabled = "sub-speed" !in configOwnedOptions
+
+  /**
+   * mpv keeps `sub-delay` and `secondary-sub-delay` as two independent properties, but
+   * setupSubtitlesOptions initialises both from the same default. Writing only `sub-delay`
+   * left the secondary track stuck on the startup value, so a secondary subtitle could never
+   * be synced at all. Keep the two in lockstep, each one only while mpvRx still owns it.
+   */
+  fun setSubtitleDelay(seconds: Float) {
+    if (delayEnabled) PlaybackSession.setPropertyDouble(SUB_DELAY_PROPERTY, seconds.toDouble())
+    if (secondaryDelayEnabled) PlaybackSession.setPropertyDouble(SECONDARY_SUB_DELAY_PROPERTY, seconds.toDouble())
+  }
 
   DraggablePanel(
     modifier = modifier,
     header = {
-      SubtitleDelayTitle(onClose = onDismissRequest)
+      DraggablePanelHeader(
+        title = stringResource(R.string.player_sheets_sub_delay_card_title),
+        onDismissRequest = onDismissRequest,
+      )
     },
   ) {
-    val delay by PlaybackSession.propDouble["sub-delay"].collectAsState()
+    val delay by PlaybackSession.propDouble[SUB_DELAY_PROPERTY].collectAsState()
     val delayFloat by remember { derivedStateOf { (delay ?: 0.0).toFloat() } }
     val speed by PlaybackSession.propDouble["sub-speed"].collectAsState()
     val speedFloat by remember { derivedStateOf { (speed ?: 1.0).toFloat() } }
@@ -66,9 +89,7 @@ fun SubtitleDelayPanel(
     // We unwrap the card content here because DraggablePanel already provides the card
     SubtitleDelayCardContent(
       delay = delayFloat,
-      onDelayChange = {
-        PlaybackSession.setPropertyDouble("sub-delay", it.toDouble())
-      },
+      onDelayChange = ::setSubtitleDelay,
       speed = speedFloat,
       onSpeedChange = { PlaybackSession.setPropertyDouble("sub-speed", it.toDouble()) },
       onApply = {
@@ -77,7 +98,7 @@ fun SubtitleDelayPanel(
         if (speedEnabled && currentSpeed in 0.1..10.0) preferences.defaultSubSpeed.set(currentSpeed.toFloat())
       },
       onReset = {
-        if (delayEnabled) PlaybackSession.setPropertyDouble("sub-delay", preferences.defaultSubDelay.get() / 1000.0)
+        setSubtitleDelay(preferences.defaultSubDelay.get() / 1000f)
         if (speedEnabled) PlaybackSession.setPropertyDouble("sub-speed", preferences.defaultSubSpeed.get().toDouble())
       },
       delayEnabled = delayEnabled,
@@ -85,6 +106,9 @@ fun SubtitleDelayPanel(
     )
   }
 }
+
+private const val SUB_DELAY_PROPERTY = "sub-delay"
+private const val SECONDARY_SUB_DELAY_PROPERTY = "secondary-sub-delay"
 
 // Extracted content to avoid nested cards since DraggablePanel has a Card
 @Composable
@@ -138,7 +162,7 @@ fun DelayCardContent( // Renamed from DelayCard and removed the Card wrapper
   // Note: verticalScroll is now handled by DraggablePanel
   Column(
     Modifier.padding(MaterialTheme.spacing.medium),
-    verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.smaller),
+    verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.medium),
   ) {
     OutlinedNumericChooser(
       label = { Text(stringResource(R.string.player_sheets_sub_delay_card_delay)) },
@@ -164,7 +188,8 @@ fun DelayCardContent( // Renamed from DelayCard and removed the Card wrapper
     // true (heard -> spotted), false (spotted -> heard)
     var isDirectionPositive by remember { mutableStateOf<Boolean?>(null) }
     Row(
-      horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.smaller),
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(AppConnectedControlShapeTokens.spacing),
     ) {
       var timerStart by remember { mutableStateOf<Long?>(null) }
       var finalDelay by remember { mutableStateOf(delay) }
@@ -189,7 +214,8 @@ fun DelayCardContent( // Renamed from DelayCard and removed the Card wrapper
         onClick = {
           isDirectionPositive = if (isDirectionPositive == null) delayType == DelayType.Audio else null
         },
-        modifier = Modifier.weight(1f),
+        modifier = Modifier.weight(1f).heightIn(min = 64.dp),
+        shape = rememberConnectedShape(0, 2, ConnectedLayout.Horizontal, tokens = AppConnectedControlShapeTokens),
         enabled = delayControlEnabled && isDirectionPositive != (delayType == DelayType.Audio),
       ) {
         Text(
@@ -206,7 +232,8 @@ fun DelayCardContent( // Renamed from DelayCard and removed the Card wrapper
         onClick = {
           isDirectionPositive = if (isDirectionPositive == null) delayType != DelayType.Audio else null
         },
-        modifier = Modifier.weight(1f),
+        modifier = Modifier.weight(1f).heightIn(min = 64.dp),
+        shape = rememberConnectedShape(1, 2, ConnectedLayout.Horizontal, tokens = AppConnectedControlShapeTokens),
         enabled = delayControlEnabled && isDirectionPositive != (delayType == DelayType.Subtitle),
       ) {
         Text(
@@ -221,31 +248,28 @@ fun DelayCardContent( // Renamed from DelayCard and removed the Card wrapper
       }
     }
     Row(
-      horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.smaller),
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(AppConnectedControlShapeTokens.spacing),
+      verticalAlignment = Alignment.CenterVertically,
     ) {
       Button(
         onClick = onApply,
-        modifier = Modifier.weight(1f),
+        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+        shape = rememberConnectedShape(0, 2, ConnectedLayout.Horizontal, tokens = AppConnectedControlShapeTokens),
         enabled = actionsEnabled && isDirectionPositive == null,
       ) {
         Text(stringResource(R.string.player_sheets_delay_set_as_default))
       }
       FilledIconButton(
         onClick = onReset,
+        modifier = Modifier.size(48.dp),
+        shape = rememberConnectedShape(1, 2, ConnectedLayout.Horizontal, tokens = AppConnectedControlShapeTokens),
         enabled = actionsEnabled && isDirectionPositive == null,
       ) {
-        Icon(Icons.RoundedFilled.Refresh, null)
+        Icon(Icons.RoundedFilled.Refresh, contentDescription = stringResource(R.string.generic_reset))
       }
     }
   }
-}
-
-@Composable
-fun SubtitleDelayTitle(
-  onClose: () -> Unit,
-  modifier: Modifier = Modifier,
-) {
-  PlayerPanelHeader(title = stringResource(R.string.player_sheets_sub_delay_card_title), onClose = onClose, modifier = modifier)
 }
 
 enum class DelayType {

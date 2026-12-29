@@ -59,6 +59,7 @@ fun ThemePicker(
   customThemes: List<CustomThemeDefinition>,
   selectedCustomThemeName: String,
   isDarkMode: Boolean,
+  amoledMode: Boolean,
   onThemeSelected: (AppTheme, Offset) -> Unit,
   onAddCustomTheme: () -> Unit,
   onCustomThemeSelected: (CustomThemeDefinition, Offset) -> Unit,
@@ -99,11 +100,16 @@ fun ThemePicker(
       contentPadding = PaddingValues(horizontal = 12.dp),
       horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-      items(AppTheme.entries, key = { it.name }) { theme ->
+      items(AppTheme.entries, key = { it.name }, contentType = { "theme" }) { theme ->
         val isSelected = selectedCustomThemeName.isBlank() && theme == currentTheme
         ThemePreviewCard(
           label = stringResource(theme.titleRes),
-          colorScheme = if (isDarkMode) theme.getDarkColorScheme() else theme.getLightColorScheme(),
+          colorScheme =
+            when {
+              isDarkMode && amoledMode -> theme.getAmoledColorScheme()
+              isDarkMode -> theme.getDarkColorScheme()
+              else -> theme.getLightColorScheme()
+            },
           isSelected = isSelected,
           onClick = { position -> onThemeSelected(theme, position) },
           modifier =
@@ -117,11 +123,11 @@ fun ThemePicker(
       item(key = "add_custom_theme") {
         AddCustomThemeCard(onClick = onAddCustomTheme)
       }
-      items(customThemes, key = { "custom_${it.name}" }) { theme ->
+      items(customThemes, key = { "custom_${it.name}" }, contentType = { "custom_theme" }) { theme ->
         val isSelected = theme.name == selectedCustomThemeName
         ThemePreviewCard(
           label = theme.name,
-          colorScheme = if (isDarkMode) theme.darkColorScheme() else theme.lightColorScheme(),
+          colorScheme = if (isDarkMode) theme.darkColorScheme(amoledMode) else theme.lightColorScheme(),
           isSelected = isSelected,
           onClick = { position -> onCustomThemeSelected(theme, position) },
           modifier = if (isSelected) Modifier.tvInitialFocus(initialFocusRequester) else Modifier,

@@ -19,6 +19,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -28,12 +29,14 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.isActive
-import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.random.Random
@@ -51,6 +54,12 @@ private const val CUBOID_AUDIO_SMOOTHING = 0.65f
 private const val CUBOID_CAPTURE_MAX_AGE_NS = 750_000_000L
 private const val TWO_PI = (Math.PI * 2.0).toFloat()
 private const val COLOR_BUCKETS = 16
+
+// A word's ring starts just ahead of the camera and runs to the far end of the tunnel (depth 2),
+// fading out as it arrives.
+private const val WORD_START_DEPTH = 0.15f
+private const val WORD_DEPTH_PER_SECOND = 1.45f
+private const val WORD_RING_DEPTH = 0.2f
 
 private data class CuboidRgb(
   val r: Float,
@@ -94,20 +103,18 @@ private class CuboidTunnelState {
   var time = 0f
     private set
 
-  var pointerX = Random.nextFloat()
-    private set
-
-  var pointerY = Random.nextFloat()
-    private set
-
-  var pointerActive = false
-    private set
-
-  var reverse = false
+  val interaction = VisualizerInteraction()
+  val pointerX: Float get() = (interaction.x + 1f) * 0.5f
+  val pointerY: Float get() = (1f - interaction.y) * 0.5f
+  val reverse: Boolean get() = interaction.pressed
+  var audioRetention = CUBOID_AUDIO_SMOOTHING
     private set
 
   var invertValue = 0f
     private set
+
+  /** The voice speeds the tunnel up while someone sings or speaks, and each word sends a ring down it. */
+  val voice = VoiceMotion()
 
   private var fastR = Random.nextFloat() * TWO_PI
   private var fastG = Random.nextFloat() * TWO_PI
@@ -122,29 +129,20 @@ private class CuboidTunnelState {
   var slowColor = CuboidRgb(0.45f, 0.45f, 0.45f)
     private set
 
-  fun updatePointer(
-    normalizedX: Float,
-    normalizedY: Float,
-    pressed: Boolean,
+  fun advance(
+    frameScale: Float,
+    features: AudioFeatures,
+    audioActive: Boolean,
   ) {
-    pointerX = normalizedX.coerceIn(0f, 1f)
-    pointerY = normalizedY.coerceIn(0f, 1f)
-    pointerActive = pressed
-    reverse = pressed
-  }
+    val safeScale = frameScale.coerceIn(0f, 3f)
+    val deltaSeconds = safeScale / 60f
+    interaction.advance(deltaSeconds)
+    audioRetention = CUBOID_AUDIO_SMOOTHING.pow(safeScale)
 
-  fun advance(frameScale: Float) {
-    val safeScale = frameScale.coerceIn(0.1f, 3f)
-
-    if (!pointerActive) {
-      // The CodePen very slowly settles the tunnel centre after the pointer leaves.
-      val settle = (0.00025f * safeScale).coerceAtMost(0.01f)
-      pointerX += (0.5f - pointerX) * settle
-      pointerY += (0.5f - pointerY) * settle
-    }
+    voice.advance(features, deltaSeconds, active = audioActive)
 
     var wrapped = false
-    val travel = CUBOID_SPEED * safeScale
+    val travel = CUBOID_SPEED * safeScale * (1f + voice.level * 0.7f)
     for (ring in rings) {
       if (reverse) {
         ring.z += travel
@@ -205,6 +203,8 @@ internal fun CuboidOverlay(
   val state = remember { CuboidTunnelState() }
   val tones = remember(palette) { palette.toCuboidTones() }
   var frameTick by remember { mutableLongStateOf(0L) }
+  val currentFeatures by rememberUpdatedState(features)
+  val currentIsPlaying by rememberUpdatedState(isPlaying)
 
   LaunchedEffect(isSheetOpen) {
     if (isSheetOpen) return@LaunchedEffect
@@ -212,13 +212,18 @@ internal fun CuboidOverlay(
     while (isActive) {
       withFrameNanos { now ->
         val frameScale =
-          if (lastFrameNanos == 0L) {
+          if (lastFrameNanos == 0L || now - lastFrameNanos > 250_000_000L) {
             1f
           } else {
-            (((now - lastFrameNanos) / 1_000_000_000f) * 60f).coerceIn(0.1f, 3f)
+            (((now - lastFrameNanos) / 1_000_000_000f) * 60f).coerceIn(0f, 3f)
           }
         lastFrameNanos = now
-        state.advance(frameScale)
+        val audioFeatures = currentFeatures
+        state.advance(
+          frameScale = frameScale,
+          features = audioFeatures,
+          audioActive = currentIsPlaying && audioFeatures.hasRecentCapture(CUBOID_CAPTURE_MAX_AGE_NS),
+        )
         frameTick = now
       }
     }
@@ -228,22 +233,31 @@ internal fun CuboidOverlay(
     modifier =
       modifier
         .fillMaxSize()
-        .pointerInput(Unit) {
-          awaitPointerEventScope {
-            while (true) {
-              val event = awaitPointerEvent()
-              val primary = event.changes.firstOrNull()
-              if (primary != null) {
-                val width = size.width.coerceAtLeast(1)
-                val height = size.height.coerceAtLeast(1)
-                state.updatePointer(
-                  normalizedX = primary.position.x / width.toFloat(),
-                  normalizedY = primary.position.y / height.toFloat(),
-                  pressed = event.changes.any { it.pressed },
-                )
+        .pointerInput(isSheetOpen) {
+          if (isSheetOpen) {
+            state.interaction.release()
+            return@pointerInput
+          }
+          try {
+            awaitPointerEventScope {
+              while (true) {
+                val event = awaitPointerEvent()
+                val primary = event.changes.firstOrNull { it.pressed } ?: event.changes.firstOrNull()
+                if (primary != null) {
+                  val pressed = event.changes.any { it.pressed }
+                  val hovering = primary.type != PointerType.Touch && event.type != PointerEventType.Exit
+                  state.interaction.update(
+                    normalizedX = primary.position.x / size.width.coerceAtLeast(1).toFloat(),
+                    normalizedY = primary.position.y / size.height.coerceAtLeast(1).toFloat(),
+                    active = pressed || hovering,
+                    pressed = pressed,
+                  )
+                }
+                event.changes.forEach { if (it.pressed || it.previousPressed) it.consume() }
               }
-              event.changes.forEach { it.consume() }
             }
+          } finally {
+            state.interaction.release()
           }
         },
   ) {
@@ -285,6 +299,10 @@ private fun DrawScope.drawCuboidTunnel(
   val ringCount = state.rings.size
   val stroke = Stroke(width = 1.15f, cap = StrokeCap.Square)
 
+  // Each word pulls a ring of cuboids inward as it runs down the tunnel, in the voice's color.
+  val voice = state.voice
+  val voiceTone = mixCuboidRgb(tones.secondary, tones.tertiary, voice.tone)
+
   for (ringIndex in state.rings.indices) {
     val ring = state.rings[ringIndex]
     val back = state.rings.getOrNull(ringIndex - 1)
@@ -303,9 +321,13 @@ private fun DrawScope.drawCuboidTunnel(
       } else {
         mixCuboidRgb(tones.secondary, tones.tertiary, (paletteDepth - 0.5f) * 2f)
       }
-    val ringR = max(state.slowColor.r, state.fastColor.r - depth) * 0.38f + paletteTone.r * 0.62f
-    val ringG = max(state.slowColor.g, state.fastColor.g - depth) * 0.38f + paletteTone.g * 0.62f
-    val ringB = max(state.slowColor.b, state.fastColor.b - depth) * 0.38f + paletteTone.b * 0.62f
+    val wordWave = voice.ripplesAt(depth - WORD_START_DEPTH, WORD_DEPTH_PER_SECOND, WORD_RING_DEPTH)
+    val ringTone =
+      mixCuboidRgb(
+        mixCuboidRgb(paletteTone, tones.primary, state.invertValue / 255f),
+        voiceTone,
+        (wordWave * 0.8f + voice.level * 0.25f).coerceIn(0f, 0.85f),
+      )
 
     for (bucket in 0 until COLOR_BUCKETS) {
       ring.bucketPaths[bucket].reset()
@@ -318,13 +340,13 @@ private fun DrawScope.drawCuboidTunnel(
       val frequencyTarget =
         if (audioActive) {
           val bin = resolveAudioBin(ring.audioBins[segmentIndex], spectrum.size)
-          spectrum[bin].coerceIn(0f, 1f) * 255f * gain
+          spectrum[bin].coerceIn(0f, 1f) * 255f * gain + wordWave * 150f
         } else {
           0f
         }
       val frequency =
-        ring.smoothedFrequencies[segmentIndex] * CUBOID_AUDIO_SMOOTHING +
-          frequencyTarget * (1f - CUBOID_AUDIO_SMOOTHING)
+        ring.smoothedFrequencies[segmentIndex] * state.audioRetention +
+          frequencyTarget * (1f - state.audioRetention)
       ring.smoothedFrequencies[segmentIndex] = frequency
       val frequencyAdd = frequency / 20f
       // Reference behavior: audio pulls the inner face inward by frequency / 20.
@@ -389,7 +411,7 @@ private fun DrawScope.drawCuboidTunnel(
         } else {
           ringIndex.toFloat() / ringCount.toFloat() * 200f
         }
-      val color = cuboidLineColor(ringR, ringG, ringB, lineValue, state.invertValue)
+      val color = cuboidLineColor(ringTone, lineValue)
       drawPath(ring.bucketPaths[bucket], color = color, style = stroke)
     }
   }
@@ -436,8 +458,7 @@ private fun tunnelCenter(
   )
 }
 
-private fun projectionScale(z: Float): Float =
-  CUBOID_FOV / (CUBOID_FOV + z).coerceAtLeast(1f)
+private fun projectionScale(z: Float): Float = CUBOID_FOV / (CUBOID_FOV + z).coerceAtLeast(1f)
 
 private fun project(
   angle: Float,
@@ -468,22 +489,12 @@ private fun Path.edge(
 }
 
 private fun cuboidLineColor(
-  r: Float,
-  g: Float,
-  b: Float,
+  tone: CuboidRgb,
   lineValue: Float,
-  invertValue: Float,
-): Color {
-  var red = (r * lineValue).roundToInt().coerceIn(0, 255)
-  var green = (g * lineValue).roundToInt().coerceIn(0, 255)
-  var blue = (b * lineValue).roundToInt().coerceIn(0, 255)
-
-  if (invertValue > 0f) {
-    val invert = invertValue.roundToInt().coerceIn(0, 255)
-    red = abs(invert - red).coerceIn(0, 255)
-    green = abs(invert - green).coerceIn(0, 255)
-    blue = abs(invert - blue).coerceIn(0, 255)
-  }
-
-  return Color(red = red, green = green, blue = blue, alpha = 255)
-}
+): Color =
+  Color(
+    red = (tone.r * 255f).roundToInt().coerceIn(0, 255),
+    green = (tone.g * 255f).roundToInt().coerceIn(0, 255),
+    blue = (tone.b * 255f).roundToInt().coerceIn(0, 255),
+    alpha = lineValue.roundToInt().coerceIn(0, 255),
+  )

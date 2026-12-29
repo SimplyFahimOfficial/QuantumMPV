@@ -1,5 +1,7 @@
 # Upstream sync tooling (mpvRx v3.4.0)
 
+> master is now based on mpvRx v3.4.0 (ported by copying its tree). The tracker and data below describe the tree before that port and have not been regenerated.
+
 Deterministic audit of QuantumMPV against [Riteshp2001/mpvRx](https://github.com/Riteshp2001/mpvRx). It reads git objects and writes reports. It never edits application code, branches or pull requests. Policy stays in [../UPSTREAM_SYNC.md](../UPSTREAM_SYNC.md); this folder is the measurement.
 
 | File | What it is |

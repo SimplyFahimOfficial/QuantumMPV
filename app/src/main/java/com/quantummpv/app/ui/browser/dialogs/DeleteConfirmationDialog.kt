@@ -18,9 +18,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -28,7 +27,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,6 +34,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
+import com.quantummpv.app.presentation.components.AppAlertDialog as AlertDialog
+import com.quantummpv.app.presentation.components.AppDialogTextButton as TextButton
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -46,12 +46,15 @@ fun DeleteConfirmationDialog(
   itemType: String,
   itemCount: Int,
   itemNames: List<String> = emptyList(),
+  itemPaths: List<String> = emptyList(),
+  totalSizeBytes: Long? = null,
 ) {
   if (!isOpen) return
 
   val itemText = if (itemCount == 1) itemType else "${itemType}s"
 
   AlertDialog(
+    singleRowActions = itemPaths.isNotEmpty() || totalSizeBytes != null,
     onDismissRequest = onDismiss,
     title = {
       Row(
@@ -96,7 +99,9 @@ fun DeleteConfirmationDialog(
               modifier = Modifier.size(20.dp),
             )
             Text(
-              text = "This action cannot be undone. The selected item${if (itemCount == 1) "" else "s"} will be permanently deleted.",
+              text =
+                "This action cannot be undone. The selected item${if (itemCount == 1) "" else "s"}" +
+                  " will be permanently deleted.",
               style = MaterialTheme.typography.bodyMedium,
               fontWeight = FontWeight.Medium,
               color = MaterialTheme.colorScheme.onErrorContainer,
@@ -113,16 +118,21 @@ fun DeleteConfirmationDialog(
             shape = MaterialTheme.shapes.large,
             modifier = Modifier.fillMaxWidth(),
           ) {
-            Column(
+            // Lazy: a select-all delete can name thousands of files, and only ~6 rows fit the
+            // 200 dp viewport; composing every row up front froze the dialog on open.
+            LazyColumn(
               modifier =
                 Modifier
                   .padding(14.dp)
                   .fillMaxWidth()
-                  .heightIn(max = 200.dp)
-                  .verticalScroll(rememberScrollState()),
+                  .heightIn(max = 200.dp),
               verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-              itemNames.forEachIndexed { index, name ->
+              itemsIndexed(
+                itemNames,
+                key = { index, name -> "$index:$name" },
+                contentType = { _, _ -> "deleted_item_name" },
+              ) { index, name ->
                 Row(
                   modifier = Modifier.fillMaxWidth(),
                   verticalAlignment = Alignment.Top,
@@ -149,30 +159,41 @@ fun DeleteConfirmationDialog(
       }
     },
     confirmButton = {
-      Button(
-        onClick = {
-          onConfirm()
-          onDismiss()
-        },
-        colors =
-          ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.error,
-            contentColor = MaterialTheme.colorScheme.onError,
-          ),
-        shape = MaterialTheme.shapes.extraLarge,
-      ) {
-        Icon(
-          imageVector = Icons.RoundedFilled.Delete,
-          contentDescription = null,
-          modifier = Modifier.size(18.dp),
+      if (itemPaths.isNotEmpty() || totalSizeBytes != null) {
+        com.quantummpv.app.presentation.components.DeleteSizeButton(
+          paths = itemPaths,
+          totalSizeBytes = totalSizeBytes,
+          onClick = {
+            onConfirm()
+            onDismiss()
+          },
         )
-        Spacer(modifier = Modifier.width(6.dp))
-        Text(
-          text =
-            androidx.compose.ui.res
-              .stringResource(com.quantummpv.app.R.string.delete),
-          fontWeight = FontWeight.Bold,
-        )
+      } else {
+        Button(
+          onClick = {
+            onConfirm()
+            onDismiss()
+          },
+          colors =
+            ButtonDefaults.buttonColors(
+              containerColor = MaterialTheme.colorScheme.error,
+              contentColor = MaterialTheme.colorScheme.onError,
+            ),
+          shape = MaterialTheme.shapes.extraLarge,
+        ) {
+          Icon(
+            imageVector = Icons.RoundedFilled.Delete,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+          )
+          Spacer(modifier = Modifier.width(6.dp))
+          Text(
+            text =
+              androidx.compose.ui.res
+                .stringResource(com.quantummpv.app.R.string.delete),
+            fontWeight = FontWeight.Bold,
+          )
+        }
       }
     },
     dismissButton = {

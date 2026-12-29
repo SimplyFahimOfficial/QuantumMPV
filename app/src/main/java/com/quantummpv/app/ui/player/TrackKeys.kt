@@ -9,6 +9,8 @@
 
 package com.quantummpv.app.ui.player
 
+import com.quantummpv.app.database.entities.PlaybackStateEntity
+
 /**
  * Stable identities for audio and subtitle tracks.
  *
@@ -86,20 +88,46 @@ object TrackKeys {
     }
   }
 
-  /** Saved track to restore: by stable key when one was saved, else (older rows) by raw id. */
-  fun restoredId(
+  /**
+   * The id to select for a saved slot: 0 for off, the track [key] names in this load, or [savedId] for
+   * rows without a key. Null when the keyed track is gone, so mpv's own choice stays.
+   */
+  fun restoredSlot(
     key: String?,
     savedId: Int,
+    type: String,
     tracks: List<Descriptor>,
   ): Int? =
-    if (key != null) {
-      resolve(key, tracks.firstOrNull()?.type ?: return null, tracks)
-    } else {
-      savedId.takeIf { id -> id > 0 && tracks.any { it.id == id } }
+    when {
+      savedId <= 0 -> 0
+      key == null -> savedId
+      else -> resolve(key, type, tracks)
     }
 
-  /** The local file an external track's key names, or null for an internal track. */
-  fun externalPath(key: String?): String? = key?.takeIf { it.startsWith("$EXTERNAL/") }?.removePrefix(EXTERNAL)
+  /**
+   * [state]'s manual picks moved to the ids their tracks have now. A pick whose track is gone is marked
+   * not applicable (-1) in this copy only; the stored record is untouched.
+   */
+  fun remapManualPicks(
+    state: PlaybackStateEntity,
+    subtitles: List<Descriptor>,
+    audio: List<Descriptor>,
+  ): PlaybackStateEntity {
+    fun remap(
+      manual: Int,
+      saved: Int,
+      key: String?,
+      type: String,
+      tracks: List<Descriptor>,
+    ) = if (manual > 0 && manual == saved && key != null) resolve(key, type, tracks) ?: -1 else manual
+
+    return state.copy(
+      manualSid = remap(state.manualSid, state.sid, state.sidKey, "sub", subtitles),
+      manualSecondarySid =
+        remap(state.manualSecondarySid, state.secondarySid, state.secondarySidKey, "sub", subtitles),
+      manualAudioId = remap(state.manualAudioId, state.aid, state.aidKey, "audio", audio),
+    )
+  }
 
   private fun isEphemeralLocation(location: String): Boolean =
     location.startsWith("fd://", ignoreCase = true) || location.startsWith("fdclose://", ignoreCase = true)

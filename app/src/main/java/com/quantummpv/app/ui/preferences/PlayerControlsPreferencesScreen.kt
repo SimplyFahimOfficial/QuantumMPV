@@ -9,7 +9,7 @@
 
 package com.quantummpv.app.ui.preferences
 
-import androidx.compose.foundation.clickable
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -18,23 +18,19 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,52 +41,55 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.quantummpv.app.R
 import com.quantummpv.app.preferences.AppearancePreferences
-import com.quantummpv.app.preferences.LandscapePlaybackControlsPosition
 import com.quantummpv.app.preferences.PlayerButton
 import com.quantummpv.app.preferences.PlayerClockFormat
 import com.quantummpv.app.preferences.PlayerPreferences
-import com.quantummpv.app.preferences.PortraitPlaybackControlsPosition
 import com.quantummpv.app.preferences.SeekbarStyle
 import com.quantummpv.app.preferences.preference.collectAsState
-import com.quantummpv.app.presentation.Screen
 import com.quantummpv.app.presentation.components.ConfirmDialog
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
-import com.quantummpv.app.ui.player.controls.PlayerButtonAlpha
 import com.quantummpv.app.ui.player.controls.components.SeekbarStyleLivePreview
+import com.quantummpv.app.ui.preferences.components.AppSliderPreference
 import com.quantummpv.app.ui.preferences.components.PlayerButtonChip
 import com.quantummpv.app.ui.preferences.components.SwitchPreference
 import com.quantummpv.app.ui.utils.LocalBackStack
-import com.quantummpv.app.ui.utils.LocalShowSettingsBackArrow
 import com.quantummpv.app.ui.utils.navigateTo
 import com.quantummpv.app.ui.utils.popSafely
 import kotlinx.serialization.Serializable
-import me.zhanghai.compose.preference.ListPreference
-import me.zhanghai.compose.preference.Preference
-import me.zhanghai.compose.preference.ProvidePreferenceLocals
-import me.zhanghai.compose.preference.SliderPreference
 import org.koin.compose.koinInject
 import kotlin.math.roundToInt
+import com.quantummpv.app.presentation.components.AppAlertDialog as AlertDialog
+import com.quantummpv.app.presentation.components.AppDialogTextButton as TextButton
+import com.quantummpv.app.presentation.components.AppTextField as OutlinedTextField
+import com.quantummpv.app.ui.preferences.components.AppListPreference as ListPreference
 
 // Enum to identify which region we are editing
 @Serializable
-enum class ControlRegion {
-  TOP_RIGHT,
-  BOTTOM_RIGHT,
-  BOTTOM_LEFT,
-  PORTRAIT_BOTTOM,
+enum class ControlRegion(
+  @StringRes val titleRes: Int,
+) {
+  TOP_RIGHT(R.string.pref_layout_top_right_controls),
+  BOTTOM_RIGHT(R.string.pref_layout_bottom_right_controls),
+  BOTTOM_LEFT(R.string.pref_layout_bottom_left_controls),
+  PORTRAIT_BOTTOM(R.string.pref_layout_portrait_bottom_controls),
+  ;
+
+  val isPortrait: Boolean get() = this == PORTRAIT_BOTTOM
 }
 
 @Serializable
-object PlayerControlsPreferencesScreen : Screen {
+object PlayerControlsPreferencesScreen : ScrollableSettingsScreen {
   @OptIn(ExperimentalMaterial3Api::class)
   @Composable
   override fun Content() {
+    val television =
+      com.quantummpv.app.ui.tv
+        .isTelevision()
     val backstack = LocalBackStack.current
     val appearancePrefs = koinInject<AppearancePreferences>()
     val playerPrefs = koinInject<PlayerPreferences>()
@@ -122,231 +121,181 @@ object PlayerControlsPreferencesScreen : Screen {
       }
 
     Scaffold(
+      contentWindowInsets = settingsContentWindowInsets(),
       topBar = {
-        TopAppBar(
-          title = {
-            Text(
-              text = stringResource(id = R.string.pref_layout_title),
-              style = MaterialTheme.typography.headlineSmall,
-              fontWeight = FontWeight.ExtraBold,
-              color = MaterialTheme.colorScheme.primary,
-            )
-          },
-          navigationIcon = {
-            if (LocalShowSettingsBackArrow.current) {
-              IconButton(onClick = { backstack.popSafely() }) {
-                Icon(
-                  Icons.RoundedFilled.ArrowBack,
-                  contentDescription = stringResource(R.string.back),
-                  tint = MaterialTheme.colorScheme.secondary,
-                )
-              }
-            }
-          },
+        SettingsTopAppBar(
+          title =
+            stringResource(
+              id = if (television) R.string.pref_section_display_controls else R.string.pref_layout_title,
+            ),
+          onBack = { backstack.popSafely() },
         )
       },
     ) { padding ->
-      ProvidePreferenceLocals {
+      ProvideExpressivePreferenceLocals {
         val (settingsListState, settingsHighlight) =
           rememberSettingsSearchList(PlayerControlsPreferencesScreen, MaterialTheme.colorScheme.primary)
         LazyColumn(
           state = settingsListState,
+          contentPadding = settingsContentPadding(),
           modifier =
             Modifier
               .fillMaxSize()
               .padding(padding)
               .then(settingsHighlight),
         ) {
-          // Landscape Controls Section
+          if (!television) {
+            // Landscape Controls Section
+            item {
+              PreferenceSectionHeader(
+                position = PreferenceSectionPosition.First,
+                title = stringResource(R.string.pref_section_landscape_controls),
+                modifier = Modifier.settingsSearchTarget(R.string.pref_layout_title),
+              )
+            }
+
+            item {
+              PreferenceCard {
+                // Each region owns its own fully rounded surface, rather than sharing
+                // a rectangular backdrop with neighboring regions.
+                ExpressivePreferenceItem(standalone = true) {
+                  Column {
+                    PreferenceCategoryWithEditButton(
+                      modifier = Modifier.settingsSearchTarget(R.string.pref_layout_top_right_controls),
+                      title = stringResource(R.string.pref_layout_top_right_controls),
+                      onClick = { backstack.navigateTo(ControlLayoutEditorScreen(ControlRegion.TOP_RIGHT)) },
+                    )
+                    PreferenceIconSummary(buttons = topRightButtons)
+                  }
+                }
+                ExpressivePreferenceItem(standalone = true) {
+                  Column {
+                    PreferenceCategoryWithEditButton(
+                      modifier = Modifier.settingsSearchTarget(R.string.pref_layout_bottom_right_controls),
+                      title = stringResource(R.string.pref_layout_bottom_right_controls),
+                      onClick = { backstack.navigateTo(ControlLayoutEditorScreen(ControlRegion.BOTTOM_RIGHT)) },
+                    )
+                    PreferenceIconSummary(buttons = bottomRightButtons)
+                  }
+                }
+                ExpressivePreferenceItem(standalone = true) {
+                  Column {
+                    PreferenceCategoryWithEditButton(
+                      modifier = Modifier.settingsSearchTarget(R.string.pref_layout_bottom_left_controls),
+                      title = stringResource(R.string.pref_layout_bottom_left_controls),
+                      onClick = { backstack.navigateTo(ControlLayoutEditorScreen(ControlRegion.BOTTOM_LEFT)) },
+                    )
+                    PreferenceIconSummary(buttons = bottomLeftButtons)
+                  }
+                }
+              }
+            }
+
+            // Portrait Controls Section
+            item {
+              PreferenceSectionHeader(
+                position = PreferenceSectionPosition.Middle,
+                title = stringResource(R.string.pref_section_portrait_controls),
+              )
+            }
+
+            item {
+              PreferenceCard {
+                ExpressivePreferenceItem(standalone = true) {
+                  Column {
+                    PreferenceCategoryWithEditButton(
+                      modifier = Modifier.settingsSearchTarget(R.string.pref_layout_portrait_bottom_controls),
+                      title = stringResource(R.string.pref_layout_portrait_bottom_controls),
+                      onClick = { backstack.navigateTo(ControlLayoutEditorScreen(ControlRegion.PORTRAIT_BOTTOM)) },
+                    )
+                    PreferenceIconSummary(buttons = portraitBottomButtons)
+                  }
+                }
+              }
+              LayoutResetCard(appearancePrefs, playerPrefs)
+            }
+          }
+
+          // Persistent in-video HUD controls, immediately after portrait layout controls.
           item {
             PreferenceSectionHeader(
-              title = stringResource(R.string.pref_section_landscape_controls),
-              modifier = Modifier.settingsSearchTarget(R.string.pref_layout_title),
+              position = PreferenceSectionPosition.Middle,
+              title = stringResource(R.string.pref_persistent_status_title),
+              modifier = Modifier.settingsSearchTarget(R.string.pref_persistent_status_title),
             )
           }
-
           item {
             PreferenceCard {
-              PreferenceCategoryWithEditButton(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_layout_top_right_controls),
-                title = stringResource(id = R.string.pref_layout_top_right_controls),
-                onClick = {
-                  backstack.navigateTo(ControlLayoutEditorScreen(ControlRegion.TOP_RIGHT))
-                },
-              )
-              PreferenceIconSummary(buttons = topRightButtons)
-
-              PreferenceDivider()
-
-              PreferenceCategoryWithEditButton(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_layout_bottom_right_controls),
-                title = stringResource(id = R.string.pref_layout_bottom_right_controls),
-                onClick = {
-                  backstack.navigateTo(ControlLayoutEditorScreen(ControlRegion.BOTTOM_RIGHT))
-                },
-              )
-              PreferenceIconSummary(buttons = bottomRightButtons)
-
-              PreferenceDivider()
-
-              PreferenceCategoryWithEditButton(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_layout_bottom_left_controls),
-                title = stringResource(id = R.string.pref_layout_bottom_left_controls),
-                onClick = {
-                  backstack.navigateTo(ControlLayoutEditorScreen(ControlRegion.BOTTOM_LEFT))
-                },
-              )
-              PreferenceIconSummary(buttons = bottomLeftButtons)
-            }
-          }
-
-          // Portrait Controls Section
-          item {
-            PreferenceSectionHeader(title = stringResource(R.string.pref_section_portrait_controls))
-          }
-
-          item {
-            PreferenceCard {
-              PreferenceCategoryWithEditButton(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_layout_portrait_bottom_controls),
-                title = stringResource(id = R.string.pref_layout_portrait_bottom_controls),
-                onClick = {
-                  backstack.navigateTo(ControlLayoutEditorScreen(ControlRegion.PORTRAIT_BOTTOM))
-                },
-              )
-              PreferenceIconSummary(buttons = portraitBottomButtons)
-            }
-          }
-
-          item {
-            var showRecommendedDialog by remember { mutableStateOf(false) }
-            var showClassicDialog by remember { mutableStateOf(false) }
-            if (showClassicDialog) {
-              ConfirmDialog(
-                title = stringResource(R.string.pref_layout_restore_classic_title),
-                subtitle = stringResource(R.string.pref_layout_restore_classic_summary),
-                onConfirm = {
-                  appearancePrefs.resetPlayerLayoutToDefault()
-                  // The default layout also has the controls drawer; its buttons would otherwise have no home.
-                  playerPrefs.showControlsDrawer.set(true)
-                  showClassicDialog = false
-                },
-                onCancel = { showClassicDialog = false },
-              )
-            }
-            if (showRecommendedDialog) {
-              ConfirmDialog(
-                title = stringResource(R.string.pref_layout_reset_recommended_title),
-                subtitle = stringResource(R.string.pref_layout_reset_recommended_summary),
-                onConfirm = {
-                  appearancePrefs.resetPlayerLayoutToRecommended()
-                  showRecommendedDialog = false
-                },
-                onCancel = { showRecommendedDialog = false },
-              )
-            }
-            PreferenceCard {
-              ListItem(
-                content = { Text(text = stringResource(R.string.pref_layout_reset_recommended)) },
-                supportingContent = { Text(text = stringResource(R.string.pref_layout_reset_recommended_hint)) },
-                leadingContent = {
-                  Icon(
-                    imageVector = Icons.RoundedFilled.Refresh,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                  )
-                },
-                colors =
-                  androidx.compose.material3.ListItemDefaults.colors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                  ),
-                modifier =
-                  Modifier
-                    .settingsSearchTarget(R.string.pref_layout_reset_recommended)
-                    .clickable(role = Role.Button) { showRecommendedDialog = true },
-              )
-              PreferenceDivider()
-              ListItem(
-                content = { Text(text = stringResource(R.string.pref_layout_restore_classic)) },
-                supportingContent = { Text(text = stringResource(R.string.pref_layout_restore_classic_hint)) },
-                leadingContent = {
-                  Icon(
-                    imageVector = Icons.RoundedFilled.Restore,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                  )
-                },
-                colors =
-                  androidx.compose.material3.ListItemDefaults.colors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                  ),
-                modifier =
-                  Modifier
-                    .settingsSearchTarget(R.string.pref_layout_restore_classic)
-                    .clickable(role = Role.Button) { showClassicDialog = true },
-              )
-            }
-          }
-
-          // Persistent in-video HUD, right after the layout reset actions.
-          item {
-            PreferenceSectionHeader(title = stringResource(R.string.pref_persistent_status_title))
-          }
-          item {
-            PreferenceCard {
-              Preference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_persistent_status_title),
-                title = { Text(stringResource(R.string.pref_persistent_status_title)) },
-                summary = { Text(stringResource(R.string.pref_persistent_status_summary)) },
-                onClick = { backstack.navigateTo(PersistentStatusBarPreferencesScreen) },
-              )
-            }
-          }
-
-          // Seekbar Section
-          item {
-            PreferenceSectionHeader(
-              title = stringResource(R.string.pref_section_seekbar_style),
-              modifier = Modifier.settingsSearchTarget(R.string.pref_section_seekbar_style),
-            )
-          }
-
-          item {
-            val seekbarStyle by appearancePrefs.seekbarStyle.collectAsState()
-            val useWavySeekbar by playerPrefs.useWavySeekbar.collectAsState()
-
-            PreferenceCard {
-              SeekbarStyle.entries.forEachIndexed { index, style ->
-                ListItem(
-                  content = {
-                    Text(text = style.name)
-                  },
-                  supportingContent = {
-                    SeekbarStyleLivePreview(
-                      style = style,
-                      useWavySeekbar = useWavySeekbar,
-                      modifier =
-                        Modifier
-                          .fillMaxWidth()
-                          .padding(top = 6.dp, bottom = 2.dp),
+              ExpressivePreferenceItem {
+                com.quantummpv.app.ui.preferences.components.AppPreference(
+                  title = { Text(stringResource(R.string.pref_persistent_status_title)) },
+                  summary = {
+                    Text(
+                      stringResource(R.string.pref_persistent_status_summary),
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                   },
-                  trailingContent = {
-                    RadioButton(
-                      selected = seekbarStyle == style,
-                      onClick = null,
-                    )
-                  },
-                  colors =
-                    androidx.compose.material3.ListItemDefaults.colors(
-                      containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    ),
-                  modifier =
-                    Modifier
-                      .clickable { appearancePrefs.seekbarStyle.set(style) },
+                  onClick = { backstack.navigateTo(PersistentStatusBarPreferencesScreen) },
                 )
-                if (index < SeekbarStyle.entries.size - 1) {
-                  PreferenceDivider()
+              }
+            }
+          }
+
+          if (!television) {
+            // Seekbar Section
+            item {
+              PreferenceSectionHeader(
+                position = PreferenceSectionPosition.Middle,
+                title = stringResource(R.string.pref_section_seekbar_style),
+                modifier = Modifier.settingsSearchTarget(R.string.pref_section_seekbar_style),
+              )
+            }
+
+            item {
+              val seekbarStyle by appearancePrefs.seekbarStyle.collectAsState()
+              val useWavySeekbar by playerPrefs.useWavySeekbar.collectAsState()
+
+              Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                  modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp),
+                  verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                  Text(
+                    text = stringResource(R.string.pref_layout_preview),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                  SeekbarStyleLivePreview(
+                    style = seekbarStyle,
+                    useWavySeekbar = useWavySeekbar,
+                    modifier = Modifier.fillMaxWidth(),
+                  )
+                }
+                PreferenceCard {
+                  SeekbarStyle.entries.forEach { style ->
+                    val isSelected = seekbarStyle == style
+                    // Every option is an independent Material Expressive tile:
+                    // OFF, selected, and a single available option have identical curvature.
+                    ExpressivePreferenceItem(selected = isSelected, standalone = true) {
+                      ListItem(
+                        trailingContent = {
+                          RadioButton(selected = isSelected, onClick = null)
+                        },
+                        colors =
+                          androidx.compose.material3.ListItemDefaults.colors(
+                            containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                          ),
+                        modifier =
+                          Modifier.selectable(
+                            selected = isSelected,
+                            role = Role.RadioButton,
+                            onClick = { appearancePrefs.seekbarStyle.set(style) },
+                          ),
+                      ) {
+                        Text(style.name)
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -354,174 +303,155 @@ object PlayerControlsPreferencesScreen : Screen {
 
           // Appearance Section
           item {
-            PreferenceSectionHeader(title = stringResource(R.string.pref_section_player_controls_appearance))
+            PreferenceSectionHeader(
+              position = PreferenceSectionPosition.Last,
+              title = stringResource(R.string.pref_section_player_controls_appearance),
+            )
           }
 
           item {
-            val hidePlayerButtonsBackground by appearancePrefs.hidePlayerButtonsBackground.collectAsState()
             val forceDarkPlayerButtonsBackground by appearancePrefs.forceDarkPlayerButtonsBackground.collectAsState()
-            val storedButtonsBackgroundOpacity by appearancePrefs.playerButtonsBackgroundOpacity.collectAsState()
-            val buttonsBackgroundOpacity = PlayerButtonAlpha.level(storedButtonsBackgroundOpacity)
-            val portraitPlaybackControlsPosition by
-              appearancePrefs.portraitPlaybackControlsPosition.collectAsState()
-            val landscapePlaybackControlsPosition by
-              appearancePrefs.landscapePlaybackControlsPosition.collectAsState()
-            val playerTimeToDisappear by playerPrefs.playerTimeToDisappear.collectAsState()
+            val showMediaFormatBadges by appearancePrefs.showMediaFormatBadges.collectAsState()
+            val colorizeMediaFormatBadges by appearancePrefs.colorizeMediaFormatBadges.collectAsState()
+            val playerButtonsBackgroundOpacity by appearancePrefs.playerButtonsBackgroundOpacity.collectAsState()
+            val storedPlayerTimeToDisappear by playerPrefs.playerTimeToDisappear.collectAsState()
+            val playerTimeToDisappear =
+              if (television) storedPlayerTimeToDisappear.coerceAtLeast(4000) else storedPlayerTimeToDisappear
             val clockFormat by playerPrefs.clockFormat.collectAsState()
-            val predefinedTimeValues = listOf(500, 1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500, 5000)
+            val predefinedTimeValues =
+              if (television) {
+                listOf(4000, 4500, 5000, 7500, 10000)
+              } else {
+                listOf(500, 1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500, 5000)
+              }
             val isCustomTimeValue = !predefinedTimeValues.contains(playerTimeToDisappear)
 
             var showCustomTimeDialog by remember { mutableStateOf(false) }
             var customTimeValue by remember { mutableStateOf("") }
 
             PreferenceCard {
-              ListPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.ui_portrait_playback_buttons),
-                value = portraitPlaybackControlsPosition,
-                onValueChange = { appearancePrefs.portraitPlaybackControlsPosition.set(it) },
-                values = PortraitPlaybackControlsPosition.entries,
-                valueToText = { AnnotatedString(it.displayName) },
-                title = {
-                  Text(
-                    androidx.compose.ui.res
-                      .stringResource(com.quantummpv.app.R.string.ui_portrait_playback_buttons),
-                  )
-                },
-                summary = { Text(portraitPlaybackControlsPosition.displayName) },
-              )
-
-              PreferenceDivider()
-
-              ListPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.ui_landscape_playback_buttons),
-                value = landscapePlaybackControlsPosition,
-                onValueChange = { appearancePrefs.landscapePlaybackControlsPosition.set(it) },
-                values = LandscapePlaybackControlsPosition.entries,
-                valueToText = { AnnotatedString(it.displayName) },
-                title = { Text(stringResource(R.string.ui_landscape_playback_buttons)) },
-                summary = { Text(landscapePlaybackControlsPosition.displayName) },
-              )
-
-              PreferenceDivider()
-
-              SliderPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_player_buttons_opacity),
-                value = buttonsBackgroundOpacity,
-                onValueChange = { appearancePrefs.playerButtonsBackgroundOpacity.set(it) },
-                sliderValue = buttonsBackgroundOpacity,
-                onSliderValueChange = { appearancePrefs.playerButtonsBackgroundOpacity.set(it) },
-                title = { Text(stringResource(R.string.pref_player_buttons_opacity)) },
-                // 5% steps so the 55% default stays reachable.
-                valueRange = 0f..1f,
-                valueSteps = 19,
-                summary = {
-                  Text(
-                    "${(buttonsBackgroundOpacity * 100).roundToInt()}%",
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
-
-              PreferenceDivider()
-
-              val showFormatBadges by appearancePrefs.showMediaFormatBadges.collectAsState()
               SwitchPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_format_badges_title),
-                value = showFormatBadges,
+                groupIndex = 0,
+                groupSize = 2,
+                modifier = Modifier.settingsSearchTarget(R.string.pref_layout_media_format_badges_title),
+                value = showMediaFormatBadges,
                 onValueChange = { appearancePrefs.showMediaFormatBadges.set(it) },
-                title = { Text(text = stringResource(R.string.pref_format_badges_title)) },
-                summary = { Text(text = stringResource(R.string.pref_format_badges_summary)) },
+                title = { Text(stringResource(R.string.pref_layout_media_format_badges_title)) },
+                summary = { Text(stringResource(R.string.pref_layout_media_format_badges_summary)) },
               )
-
-              PreferenceDivider()
 
               SwitchPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_appearance_hide_player_buttons_background_title),
-                value = hidePlayerButtonsBackground,
-                onValueChange = { appearancePrefs.hidePlayerButtonsBackground.set(it) },
-                title = {
-                  Text(
-                    text = stringResource(id = R.string.pref_appearance_hide_player_buttons_background_title),
-                  )
-                },
-                summary = {
-                  Text(
-                    text = stringResource(id = R.string.pref_appearance_hide_player_buttons_background_summary),
-                  )
-                },
+                groupIndex = 1,
+                groupSize = 2,
+                enabled = showMediaFormatBadges,
+                modifier = Modifier.settingsSearchTarget(R.string.pref_layout_colorize_media_format_badges_title),
+                value = colorizeMediaFormatBadges,
+                onValueChange = { appearancePrefs.colorizeMediaFormatBadges.set(it) },
+                title = { Text(stringResource(R.string.pref_layout_colorize_media_format_badges_title)) },
+                summary = { Text(stringResource(R.string.pref_layout_colorize_media_format_badges_summary)) },
               )
 
               PreferenceDivider()
 
-              SwitchPreference(
-                modifier =
-                  Modifier.settingsSearchTarget(
-                    R.string.pref_appearance_force_dark_player_buttons_background_title,
-                  ),
-                value = forceDarkPlayerButtonsBackground,
-                onValueChange = { appearancePrefs.forceDarkPlayerButtonsBackground.set(it) },
-                title = {
-                  Text(
-                    text = stringResource(R.string.pref_appearance_force_dark_player_buttons_background_title),
+              DevicePreference(R.string.pref_player_buttons_opacity) {
+                ExpressivePreferenceItem(standalone = true) {
+                  AppSliderPreference(
+                    modifier = Modifier.settingsSearchTarget(R.string.pref_player_buttons_opacity),
+                    value = playerButtonsBackgroundOpacity,
+                    onValueChange = { appearancePrefs.playerButtonsBackgroundOpacity.set(it) },
+                    sliderValue = playerButtonsBackgroundOpacity,
+                    onSliderValueChange = { appearancePrefs.playerButtonsBackgroundOpacity.set(it) },
+                    valueRange = 0f..1f,
+                    // 5% increments, so the 55% default is reachable again.
+                    valueSteps = 19,
+                    title = { Text(stringResource(R.string.pref_player_buttons_opacity)) },
+                    summary = {
+                      Text(
+                        text = "${(playerButtonsBackgroundOpacity.coerceIn(0f, 1f) * 100).roundToInt()}%",
+                        color = MaterialTheme.colorScheme.outline,
+                      )
+                    },
                   )
-                },
-                summary = {
-                  Text(
-                    text = stringResource(R.string.pref_appearance_force_dark_player_buttons_background_summary),
-                  )
-                },
-              )
+                }
+
+                PreferenceDivider()
+
+                SwitchPreference(
+                  groupIndex = 0,
+                  groupSize = 1,
+                  modifier =
+                    Modifier.settingsSearchTarget(
+                      R.string.pref_appearance_force_dark_player_buttons_background_title,
+                    ),
+                  value = forceDarkPlayerButtonsBackground,
+                  onValueChange = { appearancePrefs.forceDarkPlayerButtonsBackground.set(it) },
+                  title = {
+                    Text(
+                      text = stringResource(R.string.pref_appearance_force_dark_player_buttons_background_title),
+                    )
+                  },
+                  summary = {
+                    Text(
+                      text = stringResource(R.string.pref_appearance_force_dark_player_buttons_background_summary),
+                    )
+                  },
+                )
+
+                PreferenceDivider()
+              }
+
+              ExpressivePreferenceItem(standalone = true) {
+                ListPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.pref_player_display_hide_player_control_time),
+                  value = if (isCustomTimeValue) -1 else playerTimeToDisappear,
+                  onValueChange = { newValue ->
+                    if (newValue == -1) {
+                      customTimeValue = playerTimeToDisappear.toString()
+                      showCustomTimeDialog = true
+                    } else {
+                      playerPrefs.playerTimeToDisappear.set(newValue)
+                    }
+                  },
+                  values = predefinedTimeValues + listOf(-1),
+                  valueToText = { value ->
+                    if (value == -1) {
+                      AnnotatedString(stringResource(R.string.pref_gesture_double_tap_custom))
+                    } else {
+                      AnnotatedString(stringResource(R.string.pref_time_ms_summary, value))
+                    }
+                  },
+                  title = { Text(text = stringResource(R.string.pref_player_display_hide_player_control_time)) },
+                  summary = {
+                    Text(
+                      text =
+                        if (isCustomTimeValue) {
+                          stringResource(R.string.pref_custom_time_summary_format, playerTimeToDisappear)
+                        } else {
+                          stringResource(R.string.pref_time_ms_summary, playerTimeToDisappear)
+                        },
+                    )
+                  },
+                )
+              }
 
               PreferenceDivider()
 
-              ListPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_player_display_hide_player_control_time),
-                value = if (isCustomTimeValue) -1 else playerTimeToDisappear,
-                onValueChange = { newValue ->
-                  if (newValue == -1) {
-                    customTimeValue = playerTimeToDisappear.toString()
-                    showCustomTimeDialog = true
-                  } else {
-                    playerPrefs.playerTimeToDisappear.set(newValue)
-                  }
-                },
-                values = predefinedTimeValues + listOf(-1),
-                valueToText = { value ->
-                  if (value == -1) {
-                    AnnotatedString(stringResource(R.string.pref_gesture_double_tap_custom))
-                  } else {
-                    AnnotatedString(stringResource(R.string.pref_time_ms_summary, value))
-                  }
-                },
-                title = { Text(text = stringResource(R.string.pref_player_display_hide_player_control_time)) },
-                summary = {
-                  Text(
-                    text =
-                      if (isCustomTimeValue) {
-                        stringResource(R.string.pref_custom_time_summary_format, playerTimeToDisappear)
-                      } else {
-                        stringResource(R.string.pref_time_ms_summary, playerTimeToDisappear)
-                      },
-                  )
-                },
-              )
-
-              PreferenceDivider()
-
-              ListPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.ui_time_network_clock),
-                value = clockFormat,
-                onValueChange = { playerPrefs.clockFormat.set(it) },
-                values = PlayerClockFormat.entries,
-                valueToText = { AnnotatedString(it.displayName) },
-                title = {
-                  Text(
-                    androidx.compose.ui.res
-                      .stringResource(com.quantummpv.app.R.string.ui_time_network_clock),
-                  )
-                },
-                summary = { Text(clockFormat.displayName) },
-              )
+              ExpressivePreferenceItem(standalone = true) {
+                ListPreference(
+                  modifier = Modifier.settingsSearchTarget(R.string.ui_time_network_clock),
+                  value = clockFormat,
+                  onValueChange = { playerPrefs.clockFormat.set(it) },
+                  values = PlayerClockFormat.entries,
+                  valueToText = { AnnotatedString(it.displayName) },
+                  title = {
+                    Text(
+                      androidx.compose.ui.res
+                        .stringResource(com.quantummpv.app.R.string.ui_time_network_clock),
+                    )
+                  },
+                  summary = { Text(clockFormat.displayName) },
+                )
+              }
             }
 
             if (showCustomTimeDialog) {
@@ -554,7 +484,7 @@ object PlayerControlsPreferencesScreen : Screen {
                     onClick = {
                       val value = customTimeValue.toIntOrNull()
                       if (value != null && value in 100..1000000000000) {
-                        playerPrefs.playerTimeToDisappear.set(value)
+                        playerPrefs.playerTimeToDisappear.set(if (television) value.coerceAtLeast(4000) else value)
                         showCustomTimeDialog = false
                       }
                     },
@@ -640,6 +570,57 @@ object PlayerControlsPreferencesScreen : Screen {
           )
         }
       }
+    }
+  }
+}
+
+@Composable
+private fun LayoutResetCard(
+  appearancePrefs: AppearancePreferences,
+  playerPrefs: PlayerPreferences,
+) {
+  var showRecommendedDialog by remember { mutableStateOf(false) }
+  var showClassicDialog by remember { mutableStateOf(false) }
+  if (showClassicDialog) {
+    ConfirmDialog(
+      title = stringResource(R.string.pref_layout_restore_classic_title),
+      subtitle = stringResource(R.string.pref_layout_restore_classic_summary),
+      onConfirm = {
+        appearancePrefs.resetPlayerLayoutToDefault()
+        // The full layout also has the controls drawer; its buttons would otherwise have no home.
+        playerPrefs.showControlsDrawer.set(true)
+        showClassicDialog = false
+      },
+      onCancel = { showClassicDialog = false },
+    )
+  }
+  if (showRecommendedDialog) {
+    ConfirmDialog(
+      title = stringResource(R.string.pref_layout_reset_recommended_title),
+      subtitle = stringResource(R.string.pref_layout_reset_recommended_summary),
+      onConfirm = {
+        appearancePrefs.resetPlayerLayoutToRecommended()
+        showRecommendedDialog = false
+      },
+      onCancel = { showRecommendedDialog = false },
+    )
+  }
+  PreferenceCard {
+    ExpressivePreferenceItem {
+      com.quantummpv.app.ui.preferences.components.AppPreference(
+        modifier = Modifier.settingsSearchTarget(R.string.pref_layout_reset_recommended),
+        title = { Text(stringResource(R.string.pref_layout_reset_recommended)) },
+        summary = { Text(stringResource(R.string.pref_layout_reset_recommended_hint)) },
+        onClick = { showRecommendedDialog = true },
+      )
+    }
+    ExpressivePreferenceItem {
+      com.quantummpv.app.ui.preferences.components.AppPreference(
+        modifier = Modifier.settingsSearchTarget(R.string.pref_layout_restore_classic),
+        title = { Text(stringResource(R.string.pref_layout_restore_classic)) },
+        summary = { Text(stringResource(R.string.pref_layout_restore_classic_hint)) },
+        onClick = { showClassicDialog = true },
+      )
     }
   }
 }

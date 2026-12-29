@@ -41,11 +41,11 @@ data class DownloadItemEntity(
   val posterUrl: String? = null,
   val sourceUrl: String? = null,
   val jellyfinServerId: String? = null,
-  val jellyfinAccountId: String? = null,
   val jellyfinItemId: String? = null,
-  val jellyfinEditionId: String? = null,
   val jellyfinSeriesName: String? = null,
   val seasonNumber: Int? = null,
   val episodeNumber: Int? = null,
   val isAudio: Boolean = false,
+  val jellyfinAccountId: String? = null,
+  val jellyfinEditionId: String? = null,
 )

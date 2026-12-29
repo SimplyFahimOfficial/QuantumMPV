@@ -24,4 +24,10 @@ data class NetworkFile(
   val mimeType: String? = null,
   /** A link (SFTP symlink, SMB reparse point); [isDirectory] then describes its target. */
   val isLink: Boolean = false,
+  val durationMs: Long = 0L,
+  val artist: String? = null,
+  val album: String? = null,
+  val artworkUrl: String? = null,
+  val trackNumber: Int = 0,
+  val year: Int = 0,
 )

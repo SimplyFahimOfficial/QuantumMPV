@@ -7,18 +7,15 @@
  * (at your option) any later version.
  */
 
-@file:Suppress("LocalContextGetResourceValueCall")
-
 package com.quantummpv.app.ui.mediainfo
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import android.util.Log
-import android.widget.Toast
-import androidx.activity.SystemBarStyle
+import android.provider.OpenableColumns
+import android.text.format.Formatter
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
@@ -29,24 +26,28 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -58,7 +59,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -66,37 +66,66 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import com.quantummpv.app.R
+import com.quantummpv.app.domain.media.model.Video
 import com.quantummpv.app.preferences.AppearancePreferences
 import com.quantummpv.app.preferences.preference.collectAsState
+import com.quantummpv.app.presentation.components.ConnectedInfoStatCard
+import com.quantummpv.app.ui.browser.dialogs.VideoCompressorOverlay
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
+import com.quantummpv.app.ui.player.controls.components.MediaFormatBadges
+import com.quantummpv.app.ui.player.controls.components.tvFocusHighlight
+import com.quantummpv.app.ui.player.imageFormatBadge
 import com.quantummpv.app.ui.player.resolveLocalPath
+import com.quantummpv.app.ui.theme.AppConnectedControlShapeTokens
+import com.quantummpv.app.ui.theme.AppConnectedShapeTokens
+import com.quantummpv.app.ui.theme.ConnectedLayout
 import com.quantummpv.app.ui.theme.DarkMode
 import com.quantummpv.app.ui.theme.MpvrxTheme
+import com.quantummpv.app.utils.enableEdgeToEdgeCompat
+import com.quantummpv.app.ui.theme.rememberConnectedShape
 import com.quantummpv.app.utils.clipboard.SafeClipboard
+import com.quantummpv.app.utils.logging.Log
+import com.quantummpv.app.utils.media.MediaArtwork
+import com.quantummpv.app.utils.media.MediaArtworkOps
 import com.quantummpv.app.utils.media.MediaInfoOps
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.android.ext.android.inject
+import org.koin.compose.koinInject
 import java.io.File
+import java.util.Locale
+import com.quantummpv.app.presentation.components.AppAlertDialog as AlertDialog
+import com.quantummpv.app.presentation.components.AppDialogTextButton as TextButton
+import com.quantummpv.app.ui.components.AppToast as Toast
 
 private data class ValueDetailSelection(
   val label: String,
@@ -108,14 +137,16 @@ private val LocalValueDetailRequest =
     error("No value-detail dialog host")
   }
 
+private val ChapterLanguageTag = Regex("^[a-z]{2,3}:")
+private val ChapterLanguageTaggedName = Regex("^[a-z]{2,3}:.*")
+
 class MediaInfoActivity : AppCompatActivity() {
   private val appearancePreferences by inject<AppearancePreferences>()
-  private val tag = "MediaInfoActivity"
 
   override fun onCreate(savedInstanceState: Bundle?) {
     // Exported with VIEW/SEND filters: apply the same private-storage policy as the player so other
     // apps cannot read metadata (or the text export) of files only this app can access.
-    intent?.let { com.quantummpv.app.ui.player.PlayerIntentSanitizer.sanitize(this, it) }
+    intent = com.quantummpv.app.ui.player.PlayerIntentSanitizer.sanitize(this, intent)
     super.onCreate(savedInstanceState)
 
     setContent {
@@ -123,19 +154,11 @@ class MediaInfoActivity : AppCompatActivity() {
       val isSystemInDarkTheme = isSystemInDarkTheme()
       val isDarkMode = dark == DarkMode.Dark || (dark == DarkMode.System && isSystemInDarkTheme)
 
-      enableEdgeToEdge(
-        SystemBarStyle.auto(
-          lightScrim = Color.White.toArgb(),
-          darkScrim = Color.Transparent.toArgb(),
-        ) { isDarkMode },
-      )
+      enableEdgeToEdgeCompat(isDarkMode)
 
       MpvrxTheme {
         Surface {
-          MediaInfoScreen(
-            onBack = { finish() },
-            isDarkMode = isDarkMode,
-          )
+          MediaInfoScreen(onBack = { finish() })
         }
       }
     }
@@ -143,20 +166,16 @@ class MediaInfoActivity : AppCompatActivity() {
 
   @OptIn(ExperimentalMaterial3Api::class)
   @Composable
-  private fun MediaInfoScreen(
-    onBack: () -> Unit,
-    isDarkMode: Boolean,
-  ) {
+  private fun MediaInfoScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var isLoading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
-    var textContent by remember { mutableStateOf<String?>(null) }
-    var fullMediaInfoText by remember { mutableStateOf<String?>(null) }
-    var fileName by remember { mutableStateOf("Media File") }
+    val fallbackTitle = stringResource(R.string.ui_media_info)
+    var fileName by remember { mutableStateOf(fallbackTitle) }
     var fileUri by remember { mutableStateOf<Uri?>(null) }
-    var mediaInfo by remember { mutableStateOf<MediaInfoOps.MediaInfoData?>(null) }
-    var valueDetail by remember { mutableStateOf<ValueDetailSelection?>(null) }
+    var localPath by remember { mutableStateOf<String?>(null) }
+    var report by remember { mutableStateOf<MediaInfoOps.Report?>(null) }
+    var compressorOpen by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
       val uri =
@@ -179,55 +198,20 @@ class MediaInfoActivity : AppCompatActivity() {
 
       if (uri == null) {
         error = "No media file provided"
-        isLoading = false
         return@LaunchedEffect
       }
 
       fileUri = uri
-
-      // Get the file name
-      fileName =
-        try {
-          context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-            val nameIndex = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-            if (nameIndex >= 0 && cursor.moveToFirst()) {
-              cursor.getString(nameIndex) ?: uri.lastPathSegment ?: "Unknown"
-            } else {
-              uri.lastPathSegment ?: "Unknown"
-            }
-          } ?: uri.lastPathSegment ?: "Unknown"
-        } catch (e: Exception) {
-          Log.e(tag, "Error getting file name", e)
-          uri.lastPathSegment ?: "Unknown"
-        }
-
-      // Load media info
-      scope.launch {
-        try {
-          val result = MediaInfoOps.getMediaInfo(context, uri, fileName)
-          result
-            .onSuccess { mediaInfoResult ->
-              mediaInfo = mediaInfoResult
-
-              // Also generate text content for sharing/copying
-              val textResult = MediaInfoOps.generateTextOutput(context, uri, fileName)
-              textResult.onSuccess { text ->
-                textContent = text
-                fullMediaInfoText = text
-              }
-
-              isLoading = false
-            }.onFailure { e ->
-              error = e.message ?: "Failed to load media information"
-              isLoading = false
-            }
-        } catch (e: Exception) {
-          error = e.message ?: "Unknown error"
-          isLoading = false
-        }
-      }
+      fileName = mediaInfoDisplayName(context, uri, fallbackTitle)
+      localPath = withContext(Dispatchers.IO) { runCatching { uri.resolveLocalPath(context) }.getOrNull() }
+      MediaInfoOps
+        .getMediaInfoReport(context, uri, fileName)
+        .onSuccess { report = it }
+        .onFailure { error = it.message ?: "Failed to load media information" }
     }
 
+    val loaded = report
+    val failure = error
     Scaffold(
       topBar = {
         TopAppBar(
@@ -260,12 +244,30 @@ class MediaInfoActivity : AppCompatActivity() {
             }
           },
           actions = {
-            if (!isLoading && error == null && textContent != null) {
+            if (loaded != null) {
               Row(modifier = Modifier.padding(end = 12.dp)) {
+                if (fileUri != null && loaded.data.videoStreams.isNotEmpty()) {
+                  FilledTonalIconButton(
+                    onClick = { compressorOpen = true },
+                    colors =
+                      IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                      ),
+                  ) {
+                    Icon(
+                      imageVector = Icons.RoundedFilled.FitScreen,
+                      contentDescription = stringResource(R.string.ui_compressor),
+                    )
+                  }
+
+                  Spacer(modifier = Modifier.width(8.dp))
+                }
+
                 FilledTonalIconButton(
                   onClick = {
                     scope.launch {
-                      copyToClipboard(textContent!!, fileName)
+                      SafeClipboard.copyPlainText(context, "Media Info - $fileName", loaded.rawText)
                     }
                   },
                   colors =
@@ -287,7 +289,7 @@ class MediaInfoActivity : AppCompatActivity() {
                 FilledTonalIconButton(
                   onClick = {
                     scope.launch {
-                      shareMediaInfo(textContent!!, fileName, fileUri)
+                      shareMediaInfo(loaded.rawText, fileName)
                     }
                   },
                   colors =
@@ -322,33 +324,118 @@ class MediaInfoActivity : AppCompatActivity() {
             .padding(padding),
       ) {
         when {
-          isLoading -> LoadingContent()
-          error != null -> ErrorContent(error!!)
-          mediaInfo != null ->
-            CompositionLocalProvider(
-              LocalValueDetailRequest provides { label, value ->
-                valueDetail = ValueDetailSelection(label, value)
-              },
-            ) {
-              MediaInfoContent(mediaInfo!!, fileName, fullMediaInfoText, fileUri)
-            }
+          failure != null -> MediaInfoDetails.ErrorContent(failure)
+          loaded != null -> MediaInfoDetails.Content(loaded, fileName, fileUri)
+          else -> MediaInfoDetails.LoadingContent()
         }
       }
     }
 
-    valueDetail?.let { detail ->
-      ValueDetailDialog(
-        label = detail.label,
-        value = detail.value,
-        onDismiss = {
-          if (valueDetail == detail) valueDetail = null
-        },
+    val compressUri = fileUri
+    if (compressorOpen && compressUri != null) {
+      val video =
+        remember(compressUri, fileName, localPath) {
+          externalVideo(compressUri, fileName, localPath, contentResolver.getType(compressUri))
+        }
+      VideoCompressorOverlay(
+        isOpen = true,
+        videos = listOf(video),
+        onDismiss = { compressorOpen = false },
       )
     }
   }
 
+  /**
+   * A file opened from another app has no media library row; the compressor reads size, resolution
+   * and duration from the uri itself. Without a local path it saves to Movies/Compressor.
+   */
+  private fun externalVideo(
+    uri: Uri,
+    displayName: String,
+    path: String?,
+    mimeType: String?,
+  ): Video =
+    Video(
+      id = uri.hashCode().toLong(),
+      title = displayName.substringBeforeLast('.'),
+      displayName = displayName,
+      path = path.orEmpty(),
+      uri = uri,
+      duration = 0L,
+      durationFormatted = "",
+      size = 0L,
+      sizeFormatted = "",
+      dateModified = 0L,
+      dateAdded = 0L,
+      mimeType = mimeType ?: "video/*",
+      bucketId = "",
+      bucketDisplayName = "",
+      width = 0,
+      height = 0,
+      fps = 0f,
+      resolution = "",
+    )
+
+  private suspend fun shareMediaInfo(
+    content: String,
+    fileName: String,
+  ) {
+    withContext(Dispatchers.IO) {
+      try {
+        val safeName = fileName.substringBeforeLast('.').replace(Regex("""[\\/:*?"<>|]"""), "_")
+        val file = File(File(cacheDir, "shared").apply { mkdirs() }, "mediainfo_$safeName.txt")
+        file.writeText(content)
+
+        withContext(Dispatchers.Main) {
+          val fileUri = FileProvider.getUriForFile(this@MediaInfoActivity, "$packageName.provider", file)
+          val shareIntent =
+            Intent(Intent.ACTION_SEND).apply {
+              type = "text/plain"
+              putExtra(Intent.EXTRA_STREAM, fileUri)
+              putExtra(Intent.EXTRA_SUBJECT, "Media Info - $fileName")
+              putExtra(Intent.EXTRA_TEXT, "Media information for: $fileName")
+              addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+          startActivity(Intent.createChooser(shareIntent, "Share Media Info"))
+        }
+      } catch (error: java.io.IOException) {
+        withContext(Dispatchers.Main) {
+          Toast.makeText(this@MediaInfoActivity, "Failed to share: ${error.message}", Toast.LENGTH_LONG).show()
+        }
+      }
+    }
+  }
+}
+
+internal suspend fun mediaInfoDisplayName(
+  context: Context,
+  uri: Uri,
+  fallback: String,
+): String =
+  withContext(Dispatchers.IO) {
+    val name =
+      if (uri.scheme == "content") {
+        try {
+          context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (index >= 0 && cursor.moveToFirst()) cursor.getString(index) else null
+          }
+        } catch (error: SecurityException) {
+          Log.w("MediaInfo", "File name is not accessible", error)
+          null
+        } catch (error: IllegalArgumentException) {
+          Log.w("MediaInfo", "Provider does not expose a display name", error)
+          null
+        }
+      } else {
+        null
+      }
+    name?.takeIf(String::isNotBlank) ?: uri.lastPathSegment?.takeIf(String::isNotBlank) ?: fallback
+  }
+
+internal object MediaInfoDetails {
   @Composable
-  private fun LoadingContent() {
+  fun LoadingContent() {
     Box(
       modifier = Modifier.fillMaxSize(),
       contentAlignment = Alignment.Center,
@@ -375,7 +462,7 @@ class MediaInfoActivity : AppCompatActivity() {
   }
 
   @Composable
-  private fun ErrorContent(errorMessage: String) {
+  fun ErrorContent(errorMessage: String) {
     Box(
       modifier =
         Modifier
@@ -391,7 +478,7 @@ class MediaInfoActivity : AppCompatActivity() {
         shape = MaterialTheme.shapes.extraLarge,
       ) {
         Text(
-          text = "Error: $errorMessage",
+          text = errorMessage,
           style = MaterialTheme.typography.bodyLarge,
           fontWeight = FontWeight.Medium,
           color = MaterialTheme.colorScheme.onErrorContainer,
@@ -401,7 +488,7 @@ class MediaInfoActivity : AppCompatActivity() {
     }
   }
 
-  enum class InfoTab(
+  private enum class InfoTab(
     @androidx.annotation.StringRes val displayNameRes: Int,
   ) {
     OVERVIEW(R.string.media_info_tab_overview),
@@ -415,27 +502,41 @@ class MediaInfoActivity : AppCompatActivity() {
   }
 
   @Composable
-  private fun MediaInfoContent(
+  fun Content(
+    report: MediaInfoOps.Report,
+    fileName: String,
+    fileUri: Uri?,
+    inPlayer: Boolean = false,
+    playbackSnapshot: Boolean = false,
+  ) {
+    var valueDetail by remember { mutableStateOf<ValueDetailSelection?>(null) }
+    CompositionLocalProvider(
+      LocalValueDetailRequest provides { label, value -> valueDetail = ValueDetailSelection(label, value) },
+    ) {
+      MediaInfoTabs(report.data, fileName, report.rawText, fileUri, inPlayer, playbackSnapshot)
+    }
+    valueDetail?.let { detail ->
+      ValueDetailDialog(label = detail.label, value = detail.value, onDismiss = { valueDetail = null })
+    }
+  }
+
+  @Composable
+  private fun MediaInfoTabs(
     mediaInfo: MediaInfoOps.MediaInfoData,
     fileName: String,
-    fullMediaInfoText: String?,
+    fullMediaInfoText: String,
     fileUri: Uri?,
+    inPlayer: Boolean,
+    playbackSnapshot: Boolean,
   ) {
-    if (fullMediaInfoText == null) {
-      Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center,
-      ) {
-        CircularProgressIndicator()
-      }
-      return
-    }
-
     val context = LocalContext.current
     val filePath =
       remember(fileUri) {
         fileUri?.let { uri -> uri.resolveLocalPath(context) ?: uri.toString() }
       }
+    val fileHistory by produceState(emptyList<Pair<String, String>>(), fileUri, fullMediaInfoText) {
+      value = fileUri?.let { loadMediaFileHistory(context, it) }.orEmpty()
+    }
     val sections = remember(fullMediaInfoText) { parseMediaInfoText(fullMediaInfoText) }
 
     // Group sections dynamically
@@ -475,45 +576,69 @@ class MediaInfoActivity : AppCompatActivity() {
         sections
           .firstOrNull { it.name.equals("General", ignoreCase = true) }
           ?.properties
-          ?.firstOrNull { it.first.equals("Attachments", ignoreCase = true) || it.first.equals("Attachment", ignoreCase = true) }
-          ?.second
+          ?.firstOrNull {
+            it.first.equals("Attachments", ignoreCase = true) ||
+              it.first.equals("Attachment", ignoreCase = true)
+          }?.second
           ?.split(" / ")
           ?.map(String::trim)
           ?.filter(String::isNotEmpty)
           .orEmpty()
       }
 
+    val hasMediaStreams = audioSections.isNotEmpty() || videoSections.isNotEmpty()
+    val artwork by produceState<MediaArtwork?>(null, fileUri, fileName, hasMediaStreams) {
+      value =
+        if (fileUri != null && hasMediaStreams) {
+          MediaArtworkOps.readEmbeddedArtwork(context, fileUri, fileName)
+        } else {
+          null
+        }
+    }
+    val currentArtwork = artwork
+    val displayedImageSections =
+      if (imageSections.isEmpty() && currentArtwork != null) {
+        listOf(
+          InfoSection(
+            "Image",
+            listOf(
+              "Format" to currentArtwork.mimeType.substringAfter('/').uppercase(Locale.ROOT),
+              "Width" to currentArtwork.width.toString(),
+              "Height" to currentArtwork.height.toString(),
+              "Stream size" to Formatter.formatFileSize(context, currentArtwork.bytes.size.toLong()),
+            ),
+          ),
+        )
+      } else {
+        imageSections
+      }
+
     // Determine available tabs
     val availableTabs =
-      remember(sections) {
+      remember(sections, currentArtwork != null) {
         buildList {
           add(InfoTab.OVERVIEW)
           if (videoSections.isNotEmpty()) add(InfoTab.VIDEO)
           if (audioSections.isNotEmpty()) add(InfoTab.AUDIO)
           if (subtitleSections.isNotEmpty()) add(InfoTab.SUBTITLES)
-          if (imageSections.isNotEmpty()) add(InfoTab.IMAGE)
+          if (imageSections.isNotEmpty() || currentArtwork != null) add(InfoTab.IMAGE)
           if (menuSections.isNotEmpty()) add(InfoTab.CHAPTERS)
           if (otherSections.isNotEmpty() || attachmentNames.isNotEmpty()) add(InfoTab.OTHER)
           add(InfoTab.RAW)
         }
       }
 
-    var selectedTab by remember(availableTabs) { mutableStateOf(InfoTab.OVERVIEW) }
+    // Artwork discovery can add a tab after the report is already visible.
+    var requestedTab by rememberSaveable(fileUri, fileName) { mutableStateOf(InfoTab.OVERVIEW) }
+    val selectedTab = requestedTab.takeIf { it in availableTabs } ?: InfoTab.OVERVIEW
+    // Let the gap scroll away so content clips at the sheet's header divider.
+    val contentTopPadding = if (inPlayer) 8.dp else 0.dp
 
     Column(
       modifier =
         Modifier
           .fillMaxSize()
-          .background(
-            brush =
-              androidx.compose.ui.graphics.Brush.verticalGradient(
-                colors =
-                  listOf(
-                    MaterialTheme.colorScheme.background,
-                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
-                  ),
-              ),
-          ),
+          .then(if (inPlayer) Modifier else Modifier.background(MaterialTheme.colorScheme.surface)),
     ) {
       // Tab Content
       Box(
@@ -534,14 +659,33 @@ class MediaInfoActivity : AppCompatActivity() {
               subtitleSections.size,
               menuSections.firstOrNull()?.properties?.size ?: 0,
               filePath,
+              fileHistory,
+              playbackSnapshot,
+              topPadding = contentTopPadding,
             )
-          InfoTab.VIDEO -> StreamTabContent(videoSections, "Video Stream")
-          InfoTab.AUDIO -> StreamTabContent(audioSections, "Audio Stream")
-          InfoTab.SUBTITLES -> StreamTabContent(subtitleSections, "Subtitle Track")
-          InfoTab.IMAGE -> StreamTabContent(imageSections, "Image")
-          InfoTab.CHAPTERS -> ChaptersTabContent(menuSections)
-          InfoTab.OTHER -> OtherTabContent(otherSections, attachmentNames)
-          InfoTab.RAW -> RawTabContent(fullMediaInfoText)
+          InfoTab.VIDEO -> StreamTabContent(videoSections, "Video Stream", contentTopPadding)
+          InfoTab.AUDIO -> StreamTabContent(audioSections, "Audio Stream", contentTopPadding)
+          InfoTab.SUBTITLES -> StreamTabContent(subtitleSections, "Subtitle Track", contentTopPadding)
+          InfoTab.IMAGE ->
+            StreamTabContent(
+              displayedImageSections,
+              "Image",
+              topPadding = contentTopPadding,
+              header =
+                if (currentArtwork != null) {
+                  {
+                    MediaArtworkPanel(
+                      artwork = currentArtwork,
+                      fileName = fileName,
+                    )
+                  }
+                } else {
+                  null
+                },
+            )
+          InfoTab.CHAPTERS -> ChaptersTabContent(menuSections, contentTopPadding)
+          InfoTab.OTHER -> OtherTabContent(otherSections, attachmentNames, contentTopPadding)
+          InfoTab.RAW -> RawTabContent(fullMediaInfoText, sectionCount = sections.size, topPadding = contentTopPadding)
         }
       }
 
@@ -549,12 +693,19 @@ class MediaInfoActivity : AppCompatActivity() {
       Row(
         modifier =
           Modifier
-            .fillMaxWidth()
+            .align(if (inPlayer) Alignment.CenterHorizontally else Alignment.End)
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(horizontal = 16.dp, vertical = if (inPlayer) 4.dp else 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(AppConnectedControlShapeTokens.spacing),
       ) {
-        availableTabs.forEach { tab ->
+        availableTabs.forEachIndexed { index, tab ->
+          val tabShape =
+            rememberConnectedShape(
+              index = index,
+              itemCount = availableTabs.size,
+              layout = ConnectedLayout.Horizontal,
+              tokens = AppConnectedControlShapeTokens,
+            )
           val isSelected = selectedTab == tab
           val containerColor by animateColorAsState(
             targetValue =
@@ -575,19 +726,18 @@ class MediaInfoActivity : AppCompatActivity() {
           )
 
           Surface(
-            onClick = { selectedTab = tab },
+            onClick = { requestedTab = tab },
             color = containerColor,
             contentColor = contentColor,
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier.animateContentSize(),
-            border =
-              BorderStroke(
-                1.dp,
-                if (isSelected) Color.Transparent else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
-              ),
+            shape = tabShape,
+            modifier =
+              Modifier
+                .semantics { selected = isSelected }
+                .tvFocusHighlight(tabShape)
+                .animateContentSize(),
           ) {
             Row(
-              modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+              modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 6.dp),
               horizontalArrangement = Arrangement.Center,
               verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -620,17 +770,16 @@ class MediaInfoActivity : AppCompatActivity() {
   }
 
   @Composable
-  private fun GlassmorphicCard(
+  private fun ExpressiveInfoCard(
     modifier: Modifier = Modifier,
-    containerColor: Color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.15f),
-    borderColor: Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+    shape: Shape = MaterialTheme.shapes.extraLarge,
     content: @Composable ColumnScope.() -> Unit,
   ) {
     Card(
       modifier = modifier,
-      shape = RoundedCornerShape(24.dp),
+      shape = shape,
       colors = CardDefaults.cardColors(containerColor = containerColor),
-      border = BorderStroke(1.dp, borderColor),
       content = content,
     )
   }
@@ -641,53 +790,23 @@ class MediaInfoActivity : AppCompatActivity() {
     value: String,
     icon: com.quantummpv.app.ui.icons.AppIcon,
     accentColor: Color,
+    index: Int,
     modifier: Modifier = Modifier,
   ) {
     val context = LocalContext.current
-    GlassmorphicCard(
-      modifier =
-        modifier
-          .clip(RoundedCornerShape(24.dp))
-          .clickable {
-            // One confirmation, not two: the copied value, and only where Android shows none.
-            val copy = SafeClipboard.copyPlainText(context, title, value, showToast = false)
-            if (SafeClipboard.needsOwnConfirmation(copy.truncated)) {
-              Toast.makeText(context, context.getString(R.string.toast_copied_value, value), Toast.LENGTH_SHORT).show()
-            }
-          },
-      containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.20f),
-    ) {
-      Row(
-        modifier = Modifier.padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-      ) {
-        Surface(
-          shape = RoundedCornerShape(12.dp),
-          color = accentColor.copy(alpha = 0.12f),
-          contentColor = accentColor,
-          modifier = Modifier.size(40.dp),
-        ) {
-          Box(contentAlignment = Alignment.Center) {
-            Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = accentColor)
-          }
-        }
-        Column(modifier = Modifier.weight(1f)) {
-          Text(
-            text = title,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-          Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
-        }
-      }
-    }
+    ConnectedInfoStatCard(
+      title = title,
+      value = value,
+      icon = icon,
+      accentColor = accentColor,
+      index = index,
+      itemCount = 4,
+      columns = 2,
+      onClick = {
+        SafeClipboard.copyPlainText(context, title, value)
+      },
+      modifier = modifier,
+    )
   }
 
   @Composable
@@ -706,7 +825,6 @@ class MediaInfoActivity : AppCompatActivity() {
           shape = RoundedCornerShape(12.dp),
           color = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
           contentColor = MaterialTheme.colorScheme.primary,
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)),
         ) {
           Text(
             text = label,
@@ -728,6 +846,9 @@ class MediaInfoActivity : AppCompatActivity() {
     subtitleCount: Int,
     chapterCount: Int,
     filePath: String?,
+    fileHistory: List<Pair<String, String>>,
+    playbackSnapshot: Boolean,
+    topPadding: Dp,
   ) {
     // Quick Stat values
     val primaryVideo = mediaInfo.videoStreams.firstOrNull()
@@ -737,7 +858,11 @@ class MediaInfoActivity : AppCompatActivity() {
     val isAudioFile = primaryAudio != null && primaryVideo == null
 
     fun imageValue(key: String): String =
-      imageSection?.properties?.firstOrNull { it.first.equals(key, ignoreCase = true) }?.second.orEmpty()
+      imageSection
+        ?.properties
+        ?.firstOrNull { it.first.equals(key, ignoreCase = true) }
+        ?.second
+        .orEmpty()
 
     val imageResolution =
       remember(imageSection) {
@@ -772,32 +897,21 @@ class MediaInfoActivity : AppCompatActivity() {
     val durationLabel = mediaInfo.general.duration.ifBlank { "Unknown" }
     val formatLabel = mediaInfo.general.format.ifBlank { "Unknown" }
 
+    val colorizeBadges by koinInject<AppearancePreferences>().colorizeMediaFormatBadges.collectAsState()
+    val imageFormatName = imageValue("Format").takeIf { isImageFile && it.isNotBlank() }
+    val formatBadges =
+      remember(mediaInfo, fileName, imageFormatName) {
+        mediaInfo.overviewBadges(fileName, imageFormat = imageFormatName)
+      }
     val heroChips =
-      remember(mediaInfo, sections) {
+      remember(mediaInfo, sections, imageFormatName) {
         buildList {
-          primaryVideo?.let { v ->
-            val w = v.width.filter { it.isDigit() }.toIntOrNull() ?: 0
-            val h = v.height.filter { it.isDigit() }.toIntOrNull() ?: 0
-            val res =
-              when {
-                w >= 3840 || h >= 2160 -> "4K UHD"
-                w >= 2560 || h >= 1440 -> "2K QHD"
-                w >= 1920 || h >= 1080 -> "1080p"
-                w >= 1280 || h >= 720 -> "720p"
-                else -> null
-              }
-            res?.let { add(it) }
-            if (v.format.isNotBlank() && v.format != "---") add(v.format)
-          }
-          mediaInfo.audioStreams.firstOrNull()?.let { a ->
-            if (a.format.isNotBlank() && a.format != "---") add(a.format)
-          }
           if (isImageFile) {
-            imageValue("Format").takeIf(String::isNotBlank)?.let { add(it) }
+            if (imageFormatName != null && imageFormatBadge(imageFormatName) == null) {
+              add(imageFormatName)
+            }
             if (imageResolution.isNotBlank()) add(imageResolution)
           }
-          if (sizeLabel != "Unknown") add(sizeLabel)
-          if (durationLabel != "Unknown") add(durationLabel)
         }
       }
 
@@ -806,35 +920,40 @@ class MediaInfoActivity : AppCompatActivity() {
         Modifier
           .fillMaxSize()
           .verticalScroll(rememberScrollState())
-          .padding(bottom = 24.dp),
+          .padding(top = topPadding, bottom = 24.dp),
       verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-      // Neon Header Banner
-      GlassmorphicCard(
+      ExpressiveInfoCard(
         modifier = Modifier.fillMaxWidth(),
-        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f),
-        borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
+        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
       ) {
-        Column(
-          modifier = Modifier.padding(20.dp),
-          verticalArrangement = Arrangement.spacedBy(8.dp),
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(20.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
           Surface(
-            shape = RoundedCornerShape(8.dp),
-            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
             contentColor = MaterialTheme.colorScheme.primary,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
           ) {
-            Text(
-              text = formatLabel.uppercase(),
-              style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-              modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-            )
+            Box(modifier = Modifier.size(60.dp), contentAlignment = Alignment.Center) {
+              Icon(
+                imageVector =
+                  when {
+                    isImageFile -> Icons.RoundedFilled.Palette
+                    isAudioFile -> Icons.RoundedFilled.Audiotrack
+                    else -> Icons.RoundedFilled.Videocam
+                  },
+                contentDescription = null,
+                modifier = Modifier.size(30.dp),
+              )
+            }
           }
-
           Text(
             text = fileName,
-            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Black),
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -842,7 +961,25 @@ class MediaInfoActivity : AppCompatActivity() {
         }
       }
 
-      // Hero summary chips inline row
+      if (formatBadges.isNotEmpty()) {
+        val background = MaterialTheme.colorScheme.surfaceContainerLow
+        Surface(shape = MaterialTheme.shapes.large, color = background) {
+          MediaFormatBadges(
+            badges = formatBadges,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            background = background,
+            colorize = colorizeBadges,
+            rowSpacing = 8.dp,
+          )
+        }
+      }
+      if (playbackSnapshot) {
+        Text(
+          text = stringResource(R.string.media_info_playback_snapshot),
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
       if (heroChips.isNotEmpty()) {
         HeroChipRow(heroChips)
       }
@@ -850,15 +987,16 @@ class MediaInfoActivity : AppCompatActivity() {
       // Quick Specs Grid (2 columns), adapted to the media kind so images and music never
       // show placeholder values such as "No Video".
       Column(
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(AppConnectedShapeTokens.spacing),
       ) {
         when {
           isImageFile -> {
             Row(
               modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              horizontalArrangement = Arrangement.spacedBy(AppConnectedShapeTokens.spacing),
             ) {
               QuickStatCard(
+                index = 0,
                 title = stringResource(R.string.ui_resolution),
                 value = imageResolution.ifBlank { "Unknown" },
                 icon = Icons.RoundedFilled.Palette,
@@ -866,6 +1004,7 @@ class MediaInfoActivity : AppCompatActivity() {
                 modifier = Modifier.weight(1f),
               )
               QuickStatCard(
+                index = 1,
                 title = stringResource(R.string.media_info_stat_format),
                 value = imageValue("Format").ifBlank { formatLabel },
                 icon = Icons.RoundedFilled.Info,
@@ -875,9 +1014,10 @@ class MediaInfoActivity : AppCompatActivity() {
             }
             Row(
               modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              horizontalArrangement = Arrangement.spacedBy(AppConnectedShapeTokens.spacing),
             ) {
               QuickStatCard(
+                index = 2,
                 title = stringResource(R.string.media_info_stat_bit_depth),
                 value = imageValue("Bit depth").ifBlank { "Unknown" },
                 icon = Icons.RoundedFilled.Tune,
@@ -885,6 +1025,7 @@ class MediaInfoActivity : AppCompatActivity() {
                 modifier = Modifier.weight(1f),
               )
               QuickStatCard(
+                index = 3,
                 title = stringResource(R.string.ui_file_size),
                 value = sizeLabel,
                 icon = Icons.RoundedFilled.SdCard,
@@ -896,9 +1037,10 @@ class MediaInfoActivity : AppCompatActivity() {
           isAudioFile -> {
             Row(
               modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              horizontalArrangement = Arrangement.spacedBy(AppConnectedShapeTokens.spacing),
             ) {
               QuickStatCard(
+                index = 0,
                 title = stringResource(R.string.ui_duration),
                 value = durationLabel,
                 icon = Icons.RoundedFilled.Timer,
@@ -906,8 +1048,9 @@ class MediaInfoActivity : AppCompatActivity() {
                 modifier = Modifier.weight(1f),
               )
               QuickStatCard(
+                index = 1,
                 title = stringResource(R.string.media_info_stat_channels),
-                value = primaryAudio?.channels?.ifBlank { "Unknown" } ?: "Unknown",
+                value = primaryAudio.channels.ifBlank { "Unknown" },
                 icon = Icons.RoundedFilled.VolumeUp,
                 accentColor = MaterialTheme.colorScheme.secondary,
                 modifier = Modifier.weight(1f),
@@ -915,16 +1058,18 @@ class MediaInfoActivity : AppCompatActivity() {
             }
             Row(
               modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              horizontalArrangement = Arrangement.spacedBy(AppConnectedShapeTokens.spacing),
             ) {
               QuickStatCard(
+                index = 2,
                 title = stringResource(R.string.media_info_stat_sample_rate),
-                value = primaryAudio?.samplingRate?.ifBlank { "Unknown" } ?: "Unknown",
+                value = primaryAudio.samplingRate.ifBlank { "Unknown" },
                 icon = Icons.RoundedFilled.Tune,
                 accentColor = MaterialTheme.colorScheme.tertiary,
                 modifier = Modifier.weight(1f),
               )
               QuickStatCard(
+                index = 3,
                 title = stringResource(R.string.ui_bitrate),
                 value = mediaInfo.general.overallBitRate.ifBlank { "Unknown" },
                 icon = Icons.RoundedFilled.Speed,
@@ -936,9 +1081,10 @@ class MediaInfoActivity : AppCompatActivity() {
           else -> {
             Row(
               modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              horizontalArrangement = Arrangement.spacedBy(AppConnectedShapeTokens.spacing),
             ) {
               QuickStatCard(
+                index = 0,
                 title = stringResource(R.string.ui_resolution),
                 value = resolutionLabel,
                 icon = Icons.RoundedFilled.Videocam,
@@ -946,6 +1092,7 @@ class MediaInfoActivity : AppCompatActivity() {
                 modifier = Modifier.weight(1f),
               )
               QuickStatCard(
+                index = 1,
                 title = stringResource(R.string.ui_file_size),
                 value = sizeLabel,
                 icon = Icons.RoundedFilled.SdCard,
@@ -955,9 +1102,10 @@ class MediaInfoActivity : AppCompatActivity() {
             }
             Row(
               modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              horizontalArrangement = Arrangement.spacedBy(AppConnectedShapeTokens.spacing),
             ) {
               QuickStatCard(
+                index = 2,
                 title = stringResource(R.string.ui_duration),
                 value = durationLabel,
                 icon = Icons.RoundedFilled.Timer,
@@ -965,6 +1113,7 @@ class MediaInfoActivity : AppCompatActivity() {
                 modifier = Modifier.weight(1f),
               )
               QuickStatCard(
+                index = 3,
                 title = stringResource(R.string.ui_bitrate),
                 value = mediaInfo.general.overallBitRate.ifBlank { "Unknown" },
                 icon = Icons.RoundedFilled.Speed,
@@ -980,7 +1129,7 @@ class MediaInfoActivity : AppCompatActivity() {
       // display irrelevant zero-count rows.
       val imageCount = remember(sections) { sections.count { it.name.startsWith("Image", ignoreCase = true) } }
       if (videoCount + audioCount + subtitleCount + chapterCount + imageCount > 0) {
-        GlassmorphicCard(
+        ExpressiveInfoCard(
           modifier = Modifier.fillMaxWidth(),
         ) {
           Column(
@@ -996,8 +1145,8 @@ class MediaInfoActivity : AppCompatActivity() {
             )
 
             Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.SpaceAround,
+              modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
               if (videoCount > 0) {
                 TrackSummaryItem(videoCount, "Video", Icons.RoundedFilled.Videocam, MaterialTheme.colorScheme.primary)
@@ -1024,10 +1173,10 @@ class MediaInfoActivity : AppCompatActivity() {
         }
       }
 
-      // Detailed metadata list: every General field MediaInfo reports, plus the resolved path.
+      // Detailed metadata list: resolved path, device file history, then every General field.
       val generalSection = sections.firstOrNull { it.name.equals("General", ignoreCase = true) }
-      if (generalSection != null || filePath != null) {
-        GlassmorphicCard(
+      if (generalSection != null || filePath != null || fileHistory.isNotEmpty()) {
+        ExpressiveInfoCard(
           modifier = Modifier.fillMaxWidth(),
         ) {
           Column(
@@ -1042,15 +1191,30 @@ class MediaInfoActivity : AppCompatActivity() {
               color = MaterialTheme.colorScheme.primary,
             )
 
+            val pathLabel = stringResource(R.string.media_info_file_path)
+            val generalEntries =
+              buildList<Pair<String, String>> {
+                filePath?.let { add(pathLabel to it) }
+                addAll(fileHistory)
+                generalSection?.properties?.let { addAll(it) }
+              }
             SelectionContainer {
-              Column(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-              ) {
-                filePath?.let { path ->
-                  PropertyRow(stringResource(R.string.media_info_file_path), path)
-                }
-                generalSection?.properties?.forEach { (key, value) ->
-                  PropertyRow(key, value)
+              Column(verticalArrangement = Arrangement.spacedBy(AppConnectedShapeTokens.spacing)) {
+                generalEntries.forEachIndexed { index, (key, value) ->
+                  val itemShape =
+                    rememberConnectedShape(
+                      index = index,
+                      itemCount = generalEntries.size,
+                      layout = ConnectedLayout.Vertical,
+                    )
+                  Surface(
+                    shape = itemShape,
+                    color = mediaInfoDetailContainerColor(),
+                  ) {
+                    Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                      PropertyRow(key, value)
+                    }
+                  }
                 }
               }
             }
@@ -1067,32 +1231,36 @@ class MediaInfoActivity : AppCompatActivity() {
     icon: com.quantummpv.app.ui.icons.AppIcon,
     color: Color,
   ) {
-    Column(
-      horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.spacedBy(4.dp),
+    Surface(
+      shape = MaterialTheme.shapes.large,
+      color = MaterialTheme.colorScheme.surfaceContainerLow,
+      contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
-      Surface(
-        shape = CircleShape,
-        color = color.copy(alpha = 0.12f),
-        contentColor = color,
-        modifier = Modifier.size(48.dp),
+      Row(
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        Box(contentAlignment = Alignment.Center) {
-          Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = color)
+        Surface(
+          shape = MaterialTheme.shapes.medium,
+          color = color.copy(alpha = 0.12f),
+        ) {
+          Box(modifier = Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+            Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(18.dp), tint = color)
+          }
         }
+        Text(
+          text = "$count $label",
+          style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+        )
       }
-      Text(
-        text = "$count $label",
-        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-        color = MaterialTheme.colorScheme.onSurface,
-      )
     }
   }
 
   @Composable
   private fun StreamCard(
     title: String,
-    badge: String?,
+    formatLabel: String?,
     icon: com.quantummpv.app.ui.icons.AppIcon,
     headerBgColor: Color,
     headerTextColor: Color,
@@ -1102,68 +1270,70 @@ class MediaInfoActivity : AppCompatActivity() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    GlassmorphicCard(
+    ExpressiveInfoCard(
       modifier = modifier.fillMaxWidth(),
+      containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
       Column {
-        // Dynamic strip header representing the track class, inspired by mpvFlux cards
+        // High-contrast semantic header instead of another near-identical dark surface.
         Row(
           modifier =
             Modifier
               .fillMaxWidth()
               .background(headerBgColor)
-              .padding(horizontal = 16.dp, vertical = 12.dp),
+              .padding(horizontal = 16.dp, vertical = 16.dp),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
           Box(
             modifier =
               Modifier
-                .size(32.dp)
+                .size(40.dp)
                 .background(
-                  color = headerTextColor.copy(alpha = 0.18f),
-                  shape = RoundedCornerShape(8.dp),
+                  color = headerTextColor.copy(alpha = 0.13f),
+                  shape = MaterialTheme.shapes.medium,
                 ),
             contentAlignment = Alignment.Center,
           ) {
             Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(18.dp), tint = headerTextColor)
           }
-          Text(
-            text = title,
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-            color = headerTextColor,
+          // Keep the title and format together, rather than forcing the title to wrap
+          // around a wide format label and the trailing copy action.
+          Column(
             modifier = Modifier.weight(1f),
-          )
-          if (badge != null) {
-            Surface(
-              shape = RoundedCornerShape(6.dp),
-              color = headerTextColor.copy(alpha = 0.15f),
-            ) {
-              Text(
-                text = badge,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                color = headerTextColor,
-              )
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            Text(
+              text = title,
+              style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+              color = headerTextColor,
+            )
+            if (formatLabel != null) {
+              Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = headerTextColor.copy(alpha = 0.12f),
+              ) {
+                Text(
+                  text = formatLabel,
+                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                  style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                  color = headerTextColor,
+                  softWrap = true,
+                )
+              }
             }
           }
 
           Box(
             modifier =
               Modifier
-                .size(32.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(headerTextColor.copy(alpha = 0.15f))
+                .size(40.dp)
+                .clip(MaterialTheme.shapes.medium)
+                .background(headerTextColor.copy(alpha = 0.12f))
                 .clickable {
                   scope.launch {
                     val content = properties.joinToString("\n") { "${it.first}: ${it.second}" }
                     SafeClipboard.copyPlainText(context, title, content)
-                    Toast
-                      .makeText(
-                        context,
-                        context.getString(com.quantummpv.app.R.string.ui_copied_specifications_to_clipboard),
-                        Toast.LENGTH_SHORT,
-                      ).show()
                   }
                 },
             contentAlignment = Alignment.Center,
@@ -1179,26 +1349,36 @@ class MediaInfoActivity : AppCompatActivity() {
           }
         }
 
-        // Two-column chunked Stat Tiles inspired by the premium mpvFlux UI
-        Column(
-          modifier = Modifier.padding(12.dp),
-          verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          val chunked = properties.chunked(2)
-          chunked.forEach { pair ->
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-              pair.forEach { (label, value) ->
-                StatTile(
-                  label = label,
-                  value = value,
-                  modifier = Modifier.weight(1f),
-                )
-              }
-              if (pair.size == 1) {
-                Spacer(modifier = Modifier.weight(1f))
+        // Each row grows to its content's natural intrinsic height. Both tiles share
+        // that height, so multi-line codec values cannot leave staggered/broken borders.
+        // On small screens we use a single full-width column, not compressed text.
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+          val columnCount = if (maxWidth < 300.dp) 1 else 2
+          Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(AppConnectedShapeTokens.spacing),
+          ) {
+            properties.chunked(columnCount).forEachIndexed { rowIndex, pair ->
+              Row(
+                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(AppConnectedShapeTokens.spacing),
+              ) {
+                pair.forEachIndexed { columnIndex, (label, value) ->
+                  val isWide = pair.size == 1
+                  StatTile(
+                    label = label,
+                    value = value,
+                    index = rowIndex * columnCount + columnIndex,
+                    itemCount = properties.size,
+                    columns = if (isWide) 1 else columnCount,
+                    modifier =
+                      if (isWide) {
+                        Modifier.fillMaxWidth().fillMaxHeight()
+                      } else {
+                        Modifier.weight(1f).fillMaxHeight()
+                      },
+                  )
+                }
               }
             }
           }
@@ -1211,36 +1391,43 @@ class MediaInfoActivity : AppCompatActivity() {
   private fun StatTile(
     label: String,
     value: String,
+    index: Int,
+    itemCount: Int,
+    columns: Int,
     modifier: Modifier = Modifier,
   ) {
     val requestValueDetail = LocalValueDetailRequest.current
+    val shape =
+      rememberConnectedShape(
+        index = index,
+        itemCount = itemCount,
+        layout = if (columns == 1) ConnectedLayout.Vertical else ConnectedLayout.Grid,
+        columns = columns,
+      )
     Surface(
-      modifier = modifier.clip(RoundedCornerShape(12.dp)).clickable { requestValueDetail(label, value) },
-      shape = RoundedCornerShape(12.dp),
-      color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.1f),
-      border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f)),
+      modifier = modifier.clip(shape).clickable { requestValueDetail(label, value) },
+      shape = shape,
+      color = mediaInfoDetailContainerColor(),
     ) {
       Column(
-        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
       ) {
         Text(
           text = label,
-          style = MaterialTheme.typography.labelSmall,
+          style = MaterialTheme.typography.labelMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
+          softWrap = true,
         )
-        Spacer(modifier = Modifier.height(2.dp))
         Text(
           text = value,
           style =
             MaterialTheme.typography.bodyMedium.copy(
-              fontWeight = FontWeight.Bold,
+              fontWeight = FontWeight.SemiBold,
               fontFamily = FontFamily.Monospace,
             ),
           color = MaterialTheme.colorScheme.onSurface,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
+          softWrap = true,
         )
       }
     }
@@ -1250,66 +1437,71 @@ class MediaInfoActivity : AppCompatActivity() {
   private fun StreamTabContent(
     sections: List<InfoSection>,
     streamTypeLabel: String,
+    topPadding: Dp,
+    header: (@Composable () -> Unit)? = null,
   ) {
     Column(
       modifier =
         Modifier
           .fillMaxSize()
           .verticalScroll(rememberScrollState())
-          .padding(bottom = 24.dp),
+          .padding(top = topPadding, bottom = 24.dp),
       verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+      header?.invoke()
       sections.forEachIndexed { index, section ->
-        val format =
-          section.properties.firstOrNull { it.first.equals("Format", ignoreCase = true) }?.second ?: "Unknown"
-        val language = section.properties.firstOrNull { it.first.equals("Language", ignoreCase = true) }?.second
+        fun value(key: String) = section.properties.firstOrNull { it.first.equals(key, ignoreCase = true) }?.second
 
-        val badgeLabel = if (language != null) "$format ($language)" else format
+        val format = value("Format") ?: "Unknown"
+        val language = value("Language")
+
+        val formatLabel = if (language != null) "$format ($language)" else format
 
         val (headerBgColor, headerTextColor, icon) =
           when {
             streamTypeLabel.contains("Video", ignoreCase = true) ->
               Triple(
-                MaterialTheme.colorScheme.primaryContainer,
-                MaterialTheme.colorScheme.onPrimaryContainer,
+                MaterialTheme.colorScheme.primary,
+                MaterialTheme.colorScheme.onPrimary,
                 Icons.RoundedFilled.Videocam,
               )
             streamTypeLabel.contains("Audio", ignoreCase = true) ->
               Triple(
-                MaterialTheme.colorScheme.tertiaryContainer,
-                MaterialTheme.colorScheme.onTertiaryContainer,
+                MaterialTheme.colorScheme.tertiary,
+                MaterialTheme.colorScheme.onTertiary,
                 Icons.RoundedFilled.VolumeUp,
               )
             streamTypeLabel.contains("Image", ignoreCase = true) ->
               Triple(
-                MaterialTheme.colorScheme.secondaryContainer,
-                MaterialTheme.colorScheme.onSecondaryContainer,
+                MaterialTheme.colorScheme.secondary,
+                MaterialTheme.colorScheme.onSecondary,
                 Icons.RoundedFilled.Palette,
               )
             else ->
               Triple(
-                MaterialTheme.colorScheme.secondaryContainer,
-                MaterialTheme.colorScheme.onSecondaryContainer,
+                MaterialTheme.colorScheme.secondary,
+                MaterialTheme.colorScheme.onSecondary,
                 Icons.RoundedFilled.Subtitles,
               )
           }
 
-        val filteredProperties = section.properties.filter { it.first != "Format" }
-
         StreamCard(
           title = "$streamTypeLabel #${index + 1}",
-          badge = badgeLabel,
+          formatLabel = formatLabel,
           icon = icon,
           headerBgColor = headerBgColor,
           headerTextColor = headerTextColor,
-          properties = filteredProperties,
+          properties = section.properties,
         )
       }
     }
   }
 
   @Composable
-  private fun ChaptersTabContent(sections: List<InfoSection>) {
+  private fun ChaptersTabContent(
+    sections: List<InfoSection>,
+    topPadding: Dp,
+  ) {
     val menuSection = sections.firstOrNull() ?: return
 
     Column(
@@ -1317,10 +1509,10 @@ class MediaInfoActivity : AppCompatActivity() {
         Modifier
           .fillMaxSize()
           .verticalScroll(rememberScrollState())
-          .padding(bottom = 24.dp),
+          .padding(top = topPadding, bottom = 24.dp),
       verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-      GlassmorphicCard(
+      ExpressiveInfoCard(
         modifier = Modifier.fillMaxWidth(),
       ) {
         Column(
@@ -1337,6 +1529,7 @@ class MediaInfoActivity : AppCompatActivity() {
 
           Column(
             modifier = Modifier.padding(start = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(AppConnectedShapeTokens.spacing),
           ) {
             menuSection.properties.forEachIndexed { index, (timestamp, rawName) ->
               val context = LocalContext.current
@@ -1350,31 +1543,31 @@ class MediaInfoActivity : AppCompatActivity() {
                   .trimStart()
                   .let { s ->
                     // Strip "en:" / "und:" / "jpn:" etc. language tag if present at start
-                    val langTagRegex = Regex("^[a-z]{2,3}:")
-                    if (s.matches(Regex("^[a-z]{2,3}:.*"))) {
-                      s.replaceFirst(langTagRegex, "").trimStart()
+                    if (s.matches(ChapterLanguageTaggedName)) {
+                      s.replaceFirst(ChapterLanguageTag, "").trimStart()
                     } else {
                       s
                     }
                   }.ifBlank { "Chapter ${index + 1}" }
 
+              val chapterShape =
+                rememberConnectedShape(
+                  index = index,
+                  itemCount = menuSection.properties.size,
+                  layout = ConnectedLayout.Vertical,
+                )
               Row(
                 modifier =
                   Modifier
                     .fillMaxWidth()
                     .height(IntrinsicSize.Min)
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(chapterShape)
+                    .background(mediaInfoDetailContainerColor())
                     .clickable {
                       scope.launch {
                         SafeClipboard.copyPlainText(context, "Chapter timestamp", timestamp)
-                        Toast
-                          .makeText(
-                            context,
-                            context.getString(R.string.toast_copied_value, timestamp),
-                            Toast.LENGTH_SHORT,
-                          ).show()
                       }
-                    }.padding(vertical = 6.dp),
+                    }.padding(horizontal = 12.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.Top,
               ) {
                 // Connected timeline — dot + line that dynamically fills row height
@@ -1434,7 +1627,6 @@ class MediaInfoActivity : AppCompatActivity() {
                   Surface(
                     shape = RoundedCornerShape(6.dp),
                     color = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
                   ) {
                     Text(
                       text = timestamp,
@@ -1527,10 +1719,7 @@ class MediaInfoActivity : AppCompatActivity() {
       confirmButton = {
         TextButton(
           onClick = {
-            val copy = SafeClipboard.copyPlainText(context, label, value, showToast = false)
-            if (SafeClipboard.needsOwnConfirmation(copy.truncated)) {
-              Toast.makeText(context, context.getString(R.string.toast_copied_value, value), Toast.LENGTH_SHORT).show()
-            }
+            SafeClipboard.copyPlainText(context, label, value)
             onDismiss()
           },
         ) {
@@ -1549,17 +1738,18 @@ class MediaInfoActivity : AppCompatActivity() {
   private fun OtherTabContent(
     sections: List<InfoSection>,
     attachments: List<String>,
+    topPadding: Dp,
   ) {
     Column(
       modifier =
         Modifier
           .fillMaxSize()
           .verticalScroll(rememberScrollState())
-          .padding(bottom = 24.dp),
+          .padding(top = topPadding, bottom = 24.dp),
       verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
       if (attachments.isNotEmpty()) {
-        GlassmorphicCard(modifier = Modifier.fillMaxWidth()) {
+        ExpressiveInfoCard(modifier = Modifier.fillMaxWidth()) {
           Column(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -1571,10 +1761,23 @@ class MediaInfoActivity : AppCompatActivity() {
             )
             SelectionContainer {
               Column(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(AppConnectedShapeTokens.spacing),
               ) {
                 attachments.forEachIndexed { index, name ->
-                  PropertyRow("#${index + 1}", name)
+                  val shape =
+                    rememberConnectedShape(
+                      index = index,
+                      itemCount = attachments.size,
+                      layout = ConnectedLayout.Vertical,
+                    )
+                  Surface(
+                    shape = shape,
+                    color = mediaInfoDetailContainerColor(),
+                  ) {
+                    Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                      PropertyRow("#${index + 1}", name)
+                    }
+                  }
                 }
               }
             }
@@ -1585,32 +1788,168 @@ class MediaInfoActivity : AppCompatActivity() {
       sections.forEach { section ->
         StreamCard(
           title = section.name,
-          badge = null,
+          formatLabel = null,
           icon = Icons.RoundedFilled.Tune,
-          headerBgColor = MaterialTheme.colorScheme.secondaryContainer,
-          headerTextColor = MaterialTheme.colorScheme.onSecondaryContainer,
+          headerBgColor = MaterialTheme.colorScheme.secondary,
+          headerTextColor = MaterialTheme.colorScheme.onSecondary,
           properties = section.properties,
         )
       }
     }
   }
 
+  /**
+   * The summary scrolls with the lazily rendered report, leaving the whole tab available
+   * for reading in landscape. Copying the full report still uses the original text.
+   */
   @Composable
-  private fun RawTabContent(rawText: String) {
-    Column(
-      modifier =
-        Modifier
-          .fillMaxSize()
-          .verticalScroll(rememberScrollState())
-          .padding(bottom = 24.dp),
-    ) {
-      GlassmorphicCard(modifier = Modifier.fillMaxWidth()) {
-        SelectionContainer {
-          Text(
-            text = rawText,
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(16.dp),
-          )
+  private fun RawTabContent(
+    rawText: String,
+    sectionCount: Int,
+    topPadding: Dp,
+  ) {
+    val context = LocalContext.current
+    val lines = remember(rawText) { rawText.lines() }
+    val colors = MaterialTheme.colorScheme
+
+    SelectionContainer {
+      LazyColumn(
+        modifier =
+          Modifier
+            .fillMaxSize()
+            .clip(MaterialTheme.shapes.extraLarge)
+            .background(colors.surfaceContainerLow),
+        contentPadding = PaddingValues(top = topPadding, bottom = 8.dp),
+      ) {
+        item(contentType = "summary") {
+          DisableSelection {
+            Surface(
+              modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+              shape = MaterialTheme.shapes.extraLarge,
+              color = colors.primaryContainer,
+              contentColor = colors.onPrimaryContainer,
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+              ) {
+                Surface(
+                  shape = MaterialTheme.shapes.large,
+                  color = colors.onPrimaryContainer.copy(alpha = 0.12f),
+                ) {
+                  Box(modifier = Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                    Icon(
+                      imageVector = Icons.RoundedFilled.Article,
+                      contentDescription = null,
+                      modifier = Modifier.size(24.dp),
+                    )
+                  }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(
+                    text = stringResource(R.string.media_info_tab_raw),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                  )
+                  Text(
+                    text = "${lines.size} lines  •  $sectionCount sections",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.onPrimaryContainer.copy(alpha = 0.76f),
+                  )
+                }
+                Surface(
+                  onClick = {
+                    SafeClipboard.copyPlainText(context, "MediaInfo", rawText)
+                  },
+                  shape = MaterialTheme.shapes.large,
+                  color = colors.onPrimaryContainer.copy(alpha = 0.13f),
+                  contentColor = colors.onPrimaryContainer,
+                ) {
+                  Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                  ) {
+                    Icon(
+                      imageVector = Icons.RoundedFilled.ContentCopy,
+                      contentDescription = null,
+                      modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                      text = stringResource(R.string.ui_copy_all),
+                      style = MaterialTheme.typography.labelLarge,
+                    )
+                  }
+                }
+              }
+            }
+          }
+        }
+        // Keep source spacing exactly as received; only paint semantic spans.
+        items(count = lines.size) { index ->
+          val line = lines[index]
+          val trimmed = line.trim()
+          val delimiter = line.indexOf(" : ")
+          val isHeading =
+            trimmed.isNotEmpty() &&
+              !line.startsWith(" ") &&
+              delimiter < 0 &&
+              !trimmed.startsWith("=") &&
+              !trimmed.contains("MEDIA INFO")
+          val annotated =
+            buildAnnotatedString {
+              when {
+                isHeading ->
+                  withStyle(SpanStyle(color = colors.primary, fontWeight = FontWeight.Bold)) {
+                    append(line)
+                  }
+                delimiter >= 0 -> {
+                  withStyle(SpanStyle(color = colors.onSurfaceVariant, fontWeight = FontWeight.SemiBold)) {
+                    append(line.substring(0, delimiter))
+                  }
+                  withStyle(SpanStyle(color = colors.primary)) {
+                    append(" : ")
+                  }
+                  withStyle(SpanStyle(color = colors.onSurface)) {
+                    append(line.substring(delimiter + 3))
+                  }
+                }
+                else -> append(line)
+              }
+            }
+          Row(
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .background(
+                  if (isHeading) {
+                    colors.secondaryContainer.copy(alpha = 0.62f)
+                  } else {
+                    Color.Transparent
+                  },
+                ).padding(horizontal = 12.dp, vertical = if (isHeading) 10.dp else 4.dp),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
+            Text(
+              text = (index + 1).toString(),
+              style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+              color = colors.onSurfaceVariant.copy(alpha = 0.72f),
+              textAlign = TextAlign.End,
+              modifier = Modifier.width(32.dp),
+            )
+            Text(
+              text = annotated,
+              modifier = Modifier.weight(1f),
+              style =
+                MaterialTheme.typography.bodySmall.copy(
+                  fontFamily = FontFamily.Monospace,
+                  lineHeight = 19.sp,
+                ),
+              color = colors.onSurface,
+              softWrap = true,
+            )
+          }
         }
       }
     }
@@ -1623,7 +1962,7 @@ class MediaInfoActivity : AppCompatActivity() {
     text.lines().forEach { line ->
       val trimmed = line.trim()
       when {
-        trimmed.isEmpty() || trimmed.startsWith("=") || line.contains("MEDIA INFO") -> {}
+        trimmed.isEmpty() || trimmed.startsWith("=") || trimmed.startsWith("MEDIA INFO - ") -> {}
         !line.startsWith(" ") && !line.contains(" : ") -> {
           if (currentName != null && currentProps.isNotEmpty()) {
             sections.add(InfoSection(currentName, currentProps.toList()))
@@ -1649,61 +1988,4 @@ class MediaInfoActivity : AppCompatActivity() {
     val name: String,
     val properties: List<Pair<String, String>>,
   )
-
-  private suspend fun copyToClipboard(
-    content: String,
-    fileName: String,
-  ) {
-    withContext(Dispatchers.Main) {
-      SafeClipboard.copyPlainText(
-        context = this@MediaInfoActivity,
-        label = "Media Info - $fileName",
-        text = content,
-      )
-    }
-  }
-
-  private suspend fun shareMediaInfo(
-    content: String,
-    fileName: String,
-    mediaUri: Uri?,
-  ) {
-    withContext(Dispatchers.IO) {
-      try {
-        val textFileName = "mediainfo_${fileName.substringBeforeLast('.')}.txt"
-        // Must stay inside a directory declared in res/xml/provider_paths.xml.
-        val file = File(File(cacheDir, "shared").apply { mkdirs() }, textFileName)
-        file.writeText(content)
-
-        withContext(Dispatchers.Main) {
-          val fileUri =
-            FileProvider.getUriForFile(
-              this@MediaInfoActivity,
-              "$packageName.provider",
-              file,
-            )
-
-          val shareIntent =
-            Intent(Intent.ACTION_SEND).apply {
-              type = "text/plain"
-              putExtra(Intent.EXTRA_STREAM, fileUri)
-              putExtra(Intent.EXTRA_SUBJECT, "Media Info - $fileName")
-              putExtra(Intent.EXTRA_TEXT, "Media information for: $fileName")
-              addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-
-          startActivity(Intent.createChooser(shareIntent, "Share Media Info"))
-        }
-      } catch (e: Exception) {
-        withContext(Dispatchers.Main) {
-          Toast
-            .makeText(
-              this@MediaInfoActivity,
-              "Failed to share: ${e.message}",
-              Toast.LENGTH_LONG,
-            ).show()
-        }
-      }
-    }
-  }
 }

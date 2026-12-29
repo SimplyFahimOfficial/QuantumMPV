@@ -100,9 +100,8 @@ object PermissionRecovery {
   }
 
   /**
-   * Handles a revoked storage grant: one system dialog where the build has one, otherwise the
-   * All files access settings page. Notification and audio revocations are reported by
-   * [pendingRevocations] but not prompted here.
+   * Launches one prompt for every revoked grant that has a system dialog. Revoked all-files access
+   * opens its settings page instead, and only when no dialog is launched in the same pass.
    */
   fun requestRevoked(
     activity: Activity,
@@ -115,8 +114,8 @@ object PermissionRecovery {
       acknowledge(activity, dialogKinds)
       dialogLauncher.launch(dialogKinds.mapNotNull { runtimePermission(it) }.toTypedArray())
     } else if (Kind.STORAGE in pending && usesAllFilesAccess()) {
-      // Stay pending if no settings page opened, so the next check tries again.
-      if (openAllFilesAccessSettings(activity)) acknowledge(activity, listOf(Kind.STORAGE))
+      acknowledge(activity, listOf(Kind.STORAGE))
+      openAllFilesAccessSettings(activity)
     }
   }
 
@@ -129,8 +128,6 @@ object PermissionRecovery {
         Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply { data = packageUri },
       )
-    // A service or application context cannot start an activity without a new task.
-    if (context !is Activity) intents.forEach { it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
     return intents.any { intent -> runCatching { context.startActivity(intent) }.isSuccess }
   }
 

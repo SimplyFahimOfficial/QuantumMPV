@@ -10,19 +10,19 @@
 package com.quantummpv.app.repository
 
 import android.util.Log
-import com.quantummpv.app.data.audiobookshelf.AudiobookshelfClient
-import com.quantummpv.app.data.network.credentials.AndroidNetworkCredentialKey
-import com.quantummpv.app.data.network.credentials.NetworkCredentialCipher
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.Dispatchers
 import com.quantummpv.app.data.network.credentials.NetworkCredentialStorageException
+import com.quantummpv.app.data.network.credentials.NetworkCredentialCipher
+import com.quantummpv.app.data.network.credentials.AndroidNetworkCredentialKey
+import com.quantummpv.app.data.audiobookshelf.AudiobookshelfClient
 import com.quantummpv.app.database.dao.AudiobookshelfServerDao
 import com.quantummpv.app.database.entities.AudiobookshelfServerEntity
 import com.quantummpv.app.domain.audiobookshelf.AudiobookshelfBook
 import com.quantummpv.app.domain.audiobookshelf.AudiobookshelfLibrary
 import com.quantummpv.app.domain.audiobookshelf.AudiobookshelfServer
 import com.quantummpv.app.domain.audiobookshelf.AudiobookshelfTrack
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 
 class AudiobookshelfRepository(
@@ -34,34 +34,27 @@ class AudiobookshelfRepository(
   val allServers: Flow<List<AudiobookshelfServer>> =
     dao.getAllServers().map { list -> list.map { decryptAndMigrate(it) } }.flowOn(Dispatchers.IO)
 
-  suspend fun getServerById(id: Long): AudiobookshelfServer? =
-    dao.getServerById(id)?.let { decryptAndMigrate(it) }
+  suspend fun getServerById(id: Long): AudiobookshelfServer? = dao.getServerById(id)?.let { decryptAndMigrate(it) }
 
-  suspend fun saveServer(server: AudiobookshelfServer): Long =
-    dao.insert(server.toStorageEntity())
+  suspend fun saveServer(server: AudiobookshelfServer): Long = dao.insert(server.toStorageEntity())
 
-  suspend fun updateServer(server: AudiobookshelfServer) =
-    dao.update(server.toStorageEntity())
+  suspend fun updateServer(server: AudiobookshelfServer) = dao.update(server.toStorageEntity())
 
-  suspend fun deleteServer(server: AudiobookshelfServer) =
-    dao.delete(AudiobookshelfServerEntity.fromDomain(server))
+  suspend fun deleteServer(server: AudiobookshelfServer) = dao.delete(AudiobookshelfServerEntity.fromDomain(server))
 
-  suspend fun deleteServerById(id: Long) =
-    dao.deleteById(id)
+  suspend fun deleteServerById(id: Long) = dao.deleteById(id)
 
   suspend fun login(
     serverUrl: String,
     username: String,
     password: String,
-  ): Result<AudiobookshelfServer> =
-    client.login(serverUrl, username, password)
+  ): Result<AudiobookshelfServer> = client.login(serverUrl, username, password)
 
   suspend fun verifyToken(
     serverUrl: String,
     token: String,
     name: String = "",
-  ): Result<AudiobookshelfServer> =
-    client.verifyToken(serverUrl, token, name)
+  ): Result<AudiobookshelfServer> = client.verifyToken(serverUrl, token, name)
 
   suspend fun getLibraries(server: AudiobookshelfServer): Result<List<AudiobookshelfLibrary>> =
     client.getLibraries(server)
@@ -74,14 +67,12 @@ class AudiobookshelfRepository(
     sort: String? = null,
     desc: Boolean = false,
     filter: String? = null,
-  ): Result<List<AudiobookshelfBook>> =
-    client.getItems(server, libraryId, page, limit, sort, desc, filter)
+  ): Result<List<AudiobookshelfBook>> = client.getItems(server, libraryId, page, limit, sort, desc, filter)
 
   suspend fun getItemDetails(
     server: AudiobookshelfServer,
     itemId: String,
-  ): Result<AudiobookshelfBook> =
-    client.getItemDetails(server, itemId)
+  ): Result<AudiobookshelfBook> = client.getItemDetails(server, itemId)
 
   suspend fun syncProgress(
     server: AudiobookshelfServer,
@@ -89,8 +80,7 @@ class AudiobookshelfRepository(
     currentTimeSeconds: Double,
     durationSeconds: Double,
     isFinished: Boolean = false,
-  ): Result<Unit> =
-    client.syncProgress(server, itemId, currentTimeSeconds, durationSeconds, isFinished)
+  ): Result<Unit> = client.syncProgress(server, itemId, currentTimeSeconds, durationSeconds, isFinished)
 
   suspend fun syncProgress(
     serverId: Long,
@@ -103,11 +93,28 @@ class AudiobookshelfRepository(
     return client.syncProgress(server, itemId, currentTimeSeconds, durationSeconds, isFinished)
   }
 
-  fun getCoverUrl(server: AudiobookshelfServer, itemId: String): String =
-    client.getCoverUrl(server, itemId)
+  fun getCoverUrl(
+    server: AudiobookshelfServer,
+    itemId: String,
+  ): String = client.getCoverUrl(server, itemId)
 
-  fun getTrackStreamUrl(server: AudiobookshelfServer, track: AudiobookshelfTrack, bookId: String): String =
-    client.getTrackStreamUrl(server, track, bookId)
+  suspend fun updateCoverUrl(
+    server: AudiobookshelfServer,
+    itemId: String,
+    coverUrl: String,
+  ): Result<Unit> = client.updateCoverUrl(server, itemId, coverUrl)
+
+  suspend fun quickMatch(
+    server: AudiobookshelfServer,
+    itemId: String,
+    provider: String = "audible",
+  ): Result<Unit> = client.quickMatch(server, itemId, provider)
+
+  fun getTrackStreamUrl(
+    server: AudiobookshelfServer,
+    track: AudiobookshelfTrack,
+    bookId: String,
+  ): String = client.getTrackStreamUrl(server, track, bookId)
 
   /** Tokens are stored encrypted; rows written by earlier builds are re-encrypted on first read. */
   private suspend fun decryptAndMigrate(entity: AudiobookshelfServerEntity): AudiobookshelfServer {

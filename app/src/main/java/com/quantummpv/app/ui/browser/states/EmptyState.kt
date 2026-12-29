@@ -11,41 +11,37 @@ package com.quantummpv.app.ui.browser.states
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.quantummpv.app.ui.icons.AppIcon
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.theme.AppMotion
-import com.quantummpv.app.ui.theme.Dimens
-import com.quantummpv.app.ui.theme.LocalReduceMotion
+import com.quantummpv.app.ui.theme.spacing
+import kotlinx.coroutines.delay
 
 @Composable
 fun EmptyState(
@@ -53,131 +49,83 @@ fun EmptyState(
   title: String,
   message: String,
   modifier: Modifier = Modifier,
-  actionLabel: String? = null,
-  onAction: (() -> Unit)? = null,
+  action: (@Composable () -> Unit)? = null,
 ) {
-  // One-shot settle-in on first appearance; nothing loops.
-  val reduceMotion = LocalReduceMotion.current
-  val entrance = remember { Animatable(if (reduceMotion) 1f else 0f) }
-  val spec = AppMotion.defaultSpatial<Float>()
-  LaunchedEffect(Unit) { entrance.animateTo(1f, spec) }
+  BrowserStateContent(icon = icon, title = title, message = message, modifier = modifier, action = action)
+}
 
-  Box(
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun BrowserStateContent(
+  icon: AppIcon,
+  title: String,
+  message: String,
+  modifier: Modifier = Modifier,
+  loading: Boolean = false,
+  action: (@Composable () -> Unit)? = null,
+) {
+  val reduceMotion = AppMotion.shouldReduceMotion()
+  val scrollState = rememberScrollState()
+  // Fades in instead of popping. Loading waits a beat first, so quick reads never flash a spinner.
+  val appear = remember { Animatable(0f) }
+  LaunchedEffect(Unit) {
+    if (loading) delay(LOADING_APPEAR_DELAY_MS)
+    if (reduceMotion) appear.snapTo(1f) else appear.animateTo(1f, AppMotion.Effect.Alpha)
+  }
+  BoxWithConstraints(
     modifier = modifier.fillMaxSize(),
     contentAlignment = Alignment.Center,
   ) {
+    val scrollModifier = if (constraints.hasBoundedHeight) Modifier.verticalScroll(scrollState) else Modifier
     Column(
       modifier =
         Modifier
+          .widthIn(max = 480.dp)
           .fillMaxWidth()
-          .verticalScroll(rememberScrollState())
-          .padding(horizontal = 48.dp)
-          .padding(bottom = 80.dp),
-      // Account for bottom navigation bar
+          .then(scrollModifier)
+          .graphicsLayer { alpha = appear.value }
+          .padding(MaterialTheme.spacing.large)
+          .semantics { if (loading) liveRegion = LiveRegionMode.Polite },
       horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.Center,
+      verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.medium),
     ) {
-      EmptyStateIllustration(
-        icon = icon,
-        modifier =
-          Modifier.graphicsLayer {
-            val p = entrance.value
-            alpha = p.coerceIn(0f, 1f)
-            val scale = 0.9f + 0.1f * p
-            scaleX = scale
-            scaleY = scale
-          },
-      )
-
-      Spacer(modifier = Modifier.height(24.dp))
+      if (loading && !reduceMotion) {
+        LoadingIndicator(modifier = Modifier.size(80.dp))
+      } else {
+        Surface(
+          modifier = Modifier.size(80.dp),
+          shape = MaterialTheme.shapes.extraLarge,
+          color = MaterialTheme.colorScheme.secondaryContainer,
+        ) {
+          Icon(
+            imageVector = icon,
+            contentDescription = null,
+            modifier = Modifier.padding(MaterialTheme.spacing.medium),
+            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+          )
+        }
+      }
 
       Text(
         text = title,
-        style = MaterialTheme.typography.titleLarge,
-        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.semantics { heading() },
+        style = MaterialTheme.typography.titleLargeEmphasized,
         textAlign = TextAlign.Center,
         color = MaterialTheme.colorScheme.onSurface,
       )
 
-      Spacer(modifier = Modifier.height(8.dp))
-
-      Text(
-        text = message,
-        style = MaterialTheme.typography.bodyMedium,
-        textAlign = TextAlign.Center,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        lineHeight = MaterialTheme.typography.bodyMedium.lineHeight,
-      )
-
-      if (actionLabel != null && onAction != null) {
-        Spacer(modifier = Modifier.height(20.dp))
-        FilledTonalButton(
-          onClick = onAction,
-          modifier = Modifier.heightIn(min = Dimens.MinTouchTarget),
-        ) {
-          Text(actionLabel)
-        }
+      if (message.isNotBlank()) {
+        Text(
+          text = message,
+          style = MaterialTheme.typography.bodyMedium,
+          textAlign = TextAlign.Center,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
       }
+
+      action?.invoke()
     }
   }
 }
 
-/**
- * Small vector illustration: two offset tonal "cards" behind a primary-container tile carrying the
- * icon. Drawn with theme roles only, so it follows dynamic color and dark/light themes.
- */
-@Composable
-fun EmptyStateIllustration(
-  icon: AppIcon,
-  modifier: Modifier = Modifier,
-) {
-  val colors = MaterialTheme.colorScheme
-  val back = colors.tertiaryContainer
-  val middle = colors.secondaryContainer
-  val accent = colors.primary
-  Box(
-    modifier =
-      modifier
-        .size(width = 140.dp, height = 112.dp)
-        .drawBehind {
-          val tile = Size(size.width * 0.56f, size.height * 0.7f)
-          val radius = CornerRadius(tile.minDimension * 0.28f)
-          rotateTile(back, tile, radius, Offset(size.width * 0.06f, size.height * 0.2f), -10f)
-          rotateTile(middle, tile, radius, Offset(size.width * 0.38f, size.height * 0.1f), 8f)
-          // Accent dots give the composition some life without motion.
-          drawCircle(accent.copy(alpha = 0.5f), radius = size.minDimension * 0.045f, center = Offset(size.width * 0.12f, size.height * 0.12f))
-          drawCircle(accent.copy(alpha = 0.35f), radius = size.minDimension * 0.03f, center = Offset(size.width * 0.92f, size.height * 0.82f))
-        },
-      contentAlignment = Alignment.Center,
-  ) {
-    Box(
-      modifier =
-        Modifier
-          .size(72.dp)
-          .drawBehind {
-            drawRoundRect(colors.primaryContainer, cornerRadius = CornerRadius(size.minDimension * 0.32f))
-          },
-      contentAlignment = Alignment.Center,
-    ) {
-      Icon(
-        imageVector = icon,
-        contentDescription = null,
-        modifier = Modifier.size(36.dp),
-        tint = colors.onPrimaryContainer,
-      )
-    }
-  }
-}
-
-private fun DrawScope.rotateTile(
-  color: Color,
-  tile: Size,
-  radius: CornerRadius,
-  topLeft: Offset,
-  degrees: Float,
-) {
-  val pivot = Offset(topLeft.x + tile.width / 2f, topLeft.y + tile.height / 2f)
-  rotate(degrees, pivot) {
-    drawRoundRect(color, topLeft = topLeft, size = tile, cornerRadius = radius)
-  }
-}
+private const val LOADING_APPEAR_DELAY_MS = 150L

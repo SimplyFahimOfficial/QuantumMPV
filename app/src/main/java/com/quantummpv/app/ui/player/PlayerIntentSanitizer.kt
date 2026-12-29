@@ -21,15 +21,26 @@ import java.io.File
 import java.security.SecureRandom
 
 /**
- * Marks player launches that originate inside this process. The token is random per process, so
- * another app cannot forge it by copying extras; a launch replayed after process death simply
- * loses the elevated trust and is treated like any external intent.
+ * Marks player launches that originate inside this app. The token is random per install and kept in
+ * private storage, so another app cannot forge it, while the widget's and notification's saved
+ * launches stay trusted after the process dies.
  */
 object InternalPlayerLaunch {
   const val EXTRA_TOKEN = "com.quantummpv.app.extra.INTERNAL_LAUNCH_TOKEN"
 
-  private val token: String =
+  private var token: String =
     ByteArray(16).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
+
+  /** Call before any launch is marked. A storage failure leaves a token for this process only. */
+  fun init(context: Context) {
+    runCatching {
+      val file = File(context.noBackupFilesDir, TOKEN_FILE)
+      val saved = if (file.exists()) file.readText() else ""
+      if (saved.length == token.length) token = saved else file.writeText(token)
+    }
+  }
+
+  private const val TOKEN_FILE = "internal_launch_token"
 
   /** Adds the in-process launch token to [intent] and returns it for chaining. */
   fun mark(intent: Intent): Intent = intent.putExtra(EXTRA_TOKEN, token)
@@ -52,8 +63,9 @@ class PrivateStoragePolicy(
 
   /** True when [path] resolves (after `..` and symlink normalisation) into this app's private storage. */
   fun isPrivatePath(path: String): Boolean {
-    if (!path.startsWith("/")) return false
-    val canonical = runCatching { File(path).canonicalPath }.getOrDefault(File(path).absolutePath)
+    // An app process runs in "/", so "data/data/..." opens the same file as the absolute path.
+    val file = File("/", path)
+    val canonical = runCatching { file.canonicalPath }.getOrDefault(file.absolutePath)
     return privateDataPattern.matches(canonical) ||
       canonicalRoots.any { root -> canonical == root || canonical.startsWith("$root/") }
   }
@@ -67,7 +79,7 @@ class PrivateStoragePolicy(
     when (val scheme = uri.scheme?.lowercase()) {
       null, "" -> uri.path?.let(::isPrivatePath) == true
       "file" -> uri.path?.let(::isPrivatePath) == true
-      "content" -> uri.authority?.let { it == packageName || it.startsWith("$packageName.") } == true
+      "content" -> uri.authority?.substringAfterLast('@')?.let { it == packageName || it.startsWith("$packageName.") } == true
       // mpv/ffmpeg pseudo-protocols (edl://, av://file:, lavf://, slice://, fd://, archive://…)
       // can wrap a local path, and the app's own schemes resolve saved server credentials. Other
       // apps only get the plain network and file schemes a player is expected to open.
@@ -122,6 +134,8 @@ object PlayerIntentSanitizer {
    */
   private val internalOnlyExtras =
     listOf(
+      // Unlocks in-app behaviour such as audiobook recovery and subtitle autoload.
+      "internal_launch",
       "network_connection_id",
       "network_file_path",
       "network_playlist_connection_id",
@@ -137,6 +151,9 @@ object PlayerIntentSanitizer {
       "jellyfin_edition_id",
       PlayerActivity.EXTRA_PREPARED_PLAYBACK_QUEUE,
       PlayerActivity.EXTRA_PREPARED_PLAYBACK_TOKEN,
+      AudiobookPlayback.EXTRA_BOOK_ID,
+      AudiobookPlayback.EXTRA_TRACK_ID,
+      "torrent_file_index",
     )
 
   fun policyFor(context: Context): PrivateStoragePolicy {

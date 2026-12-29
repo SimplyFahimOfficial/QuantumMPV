@@ -1,5 +1,6 @@
 package com.quantummpv.app.ui.player.controls.components
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -9,6 +10,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -18,11 +21,12 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.flow.collectLatest
+import com.quantummpv.app.ui.utils.LocalNavigationPageActive
 
 /**
  * A sleek mini audio visualizer bar indicator that animates when playing
- * and pauses smoothly at resting height when playback is paused.
+ * and pauses smoothly at resting height when playback is paused. Bars on a navigation page that
+ * is not being shown rest as well.
  */
 @Composable
 fun MiniAudioVisualizer(
@@ -34,77 +38,80 @@ fun MiniAudioVisualizer(
   barSpacing: Dp = 2.dp,
 ) {
   val infiniteTransition = rememberInfiniteTransition(label = "mini_visualizer_bars")
-  // Static bars under reduced/disabled motion; the playing state is still conveyed by height.
-  val animateBars = isPlaying && !com.quantummpv.app.ui.theme.AppMotion.shouldReduceMotion()
+  val isAnimating = isPlaying && LocalNavigationPageActive.current
 
   val bar1Target =
-    if (animateBars) {
-    infiniteTransition.animateFloat(
-      initialValue = 0.2f,
-      targetValue = 0.95f,
-      animationSpec = infiniteRepeatable(
-        animation = tween(durationMillis = 480, easing = LinearEasing),
-        repeatMode = RepeatMode.Reverse,
-      ),
-      label = "bar_1",
-    )
-  } else {
-    remember { mutableFloatStateOf(0.3f) }
-  }
+    if (isAnimating) {
+      infiniteTransition.animateFloat(
+        initialValue = 0.2f,
+        targetValue = 0.95f,
+        animationSpec =
+          infiniteRepeatable(
+            animation = tween(durationMillis = 480, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse,
+          ),
+        label = "bar_1",
+      )
+    } else {
+      remember { mutableFloatStateOf(0.3f) }
+    }
 
   val bar2Target =
-    if (animateBars) {
-    infiniteTransition.animateFloat(
-      initialValue = 0.4f,
-      targetValue = 1.0f,
-      animationSpec = infiniteRepeatable(
-        animation = tween(durationMillis = 620, easing = LinearEasing),
-        repeatMode = RepeatMode.Reverse,
-      ),
-      label = "bar_2",
-    )
-  } else {
-    remember { mutableFloatStateOf(0.65f) }
-  }
+    if (isAnimating) {
+      infiniteTransition.animateFloat(
+        initialValue = 0.4f,
+        targetValue = 1.0f,
+        animationSpec =
+          infiniteRepeatable(
+            animation = tween(durationMillis = 620, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse,
+          ),
+        label = "bar_2",
+      )
+    } else {
+      remember { mutableFloatStateOf(0.65f) }
+    }
 
   val bar3Target =
-    if (animateBars) {
-    infiniteTransition.animateFloat(
-      initialValue = 0.2f,
-      targetValue = 0.85f,
-      animationSpec = infiniteRepeatable(
-        animation = tween(durationMillis = 400, easing = LinearEasing),
-        repeatMode = RepeatMode.Reverse,
-      ),
-      label = "bar_3",
-    )
-  } else {
-    remember { mutableFloatStateOf(0.25f) }
-  }
+    if (isAnimating) {
+      infiniteTransition.animateFloat(
+        initialValue = 0.2f,
+        targetValue = 0.85f,
+        animationSpec =
+          infiniteRepeatable(
+            animation = tween(durationMillis = 400, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse,
+          ),
+        label = "bar_3",
+      )
+    } else {
+      remember { mutableFloatStateOf(0.25f) }
+    }
 
   val bar4Target =
-    if (animateBars) {
-    infiniteTransition.animateFloat(
-      initialValue = 0.3f,
-      targetValue = 0.75f,
-      animationSpec = infiniteRepeatable(
-        animation = tween(durationMillis = 540, easing = LinearEasing),
-        repeatMode = RepeatMode.Reverse,
-      ),
-      label = "bar_4",
-    )
-  } else {
-    remember { mutableFloatStateOf(0.45f) }
-  }
+    if (isAnimating) {
+      infiniteTransition.animateFloat(
+        initialValue = 0.3f,
+        targetValue = 0.75f,
+        animationSpec =
+          infiniteRepeatable(
+            animation = tween(durationMillis = 540, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse,
+          ),
+        label = "bar_4",
+      )
+    } else {
+      remember { mutableFloatStateOf(0.45f) }
+    }
 
-  // The bars move every frame while playing; reading them only while drawing redraws the indicator
-  // without recomposing it (mpvRx a483ba92).
+  // The bars move every frame while playing; reading them only while drawing redraws this
+  // indicator without recomposing it.
   val anims =
     listOf(
-      rememberSmoothedLevel(bar1Target),
-      rememberSmoothedLevel(bar2Target),
-      rememberSmoothedLevel(bar3Target),
-      rememberSmoothedLevel(bar4Target),
+      rememberBarLevel(bar1Target, isAnimating, resting = 0.3f),
+      rememberBarLevel(bar2Target, isAnimating, resting = 0.65f),
+      rememberBarLevel(bar3Target, isAnimating, resting = 0.25f),
+      rememberBarLevel(bar4Target, isAnimating, resting = 0.45f),
     )
 
   Canvas(modifier = modifier) {
@@ -131,12 +138,32 @@ fun MiniAudioVisualizer(
   }
 }
 
-/** Follows [target] with animateFloatAsState's default spring, observed outside composition. */
+/**
+ * Returns the live [target] directly while animating so `infiniteTransition` drives each frame
+ * without being cancelled by a per-frame spring, and eases down to [resting] when paused.
+ */
 @Composable
-private fun rememberSmoothedLevel(target: androidx.compose.runtime.State<Float>): androidx.compose.runtime.State<Float> {
-  val level = remember { androidx.compose.animation.core.Animatable(androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { target.value }) }
-  androidx.compose.runtime.LaunchedEffect(target) {
-    androidx.compose.runtime.snapshotFlow { target.value }.collectLatest { level.animateTo(it) }
+private fun rememberBarLevel(
+  target: State<Float>,
+  isAnimating: Boolean,
+  resting: Float,
+): State<Float> {
+  val pausedLevel = remember { Animatable(resting) }
+  val lastActive = remember { floatArrayOf(resting) }
+  LaunchedEffect(isAnimating) {
+    if (!isAnimating) {
+      pausedLevel.snapTo(lastActive[0])
+      pausedLevel.animateTo(resting)
+    }
   }
-  return level.asState()
+  return remember(target, isAnimating) {
+    if (isAnimating) {
+      object : State<Float> {
+        override val value: Float
+          get() = target.value.also { lastActive[0] = it }
+      }
+    } else {
+      pausedLevel.asState()
+    }
+  }
 }

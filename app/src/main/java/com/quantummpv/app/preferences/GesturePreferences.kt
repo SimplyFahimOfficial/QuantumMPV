@@ -17,11 +17,15 @@ class GesturePreferences(
   preferenceStore: PreferenceStore,
 ) {
   val hapticFeedbackEnabled = preferenceStore.getBoolean("haptic_feedback_enabled", true)
-  val nestedTabSwipesEnabled = preferenceStore.getBoolean("nested_tab_swipes_enabled", true)
-
-  /** Off: main pages change only from the navigation bar, so sideways swipes never switch them (mpvRx b72bdd6f). */
   val mainPageSwipesEnabled = preferenceStore.getBoolean("main_page_swipes_enabled", true)
+  val nestedTabSwipesEnabled = preferenceStore.getBoolean("nested_tab_swipes_enabled", true)
+  val confirmBackToExit = preferenceStore.getBoolean("confirm_back_to_exit", false)
+  val showSeekbarDuringHorizontalSeeking = preferenceStore.getBoolean("show_seekbar_during_horizontal_seeking", false)
   val doubleTapToSeekDuration = preferenceStore.getInt("double_tap_to_seek_duration", 10)
+
+  /** Base step of a D-pad seek on TV; holding the key scales it up. */
+  val tvSeekDuration = preferenceStore.getInt("tv_seek_duration", 10)
+  val requireDoubleTapForEverySeek = preferenceStore.getBoolean("require_double_tap_for_every_seek", false)
   val doubleTapSeekAreaWidth = preferenceStore.getInt("double_tap_seek_area_width", 35)
   val leftSingleActionGesture = preferenceStore.getEnum("left_double_tap_gesture", SingleActionGesture.Seek)
   val centerSingleActionGesture = preferenceStore.getEnum("center_drag_gesture", SingleActionGesture.PlayPause)
@@ -29,12 +33,6 @@ class GesturePreferences(
   val useSingleTapForLeft = preferenceStore.getBoolean("use_single_tap_for_left", false)
   val useSingleTapForCenter = preferenceStore.getBoolean("use_single_tap_for_center", false)
   val useSingleTapForRight = preferenceStore.getBoolean("use_single_tap_for_right", false)
-
-  /** Back must be pressed twice to leave playback, and on TV to leave the app (mpvRx 599ee8e5). Off by default. */
-  val confirmBackToExit = preferenceStore.getBoolean("confirm_back_to_exit", false)
-
-  // Classic tap timing: every single tap waits for a possible double tap, even where double tap does nothing.
-  val waitForDoubleTapEverywhere = preferenceStore.getBoolean("wait_for_double_tap_everywhere", false)
   val mediaPreviousGesture = preferenceStore.getEnum("media_previous_gesture", SingleActionGesture.Seek)
   val mediaPlayGesture = preferenceStore.getEnum("media_play_gesture", SingleActionGesture.PlayPause)
   val mediaNextGesture = preferenceStore.getEnum("media_next_gesture", SingleActionGesture.Seek)
@@ -43,10 +41,9 @@ class GesturePreferences(
     preferenceStore.getBoolean("center_vertical_subtitle_position_gesture", true)
   val enableCenterSwipeUpGesture =
     preferenceStore.getBoolean("enable_center_swipe_up_gesture", true)
+  val twoFingerSpeedSwipe = preferenceStore.getBoolean("two_finger_speed_swipe", true)
   val pinchToZoomSubtitles =
     preferenceStore.getBoolean("pinch_to_zoom_subtitles", true)
-  val twoFingerSpeedSwipe =
-    preferenceStore.getBoolean("two_finger_speed_swipe", true)
   val swipeSubtitlesToSeekDialog =
     preferenceStore.getBoolean("swipe_subtitles_to_seek_dialog", true)
   val swipeSubtitlesInvertDirection =

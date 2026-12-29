@@ -29,8 +29,6 @@ enum class AppDownloadStatus {
 object DownloadSources {
   const val LINK = "link"
   const val JELLYFIN = "jellyfin"
-
-  /** One file of a torrent; the row's source URL is [AppDownloadManager.torrentDownloadKey]. */
   const val TORRENT = "torrent"
 }
 
@@ -42,13 +40,12 @@ data class DownloadMetadata(
   /** Canonical URL the user downloaded from (stream page or direct link). */
   val sourceUrl: String? = null,
   val jellyfinServerId: String? = null,
-  val jellyfinAccountId: String? = null,
   val jellyfinItemId: String? = null,
-  val jellyfinEditionId: String? = null,
   val jellyfinSeriesName: String? = null,
   val seasonNumber: Int? = null,
   val episodeNumber: Int? = null,
   val isAudio: Boolean = false,
+  val jellyfinAccountId: String? = null,
 )
 
 /** A registry row with typed status and file helpers, consumed by the UI. */

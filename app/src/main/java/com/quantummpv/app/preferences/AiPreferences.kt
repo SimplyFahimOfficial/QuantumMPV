@@ -9,10 +9,16 @@
 
 package com.quantummpv.app.preferences
 
+import com.quantummpv.app.preferences.preference.encrypted
+import com.quantummpv.app.BuildConfig
 import com.quantummpv.app.preferences.preference.Preference
 import com.quantummpv.app.preferences.preference.PreferenceStore
-import com.quantummpv.app.preferences.preference.encrypted
 import com.quantummpv.app.preferences.preference.getEnum
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flowOf
 
 enum class AiProvider(
   val displayName: String,
@@ -23,13 +29,40 @@ enum class AiProvider(
   ANTHROPIC("Anthropic"),
   OPENROUTER("OpenRouter"),
   TOGETHER("Together"),
-  CUSTOM_OPENAI("Custom (OpenAI-compatible)"),
+  CUSTOM_OPENAI("Custom OpenAI-compatible"),
+}
+
+/** Always off and ignores restored values, so a distribution can omit a feature outright. */
+private class DisabledPreference(
+  private val key: String,
+) : Preference<Boolean> {
+  override fun key(): String = key
+
+  override fun get(): Boolean = false
+
+  override fun set(value: Boolean) = Unit
+
+  override fun isSet(): Boolean = false
+
+  override fun delete() = Unit
+
+  override fun defaultValue(): Boolean = false
+
+  override fun changes(): Flow<Boolean> = flowOf(false)
+
+  override fun stateIn(scope: CoroutineScope): StateFlow<Boolean> = MutableStateFlow(false)
 }
 
 class AiPreferences(
   preferenceStore: PreferenceStore,
 ) {
-  val enabled = preferenceStore.getBoolean("ai_enabled", false)
+  // Play requires in-app reporting of AI output, which mpvRx does not provide.
+  val enabled: Preference<Boolean> =
+    if (BuildConfig.IS_PLAY_STORE_BUILD) {
+      DisabledPreference("ai_enabled")
+    } else {
+      preferenceStore.getBoolean("ai_enabled", false)
+    }
 
   val provider = preferenceStore.getEnum("ai_provider", AiProvider.OPENCODE)
 
@@ -39,8 +72,6 @@ class AiPreferences(
   val anthropicApiKey = preferenceStore.getString("ai_anthropic_api_key", "").encrypted()
   val openrouterApiKey = preferenceStore.getString("ai_openrouter_api_key", "").encrypted()
   val togetherApiKey = preferenceStore.getString("ai_together_api_key", "").encrypted()
-
-  /** Not a secret, so stored in the clear; the key beside it is encrypted like every other provider key. */
   val customOpenAiBaseUrl = preferenceStore.getString("ai_custom_openai_base_url", "")
   val customOpenAiApiKey = preferenceStore.getString("ai_custom_openai_api_key", "").encrypted()
 
@@ -99,13 +130,15 @@ class AiPreferences(
 
   init {
     val currentProvider = provider.get()
-    val providerModel = selectedModelFor(currentProvider)
-    if (providerModel.get().isBlank() && selectedModel.get().isNotBlank()) {
-      providerModel.set(selectedModel.get())
-    }
-    val providerModels = availableModelsFor(currentProvider)
-    if (providerModels.get() == "[]" && availableModels.get() != "[]") {
-      providerModels.set(availableModels.get())
+    if (currentProvider != AiProvider.CUSTOM_OPENAI) {
+      val providerModel = selectedModelFor(currentProvider)
+      if (providerModel.get().isBlank() && selectedModel.get().isNotBlank()) {
+        providerModel.set(selectedModel.get())
+      }
+      val providerModels = availableModelsFor(currentProvider)
+      if (providerModels.get() == "[]" && availableModels.get() != "[]") {
+        providerModels.set(availableModels.get())
+      }
     }
     val currentSttProvider = sttProvider.get()
     val providerSttModel = sttModelFor(currentSttProvider)

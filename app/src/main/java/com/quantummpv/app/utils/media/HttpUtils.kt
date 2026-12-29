@@ -10,7 +10,7 @@
 package com.quantummpv.app.utils.media
 
 import android.net.Uri
-import android.util.Log
+import com.quantummpv.app.utils.logging.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -51,6 +51,7 @@ object HttpUtils {
       "flv",
       "ts",
       "m2ts",
+      "iso",
       "mp3",
       "m4a",
       "aac",
@@ -97,6 +98,85 @@ object HttpUtils {
     return host.contains("youtube.com") || host == "youtu.be"
   }
 
+  /**
+   * Returns true if [url] belongs to a known music-streaming platform.
+   *
+   * Covers:
+   *  • YouTube Music (music.youtube.com — watch, playlist, browse, channel)
+   *  • SoundCloud (soundcloud.com)
+   *  • Bandcamp (*.bandcamp.com)
+   *  • Audiomack (audiomack.com)
+   *  • Spotify (open.spotify.com)
+   *  • Apple Music (music.apple.com)
+   *  • Amazon Music (music.amazon.*)
+   *  • Deezer (deezer.com, www.deezer.com)
+   *  • Tidal (tidal.com, listen.tidal.com)
+   */
+  fun isMusicStreamingUrl(url: String?): Boolean {
+    if (url.isNullOrBlank()) return false
+    val host =
+      runCatching {
+        Uri
+          .parse(url)
+          .host
+          ?.lowercase()
+          .orEmpty()
+      }.getOrElse { return false }
+    return isMusicStreamingHost(host)
+  }
+
+  fun isMusicStreamingUrl(uri: Uri?): Boolean {
+    if (uri == null) return false
+    val host = uri.host?.lowercase().orEmpty()
+    return isMusicStreamingHost(host)
+  }
+
+  private fun isMusicStreamingHost(host: String): Boolean =
+    when {
+      // YouTube Music — any path (watch, playlist, browse, channel, album)
+      host == "music.youtube.com" -> true
+      // SoundCloud
+      host == "soundcloud.com" ||
+        host == "www.soundcloud.com" ||
+        host == "on.soundcloud.com" ||
+        host == "m.soundcloud.com" -> true
+      // Bandcamp — covers artist subdomains (artist.bandcamp.com) and bandcamp.com itself
+      host == "bandcamp.com" || host.endsWith(".bandcamp.com") -> true
+      // Audiomack
+      host == "audiomack.com" || host == "www.audiomack.com" -> true
+      // Spotify
+      host == "open.spotify.com" || host == "spotify.com" || host == "www.spotify.com" -> true
+      // Apple Music
+      host == "music.apple.com" -> true
+      // Amazon Music (music.amazon.com, music.amazon.in, music.amazon.co.uk, etc.)
+      host == "music.amazon.com" || (host.startsWith("music.amazon.")) -> true
+      // Deezer
+      host == "deezer.com" || host == "www.deezer.com" || host == "deezer.page.link" -> true
+      // Tidal
+      host == "tidal.com" || host == "www.tidal.com" || host == "listen.tidal.com" -> true
+      else -> false
+    }
+
+  /**
+   * Fetches a thumbnail URL for a music-streaming link.
+   *
+   * YouTube / YouTube Music: resolved via the public oEmbed endpoint.
+   * Other platforms return null (no free thumbnail API).
+   */
+  suspend fun fetchMusicStreamingArtwork(url: String): String? =
+    withContext(Dispatchers.IO) {
+      try {
+        val uri = Uri.parse(url)
+        if (isYouTubeUrl(uri)) {
+          return@withContext fetchYouTubeMetadata(url)?.thumbnailUrl
+        }
+        null
+      } catch (e: Exception) {
+        Log.w(TAG, "Failed to fetch music streaming artwork for $url: ${e.message}")
+        null
+      }
+    }
+
   fun extractYouTubeVideoId(uri: Uri?): String? {
     if (uri == null) return null
     val host = uri.host?.lowercase().orEmpty()
@@ -120,7 +200,20 @@ object HttpUtils {
     withContext(Dispatchers.IO) {
       var connection: HttpURLConnection? = null
       try {
-        val oEmbedUrl = "https://www.youtube.com/oembed?url=" + java.net.URLEncoder.encode(url, "UTF-8") + "&format=json"
+        val videoId = extractYouTubeVideoId(Uri.parse(url))
+        val canonicalUrl =
+          videoId?.let {
+            Uri
+              .Builder()
+              .scheme("https")
+              .authority("www.youtube.com")
+              .path("watch")
+              .appendQueryParameter("v", it)
+              .build()
+              .toString()
+          } ?: url
+        val oEmbedUrl =
+          "https://www.youtube.com/oembed?url=" + java.net.URLEncoder.encode(canonicalUrl, "UTF-8") + "&format=json"
         connection = URL(oEmbedUrl).openConnection() as HttpURLConnection
         connection.requestMethod = "GET"
         connection.connectTimeout = CONNECTION_TIMEOUT
@@ -135,7 +228,11 @@ object HttpUtils {
           val author = json.optString("author_name").takeIf { it.isNotBlank() }
           val thumbnail = json.optString("thumbnail_url").takeIf { it.isNotBlank() }
           if (title != null) {
-            return@withContext YouTubeMetadata(title = title, author = author, thumbnailUrl = thumbnail)
+            return@withContext YouTubeMetadata(
+              title = title,
+              author = author,
+              thumbnailUrl = highQualityYouTubeArtwork(videoId, thumbnail),
+            )
           }
         }
         null
@@ -146,6 +243,40 @@ object HttpUtils {
         connection?.disconnect()
       }
     }
+
+  private fun highQualityYouTubeArtwork(
+    videoId: String?,
+    fallback: String?,
+  ): String? {
+    if (videoId == null) return fallback
+    for (quality in listOf("maxresdefault.jpg", "sddefault.jpg")) {
+      val candidate =
+        Uri
+          .Builder()
+          .scheme("https")
+          .authority("i.ytimg.com")
+          .appendPath("vi")
+          .appendPath(videoId)
+          .appendPath(quality)
+          .build()
+          .toString()
+      var connection: HttpURLConnection? = null
+      try {
+        connection =
+          (URL(candidate).openConnection() as HttpURLConnection).apply {
+            requestMethod = "HEAD"
+            connectTimeout = 1_500
+            readTimeout = 1_500
+            instanceFollowRedirects = true
+          }
+        if (connection.responseCode == HttpURLConnection.HTTP_OK) return candidate
+      } catch (_: IOException) {
+      } finally {
+        connection?.disconnect()
+      }
+    }
+    return fallback
+  }
 
   suspend fun extractFilenameFromUrl(url: String): String? =
     withContext(Dispatchers.IO) {
@@ -184,7 +315,7 @@ object HttpUtils {
       connection.requestMethod = "HEAD"
       connection.connectTimeout = CONNECTION_TIMEOUT
       connection.readTimeout = READ_TIMEOUT
-      connection.setRequestProperty("User-Agent", "mpvRx/1.0")
+      connection.setRequestProperty("User-Agent", "QuantumMPV/1.0")
       connection.instanceFollowRedirects = true
       connection.connect()
 
@@ -288,7 +419,7 @@ object HttpUtils {
     uri != null && isDirectRadioMount(uri.scheme, uri.host, uri.encodedPath)
 
   /**
-   * SHOUTcast v1 mounts ("/;", "/;stream/1", ...) answer with the non-HTTP status
+   * SHOUTcast v1 mounts ("/;", "/;stream/1", "/;stream.mp3", ...) answer with the non-HTTP status
    * line "ICY 200 OK", which FFmpeg 9 rejects as malformed, so libmpv can never open them directly.
    * Plain-http mounts are played through IcyCompatibilityProxy, which presents that line as HTTP/1.0.
    */

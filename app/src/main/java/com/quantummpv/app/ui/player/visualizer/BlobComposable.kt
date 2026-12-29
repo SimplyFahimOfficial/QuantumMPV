@@ -20,7 +20,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import com.quantummpv.app.ui.theme.AppMotion
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -71,8 +70,6 @@ internal fun ParticleOverlay(
 
 internal interface PaletteConsumer {
   fun updatePalette(value: VisualizerPalette)
-
-  fun setReducedMotion(reducedMotion: Boolean)
 }
 
 @Composable
@@ -82,8 +79,7 @@ private fun <T> VisualizerOverlay(
   isSheetOpen: Boolean = false,
   features: AudioFeatures,
   factory: (android.content.Context, AudioFeatures, VisualizerPalette) -> T,
-) where T : GLSurfaceView, T : PaletteConsumer {
-  val reducedMotion = AppMotion.shouldReduceMotion()
+) where T : VisualizerTextureView, T : PaletteConsumer {
   AndroidView(
     factory = { ctx ->
       factory(ctx, features, palette).apply {
@@ -97,9 +93,8 @@ private fun <T> VisualizerOverlay(
     modifier = modifier,
     update = { view ->
       view.updatePalette(palette)
-      view.setReducedMotion(reducedMotion)
       if (isSheetOpen) {
-        // Translucent GL surfaces sit above the app window, so hide them while a sheet is open.
+        // Hide and pause the GL surface while a sheet covers the visualizer.
         view.visibility = View.INVISIBLE
         view.renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
       } else {
@@ -123,7 +118,6 @@ internal fun rememberAudioVisualizerFeatures(
     features.volumeScale = volumeScale.coerceIn(0f, 1f)
   }
 
-  // The 30 Hz idle animation only matters while the player is on screen (mpvRx 1ab3ef3d).
   LaunchedEffect(isPlaying, lifecycleOwner) {
     lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
       withContext(Dispatchers.Default) {
@@ -141,6 +135,9 @@ internal fun rememberAudioVisualizerFeatures(
               features.treble = 0.010f + sin(time * 1.05f) * 0.002f
               features.beat = 0f
               features.centroid = 0.35f
+              features.voice = 0f
+              features.vocal = 0f
+              features.syllable = 0f
               features.active = false
             }
           } else if (!isPlaying) {

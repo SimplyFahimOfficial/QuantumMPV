@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -33,25 +34,21 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,22 +57,26 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.quantummpv.app.R
 import com.quantummpv.app.data.network.ServerUrlUtils
+import com.quantummpv.app.presentation.components.PlayerSheetAction
+import com.quantummpv.app.presentation.components.ResponsiveBottomSheet
 import com.quantummpv.app.ui.components.themedSegmentedButtonColors
 import com.quantummpv.app.ui.icons.Icon
 import com.quantummpv.app.ui.icons.Icons
+import com.quantummpv.app.presentation.components.AppSecureTextField
+import com.quantummpv.app.presentation.components.AppTextField as OutlinedTextField
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SharedAddServerDialog(
   isOpen: Boolean,
@@ -110,74 +111,34 @@ fun SharedAddServerDialog(
 ) {
   if (!isOpen) return
 
-  val sheetState =
-    rememberBottomSheetState(
-      initialValue = SheetValue.Hidden,
-      enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-    )
-
   var isPasswordVisible by remember { mutableStateOf(false) }
 
-  ModalBottomSheet(
-    onDismissRequest = { if (!isLoading) onDismiss() },
-    sheetState = sheetState,
-    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+  ResponsiveBottomSheet(
+    onDismissRequest = onDismiss,
+    dismissEnabled = !isLoading,
     containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-    dragHandle = { BottomSheetDefaults.DragHandle() },
+    title = title,
+    subtitle = subtitle,
+    leadingContent = headerIcon,
+    leadingIcon = Icons.RoundedFilled.BringYourOwnIp,
+    actions = {
+      PlayerSheetAction(Icons.RoundedFilled.Close, stringResource(R.string.ui_close), onDismiss, enabled = !isLoading)
+    },
   ) {
     Column(
       modifier =
         Modifier
           .fillMaxWidth()
           .verticalScroll(rememberScrollState())
-          .padding(horizontal = 24.dp)
+          .padding(horizontal = 16.dp, vertical = 12.dp)
           .navigationBarsPadding(),
       verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-      // Header
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Column(modifier = Modifier.weight(1f)) {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
-            if (headerIcon != null) {
-              headerIcon()
-            }
-            Text(
-              text = title,
-              style = MaterialTheme.typography.headlineSmall,
-              fontWeight = FontWeight.Bold,
-              color = MaterialTheme.colorScheme.onSurface,
-            )
-          }
-          Text(
-            text = subtitle,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
-        IconButton(
-          onClick = { if (!isLoading) onDismiss() },
-          enabled = !isLoading,
-        ) {
-          Icon(
-            imageVector = Icons.RoundedFilled.Close,
-            contentDescription = "Close",
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
-      }
-
       // Server URL Input
       OutlinedTextField(
         value = serverUrl,
         onValueChange = onServerUrlChange,
-        label = { Text(stringResource(R.string.server_dialog_address)) },
+        label = { Text("Server Address") },
         placeholder = { Text(serverUrlPlaceholder) },
         leadingIcon = {
           Icon(
@@ -212,7 +173,7 @@ fun SharedAddServerDialog(
       OutlinedTextField(
         value = serverName,
         onValueChange = onServerNameChange,
-        label = { Text(stringResource(R.string.server_dialog_display_name)) },
+        label = { Text("Display Name (Optional)") },
         placeholder = { Text(serverNamePlaceholder) },
         leadingIcon = {
           Icon(
@@ -234,7 +195,7 @@ fun SharedAddServerDialog(
       // Authentication Method Selector
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-          text = stringResource(R.string.server_dialog_auth_method),
+          text = "Authentication Method",
           style = MaterialTheme.typography.labelLarge,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -254,7 +215,7 @@ fun SharedAddServerDialog(
               )
             },
           ) {
-            Text(stringResource(R.string.server_dialog_credentials))
+            Text("Credentials")
           }
           SegmentedButton(
             selected = isTokenAuth,
@@ -269,7 +230,7 @@ fun SharedAddServerDialog(
               )
             },
           ) {
-            Text(stringResource(R.string.server_dialog_api_token))
+            Text("API Token")
           }
         }
       }
@@ -279,7 +240,7 @@ fun SharedAddServerDialog(
         OutlinedTextField(
           value = username,
           onValueChange = onUsernameChange,
-          label = { Text(stringResource(R.string.server_dialog_username)) },
+          label = { Text("Username") },
           leadingIcon = {
             Icon(
               imageVector = Icons.RoundedFilled.Person,
@@ -297,10 +258,10 @@ fun SharedAddServerDialog(
             ),
         )
 
-        OutlinedTextField(
+        AppSecureTextField(
           value = password,
           onValueChange = onPasswordChange,
-          label = { Text(stringResource(R.string.server_dialog_password)) },
+          label = { Text("Password") },
           leadingIcon = {
             Icon(
               imageVector = Icons.RoundedFilled.Lock,
@@ -308,9 +269,9 @@ fun SharedAddServerDialog(
               tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
           },
-          singleLine = true,
           shape = RoundedCornerShape(16.dp),
-          visualTransformation = if (isPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+          textObfuscationMode =
+            if (isPasswordVisible) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
           keyboardOptions =
             KeyboardOptions(
               keyboardType = if (isPasswordVisible) KeyboardType.Text else KeyboardType.Password,
@@ -320,7 +281,12 @@ fun SharedAddServerDialog(
           trailingIcon = {
             IconButton(onClick = { isPasswordVisible = !isPasswordVisible }) {
               Icon(
-                imageVector = if (isPasswordVisible) Icons.RoundedFilled.VisibilityOff else Icons.RoundedFilled.Visibility,
+                imageVector =
+                  if (isPasswordVisible) {
+                    Icons.RoundedFilled.VisibilityOff
+                  } else {
+                    Icons.RoundedFilled.Visibility
+                  },
                 contentDescription = if (isPasswordVisible) "Hide password" else "Show password",
               )
             }
@@ -332,7 +298,7 @@ fun SharedAddServerDialog(
           OutlinedTextField(
             value = username,
             onValueChange = onUsernameChange,
-            label = { Text(stringResource(R.string.server_dialog_username_optional)) },
+            label = { Text("Username (Optional)") },
             placeholder = { usernameInTokenModePlaceholder?.let { Text(it) } },
             leadingIcon = {
               Icon(
@@ -420,11 +386,11 @@ fun SharedAddServerDialog(
       Button(
         onClick = onSubmit,
         enabled = canConnect && !isLoading,
-        shape = RoundedCornerShape(16.dp),
+        shapes = ButtonDefaults.shapes(),
         modifier =
           Modifier
             .fillMaxWidth()
-            .height(52.dp),
+            .heightIn(min = 52.dp),
       ) {
         if (isLoading) {
           CircularProgressIndicator(
@@ -434,7 +400,7 @@ fun SharedAddServerDialog(
           )
           Spacer(modifier = Modifier.width(10.dp))
           Text(
-            text = stringResource(R.string.server_dialog_connecting),
+            text = stringResource(R.string.ui_connecting),
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
           )
@@ -446,7 +412,7 @@ fun SharedAddServerDialog(
           )
           Spacer(modifier = Modifier.width(8.dp))
           Text(
-            text = stringResource(R.string.server_dialog_connect),
+            text = stringResource(R.string.ui_connect),
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
           )
@@ -458,7 +424,7 @@ fun SharedAddServerDialog(
   }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun <T> SharedManageServersDialog(
   isOpen: Boolean,
@@ -477,52 +443,23 @@ fun <T> SharedManageServersDialog(
 ) {
   if (!isOpen) return
 
-  val sheetState =
-    rememberBottomSheetState(
-      initialValue = SheetValue.Hidden,
-      enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-    )
-
-  ModalBottomSheet(
+  ResponsiveBottomSheet(
     onDismissRequest = onDismiss,
-    sheetState = sheetState,
-    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
     containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-    dragHandle = { BottomSheetDefaults.DragHandle() },
+    title = title,
+    subtitle = "${servers.size} configured server${if (servers.size == 1) "" else "s"}",
+    leadingIcon = Icons.RoundedFilled.BringYourOwnIp,
+    actions = { PlayerSheetAction(Icons.RoundedFilled.Close, stringResource(R.string.ui_close), onDismiss) },
   ) {
     Column(
       modifier =
         Modifier
           .fillMaxWidth()
           .verticalScroll(rememberScrollState())
-          .padding(horizontal = 24.dp)
+          .padding(horizontal = 16.dp, vertical = 12.dp)
           .navigationBarsPadding(),
       verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-      // Header
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Column(modifier = Modifier.weight(1f)) {
-          Text(
-            text = title,
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface,
-          )
-          Text(
-            text = pluralStringResource(R.plurals.server_dialog_configured_count, servers.size, servers.size),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
-        TextButton(onClick = onDismiss) {
-          Text(stringResource(R.string.server_dialog_done))
-        }
-      }
-
       if (servers.isEmpty()) {
         Card(
           shape = RoundedCornerShape(16.dp),
@@ -550,7 +487,7 @@ fun <T> SharedManageServersDialog(
                 modifier = Modifier.size(40.dp),
               )
               Text(
-                text = stringResource(R.string.server_dialog_no_servers),
+                text = "No servers connected yet",
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
@@ -574,6 +511,7 @@ fun <T> SharedManageServersDialog(
                 Modifier
                   .fillMaxWidth()
                   .clip(RoundedCornerShape(16.dp))
+                  .semantics { selected = isSelected }
                   .clickable {
                     onSelectServer(server)
                     onDismiss()
@@ -623,6 +561,7 @@ fun <T> SharedManageServersDialog(
                   ) {
                     Text(
                       text = getServerName(server),
+                      modifier = Modifier.weight(1f),
                       style = MaterialTheme.typography.titleMedium,
                       fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
                       color =
@@ -641,7 +580,7 @@ fun <T> SharedManageServersDialog(
                         modifier = Modifier.padding(2.dp),
                       ) {
                         Text(
-                          text = stringResource(R.string.server_dialog_active),
+                          text = "Active",
                           style = MaterialTheme.typography.labelSmall,
                           color = MaterialTheme.colorScheme.onPrimary,
                           modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
@@ -679,11 +618,11 @@ fun <T> SharedManageServersDialog(
 
                 IconButton(
                   onClick = { onDeleteServer(server) },
-                  modifier = Modifier.size(36.dp),
+                  modifier = Modifier.size(48.dp),
                 ) {
                   Icon(
                     imageVector = Icons.RoundedFilled.Delete,
-                    contentDescription = "Delete",
+                    contentDescription = stringResource(R.string.delete),
                     tint = MaterialTheme.colorScheme.error,
                     modifier = Modifier.size(20.dp),
                   )
@@ -699,11 +638,11 @@ fun <T> SharedManageServersDialog(
           onDismiss()
           onAddServerClick()
         },
-        shape = RoundedCornerShape(16.dp),
+        shapes = ButtonDefaults.shapes(),
         modifier =
           Modifier
             .fillMaxWidth()
-            .height(48.dp),
+            .heightIn(min = 48.dp),
       ) {
         Icon(
           imageVector = Icons.RoundedFilled.Add,
@@ -711,7 +650,7 @@ fun <T> SharedManageServersDialog(
           modifier = Modifier.size(18.dp),
         )
         Spacer(modifier = Modifier.width(8.dp))
-        Text(stringResource(R.string.server_dialog_add_another))
+        Text("Add Another Server")
       }
 
       Spacer(modifier = Modifier.height(12.dp))

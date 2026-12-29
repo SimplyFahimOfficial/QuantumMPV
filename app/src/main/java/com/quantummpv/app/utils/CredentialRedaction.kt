@@ -7,7 +7,16 @@ package com.quantummpv.app.utils
 /** Removes tokens and credentials from strings that may be logged or persisted. */
 object CredentialRedaction {
   private val sensitiveQueryKeys =
-    setOf("api_key", "apikey", "token", "access_token", "accesstoken", "x-emby-token", "authorization")
+    setOf("api_key", "apikey", "token", "access_token", "accesstoken", "x-emby-token", "authorization", "password", "t", "s", "key")
+
+  private val userInfoPattern = Regex("""(?i)\b([a-z][a-z0-9+.-]*://)[^/\s"'?#]*@""")
+  private val cookiePattern = Regex("""(?i)\b(cookie|set-cookie)\s*:\s*[^\r\n"']+""")
+
+  // The optional scheme word keeps "Authorization: Basic abc" from leaving the value behind.
+  private val secretPattern =
+    Regex("""(?i)(api[_-]?key|access[_-]?token|token|x-emby-token|authorization)\s*[=:]\s*(?:(?:basic|bearer)\s+)?[^&\s"']+""")
+  private val quotedTokenPattern = Regex("""(?i)Token\s*=\s*"[^"]*"""")
+  private val httpUrlPattern = Regex("""(?i)https?://[^\s"']+""")
 
   fun redactUrl(url: String): String {
     val withoutFragment = url.substringBefore('#')
@@ -27,9 +36,12 @@ object CredentialRedaction {
 
   fun redactMessage(message: String?): String? {
     if (message.isNullOrEmpty()) return message
-    var result = message.replace(Regex("""(?i)(api[_-]?key|access[_-]?token|token|x-emby-token|authorization)\s*[=:]\s*[^&\s"']+"""), "$1=[redacted]")
-    result = result.replace(Regex("""(?i)Token\s*=\s*"[^"]*""""), "Token=\"[redacted]\"")
-    result = result.replace(Regex("""(?i)https?://[^\s"']+""")) { match -> redactUrl(match.value) }
+    // user:password@ in any URL scheme (smb, ftp, rtsp, http...).
+    var result = message.replace(userInfoPattern, "$1")
+    result = result.replace(cookiePattern, "$1: [redacted]")
+    result = result.replace(secretPattern, "$1=[redacted]")
+    result = result.replace(quotedTokenPattern, "Token=\"[redacted]\"")
+    result = result.replace(httpUrlPattern) { match -> redactUrl(match.value) }
     return result
   }
 
