@@ -72,7 +72,9 @@ import com.quantummpv.app.R
 import com.quantummpv.app.domain.fonts.GoogleFontsRepository
 import com.quantummpv.app.preferences.AppearancePreferences
 import com.quantummpv.app.preferences.preference.collectAsState
+import com.quantummpv.app.ui.preferences.expressivePreferenceTheme
 import com.quantummpv.app.utils.logging.Log
+import me.zhanghai.compose.preference.ProvidePreferenceTheme
 import org.koin.compose.koinInject
 import kotlin.math.hypot
 
@@ -416,13 +418,16 @@ fun MpvrxTheme(
         shapes = AppShapes,
         motionScheme = MotionScheme.expressive(),
         content = {
-          ProvideTvFocusRipple {
-            com.quantummpv.app.ui.utils.ProvideAppHaptics {
-              if (hostToasts) {
-                com.quantummpv.app.ui.components
-                  .AppToastHost(content)
-              } else {
-                content()
+          // A default for every preference row; without one, a screen that forgets its own wrapper crashes.
+          ProvidePreferenceTheme(expressivePreferenceTheme()) {
+            ProvideTvFocusRipple {
+              com.quantummpv.app.ui.utils.ProvideAppHaptics {
+                if (hostToasts) {
+                  com.quantummpv.app.ui.components
+                    .AppToastHost(content)
+                } else {
+                  content()
+                }
               }
             }
           }
