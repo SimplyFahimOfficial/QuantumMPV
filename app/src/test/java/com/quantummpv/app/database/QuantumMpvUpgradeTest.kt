@@ -62,8 +62,7 @@ class QuantumMpvUpgradeTest {
         .query("SELECT lastPosition, hasManualAudioSelection, manualAudioId, manualSid FROM PlaybackStateEntity")
         .use {
           it.moveToFirst()
-          assertEquals(listOf(42, 3), listOf(it.getInt(0), it.getInt(3)))
-          if (version >= 28) assertEquals(listOf(1, 2), listOf(it.getInt(1), it.getInt(2)))
+          assertEquals(listOf(42, 1, 2, 3), listOf(it.getInt(0), it.getInt(1), it.getInt(2), it.getInt(3)))
         }
     } finally {
       room.close()
