@@ -39,7 +39,7 @@ The biggest QuantumMPV update so far: a new base (mpvRx v3.4.0), a redesigned in
 - The old Classic and Clear Glass surface styles are replaced by solid surfaces and optional Liquid Glass.
 - The video mini player is gone. The music mini player stays.
 - Music now always keeps playing in the background; the old switches to turn that off are gone.
-- If you installed a preview build numbered 3.4.0, export a settings backup and uninstall it before installing this release.
+- Running a preview build numbered 3.4.0? Do not uninstall it: that deletes Secure Folder files, history and playlists. Keep using preview updates; 2.0.1 will install over it.
 - With autoplay on, opening one video continues through the other videos in its folder, even with playlist mode off.
 - New Secure Folder PINs need 6 digits. Existing PINs still work.
 - Jellyfin over plain HTTP must be allowed for the server before it connects, and casting or external players may not play Jellyfin items.

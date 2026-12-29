@@ -19,6 +19,7 @@ MINOR_PATCH_RADIX = 100
 MAJOR_RADIX = 10_000
 # 2.0.0 ships with the code of the published 3.4.0 preview builds; 2.x counts up from there.
 CODE_2_0_0 = 20_340
+CODE_3_0_0 = 20_500
 VERSION_CODE_BAND = 10_000
 MAX_ABI_DIGIT = 4
 # Google Play rejects version codes above 2,100,000,000 (below Kotlin's Int maximum).
@@ -36,14 +37,14 @@ def max_emitted_version_code(release_code: int) -> int:
 
 
 def encode_version_code(major: int, minor: int, patch: int) -> int:
-    # major * MAJOR_RADIX would pass Google Play's limit at 3.0.0, so 3.x stays in the same 2xxxx range.
+    # major * MAJOR_RADIX would pass Google Play's limit at 3.0.0, so 3.x sits above 2.x in the 2xxxx range.
     radix = 10 if major >= 2 else MINOR_PATCH_RADIX
     if minor >= radix or patch >= radix:
         raise SystemExit(
             f"minor and patch components of {major}.x must each be below {radix}",
         )
     if major == 3:
-        release_code = 2 * MAJOR_RADIX + major * 100 + minor * 10 + patch
+        release_code = CODE_3_0_0 + minor * 10 + patch
     elif major == 2:
         release_code = CODE_2_0_0 + minor * 10 + patch
     else:

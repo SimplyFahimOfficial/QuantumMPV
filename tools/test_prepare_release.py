@@ -58,8 +58,9 @@ class PrepareReleaseTest(unittest.TestCase):
         self.assertEqual(release.max_emitted_version_code(20000), 2_000_199_984)
 
     def test_keeps_the_3_x_line_supported(self) -> None:
-        contents, _ = self.prepare("3.4.1", 20340)
-        self.assertIn("val releaseVersionCode = 20341", contents)
+        # 3.0.0 must sit above the last 2.x release (2.9.9 = 20439).
+        contents, _ = self.prepare("3.0.0", 20439)
+        self.assertIn("val releaseVersionCode = 20500", contents)
 
     def test_rejects_unconfigured_major_version(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

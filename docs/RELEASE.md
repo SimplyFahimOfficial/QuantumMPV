@@ -10,7 +10,7 @@
   `tools/prepare_release.py`. For 1.x `releaseVersionCode = major*10000 + minor*100 + patch`.
   For 2.x it is `20340 + minor*10 + patch` with minor and patch below 10, because
   published preview builds already used 20340. For 3.x it is
-  `20000 + 300 + minor*10 + patch`.
+  `20500 + minor*10 + patch`.
 - Android `versionCode` bands guarantee upgrades. A stable release uses
   `releaseVersionCode * 10000 + 9999`. Previews use the next band plus the commit
   count. Each APK multiplies by 10 and adds an ABI code (universal 0,
