@@ -124,7 +124,7 @@ gh attestation verify QuantumMPV-arm64-v8a-vX.Y.Z.apk --repo SimplyFahimOfficial
 
 # 3. Signature and signing certificate
 apksigner verify --print-certs QuantumMPV-arm64-v8a-vX.Y.Z.apk
-#    The "Signer #1 certificate SHA-256 digest" must equal RELEASE_SIGNING_CERT_SHA256.
+#    Every "certificate SHA-256 digest" line (for example "V3.0 Signer: ...") must equal RELEASE_SIGNING_CERT_SHA256.
 
 # 4. Not debuggable, expected version
 aapt dump badging QuantumMPV-arm64-v8a-vX.Y.Z.apk | grep -E "^package:|application-debuggable"
