@@ -414,7 +414,7 @@ python tools/verify_native_artifacts.py --download
 | `playstore` | Google Play App Bundle: no self-update, yt-dlp, torrents or payment links |
 | `fdroid` | No Google Cast or Play services, self-update, yt-dlp or torrents; [not yet in the F-Droid catalogue](docs/STORE_DISTRIBUTION.md) |
 
-Version 3.4.0 is based on [mpvRx v3.4.0](https://github.com/Riteshp2001/mpvRx).
+Version 2.0.0 is based on [mpvRx v3.4.0](https://github.com/Riteshp2001/mpvRx).
 
 ### APK Variants
 
