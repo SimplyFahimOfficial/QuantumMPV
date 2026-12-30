@@ -9,7 +9,7 @@ from pathlib import Path
 BUILD_FILE = Path("app/build.gradle.kts")
 VERSION_RE = re.compile(r"^(?P<prefix>\s*versionName\s*=\s*\").*?(?P<suffix>\"\s*)$", re.MULTILINE)
 CODE_RE = re.compile(r"^(?P<prefix>\s*val releaseVersionCode\s*=\s*)\d+(?P<suffix>\s*)$", re.MULTILINE)
-SEMVER_RE = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
+SEMVER_RE = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
 SUPPORTED_MAJOR_VERSIONS = {1, 2, 3}
 
 # The Gradle build reserves a 10,000-code band for each stable release code.
@@ -78,6 +78,9 @@ def main() -> None:
             f"version {args.version} has releaseVersionCode {release_code}, lower than the current "
             f"{current.group(1)}; Android would refuse the update",
         )
+    name = re.search(r'^\s*versionName\s*=\s*"(.*?)"\s*$', text, re.MULTILINE)
+    if current and release_code == int(current.group(1)) and name and name.group(1) != args.version:
+        raise SystemExit(f"version {args.version} would reuse the releaseVersionCode of {name.group(1)}")
     updated, version_count = VERSION_RE.subn(rf"\g<prefix>{args.version}\g<suffix>", text, count=1)
     updated, code_count = CODE_RE.subn(rf"\g<prefix>{release_code}\g<suffix>", updated, count=1)
     if version_count != 1 or code_count != 1:

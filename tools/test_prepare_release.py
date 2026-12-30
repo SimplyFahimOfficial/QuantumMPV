@@ -63,9 +63,14 @@ class PrepareReleaseTest(unittest.TestCase):
         self.assertIn("val releaseVersionCode = 20500", contents)
 
     def test_rejects_leading_zeros_that_would_reuse_a_version_code(self) -> None:
-        for version in ("2.00.0", "2.0.01"):
+        for version in ("2.00.0", "2.0.01", "1.1\u0660.0"):
             with self.subTest(version=version), self.assertRaisesRegex(SystemExit, "MAJOR.MINOR.PATCH"):
                 self.prepare(version, 20350)
+
+    def test_rejects_a_code_already_used_by_another_version(self) -> None:
+        # The fixture's versionName is 1.4.5, so 2.0.0 must not take over its code.
+        with self.assertRaisesRegex(SystemExit, "would reuse"):
+            self.prepare("2.0.0", 20350)
 
     def test_rejects_unconfigured_major_version(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
