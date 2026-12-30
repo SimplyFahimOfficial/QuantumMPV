@@ -426,9 +426,9 @@ jobs:
               --out "signed/$name" \
               "$unsigned"
             "$tools/apksigner" verify --verbose "signed/$name" >/dev/null
-            # Build-tools 37 prints "V3.0 Signer:" where older ones print "Signer #1". Different keys across
-            # schemes stay as two lines and fail the 64-digit check.
-            cert="$("$tools/apksigner" verify --print-certs "signed/$name" | sed -nE 's/^(Signer #1|V[0-9.]+ Signer:?( #1)?) certificate SHA-256 digest: //p' | sort -u | normalize_fingerprint)"
+            # apksigner labels the line by build-tools version and signing scheme, so match any signer. Different
+            # certificates stay joined after normalizing and fail the 64-digit check.
+            cert="$("$tools/apksigner" verify --print-certs "signed/$name" | sed -n 's/^.*Signer.*certificate SHA-256 digest: //p' | sort -u | normalize_fingerprint)"
             [[ "$cert" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::Could not read the SHA-256 signing certificate digest of $name"; exit 1; }
             fingerprints="$fingerprints $cert"
             package_line="$("$tools/aapt" dump badging "signed/$name" | sed -n '1p')"
