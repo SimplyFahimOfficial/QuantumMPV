@@ -35,8 +35,8 @@ class PrepareReleaseTest(unittest.TestCase):
     def test_prepares_v2_0_0_with_monotonic_release_code(self) -> None:
         contents, output = self.prepare("2.0.0")
         self.assertIn('versionName = "2.0.0"', contents)
-        self.assertIn("val releaseVersionCode = 20340", contents)
-        self.assertIn("Prepared QuantumMPV 2.0.0 with releaseVersionCode 20340", output)
+        self.assertIn("val releaseVersionCode = 20350", contents)
+        self.assertIn("Prepared QuantumMPV 2.0.0 with releaseVersionCode 20350", output)
 
     def test_keeps_existing_1_x_line_supported(self) -> None:
         contents, _ = self.prepare("1.4.5")
@@ -44,23 +44,28 @@ class PrepareReleaseTest(unittest.TestCase):
         self.assertIn("val releaseVersionCode = 10405", contents)
 
     def test_2_x_counts_up_within_the_google_play_limit(self) -> None:
-        contents, _ = self.prepare("2.9.9", 20340)
-        self.assertIn("val releaseVersionCode = 20439", contents)
-        self.assertLessEqual(release.max_emitted_version_code(20439), release.MAX_VERSION_CODE)
+        contents, _ = self.prepare("2.9.9", 20350)
+        self.assertIn("val releaseVersionCode = 20449", contents)
+        self.assertLessEqual(release.max_emitted_version_code(20449), release.MAX_VERSION_CODE)
 
     def test_rejects_2_x_components_of_10_or_more(self) -> None:
         for version in ("2.0.10", "2.10.0"):
             with self.subTest(version=version), self.assertRaisesRegex(SystemExit, "below 10"):
-                self.prepare(version, 20340)
+                self.prepare(version, 20350)
 
     def test_bound_matches_the_gradle_version_code_formula(self) -> None:
         # Preview band for 2.0.0: (20001 * 10000 + 9998) * 10 + ABI digit 4, as in app/build.gradle.kts.
         self.assertEqual(release.max_emitted_version_code(20000), 2_000_199_984)
 
     def test_keeps_the_3_x_line_supported(self) -> None:
-        # 3.0.0 must sit above the last 2.x release (2.9.9 = 20439).
-        contents, _ = self.prepare("3.0.0", 20439)
+        # 3.0.0 must sit above the last 2.x release (2.9.9 = 20449).
+        contents, _ = self.prepare("3.0.0", 20449)
         self.assertIn("val releaseVersionCode = 20500", contents)
+
+    def test_rejects_leading_zeros_that_would_reuse_a_version_code(self) -> None:
+        for version in ("2.00.0", "2.0.01"):
+            with self.subTest(version=version), self.assertRaisesRegex(SystemExit, "MAJOR.MINOR.PATCH"):
+                self.prepare(version, 20350)
 
     def test_rejects_unconfigured_major_version(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

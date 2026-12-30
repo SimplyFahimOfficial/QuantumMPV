@@ -1,7 +1,18 @@
 # Changelog
 ## 2.0.0
 
-The biggest QuantumMPV update so far: a new base (mpvRx v3.4.0), a redesigned interface and many new playback, music and library features. Your settings and library carry over from 1.x.
+### ⚠️ Fresh install recommended
+
+2.0.0 is built on a new base, so we recommend a clean install: uninstall the old QuantumMPV, then install this one.
+
+**Uninstalling deletes app data. Do this first:**
+
+1. Open Secure Folder and **Restore** every file. Files left inside are deleted permanently.
+2. Go to **Settings → Advanced → Backup & Restore → Export Settings**, then use **Import Settings** after installing.
+
+The settings backup does not include playlists, watch history or resume positions. To keep those, update in place instead of uninstalling.
+
+The biggest QuantumMPV update so far: a new base (mpvRx v3.4.0), a redesigned interface and many new playback, music and library features. Updating in place keeps your settings, history and playlists.
 
 ### Look and feel
 
@@ -39,7 +50,7 @@ The biggest QuantumMPV update so far: a new base (mpvRx v3.4.0), a redesigned in
 - The old Classic and Clear Glass surface styles are replaced by solid surfaces and optional Liquid Glass.
 - The video mini player is gone. The music mini player stays.
 - Music now always keeps playing in the background; the old switches to turn that off are gone.
-- Running a preview build numbered 3.4.0? Do not uninstall it: that deletes Secure Folder files, history and playlists. Keep using preview updates; 2.0.1 will install over it.
+- Running a preview build numbered 3.4.0? 2.0.0 installs over it, but the app will not offer it as a stable update, so download it from this page.
 - With autoplay on, opening one video continues through the other videos in its folder, even with playlist mode off.
 - New Secure Folder PINs need 6 digits. Existing PINs still work.
 - Jellyfin over plain HTTP must be allowed for the server before it connects, and casting or external players may not play Jellyfin items.

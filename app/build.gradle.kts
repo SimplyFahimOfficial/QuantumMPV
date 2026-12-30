@@ -69,8 +69,8 @@ val sideloadDistributions = setOf("standard", "noVulkan", "fongmi")
 // AGP cannot build an app bundle while ABI splits produce multiple APKs (issuetracker 402800800).
 val isBundleBuild =
   bundleWithoutAbiSplits || gradle.startParameter.taskNames.any { it.substringAfterLast(':').startsWith("bundle") }
-// Above the 3.4.0 preview builds already published, so those installs keep receiving updates.
-val releaseVersionCode = 20340
+// Above the 3.4.0 preview builds already published (20340 band), so 2.0.0 installs over them.
+val releaseVersionCode = 20350
 val versionCodeBandSize = 10_000
 val stableVersionCode = releaseVersionCode * versionCodeBandSize + (versionCodeBandSize - 1)
 val stableBundleVersionCode = stableVersionCode * 10 + 9

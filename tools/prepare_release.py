@@ -9,7 +9,7 @@ from pathlib import Path
 BUILD_FILE = Path("app/build.gradle.kts")
 VERSION_RE = re.compile(r"^(?P<prefix>\s*versionName\s*=\s*\").*?(?P<suffix>\"\s*)$", re.MULTILINE)
 CODE_RE = re.compile(r"^(?P<prefix>\s*val releaseVersionCode\s*=\s*)\d+(?P<suffix>\s*)$", re.MULTILINE)
-SEMVER_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
+SEMVER_RE = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
 SUPPORTED_MAJOR_VERSIONS = {1, 2, 3}
 
 # The Gradle build reserves a 10,000-code band for each stable release code.
@@ -17,8 +17,8 @@ SUPPORTED_MAJOR_VERSIONS = {1, 2, 3}
 # allowing a later patch/minor release to produce a smaller Android versionCode.
 MINOR_PATCH_RADIX = 100
 MAJOR_RADIX = 10_000
-# 2.0.0 ships with the code of the published 3.4.0 preview builds; 2.x counts up from there.
-CODE_2_0_0 = 20_340
+# 2.0.0 sits above the published 3.4.0 preview builds (20340 band); 2.x counts up from there.
+CODE_2_0_0 = 20_350
 CODE_3_0_0 = 20_500
 VERSION_CODE_BAND = 10_000
 MAX_ABI_DIGIT = 4

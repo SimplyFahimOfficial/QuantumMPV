@@ -8,7 +8,7 @@
   `vX.Y.Z-preview.N`.
 - `versionName` and `releaseVersionCode` in `app/build.gradle.kts` are set by
   `tools/prepare_release.py`. For 1.x `releaseVersionCode = major*10000 + minor*100 + patch`.
-  For 2.x it is `20340 + minor*10 + patch` with minor and patch below 10, because
+  For 2.x it is `20350 + minor*10 + patch` with minor and patch below 10, because
   published preview builds already used 20340. For 3.x it is
   `20500 + minor*10 + patch`.
 - Android `versionCode` bands guarantee upgrades. A stable release uses
