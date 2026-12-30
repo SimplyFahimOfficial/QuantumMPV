@@ -2,14 +2,15 @@
 
 ## Versioning policy
 
-- QuantumMPV versions are `MAJOR.MINOR.PATCH` with major 1, 2 or 3. 3.4.0 is
-  named after its mpvRx v3.4.0 base; later versions are QuantumMPV's own.
+- QuantumMPV versions are `MAJOR.MINOR.PATCH` with major 1, 2 or 3. 2.0.0 is
+  built on mpvRx v3.4.0; QuantumMPV numbers its versions independently.
 - Stable tags: `v1.MINOR.PATCH`, `v2.MINOR.PATCH` and `v3.MINOR.PATCH`. Preview tags:
   `vX.Y.Z-preview.N`.
 - `versionName` and `releaseVersionCode` in `app/build.gradle.kts` are set by
-  `tools/prepare_release.py`. `releaseVersionCode = major*10000 + minor*100 + patch`
-  for 1.x and 2.x. For 3.x it is `20000 + 300 + minor*10 + patch` (3.4.0 = 20340),
-  because `major*10000` would pass Google Play's limit; minor and patch stay below 10.
+  `tools/prepare_release.py`. For 1.x `releaseVersionCode = major*10000 + minor*100 + patch`.
+  For 2.x it is `20350 + minor*10 + patch` with minor and patch below 10, because
+  published preview builds already used 20340. For 3.x it is
+  `20500 + minor*10 + patch`.
 - Android `versionCode` bands guarantee upgrades. A stable release uses
   `releaseVersionCode * 10000 + 9999`. Previews use the next band plus the commit
   count. Each APK multiplies by 10 and adds an ABI code (universal 0,

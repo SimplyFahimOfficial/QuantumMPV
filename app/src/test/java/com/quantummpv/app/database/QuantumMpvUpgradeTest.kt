@@ -11,16 +11,22 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
-/** A QuantumMPV 2.x database (schema 28) opens in the 3.4.0 app with its rows intact. */
+/** Databases from 1.4.0 (schema 25) and the 2.0.0 previews (schema 28) open with their rows intact. */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [35])
 class QuantumMpvUpgradeTest {
   @Test
-  fun schema28UpgradesAndKeepsHistory() {
+  fun schema25UpgradesAndKeepsHistory() = upgradesAndKeepsHistory(25)
+
+  @Test
+  fun schema28UpgradesAndKeepsHistory() = upgradesAndKeepsHistory(28)
+
+  private fun upgradesAndKeepsHistory(version: Int) {
     val context = RuntimeEnvironment.getApplication()
     val schema =
-      JSONObject(javaClass.getResource("/schema28.json")!!.readText()).getJSONObject("database")
-    context.openOrCreateDatabase("upgrade.db", 0, null).use { db ->
+      JSONObject(javaClass.getResource("/schema$version.json")!!.readText()).getJSONObject("database")
+    val name = "upgrade$version.db"
+    context.openOrCreateDatabase(name, 0, null).use { db ->
       val entities = schema.getJSONArray("entities")
       for (i in 0 until entities.length()) {
         val entity = entities.getJSONObject(i)
@@ -35,17 +41,19 @@ class QuantumMpvUpgradeTest {
           for (j in 0 until list.length()) run(list.getString(j))
         }
       }
+      // Only schema 28 has the manual audio columns.
+      val (manualColumns, manualValues) = if (version >= 28) ", aidManual, externalAudio" to ", 1, ''" else "" to ""
       db.execSQL(
         "INSERT INTO PlaybackStateEntity (mediaTitle, lastPosition, playbackSpeed, videoZoom, sid, secondarySid, " +
-          "subDelay, subSpeed, aid, audioDelay, timeRemaining, externalSubtitles, hasBeenWatched, aidManual, externalAudio) " +
-          "VALUES ('film', 42, 0, 0, 3, 0, 0, 0, 2, 0, 0, '', 0, 1, '')",
+          "subDelay, subSpeed, aid, audioDelay, timeRemaining, externalSubtitles, hasBeenWatched$manualColumns) " +
+          "VALUES ('film', 42, 0, 0, 3, 0, 0, 0, 2, 0, 0, '', 0$manualValues)",
       )
-      db.version = 28
+      db.version = version
     }
 
     val room =
       Room
-        .databaseBuilder(context, MpvRxDatabase::class.java, "upgrade.db")
+        .databaseBuilder(context, MpvRxDatabase::class.java, name)
         .addMigrations(*DATABASE_MIGRATIONS)
         .build()
     try {
