@@ -7,6 +7,10 @@
 - Check [release notes](https://github.com/SimplyFahimOfficial/QuantumMPV/releases) and [existing issues](https://github.com/SimplyFahimOfficial/QuantumMPV/issues) before opening a new report.
 - When troubleshooting, note whether you are using a stable or preview build and which APK variant you installed.
 
+## Updating an older preview build
+
+If in-app update checking fails, open the [current preview manifest](https://simplyfahimofficial.github.io/QuantumMPV/latest.json), choose the `assets` entry matching your app flavor and device ABI, and download its APK. If an asset URL still uses `fahimofficial.github.io` and returns 404, replace only that hostname with `simplyfahimofficial.github.io`. Install the APK over the existing app. Preview and stable builds use the same signing key; do not uninstall first, so Android can preserve your app data.
+
 ## Report a bug
 
 Use the [bug report template](https://github.com/SimplyFahimOfficial/QuantumMPV/issues/new?template=bug_report.md). Include:

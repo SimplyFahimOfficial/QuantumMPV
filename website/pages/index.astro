@@ -26,9 +26,9 @@ import {
 } from "@lucide/astro";
 import GitHubIcon from "../components/GitHubIcon.astro";
 
-const releaseUrl = "https://github.com/Riteshp2001/mpvRx/releases/latest";
-const repoUrl = "https://github.com/Riteshp2001/mpvRx";
-const previewUrl = "https://riteshp2001.github.io/mpvRx/#preview";
+const releaseUrl = "https://github.com/SimplyFahimOfficial/QuantumMPV/releases/latest";
+const repoUrl = "https://github.com/SimplyFahimOfficial/QuantumMPV";
+const previewUrl = "https://simplyfahimofficial.github.io/QuantumMPV/";
 
 const capabilities = [
   {
@@ -103,54 +103,13 @@ const builds = [
 ];
 
 const showcaseGallery = [
-  {
-    image: "/images/showcase/player-controls.jpg",
-    alt: "mpvRx touch-first playback controls",
-    layout: "controls",
-    orientation: "landscape",
-    width: 2800,
-    height: 1260,
-  },
-  {
-    image: "/images/showcase/playlist-window.jpg",
-    alt: "mpvRx visual playback queue",
-    layout: "playlist",
-    orientation: "landscape",
-    width: 2800,
-    height: 1260,
-  },
-  {
-    image: "/images/showcase/chapter-navigation.jpg",
-    alt: "mpvRx chapter navigation controls",
-    layout: "chapters",
-    orientation: "landscape",
-    width: 2800,
-    height: 1260,
-  },
-  {
-    image: "/images/showcase/pip.png",
-    alt: "mpvRx picture-in-picture mode",
-    layout: "pip",
-    orientation: "portrait",
-    width: 720,
-    height: 1600,
-  },
-  {
-    image: "/images/showcase/music-player.jpg",
-    alt: "mpvRx music player",
-    layout: "music",
-    orientation: "portrait",
-    width: 1080,
-    height: 2400,
-  },
-  {
-    image: "/images/showcase/about-screen.jpg",
-    alt: "mpvRx About screen",
-    layout: "about",
-    orientation: "portrait",
-    width: 1260,
-    height: 2800,
-  },
+  { image: "/images/showcase/01-local-media.jpg", alt: "QuantumMPV: Local media playback", layout: "controls", orientation: "portrait", width: 819, height: 1024 },
+  { image: "/images/showcase/02-video-library.jpg", alt: "QuantumMPV: Video library", layout: "playlist", orientation: "portrait", width: 819, height: 1024 },
+  { image: "/images/showcase/03-up-next.jpg", alt: "QuantumMPV: Now playing queue", layout: "chapters", orientation: "portrait", width: 819, height: 1024 },
+  { image: "/images/showcase/04-music-library.jpg", alt: "QuantumMPV: Music library", layout: "pip", orientation: "portrait", width: 819, height: 1024 },
+  { image: "/images/showcase/05-now-playing.jpg", alt: "QuantumMPV: Music player", layout: "music", orientation: "portrait", width: 819, height: 1024 },
+  { image: "/images/showcase/06-profile.jpg", alt: "QuantumMPV: Your profile", layout: "about", orientation: "portrait", width: 819, height: 1024 },
+  { image: "/images/showcase/07-about.jpg", alt: "QuantumMPV: Powered by mpv", layout: "about", orientation: "portrait", width: 819, height: 1024 },
 ];
 ---
 
@@ -161,18 +120,18 @@ const showcaseGallery = [
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       name="description"
-      content="mpvRx is a focused Android media player powered by mpv, with expressive touch controls, HDR tone mapping, Anime4K shaders, network streaming, and Lua/JS scripting."
+      content="QuantumMPV is a focused Android media player powered by mpv, with expressive touch controls, HDR tone mapping, Anime4K shaders, network streaming, and Lua/JS scripting."
     />
     <meta name="theme-color" content="#0c0a14" />
-    <meta property="og:title" content="mpvRx - Android media, without the noise" />
+    <meta property="og:title" content="QuantumMPV - Android media, without the noise" />
     <meta property="og:description" content="libmpv precision, touch-first gesture controls, HDR shaders, network streaming, and open-source freedom on Android." />
-    <meta property="og:image" content="/images/showcase/tanjiro-playback.jpg" />
-    <title>mpvRx | Android media, without the noise</title>
+    <meta property="og:image" content="/images/showcase/01-local-media.jpg" />
+    <title>QuantumMPV | Android media, without the noise</title>
     <link rel="icon" type="image/png" href="/images/icon.png" />
     <script is:inline>
       (() => {
         try {
-          const savedTheme = localStorage.getItem("mpvrx-theme");
+          const savedTheme = localStorage.getItem("quantummpv-theme");
           const systemTheme = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
           document.documentElement.dataset.theme = savedTheme === "light" || savedTheme === "dark" ? savedTheme : systemTheme;
         } catch {
@@ -191,12 +150,12 @@ const showcaseGallery = [
     <!-- Site Header -->
     <header class="site-header">
       <div class="header-inner">
-        <a class="brand" href="/" aria-label="mpvRx home">
+        <a class="brand" href="/" aria-label="QuantumMPV home">
           <div class="brand-icon-wrap">
-            <img src="/images/icon.png" alt="mpvRx icon" width="34" height="34" class="brand-img" />
+            <img src="/images/icon.png" alt="QuantumMPV icon" width="34" height="34" class="brand-img" />
           </div>
-          <span class="brand-text">mpvRx</span>
-          <span class="version-badge">v2.5.0</span>
+          <span class="brand-text">QuantumMPV</span>
+          <span class="version-badge">v2.0.0</span>
         </a>
 
         <nav class="nav-links" aria-label="Primary navigation">
@@ -211,7 +170,7 @@ const showcaseGallery = [
             <Sun class="theme-icon theme-icon-sun" size={18} strokeWidth={1.9} />
             <Moon class="theme-icon theme-icon-moon" size={18} strokeWidth={1.9} />
           </button>
-          <a class="nav-icon-btn" href={repoUrl} target="_blank" rel="noopener noreferrer" aria-label="mpvRx on GitHub">
+          <a class="nav-icon-btn" href={repoUrl} target="_blank" rel="noopener noreferrer" aria-label="QuantumMPV on GitHub">
             <GitHubIcon size={18} />
             <span class="github-label">GitHub</span>
           </a>
@@ -276,16 +235,16 @@ const showcaseGallery = [
                 <div class="mockup-dots">
                   <span></span><span></span><span></span>
                 </div>
-                <span class="mockup-title">mpvRx Player View</span>
+                <span class="mockup-title">QuantumMPV Player View</span>
                 <span class="mockup-chip">4K HDR · 60fps</span>
               </div>
               <div class="mockup-image-container">
                 <img
-                  src="/images/showcase/tanjiro-playback.jpg"
-                  alt="Video playback in mpvRx"
+                  src="/images/showcase/01-local-media.jpg"
+                  alt="QuantumMPV: local media playback"
                   class="mockup-image"
-                  width="1920"
-                  height="1080"
+                  width="819"
+                  height="1024"
                 />
                 <div class="mockup-overlay-badge left-badge">
                   <Sliders size={15} />
@@ -302,7 +261,7 @@ const showcaseGallery = [
       </section>
 
       <!-- Signal Stat Strip -->
-      <section class="stat-strip" aria-label="mpvRx key metrics">
+      <section class="stat-strip" aria-label="QuantumMPV key metrics">
         <div class="container stat-grid">
           <div class="stat-item">
             <div class="stat-icon-wrap"><Layers3 size={20} /></div>
@@ -347,7 +306,7 @@ const showcaseGallery = [
               <span class="gradient-text">Quiet everywhere else.</span>
             </h2>
             <p class="section-subtitle">
-              mpvRx keeps video content front and center. Advanced diagnostics, post-processing shaders,
+              QuantumMPV keeps video content front and center. Advanced diagnostics, post-processing shaders,
               and subtitle controls appear instantly when requested and disappear when you watch.
             </p>
           </div>
@@ -386,7 +345,7 @@ const showcaseGallery = [
             </p>
           </div>
 
-          <div class="showcase-bento" aria-label="mpvRx interface screenshots">
+          <div class="showcase-bento" aria-label="QuantumMPV interface screenshots">
             {showcaseGallery.map(({ image, alt, layout, orientation, width, height }) => (
               <figure class:list={["showcase-tile", `showcase-tile--${layout}`, `showcase-tile--${orientation}`]}>
                 <img src={image} alt={alt} loading="lazy" width={width} height={height} />
@@ -410,7 +369,7 @@ const showcaseGallery = [
                   Your files are never the product.
                 </h2>
                 <p class="philosophy-text">
-                  mpvRx is fully open source. It publishes every line of code, complete commit histories,
+                  QuantumMPV is fully open source. It publishes every line of code, complete commit histories,
                   and verifiable build variants on GitHub. No analytics SDKs, no ad banners, no subscription gates.
                 </p>
                 <div class="philosophy-links">
@@ -517,13 +476,13 @@ const showcaseGallery = [
           </div>
           <h2 class="final-cta-title">Make playback truly yours.</h2>
           <p class="final-cta-subtitle">
-            Get mpvRx on your Android phone, tablet, or TV. Built for enthusiasts who care about video quality, audio precision, and uncompromising control.
+            Get QuantumMPV on your Android phone, tablet, or TV. Built for enthusiasts who care about video quality, audio precision, and uncompromising control.
           </p>
 
           <div class="final-cta-actions">
             <a class="btn btn-primary btn-large" href={releaseUrl} target="_blank" rel="noopener noreferrer">
               <Download size={20} strokeWidth={2.2} />
-              <span>Download mpvRx APK</span>
+              <span>Download QuantumMPV APK</span>
             </a>
             <a class="btn btn-secondary btn-large" href="/docs/getting-started/first-playback">
               <BookOpen size={20} strokeWidth={2} />
@@ -537,7 +496,7 @@ const showcaseGallery = [
         <div class="container preview-channel-inner">
           <div class="preview-copy">
             <p class="preview-kicker"><Radio size={17} /> Preview channel</p>
-            <h2 id="preview-title">Try the next mpvRx build early.</h2>
+            <h2 id="preview-title">Try the next QuantumMPV build early.</h2>
             <p>
               Preview builds are signed and published from the latest selected source for testers who want new fixes and features before the next stable release.
             </p>
@@ -564,9 +523,9 @@ const showcaseGallery = [
     <footer class="site-footer">
       <div class="container footer-container">
         <div class="footer-brand-col">
-          <a class="brand" href="/" aria-label="mpvRx home">
-            <img src="/images/icon.png" alt="mpvRx logo" width="30" height="30" class="brand-img" />
-            <span class="brand-text">mpvRx</span>
+          <a class="brand" href="/" aria-label="QuantumMPV home">
+            <img src="/images/icon.png" alt="QuantumMPV logo" width="30" height="30" class="brand-img" />
+            <span class="brand-text">QuantumMPV</span>
           </a>
           <p class="footer-tagline">
             Focused Android media playback powered by libmpv. Open source under AGPL-3.0-or-later.
@@ -600,7 +559,7 @@ const showcaseGallery = [
       </div>
 
       <div class="container footer-bottom">
-        <p>© {new Date().getFullYear()} mpvRx contributors. Free software under AGPL-3.0.</p>
+        <p>© {new Date().getFullYear()} QuantumMPV and mpvRx contributors. Free software under AGPL-3.0.</p>
         <div class="footer-bottom-links">
           <a href={repoUrl} target="_blank" rel="noopener noreferrer">GitHub</a>
           <span class="footer-dot">·</span>
@@ -624,7 +583,7 @@ const showcaseGallery = [
 
       const applyTheme = (theme) => {
         root.dataset.theme = theme;
-        localStorage.setItem("mpvrx-theme", theme);
+        localStorage.setItem("quantummpv-theme", theme);
         updateThemeControl(theme);
       };
 
@@ -1377,8 +1336,6 @@ const showcaseGallery = [
   .showcase-bento {
     display: grid;
     grid-template-columns: repeat(12, minmax(0, 1fr));
-    grid-auto-flow: dense;
-    grid-auto-rows: 72px;
     gap: 18px;
   }
 
@@ -1410,23 +1367,10 @@ const showcaseGallery = [
     transform: scale(1.012);
   }
 
-  .showcase-tile--controls {
-    grid-column: span 8;
-    grid-row: span 4;
-  }
-
-  .showcase-tile--playlist,
-  .showcase-tile--chapters {
-    grid-column: span 4;
-    grid-row: span 2;
-  }
-
   .showcase-tile--portrait {
     grid-column: span 4;
-    grid-row: span 7;
-    background:
-      radial-gradient(circle at 50% 38%, rgba(139, 108, 255, 0.12), transparent 44%),
-      #09070e;
+    aspect-ratio: 4 / 5;
+    background: #09070e;
   }
 
   /* Philosophy & Privacy */
@@ -2059,7 +2003,7 @@ const showcaseGallery = [
     }
 
     .showcase-tile--portrait {
-      aspect-ratio: 9 / 20;
+      aspect-ratio: 4 / 5;
     }
 
     .mockup-overlay-badge {

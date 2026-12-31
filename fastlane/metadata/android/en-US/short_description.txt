@@ -1,1 +1,1 @@
-A powerful media player built on mpv with an improved user interface
+Video and music player built on mpv. No ads, no trackers.

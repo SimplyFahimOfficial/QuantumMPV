@@ -1,19 +1,24 @@
-QuantumMPV is a front-end for the versatile media player mpv, built on the libmpv library. It aims to combine the powerful features of mpv with an easier-to-use interface and additional functionality.
+QuantumMPV is an Android video and music player built on libmpv, the engine of the mpv media player.
 
- - Simpler and Easier to Use UI: Designed to make navigation and playback smoother, especially for those who want a straightforward media player experience.
- - Advanced Configuration and Scripting: Offers the full capabilities of mpv's scripting and configuration for users who want to customize their playback.
- - Enhanced Playback Features: Frame-by-frame navigation, sleep timer, speed presets, and better playback history implementation.
- - Picture-in-Picture (PiP): Continue watching videos while using other apps.
- - Multi-Modal Controls: Includes customizable gestures for controlling volume, brightness, and playback, along with keyboard input support.
- - High-Quality Rendering: Hardware and software video decoding with advanced rendering settings.
- - Network Streaming: Play network streams with the "Open URL" function.
- - File Management: Provides basic file operations like copy, move, rename, and delete.
+Video
+ - Touch gestures, two-finger speed control, frame stepping and picture-in-picture.
+ - Hardware and software decoding, HDR tools, shaders and Anime4K upscaling.
+ - Styled and dual subtitles with online search.
 
-QuantumMPV aims to enhance the mpv experience by making it more accessible while retaining its flexibility and powerful playback capabilities.
+Music
+ - Songs, albums, artists, playlists and folders.
+ - Synced lyrics with a lyrics editor and floating lyrics.
+ - AutoEq headphone correction and skip silence.
 
-This app respects your freedom and privacy:
+Library and network
+ - Folder browser, playback queue, recents, snapshots and watch statistics.
+ - SMB, FTP and WebDAV shares, DLNA, Jellyfin and Navidrome.
 
-* No trackers
-* No advertisements
-* Fully open source
-* No unnecessary permissions
+Make it yours
+ - Themes, custom colors, player button layouts and optional Liquid Glass.
+ - mpv configuration files and Lua scripts.
+
+No ads. No trackers. Open source under AGPL-3.0.
+
+Telegram group: https://t.me/Quantummpv
+Contact: https://simplyfahim.pages.dev/contactme

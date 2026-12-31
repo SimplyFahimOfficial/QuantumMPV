@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="320" viewBox="0 0 900 320" role="img" aria-labelledby="t d">
+  <title id="t">Contact me</title>
+  <desc id="d">Questions, ideas or just hello: email and social links at simplyfahim.pages.dev/contactme</desc>
+  <style>.still{display:none}@media (prefers-reduced-motion:reduce){.moving{display:none}.still{display:inline}}</style>
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8B3DFF"/><stop offset=".55" stop-color="#6D1FEF"/><stop offset="1" stop-color="#3D0B9E"/></linearGradient>
+    <clipPath id="c"><rect width="900" height="320" rx="36"/></clipPath>
+  </defs>
+  <g clip-path="url(#c)">
+    <rect width="900" height="320" fill="url(#g)"/>
+    <g fill="none" stroke="#FFFFFF" stroke-width="1.5"><circle cx="735" cy="190" r="130" stroke-opacity=".22"/><circle cx="735" cy="190" r="180" stroke-opacity=".13"/><circle cx="735" cy="190" r="232" stroke-opacity=".07"/></g>
+    <path d="M 468 262 C 560 318 620 130 690 74 S 850 30 960 6" fill="none" stroke="#FFFFFF" stroke-opacity=".5" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="2 11"/>
+    <g class="moving"><path d="M-22-14 24 0-22 14-13 0Z" fill="#FFFFFF"/><path d="M-13 0 24 0-22 14Z" fill="#D9C6FF"/><animateMotion path="M 468 262 C 560 318 620 130 690 74 S 850 30 960 6" rotate="auto" dur="5s" repeatCount="indefinite"/></g>
+    <g class="still" transform="translate(690 74) rotate(-30)"><path d="M-22-14 24 0-22 14-13 0Z" fill="#FFFFFF"/></g>
+  </g>
+  <rect x="1" y="1" width="898" height="318" rx="35" fill="none" stroke="#FFFFFF" stroke-opacity=".18" stroke-width="2"/>
+
+  <path d="M645 178 735 112l90 66z" fill="#B794FF"/>
+  <g>
+    <rect x="665" y="132" width="140" height="110" rx="10" fill="#FFFFFF"/>
+    <g stroke="#6D1FEF" stroke-width="7" stroke-linecap="round"><path d="M685 156h62"/><path d="M685 176h100" opacity=".35"/><path d="M685 195h82" opacity=".35"/></g>
+    <animateTransform class="moving" attributeName="transform" type="translate" values="0 6;0 -26;0 6" calcMode="spline" keyTimes="0;0.5;1" keySplines="0.45 0 0.55 1;0.45 0 0.55 1" dur="4s" repeatCount="indefinite"/>
+  </g>
+  <path d="M645 178 735 236l90-58v82a14 14 0 0 1-14 14H659a14 14 0 0 1-14-14Z" fill="#EFE7FF"/>
+  <path d="M649 270 718 224M821 270 752 224" stroke="#C9B0FF" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="825" cy="178" r="15" fill="#FF5F00"/>
+  <circle class="moving" cx="825" cy="178" r="15" fill="none" stroke="#FF5F00" stroke-width="3"><animate attributeName="r" values="15;34" dur="2s" repeatCount="indefinite"/><animate attributeName="opacity" values=".9;0" dur="2s" repeatCount="indefinite"/></circle>
+
+  <text x="52" y="72" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="18" font-weight="700" letter-spacing="7" fill="#FFFFFF" opacity=".8">CONTACT</text>
+  <text x="50" y="136" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="58" font-weight="800" fill="#FFFFFF">Let’s talk</text>
+  <text x="52" y="178" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="23" font-weight="500" fill="#FFFFFF" opacity=".92">Questions, ideas or just hello.</text>
+  <rect x="52" y="208" width="236" height="60" rx="30" fill="#FFFFFF"/>
+  <text x="84" y="246" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="23" font-weight="800" fill="#3D0B9E">Get in touch</text>
+  <g><path d="M250 228l11 10-11 10" fill="none" stroke="#FF5F00" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/><animateTransform class="moving" attributeName="transform" type="translate" values="0 0;7 0;0 0" dur="1.6s" repeatCount="indefinite"/></g>
+  <text x="54" y="300" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#FFFFFF" opacity=".75">simplyfahim.pages.dev/contactme</text>
+</svg>
