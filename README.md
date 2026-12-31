@@ -380,8 +380,6 @@ gh attestation verify QuantumMPV-arm64-v8a-<version>.apk --repo SimplyFahimOffic
 | `x86` | For 32-bit Intel and AMD Android devices |
 | `x86_64` | For 64-bit Intel and AMD Android devices |
 
-> **Updating an older preview install?** If in-app update checking fails, open the [current preview manifest](https://simplyfahimofficial.github.io/QuantumMPV/latest.json), choose the `assets` entry matching your app flavor and device ABI, and download its APK. If an asset URL still uses `fahimofficial.github.io` and returns 404, replace only that hostname with `simplyfahimofficial.github.io`. Install the APK over the existing app. Preview and stable builds use the same signing key; do not uninstall first, so Android can preserve your app data.
-
 For help, reproducible bug reports, or feature suggestions, start with the [support guide](SUPPORT.md) and [existing issues](https://github.com/SimplyFahimOfficial/QuantumMPV/issues). [Report a bug](https://github.com/SimplyFahimOfficial/QuantumMPV/issues/new?template=bug_report.md) · [Suggest a feature](https://github.com/SimplyFahimOfficial/QuantumMPV/issues/new?template=feature_request.md). Contributions, testing, documentation and translations are welcome through pull requests.
 
 ## 🔋 Battery Optimization guide for Mpv
@@ -524,8 +522,7 @@ QuantumMPV is free and ad-free. If it makes your movie nights better, a small do
 
 ### 👆 Tap the card to open UPI payment options
 
-<a href="https://simplyfahim.pages.dev/pay/"><img src="docs/assets/support/button-pay.svg" width="270" alt="Pay with UPI"></a>
-<a href="https://simplyfahim.pages.dev/pay-options"><img src="docs/assets/support/button-more.svg" width="270" alt="More ways to pay"></a>
+<a href="https://simplyfahim.pages.dev/pay/"><img src="docs/assets/support/tile-pay.svg" width="49%" alt="Pay with UPI"></a> <a href="https://simplyfahim.pages.dev/pay-options"><img src="docs/assets/support/tile-more.svg" width="49%" alt="More ways to pay"></a>
 
 ```
 SimplyFahim@sbi
