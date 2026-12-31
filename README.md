@@ -20,6 +20,8 @@
 
 ---
 
+<a id="features"></a>
+
 ## ✨ Features
 
 - 🎬 **Video.** libmpv playback with hardware and software decoding, HDR tools, shaders and Anime4K upscaling.
@@ -320,6 +322,8 @@
 
 [Full changelog](CHANGELOG.md)
 
+<a id="showcase"></a>
+
 ## 📸 Screenshots
 
 <div align="center">
@@ -396,6 +400,8 @@ mpv's default config with `profile=fast` and the `gpu` backend can be a lower-wo
 
 _The battery readings noted here come from my own testing and may vary by device, video, and configuration. Playback measurements are available on Page 6 under More Settings._
 
+<a id="build"></a>
+
 ## 🔨 Build from source
 
 ### Requirements
@@ -411,6 +417,8 @@ _The battery readings noted here come from my own testing and may vary by device
 python tools/verify_native_artifacts.py --download
 ./gradlew.bat :app:assembleStandardDebug
 ```
+
+<a id="release-notes-for-maintainers"></a>
 
 ## 🚀 Release Notes For Maintainers
 
@@ -448,6 +456,8 @@ Replace `N` with the next unused preview sequence number for that version, follo
 
 <a id="acknowledgements"></a>
 
+<a id="credits--third-party-licenses"></a>
+
 ## 🙏 Credits
 
 ### QuantumMPV credits
@@ -469,9 +479,13 @@ See the complete [credits and citation information](CITATION.md), including the 
 
 > Special thanks to [SunnyVishnu3](https://github.com/SunnyVishnu3) for the `yt-dlp` native integration and SDK 29+ bypass logic.
 
+<a id="license"></a>
+
 ## 📄 License
 
 Distributed under **GNU Affero General Public License v3.0 (AGPL-3.0-or-later)**. See [LICENSE](LICENSE). Code of conduct: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). Privacy: [PRIVACY.md](PRIVACY.md).
+
+<a id="community"></a>
 
 ## 📬 Contact
 
