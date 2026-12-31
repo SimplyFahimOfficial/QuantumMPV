@@ -1,86 +1,39 @@
-<p align="center">
-  <img src="docs/quantummpv-logo-rounded.png" width="140" height="140" alt="QuantumMPV logo" />
-</p>
-
-<h1 align="center">QuantumMPV</h1>
-
-<p align="center">
-  <a href="https://github.com/SimplyFahimOfficial/QuantumMPV/releases">
-    <img src="https://img.shields.io/badge/Download-Releases-blue?style=for-the-badge&logo=github" alt="Download QuantumMPV releases" height="40" />
-  </a>
-  <a href="https://t.me/Quantummpv">
-    <img src="https://img.shields.io/badge/Telegram-Join_the_group-26A5E4?style=for-the-badge&logo=telegram&logoColor=white" alt="Join the QuantumMPV Telegram group (@Quantummpv)" height="40" />
-  </a>
-  <a href="https://simplyfahim.pages.dev/pay-options">
-    <img src="https://img.shields.io/badge/Support-the_project-DB2777?style=for-the-badge" alt="Support the project" height="40" />
-  </a>
-  <a href="https://simplyfahim.pages.dev/contactme">
-    <img src="https://img.shields.io/badge/Contact-me-7C3AED?style=for-the-badge" alt="Contact me" height="40" />
-  </a>
-</p>
-
-<p align="center">
-  <img src="https://img.shields.io/badge/Platform-Android-brightgreen.svg" />
-  <img src="https://img.shields.io/badge/License-AGPL_v3-blue.svg" />
-  <img src="https://img.shields.io/github/v/release/SimplyFahimOfficial/QuantumMPV.svg?logo=github&label=Release&cacheSeconds=3600" />
-  <img src="https://img.shields.io/github/downloads/SimplyFahimOfficial/QuantumMPV/total?logo=github&cacheSeconds=3600" />
-</p>
-
----
-
-## Showcase
-
 <div align="center">
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/01-local-media.jpg" width="49%" alt="QuantumMPV: local media playback">
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/02-video-library.jpg" width="49%" alt="QuantumMPV: video library">
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/03-up-next.jpg" width="49%" alt="QuantumMPV: now playing queue">
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/04-music-library.jpg" width="49%" alt="QuantumMPV: music library">
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/05-now-playing.jpg" width="49%" alt="QuantumMPV: music player">
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/06-profile.jpg" width="49%" alt="QuantumMPV: profile screen">
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/07-about.jpg" width="49%" alt="QuantumMPV: About screen">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/branding/wordmark-dark.png">
+  <img src="docs/branding/wordmark-light.png" width="460" alt="QuantumMPV">
+</picture>
+
+[![Platform: Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-0B0B0F?style=for-the-badge&logo=android&logoColor=white)](#-download)
+[![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-6D1FEF?style=for-the-badge)](LICENSE)
+[![Latest release](https://img.shields.io/github/v/release/SimplyFahimOfficial/QuantumMPV?style=for-the-badge&logo=github&label=Release&color=FF5F00)](https://github.com/SimplyFahimOfficial/QuantumMPV/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/SimplyFahimOfficial/QuantumMPV/total?style=for-the-badge&color=0B0B0F)](https://github.com/SimplyFahimOfficial/QuantumMPV/releases)
+[![GitHub stars](https://img.shields.io/github/stars/SimplyFahimOfficial/QuantumMPV?style=for-the-badge&logo=github&color=6D1FEF)](https://github.com/SimplyFahimOfficial/QuantumMPV/stargazers)
+[![Website](https://img.shields.io/badge/Website-QuantumMPV-0B0B0F?style=for-the-badge&logo=googlechrome&logoColor=white)](https://simplyfahim.pages.dev/quantummpv)
+[![Report a bug](https://img.shields.io/badge/Report-a_bug-C62828?style=for-the-badge&logo=github&logoColor=white)](https://github.com/SimplyFahimOfficial/QuantumMPV/issues/new/choose)
+[![Join the QuantumMPV Telegram group](https://img.shields.io/badge/Join_the-Telegram_group-26A5E4?style=for-the-badge&logo=telegram&logoColor=white)](https://t.me/Quantummpv)
+
+[Features](#-features) · [Screenshots](#-screenshots) · [Links](#-links) · [Download](#-download) · [Build](#-build-from-source) · [Credits](#-credits) · [Contact](#-contact) · [Support](#support)
+
 </div>
 
 ---
 
-## New in 2.0
+## ✨ Features
 
-- A new base ([mpvRx v3.4.0](https://github.com/Riteshp2001/mpvRx)) and a redesigned interface, with optional Liquid Glass.
-- A music library and player with a lyrics editor, floating lyrics and AutoEq.
-- A Profile tab with recents, playlists, snapshots and watch statistics.
-- Motion interpolation and Dolby Vision direct output in the FongMi build.
+- 🎬 **Video.** libmpv playback with hardware and software decoding, HDR tools, shaders and Anime4K upscaling.
+- 🖐 **Gestures.** Seek, volume, brightness, zoom and two-finger speed control, with button layouts you can rearrange.
+- 📝 **Subtitles.** Two tracks at once, full styling and online search.
+- 🎵 **Music.** Albums, artists and playlists, synced lyrics with an editor, floating lyrics and AutoEq.
+- 🗂 **Library.** Folder browser, playback queue, recents, snapshots, watch statistics and a Secure Folder.
+- 🌐 **Network.** SMB, FTP and WebDAV shares, DLNA, Jellyfin, Navidrome and Google Cast (not in the F-Droid build).
+- 🎨 **Appearance.** 25+ themes, custom colors, AMOLED black and optional Liquid Glass.
+- 🔒 **Privacy.** No ads and no trackers.
 
-[Full changelog](CHANGELOG.md) · [Download the latest release](https://github.com/SimplyFahimOfficial/QuantumMPV/releases/latest)
-
-## Links
-
-<div align="center">
-  <a href="https://simplyfahim.pages.dev/pay-options">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="docs/assets/support/support-banner-dark.svg" />
-      <img src="docs/assets/support/support-banner-light.svg" width="100%" alt="Support QuantumMPV" />
-    </picture>
-  </a>
-  <br />
-  <a href="https://t.me/Quantummpv">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="docs/assets/support/support-telegram-dark.svg" />
-      <img src="docs/assets/support/support-telegram-light.svg" width="100%" alt="Join the QuantumMPV Telegram group (@Quantummpv)" />
-    </picture>
-  </a>
-  <br />
-  <a href="https://simplyfahim.pages.dev/contactme">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="docs/assets/support/support-contact-dark.svg" />
-      <img src="docs/assets/support/support-contact-light.svg" width="100%" alt="Contact me: website, email and social links" />
-    </picture>
-  </a>
-</div>
-
----
-
-## Features
-
-QuantumMPV pushes the mpv-android experience further with deep customization, thermal-aware performance, and unique quality-of-life features. Here's what sets it apart:
+<details>
+<summary><b>All features in detail</b></summary>
+<br>
 
 <details close>
 <summary><b>🎨 Theme & Visual System</b></summary>
@@ -363,7 +316,71 @@ QuantumMPV pushes the mpv-android experience further with deep customization, th
 
 </details>
 
----
+</details>
+
+[Full changelog](CHANGELOG.md)
+
+## 📸 Screenshots
+
+<div align="center">
+
+<img src="docs/branding/showcase/01-local-media.webp" width="100%" alt="QuantumMPV: local media playback">
+
+<img src="docs/branding/showcase/02-video-library.webp" width="49%" alt="QuantumMPV: video library">
+<img src="docs/branding/showcase/03-up-next.webp" width="49%" alt="QuantumMPV: now playing queue">
+
+<img src="docs/branding/showcase/04-music-library.webp" width="49%" alt="QuantumMPV: music library">
+<img src="docs/branding/showcase/05-now-playing.webp" width="49%" alt="QuantumMPV: music player">
+
+<img src="docs/branding/showcase/06-profile.webp" width="49%" alt="QuantumMPV: profile screen">
+<img src="docs/branding/showcase/07-about.webp" width="49%" alt="QuantumMPV: About screen">
+
+</div>
+
+## 🔗 Links
+
+<div align="center">
+
+<a href="https://t.me/Quantummpv"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/support/telegram-card-dark.svg"><img src="docs/assets/support/telegram-card-light.svg" width="100%" alt="Join the QuantumMPV Telegram group: release updates, help and feedback. Opens t.me/Quantummpv"></picture></a>
+
+<a href="https://simplyfahim.pages.dev/pay-options"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/support/support-card-dark.svg"><img src="docs/assets/support/support-card-light.svg" width="100%" alt="Support my work: see all the ways to send a tip. Opens simplyfahim.pages.dev/pay-options"></picture></a>
+
+<a href="https://simplyfahim.pages.dev/contactme"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/support/contact-card-dark.svg"><img src="docs/assets/support/contact-card-light.svg" width="100%" alt="Contact me: email and social links. Opens simplyfahim.pages.dev/contactme"></picture></a>
+
+</div>
+
+## 📥 Download
+
+Signed builds are published on [GitHub Releases](https://github.com/SimplyFahimOfficial/QuantumMPV/releases/latest). Most phones need the `arm64-v8a` APK. Version 2.0.0 is based on [mpvRx v3.4.0](https://github.com/Riteshp2001/mpvRx).
+
+```bash
+sha256sum QuantumMPV-arm64-v8a-<version>.apk   # compare with the SHA-256 shown on the release page
+gh attestation verify QuantumMPV-arm64-v8a-<version>.apk --repo SimplyFahimOfficial/QuantumMPV
+```
+
+### Release Variants
+
+| Variant | Description |
+|---|---|
+| `standard` | Main release with in-app update support |
+| `noVulkan` | Vulkan-free native distribution, packaged as a universal APK |
+| `fongmi` | Alternate native distribution with MediaCodec/Vulkan support, packaged as a universal APK |
+| `playstore` | Google Play App Bundle: no self-update, yt-dlp, torrents or payment links |
+| `fdroid` | No Google Cast or Play services, self-update, yt-dlp or torrents; [not yet in the F-Droid catalogue](docs/STORE_DISTRIBUTION.md) |
+
+### APK Variants
+
+| Variant | Description |
+|---|---|
+| `universal` | Works on all supported devices |
+| `arm64-v8a` | Recommended for most current Android devices |
+| `armeabi-v7a` | For older 32-bit ARM devices |
+| `x86` | For 32-bit Intel and AMD Android devices |
+| `x86_64` | For 64-bit Intel and AMD Android devices |
+
+> **Updating an older preview install?** If in-app update checking fails, open the [current preview manifest](https://simplyfahimofficial.github.io/QuantumMPV/latest.json), choose the `assets` entry matching your app flavor and device ABI, and download its APK. If an asset URL still uses `fahimofficial.github.io` and returns 404, replace only that hostname with `simplyfahimofficial.github.io`. Install the APK over the existing app. Preview and stable builds use the same signing key; do not uninstall first, so Android can preserve your app data.
+
+For help, reproducible bug reports, or feature suggestions, start with the [support guide](SUPPORT.md) and [existing issues](https://github.com/SimplyFahimOfficial/QuantumMPV/issues). [Report a bug](https://github.com/SimplyFahimOfficial/QuantumMPV/issues/new?template=bug_report.md) · [Suggest a feature](https://github.com/SimplyFahimOfficial/QuantumMPV/issues/new?template=feature_request.md). Contributions, testing, documentation and translations are welcome through pull requests.
 
 ## 🔋 Battery Optimization guide for Mpv
 
@@ -379,27 +396,7 @@ mpv's default config with `profile=fast` and the `gpu` backend can be a lower-wo
 
 _The battery readings noted here come from my own testing and may vary by device, video, and configuration. Playback measurements are available on Page 6 under More Settings._
 
----
-<div align="center">
-  <a href="https://github.com/SimplyFahimOfficial/QuantumMPV/releases">
-    <img src="https://img.shields.io/badge/Download-Stable_Release-blue?style=for-the-badge&logo=github" alt="Stable Release">
-  </a>
-  <!-- <a href="https://simplyfahimofficial.github.io/QuantumMPV/">
-    <img src="https://img.shields.io/badge/Download-Preview_Build-orange?style=for-the-badge&logo=github" alt="Preview Build">
-  </a> -->
-</div>
-
-> **Updating an older preview install?** If in-app update checking fails, open the [current preview manifest](https://simplyfahimofficial.github.io/QuantumMPV/latest.json), choose the `assets` entry matching your app flavor and device ABI, and download its APK. If an asset URL still uses `fahimofficial.github.io` and returns 404, replace only that hostname with `simplyfahimofficial.github.io`. Install the APK over the existing app. Preview and stable builds use the same signing key; do not uninstall first, so Android can preserve your app data.
-
-<!-- <div align="center">
-  <i>Note: Previews may be unstable and are intended for testing purposes only.</i>
-</div> -->
-
-For help, reproducible bug reports, or feature suggestions, start with the [support guide](SUPPORT.md) and [existing issues](https://github.com/SimplyFahimOfficial/QuantumMPV/issues).
-
----
-
-## Build
+## 🔨 Build from source
 
 ### Requirements
 
@@ -415,67 +412,7 @@ python tools/verify_native_artifacts.py --download
 ./gradlew.bat :app:assembleStandardDebug
 ```
 
-### Release Variants
-
-| Variant | Description |
-|---|---|
-| `standard` | Main release with in-app update support |
-| `noVulkan` | Vulkan-free native distribution, packaged as a universal APK |
-| `fongmi` | Alternate native distribution with MediaCodec/Vulkan support, packaged as a universal APK |
-| `playstore` | Google Play App Bundle: no self-update, yt-dlp, torrents or payment links |
-| `fdroid` | No Google Cast or Play services, self-update, yt-dlp or torrents; [not yet in the F-Droid catalogue](docs/STORE_DISTRIBUTION.md) |
-
-Version 2.0.0 is based on [mpvRx v3.4.0](https://github.com/Riteshp2001/mpvRx).
-
-### APK Variants
-
-| Variant | Description |
-|---|---|
-| `universal` | Works on all supported devices |
-| `arm64-v8a` | Recommended for most current Android devices |
-| `armeabi-v7a` | For older 32-bit ARM devices |
-| `x86` | For 32-bit Intel and AMD Android devices |
-| `x86_64` | For 64-bit Intel and AMD Android devices |
-
----
-
-## Support
-
-<a id="support-development"></a>
-
-<div align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/support/support-banner-dark.svg" />
-    <img src="docs/assets/support/support-banner-light.svg" width="100%" alt="Support" />
-  </picture>
-</div>
-
-Use the [issue tracker](https://github.com/SimplyFahimOfficial/QuantumMPV/issues) for reproducible bug reports and feature requests. Contributions, testing, documentation, and translations are welcome through pull requests.
-
-### `SimplyFahim@sbi`
-
-<table>
-  <tr>
-    <td align="center" valign="top">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/support/support-upi-dark.svg" />
-        <img src="docs/assets/support/support-upi-light.svg" width="100%" alt="UPI" />
-      </picture>
-      <br />
-      <a href="https://simplyfahim.pages.dev/pay/"><img src="docs/assets/support/upi-qr.png" width="200" alt="UPI QR code to pay Md Fahim, UPI ID SimplyFahim@sbi. Tap to open payment options." /></a>
-
-<p><strong>Payee: Md Fahim</strong><br />
-<strong>UPI ID · Select and copy</strong></p>
-<a href="https://simplyfahim.pages.dev/pay/"><img src="https://img.shields.io/badge/Pay_with-UPI-009E3B?style=for-the-badge&amp;logo=googlepay&amp;logoColor=white" height="40" alt="Pay with UPI" /></a>
-<a href="https://simplyfahim.pages.dev/pay-options"><img src="https://img.shields.io/badge/More_ways-to_pay-4B5563?style=for-the-badge" height="40" alt="More ways to pay" /></a>
-
-</td>
-  </tr>
-</table>
-
----
-
-## Release Notes For Maintainers
+## 🚀 Release Notes For Maintainers
 
 The full procedure, required secrets and verification steps are in [docs/RELEASE.md](docs/RELEASE.md); the CI/CD architecture is described in [docs/CI_CD.md](docs/CI_CD.md).
 
@@ -509,9 +446,9 @@ git push origin "vX.Y.Z-preview.N"
 
 Replace `N` with the next unused preview sequence number for that version, following the **Prepare Release** workflow.
 
----
+<a id="acknowledgements"></a>
 
-## Credits & Third-Party Licenses
+## 🙏 Credits
 
 ### QuantumMPV credits
 QuantumMPV is an independent continuation and rebrand of the mpvRx codebase, maintained by **FAHIM**. The project name, logo, repository, and current maintainership belong to **FAHIM**; upstream projects and community contributions remain credited below.
@@ -532,17 +469,22 @@ See the complete [credits and citation information](CITATION.md), including the 
 
 > Special thanks to [SunnyVishnu3](https://github.com/SunnyVishnu3) for the `yt-dlp` native integration and SDK 29+ bypass logic.
 
-## Community
+## 📄 License
 
-[Get help](SUPPORT.md) · [Report a bug](https://github.com/SimplyFahimOfficial/QuantumMPV/issues/new?template=bug_report.md) · [Suggest a feature](https://github.com/SimplyFahimOfficial/QuantumMPV/issues/new?template=feature_request.md) · [Code of conduct](CODE_OF_CONDUCT.md)
+Distributed under **GNU Affero General Public License v3.0 (AGPL-3.0-or-later)**. See [LICENSE](LICENSE). Code of conduct: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). Privacy: [PRIVACY.md](PRIVACY.md).
 
----
+## 📬 Contact
 
-## License
+<div align="center">
 
-Distributed under **GNU Affero General Public License v3.0 (AGPL-3.0-or-later)**. See `LICENSE` for more information.
+<a href="https://instagram.com/SimplyFahimofficial"><img src="https://img.shields.io/badge/Instagram-@SimplyFahimofficial-E4405F?style=for-the-badge&logo=instagram&logoColor=white" alt="Instagram: @SimplyFahimofficial"></a>
+<a href="mailto:SimplyFahim@tuta.io"><img src="https://img.shields.io/badge/Tuta_Mail-SimplyFahim@tuta.io-850122?style=for-the-badge&logo=tuta&logoColor=white" alt="Tuta Mail: SimplyFahim@tuta.io"></a>
+<a href="mailto:simplyfahimofficial@gmail.com"><img src="https://img.shields.io/badge/Gmail-simplyfahimofficial@gmail.com-EA4335?style=for-the-badge&logo=gmail&logoColor=white" alt="Gmail: simplyfahimofficial@gmail.com"></a>
+<br>
+<a href="https://SimplyFahim.pages.dev"><img src="https://img.shields.io/badge/Website-SimplyFahim.pages.dev-111827?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Website: SimplyFahim.pages.dev"></a>
+<a href="https://github.com/SimplyFahimOfficial"><img src="https://img.shields.io/badge/GitHub-SimplyFahimOfficial-24292F?style=for-the-badge&logo=github&logoColor=white" alt="GitHub: SimplyFahimOfficial"></a>
 
----
+</div>
 
 ## Star History
 
@@ -553,3 +495,37 @@ Distributed under **GNU Affero General Public License v3.0 (AGPL-3.0-or-later)**
    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=SimplyFahimOfficial/QuantumMPV&type=date&legend=top-left" />
  </picture>
 </a>
+
+---
+
+<a id="support"></a>
+<a id="support-development"></a>
+<a id="simplyfahimsbi"></a>
+
+<div align="center">
+
+## 💚 Support the Project
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/support/banner-dark.svg">
+  <img src="docs/assets/support/banner-light.svg" width="100%" alt="Support the project: QuantumMPV">
+</picture>
+
+QuantumMPV is free and ad-free. If it makes your movie nights better, a small donation keeps development going.
+
+<a href="https://simplyfahim.pages.dev/pay/"><img src="docs/branding/upi-card.png" width="360" alt="UPI QR code to pay Md Fahim, UPI ID SimplyFahim@sbi. Tap to open UPI payment options."></a>
+
+### 👆 Tap the card to open UPI payment options
+
+**Payee:** Md Fahim · **UPI ID** (tap the copy button)
+
+```
+SimplyFahim@sbi
+```
+
+<a href="https://simplyfahim.pages.dev/pay/"><img src="https://img.shields.io/badge/Pay_with-UPI-6D1FEF?style=for-the-badge&logo=googlepay&logoColor=white" height="44" alt="Pay with UPI"></a>
+<a href="https://simplyfahim.pages.dev/pay-options"><img src="https://img.shields.io/badge/More_ways-to_pay-0B0B0F?style=for-the-badge" height="44" alt="More ways to pay"></a>
+
+<sub>You choose the amount. Check that your UPI app shows <b>Md Fahim</b> before you pay.</sub>
+
+</div>
