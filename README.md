@@ -349,8 +349,6 @@
 
 <a href="https://simplyfahim.pages.dev/pay-options"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/support/support-card-dark.svg"><img src="docs/assets/support/support-card-light.svg" width="100%" alt="Support my work: see all the ways to send a tip. Opens simplyfahim.pages.dev/pay-options"></picture></a>
 
-<a href="https://simplyfahim.pages.dev/contactme"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/support/contact-card-dark.svg"><img src="docs/assets/support/contact-card-light.svg" width="100%" alt="Contact me: email and social links. Opens simplyfahim.pages.dev/contactme"></picture></a>
-
 </div>
 
 ## 📥 Download
@@ -491,7 +489,7 @@ Distributed under **GNU Affero General Public License v3.0 (AGPL-3.0-or-later)**
 
 <div align="center">
 
-<a href="https://simplyfahim.pages.dev/contactme"><img src="docs/assets/support/button-contact.svg" width="270" alt="Contact me"></a>
+<a href="https://simplyfahim.pages.dev/contactme"><img src="docs/assets/support/contact-hero.svg" width="100%" alt="Contact me: email and social links. Opens simplyfahim.pages.dev/contactme"></a>
 
 </div>
 
