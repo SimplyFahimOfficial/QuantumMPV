@@ -477,6 +477,10 @@ See the complete [credits and citation information](CITATION.md), including the 
 
 > Special thanks to [SunnyVishnu3](https://github.com/SunnyVishnu3) for the `yt-dlp` native integration and SDK 29+ bypass logic.
 
+### AI-assisted development
+
+This project is developed and maintained by [SimplyFahimOfficial](https://github.com/SimplyFahimOfficial) with assistance from AI tools for development, debugging, design, documentation and code review. All project decisions and release responsibilities remain with the maintainer.
+
 <a id="license"></a>
 
 ## 📄 License
