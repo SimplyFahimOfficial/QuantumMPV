@@ -349,6 +349,8 @@
 
 <a href="https://simplyfahim.pages.dev/pay-options"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/support/support-card-dark.svg"><img src="docs/assets/support/support-card-light.svg" width="100%" alt="Support my work: see all the ways to send a tip. Opens simplyfahim.pages.dev/pay-options"></picture></a>
 
+<a href="https://simplyfahim.pages.dev/contactme"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/support/contact-card-dark.svg"><img src="docs/assets/support/contact-card-light.svg" width="100%" alt="Contact me: email and social links. Opens simplyfahim.pages.dev/contactme"></picture></a>
+
 </div>
 
 ## 📥 Download
@@ -500,6 +502,14 @@ Distributed under **GNU Affero General Public License v3.0 (AGPL-3.0-or-later)**
    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=SimplyFahimOfficial/QuantumMPV&type=date&legend=top-left" />
  </picture>
 </a>
+
+## ⭐ Star this project
+
+<div align="center">
+
+<a href="https://github.com/SimplyFahimOfficial/QuantumMPV"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/support/star-card-dark.svg"><img src="docs/assets/support/star-card-light.svg" width="100%" alt="Star this project: open QuantumMPV on GitHub"></picture></a>
+
+</div>
 
 ---
 

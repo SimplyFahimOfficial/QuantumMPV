@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="210" viewBox="0 0 900 210" role="img" aria-labelledby="t d">
+  <title id="t">Contact me</title>
+  <desc id="d">Questions, ideas or just hello: email and social links. simplyfahim.pages.dev/contactme</desc>
+  <style>.still{display:none}@media (prefers-reduced-motion:reduce){.moving{display:none}.still{display:inline}}</style>
+  <defs><linearGradient id="s" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0"/><stop offset=".5" stop-color="#FFFFFF" stop-opacity=".09"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></linearGradient><clipPath id="c"><rect width="900" height="210" rx="28"/></clipPath></defs>
+  <g clip-path="url(#c)">
+    <rect width="900" height="210" fill="#0B0B0F"/><g class="moving"><path d="M0 0h200l-70 210h-200z" fill="url(#s)" transform="translate(-200 0)"/><animateTransform attributeName="transform" type="translate" values="-200 0;1200 0;1200 0" keyTimes="0;0.4;1" dur="6s" repeatCount="indefinite"/></g>
+    <circle cx="930" cy="105" r="120" fill="none" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="1.5"/><circle cx="930" cy="105" r="150" fill="none" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="1.5"/><circle cx="930" cy="105" r="182" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1.5"/><g class="moving"><circle cx="780" cy="105" r="10" fill="#FF5F00"/><animateTransform attributeName="transform" type="rotate" values="-24 930 105;24 930 105;-24 930 105" calcMode="spline" keyTimes="0;0.5;1" keySplines="0.45 0 0.55 1;0.45 0 0.55 1" dur="7s" repeatCount="indefinite"/></g><g class="still"><circle cx="780" cy="105" r="10" fill="#FF5F00"/></g>
+  </g>
+  <rect x="1" y="1" width="898" height="208" rx="27" fill="none" stroke="#2A2A33" stroke-width="2"/>
+  <circle cx="105" cy="105" r="62" fill="#6D1FEF"/>
+  <g fill="none" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"><rect x="75" y="90" width="60" height="44" rx="8"/><path d="m78 96 27 21 27-21"/></g>
+  <text x="200" y="76" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="34" font-weight="800" fill="#FFFFFF">Contact me</text>
+  <text x="200" y="112" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="19" font-weight="500" fill="#B9B7C3">Questions, ideas or just hello: email and social links.</text>
+  <rect x="200" y="135" width="200" height="48" rx="24" fill="#FFFFFF"/>
+  <text x="290" y="166" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="20" font-weight="800" fill="#0B0B0F">Get in touch</text>
+  <g><path d="M370 151l8 8-8 8" fill="none" stroke="#FF5F00" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/><animateTransform class="moving" attributeName="transform" type="translate" values="0 0;6 0;0 0" dur="1.6s" repeatCount="indefinite"/></g>
+  <text x="422" y="166" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="600" fill="#B9B7C3">simplyfahim.pages.dev/contactme</text>
+</svg>
