@@ -14,7 +14,7 @@
 [![Report a bug](https://img.shields.io/badge/Report-a_bug-C62828?style=for-the-badge&logo=github&logoColor=white)](https://github.com/SimplyFahimOfficial/QuantumMPV/issues/new/choose)
 [![Join the QuantumMPV Telegram group](https://img.shields.io/badge/Join_the-Telegram_group-26A5E4?style=for-the-badge&logo=telegram&logoColor=white)](https://t.me/Quantummpv)
 
-[Features](#-features) · [Screenshots](#-screenshots) · [Links](#-links) · [Download](#-download) · [Build](#-build-from-source) · [Credits](#-credits) · [Contact](#-contact) · [Support](#support)
+<a href="#-features"><img src="https://img.shields.io/badge/Features-6D1FEF?style=for-the-badge" height="22" alt="Features"></a> <a href="#-screenshots"><img src="https://img.shields.io/badge/Screenshots-17171D?style=for-the-badge" height="22" alt="Screenshots"></a> <a href="#-links"><img src="https://img.shields.io/badge/Links-6D1FEF?style=for-the-badge" height="22" alt="Links"></a> <a href="#-download"><img src="https://img.shields.io/badge/Download-17171D?style=for-the-badge" height="22" alt="Download"></a> <a href="#-build-from-source"><img src="https://img.shields.io/badge/Build-6D1FEF?style=for-the-badge" height="22" alt="Build"></a> <a href="#-credits"><img src="https://img.shields.io/badge/Credits-17171D?style=for-the-badge" height="22" alt="Credits"></a> <a href="#-contact"><img src="https://img.shields.io/badge/Contact-6D1FEF?style=for-the-badge" height="22" alt="Contact"></a> <a href="#support"><img src="https://img.shields.io/badge/Support-17171D?style=for-the-badge" height="22" alt="Support"></a>
 
 </div>
 
@@ -491,12 +491,7 @@ Distributed under **GNU Affero General Public License v3.0 (AGPL-3.0-or-later)**
 
 <div align="center">
 
-<a href="https://instagram.com/SimplyFahimofficial"><img src="https://img.shields.io/badge/Instagram-@SimplyFahimofficial-E4405F?style=for-the-badge&logo=instagram&logoColor=white" alt="Instagram: @SimplyFahimofficial"></a>
-<a href="mailto:SimplyFahim@tuta.io"><img src="https://img.shields.io/badge/Tuta_Mail-SimplyFahim@tuta.io-850122?style=for-the-badge&logo=tuta&logoColor=white" alt="Tuta Mail: SimplyFahim@tuta.io"></a>
-<a href="mailto:simplyfahimofficial@gmail.com"><img src="https://img.shields.io/badge/Gmail-simplyfahimofficial@gmail.com-EA4335?style=for-the-badge&logo=gmail&logoColor=white" alt="Gmail: simplyfahimofficial@gmail.com"></a>
-<br>
-<a href="https://SimplyFahim.pages.dev"><img src="https://img.shields.io/badge/Website-SimplyFahim.pages.dev-111827?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Website: SimplyFahim.pages.dev"></a>
-<a href="https://github.com/SimplyFahimOfficial"><img src="https://img.shields.io/badge/GitHub-SimplyFahimOfficial-24292F?style=for-the-badge&logo=github&logoColor=white" alt="GitHub: SimplyFahimOfficial"></a>
+<a href="https://simplyfahim.pages.dev/contactme"><img src="docs/assets/support/button-contact.svg" width="270" alt="Contact me"></a>
 
 </div>
 
@@ -527,18 +522,16 @@ Distributed under **GNU Affero General Public License v3.0 (AGPL-3.0-or-later)**
 
 QuantumMPV is free and ad-free. If it makes your movie nights better, a small donation keeps development going.
 
-<a href="https://simplyfahim.pages.dev/pay/"><img src="docs/branding/upi-card.png" width="360" alt="UPI QR code to pay Md Fahim, UPI ID SimplyFahim@sbi. Tap to open UPI payment options."></a>
+<a href="https://simplyfahim.pages.dev/pay/"><img src="docs/branding/upi-card.svg" width="360" alt="UPI QR code to pay Md Fahim, UPI ID SimplyFahim@sbi. Tap to open UPI payment options."></a>
 
 ### 👆 Tap the card to open UPI payment options
 
-**Payee:** Md Fahim · **UPI ID** (tap the copy button)
+<a href="https://simplyfahim.pages.dev/pay/"><img src="docs/assets/support/button-pay.svg" width="270" alt="Pay with UPI"></a>
+<a href="https://simplyfahim.pages.dev/pay-options"><img src="docs/assets/support/button-more.svg" width="270" alt="More ways to pay"></a>
 
 ```
 SimplyFahim@sbi
 ```
-
-<a href="https://simplyfahim.pages.dev/pay/"><img src="https://img.shields.io/badge/Pay_with-UPI-6D1FEF?style=for-the-badge&logo=googlepay&logoColor=white" height="44" alt="Pay with UPI"></a>
-<a href="https://simplyfahim.pages.dev/pay-options"><img src="https://img.shields.io/badge/More_ways-to_pay-0B0B0F?style=for-the-badge" height="44" alt="More ways to pay"></a>
 
 <sub>You choose the amount. Check that your UPI app shows <b>Md Fahim</b> before you pay.</sub>
 
