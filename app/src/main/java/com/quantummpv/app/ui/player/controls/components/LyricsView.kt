@@ -5,8 +5,6 @@
 package com.quantummpv.app.ui.player.controls.components
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -506,7 +504,7 @@ fun LyricsView(
                       visible = backingSinging,
                       enter =
                         if (reducedMotion) {
-                          EnterTransition.None
+                          fadeIn(AppMotion.ReducedAlpha)
                         } else {
                           fadeIn(tween(340, easing = FastOutSlowInEasing)) +
                             slideInVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessLow)) { it / 2 } +
@@ -529,7 +527,7 @@ fun LyricsView(
                         },
                       exit =
                         if (reducedMotion) {
-                          ExitTransition.None
+                          fadeOut(AppMotion.ReducedAlpha)
                         } else {
                           fadeOut(tween(300, easing = FastOutSlowInEasing)) +
                             slideOutVertically(tween(380, easing = FastOutSlowInEasing)) { it / 4 } +
@@ -1090,8 +1088,8 @@ fun LyricsView(
       AnimatedVisibility(
         visible =
           !followingActiveLine && activeLineIndex >= 0 && state.lyrics?.synced?.isNotEmpty() == true,
-        enter = if (reducedMotion) EnterTransition.None else fadeIn(tween(200)) + slideInVertically(tween(200)) { it / 2 },
-        exit = if (reducedMotion) ExitTransition.None else fadeOut(tween(150)) + slideOutVertically(tween(150)) { it / 2 },
+        enter = if (reducedMotion) fadeIn(AppMotion.ReducedAlpha) else fadeIn(tween(200)) + slideInVertically(tween(200)) { it / 2 },
+        exit = if (reducedMotion) fadeOut(AppMotion.ReducedAlpha) else fadeOut(tween(150)) + slideOutVertically(tween(150)) { it / 2 },
         modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 76.dp),
       ) {
         JumpToActiveLineButton(listState = listState, activeLineIndex = activeLineIndex) {

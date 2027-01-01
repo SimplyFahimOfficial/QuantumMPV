@@ -66,6 +66,7 @@ import com.quantummpv.app.ui.player.PlaybackSession
 import com.quantummpv.app.ui.player.PlayerViewModel
 import com.quantummpv.app.ui.player.Sheets
 import com.quantummpv.app.ui.player.controls.components.LyricsProviderPicker
+import com.quantummpv.app.ui.theme.AppMotion
 import com.quantummpv.app.ui.theme.fontFamilyForText
 import kotlin.math.abs
 
@@ -109,7 +110,8 @@ fun LyricsSheet(
   }
 
   // Auto-scroll to active line, unless the reader has scrolled away.
-  LaunchedEffect(state.activeLineIndex, followingActiveLine, state.lyrics) {
+  val reducedMotion = AppMotion.playerReducedMotion()
+  LaunchedEffect(state.activeLineIndex, followingActiveLine, state.lyrics, reducedMotion) {
     val target = state.activeLineIndex
     if (target >= 0 && lastFollowIndex >= 0 && abs(target - lastFollowIndex) > 1) {
       followingActiveLine = true
@@ -120,7 +122,7 @@ fun LyricsSheet(
       val targetItem = (target - 2).coerceAtLeast(0)
       val _ =
         runCatching {
-          listState.animateScrollToItem(targetItem)
+          if (reducedMotion) listState.scrollToItem(targetItem) else listState.animateScrollToItem(targetItem)
         }
     }
   }
@@ -457,10 +459,11 @@ private fun JumpToActiveLineButtonIfNeeded(
   modifier: Modifier = Modifier,
   onClick: () -> Unit,
 ) {
+  val reducedMotion = AppMotion.playerReducedMotion()
   AnimatedVisibility(
     visible = visible,
-    enter = fadeIn(tween(200)) + slideInVertically(tween(200)) { it / 2 },
-    exit = fadeOut(tween(150)) + slideOutVertically(tween(150)) { it / 2 },
+    enter = if (reducedMotion) fadeIn(AppMotion.ReducedAlpha) else fadeIn(tween(200)) + slideInVertically(tween(200)) { it / 2 },
+    exit = if (reducedMotion) fadeOut(AppMotion.ReducedAlpha) else fadeOut(tween(150)) + slideOutVertically(tween(150)) { it / 2 },
     modifier = modifier,
   ) {
     JumpToActiveLineButton(listState = listState, activeLineIndex = activeLineIndex, onClick = onClick)

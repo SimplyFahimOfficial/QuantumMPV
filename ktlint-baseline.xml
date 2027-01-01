@@ -2685,13 +2685,13 @@
         <error line="118" column="1" source="standard:blank-line-between-when-conditions" />
     </file>
     <file name="src/main/java/com/quantummpv/app/ui/player/controls/components/LyricsView.kt">
-        <error line="704" column="46" source="standard:when-entry-bracing" />
-        <error line="705" column="1" source="standard:blank-line-between-when-conditions" />
-        <error line="706" column="25" source="standard:when-entry-bracing" />
-        <error line="709" column="1" source="standard:blank-line-between-when-conditions" />
-        <error line="709" column="31" source="standard:when-entry-bracing" />
-        <error line="1449" column="1" source="standard:blank-line-between-when-conditions" />
-        <error line="1452" column="1" source="standard:blank-line-between-when-conditions" />
+        <error line="702" column="46" source="standard:when-entry-bracing" />
+        <error line="703" column="1" source="standard:blank-line-between-when-conditions" />
+        <error line="704" column="25" source="standard:when-entry-bracing" />
+        <error line="707" column="1" source="standard:blank-line-between-when-conditions" />
+        <error line="707" column="31" source="standard:when-entry-bracing" />
+        <error line="1447" column="1" source="standard:blank-line-between-when-conditions" />
+        <error line="1450" column="1" source="standard:blank-line-between-when-conditions" />
     </file>
     <file name="src/main/java/com/quantummpv/app/ui/player/controls/components/MediaScopesOverlay.kt">
         <error line="266" column="15" source="standard:when-entry-bracing" />
