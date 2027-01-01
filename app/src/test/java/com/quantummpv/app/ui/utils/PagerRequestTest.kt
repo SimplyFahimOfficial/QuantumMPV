@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -25,13 +26,22 @@ class PagerRequestTest {
   val compose = createEmptyComposeRule()
 
   private val pager = PagerState { 5 }
+  private var measures = 0
 
   private fun measuredPage() = pager.layoutInfo.visiblePagesInfo.single().index
 
   private fun show() {
     // No test manifest in this project, so the activity is built directly.
     Robolectric.buildActivity(ComponentActivity::class.java).setup().get().setContent {
-      HorizontalPager(state = pager) { Box(Modifier.fillMaxSize()) }
+      HorizontalPager(
+        state = pager,
+        modifier =
+          Modifier.layout { measurable, constraints ->
+            measures++
+            val placeable = measurable.measure(constraints)
+            layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+          },
+      ) { Box(Modifier.fillMaxSize()) }
     }
     compose.waitForIdle()
   }
@@ -40,11 +50,12 @@ class PagerRequestTest {
   fun `a requested page is reported before it is measured`() {
     show()
     compose.runOnUiThread {
+      val measuredBefore = measures
       pager.requestScrollToPage(3)
+      assertEquals("measured during the request", measuredBefore, measures)
       assertEquals(3, pager.currentPage)
       assertEquals(3, pager.settledPage)
       assertEquals(3, pager.targetPage)
-      // layoutInfo changes only when the pager measures, so page 0 means no synchronous measure.
       assertEquals(0, measuredPage())
     }
     compose.waitForIdle()
