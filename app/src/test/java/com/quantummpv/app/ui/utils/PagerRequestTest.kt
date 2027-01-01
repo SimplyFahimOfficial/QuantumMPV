@@ -26,6 +26,8 @@ class PagerRequestTest {
 
   private val pager = PagerState { 5 }
 
+  private fun measuredPage() = pager.layoutInfo.visiblePagesInfo.single().index
+
   private fun show() {
     // No test manifest in this project, so the activity is built directly.
     Robolectric.buildActivity(ComponentActivity::class.java).setup().get().setContent {
@@ -42,7 +44,11 @@ class PagerRequestTest {
       assertEquals(3, pager.currentPage)
       assertEquals(3, pager.settledPage)
       assertEquals(3, pager.targetPage)
+      // layoutInfo changes only when the pager measures, so page 0 means no synchronous measure.
+      assertEquals(0, measuredPage())
     }
+    compose.waitForIdle()
+    assertEquals(3, measuredPage())
   }
 
   @Test
@@ -50,10 +56,10 @@ class PagerRequestTest {
     show()
     compose.runOnUiThread {
       pager.requestScrollToPage(3)
-      pager.requestScrollToPage(0)
+      pager.requestScrollToPage(2)
     }
     compose.waitForIdle()
-    assertEquals(0, pager.settledPage)
-    assertEquals(0, pager.layoutInfo.visiblePagesInfo.single().index)
+    assertEquals(2, pager.settledPage)
+    assertEquals(2, measuredPage())
   }
 }
