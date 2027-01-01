@@ -26,6 +26,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -195,9 +196,17 @@ fun LyricsView(
     }
   }
 
-  // Keep the active lyric centered without snapping as playback advances,
-  // unless the reader has scrolled away (see followingActiveLine above).
-  LaunchedEffect(activeLineIndex, followingActiveLine, isLyricsFullscreen, lyricsViewportPx, state.lyrics) {
+  // Keep the active lyric centered as playback advances, unless the reader has
+  // scrolled away (see followingActiveLine above).
+  val reducedMotion = AppMotion.playerReducedMotion()
+  LaunchedEffect(
+    activeLineIndex,
+    followingActiveLine,
+    isLyricsFullscreen,
+    lyricsViewportPx,
+    state.lyrics,
+    reducedMotion,
+  ) {
     val target = activeLineIndex
     // Landing lines away from where following left off is a seek, not the next
     // sung line: take the reader there instead of leaving the list behind.
@@ -210,36 +219,7 @@ fun LyricsView(
     if (target !in 0 until syncedLineCount || lyricsViewportPx <= 0) return@LaunchedEffect
     try {
       withFrameNanos {}
-      var item = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == target }
-      if (item == null) {
-        val layoutInfo = listState.layoutInfo
-        val viewportCenter =
-          (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) / 2f
-        val estimatedItemHeight =
-          layoutInfo.visibleItemsInfo
-            .map { it.size }
-            .average()
-            .takeIf(Double::isFinite)
-            ?.toInt()
-            ?: with(density) { 48.dp.roundToPx() }
-        val centeredOffset = (estimatedItemHeight / 2f - viewportCenter).roundToInt()
-        listState.animateScrollToItem(target, scrollOffset = centeredOffset)
-        item = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == target }
-      }
-
-      item?.let { targetItem ->
-        val layoutInfo = listState.layoutInfo
-        val viewportCenter =
-          (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) / 2f
-        val itemCenter = targetItem.offset + targetItem.size / 2f
-        val centerDelta = itemCenter - viewportCenter
-        if (kotlin.math.abs(centerDelta) > 0.5f) {
-          listState.animateScrollBy(
-            centerDelta,
-            animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessLow),
-          )
-        }
-      }
+      listState.centerOnItem(target, with(density) { 48.dp.roundToPx() }, reducedMotion)
     } catch (cancellation: CancellationException) {
       throw cancellation
     } catch (_: Exception) {
@@ -1141,6 +1121,44 @@ private fun Modifier.lyricsEdgeFade(): Modifier =
         drawRect(mask, blendMode = BlendMode.DstIn)
       }
     }
+
+/** Centres [target] in the list, gliding there unless motion is reduced. */
+internal suspend fun LazyListState.centerOnItem(
+  target: Int,
+  fallbackItemHeightPx: Int,
+  reducedMotion: Boolean,
+) {
+  var item = layoutInfo.visibleItemsInfo.firstOrNull { it.index == target }
+  if (item == null) {
+    val viewportCenter = (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) / 2f
+    val estimatedItemHeight =
+      layoutInfo.visibleItemsInfo
+        .map { it.size }
+        .average()
+        .takeIf(Double::isFinite)
+        ?.toInt()
+        ?: fallbackItemHeightPx
+    val centeredOffset = (estimatedItemHeight / 2f - viewportCenter).roundToInt()
+    if (reducedMotion) {
+      scrollToItem(target, scrollOffset = centeredOffset)
+    } else {
+      animateScrollToItem(target, scrollOffset = centeredOffset)
+    }
+    item = layoutInfo.visibleItemsInfo.firstOrNull { it.index == target }
+  }
+
+  item?.let { targetItem ->
+    val viewportCenter = (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) / 2f
+    val centerDelta = targetItem.offset + targetItem.size / 2f - viewportCenter
+    if (kotlin.math.abs(centerDelta) > 0.5f) {
+      if (reducedMotion) {
+        scrollBy(centerDelta)
+      } else {
+        animateScrollBy(centerDelta, animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessLow))
+      }
+    }
+  }
+}
 
 /**
  * The way back to the line being sung, shown after a manual swipe pauses
