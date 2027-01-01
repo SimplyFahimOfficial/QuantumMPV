@@ -1,4 +1,8 @@
 # Changelog
+## Unreleased
+
+- Lyrics no longer glide to the current line when reduced motion is on.
+
 ## 2.0.0
 
 ### ⚠️ Fresh install recommended
