@@ -613,7 +613,8 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
       snapshotFlow { pagerState.settledPage }
         .drop(1)
         .collect {
-          withFrameNanos { }
+          // A requested page is composed during the first frame, so focus it in the next one.
+          repeat(2) { withFrameNanos { } }
           if (!isTvScreenFocused && !isTvRailFocused && backStack.lastOrNull() == MainScreen) {
             val _ = focusTvContent()
           }

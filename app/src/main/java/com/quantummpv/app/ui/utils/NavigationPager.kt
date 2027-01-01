@@ -205,8 +205,8 @@ internal fun NavigationPager(
 /**
  * A new tab request cancels the previous one instead of launching competing scrolls.
  *
- * Instant jumps use `requestScrollToPage`: these pagers sit inside MainScreen's SharedTransitionLayout,
- * where the forced remeasure of `scrollToPage` can skip the lookahead pass and crash.
+ * Jumps use `requestScrollToPage`: these pagers sit inside MainScreen's SharedTransitionLayout, where
+ * the forced remeasure of `scrollToPage` has crashed with an unmeasured LookaheadDelegate.
  */
 @Composable
 internal fun rememberTabNavigation(state: PagerState): (Int) -> Unit {
@@ -227,7 +227,8 @@ internal fun rememberTabNavigation(state: PagerState): (Int) -> Unit {
       if (!isAlreadySettled) {
         job =
           scope.launch {
-            if (reduceMotion) {
+            // A far animateScrollToPage pre-jumps with that same forced remeasure.
+            if (reduceMotion || abs(page - state.currentPage) > 1) {
               state.requestScrollToPage(page)
             } else {
               state.animateScrollToPage(
