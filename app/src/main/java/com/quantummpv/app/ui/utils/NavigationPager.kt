@@ -202,7 +202,12 @@ internal fun NavigationPager(
   }
 }
 
-/** A new tab request cancels the previous one instead of launching competing scrolls. */
+/**
+ * A new tab request cancels the previous one instead of launching competing scrolls.
+ *
+ * Instant jumps use `requestScrollToPage`: these pagers sit inside MainScreen's SharedTransitionLayout,
+ * where the forced remeasure of `scrollToPage` can skip the lookahead pass and crash.
+ */
 @Composable
 internal fun rememberTabNavigation(state: PagerState): (Int) -> Unit {
   val preferences = koinInject<PlayerPreferences>()
@@ -223,7 +228,7 @@ internal fun rememberTabNavigation(state: PagerState): (Int) -> Unit {
         job =
           scope.launch {
             if (reduceMotion) {
-              state.scrollToPage(page)
+              state.requestScrollToPage(page)
             } else {
               state.animateScrollToPage(
                 page = page,

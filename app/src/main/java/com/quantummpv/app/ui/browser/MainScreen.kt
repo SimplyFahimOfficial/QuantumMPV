@@ -440,7 +440,7 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
           pagerState.currentPage == restorePage &&
           pagerState.currentPageOffsetFraction == 0f
       if (!isRestorePageSettled) {
-        pagerState.scrollToPage(restorePage)
+        pagerState.requestScrollToPage(restorePage)
       }
 
       snapshotFlow { pagerState.settledPage }
@@ -500,7 +500,7 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
               if (reduceMotion) {
                 isDirectTabJumpInProgress = true
                 try {
-                  pagerState.scrollToPage(targetIndex)
+                  pagerState.requestScrollToPage(targetIndex)
                 } finally {
                   tabContentAlpha.snapTo(1f)
                   isDirectTabJumpInProgress = false
@@ -537,7 +537,7 @@ object MainScreen : Screen, TvEdgeToEdgeScreen {
                     withFrameNanos { }
                     tabContentAlpha.snapTo(0f)
                   }
-                  pagerState.scrollToPage(targetIndex)
+                  pagerState.requestScrollToPage(targetIndex)
                   tabJumpDirection = -tabJumpDirection
                   withFrameNanos { }
                   tabContentAlpha.animateTo(
