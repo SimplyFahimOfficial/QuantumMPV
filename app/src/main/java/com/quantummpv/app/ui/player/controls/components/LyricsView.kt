@@ -5,11 +5,14 @@
 package com.quantummpv.app.ui.player.controls.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
@@ -373,7 +376,7 @@ fun LyricsView(
 
                 val lineScale by animateFloatAsState(
                   targetValue = if (isActiveLine) 1.025f else 0.985f,
-                  animationSpec = spring(dampingRatio = 0.86f, stiffness = 220f),
+                  animationSpec = if (reducedMotion) snap() else spring(dampingRatio = 0.86f, stiffness = 220f),
                   label = "LineScale",
                 )
 
@@ -502,28 +505,36 @@ fun LyricsView(
                     AnimatedVisibility(
                       visible = backingSinging,
                       enter =
-                        fadeIn(tween(340, easing = FastOutSlowInEasing)) +
-                          slideInVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessLow)) { it / 2 } +
-                          scaleIn(
-                            initialScale = 0.9f,
-                            transformOrigin =
-                              TransformOrigin(
-                                if (!hasDuet) {
-                                  0.5f
-                                } else if (line.alignEnd) {
-                                  1f
-                                } else {
-                                  0f
-                                },
-                                0f,
-                              ),
-                            animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessLow),
-                          ) +
-                          expandVertically(spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessLow)),
+                        if (reducedMotion) {
+                          EnterTransition.None
+                        } else {
+                          fadeIn(tween(340, easing = FastOutSlowInEasing)) +
+                            slideInVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessLow)) { it / 2 } +
+                            scaleIn(
+                              initialScale = 0.9f,
+                              transformOrigin =
+                                TransformOrigin(
+                                  if (!hasDuet) {
+                                    0.5f
+                                  } else if (line.alignEnd) {
+                                    1f
+                                  } else {
+                                    0f
+                                  },
+                                  0f,
+                                ),
+                              animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessLow),
+                            ) +
+                            expandVertically(spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessLow))
+                        },
                       exit =
-                        fadeOut(tween(300, easing = FastOutSlowInEasing)) +
-                          slideOutVertically(tween(380, easing = FastOutSlowInEasing)) { it / 4 } +
-                          shrinkVertically(tween(420, easing = FastOutSlowInEasing)),
+                        if (reducedMotion) {
+                          ExitTransition.None
+                        } else {
+                          fadeOut(tween(300, easing = FastOutSlowInEasing)) +
+                            slideOutVertically(tween(380, easing = FastOutSlowInEasing)) { it / 4 } +
+                            shrinkVertically(tween(420, easing = FastOutSlowInEasing))
+                        },
                     ) {
                       BackingVoice(
                         backing = backing,
@@ -1079,8 +1090,8 @@ fun LyricsView(
       AnimatedVisibility(
         visible =
           !followingActiveLine && activeLineIndex >= 0 && state.lyrics?.synced?.isNotEmpty() == true,
-        enter = fadeIn(tween(200)) + slideInVertically(tween(200)) { it / 2 },
-        exit = fadeOut(tween(150)) + slideOutVertically(tween(150)) { it / 2 },
+        enter = if (reducedMotion) EnterTransition.None else fadeIn(tween(200)) + slideInVertically(tween(200)) { it / 2 },
+        exit = if (reducedMotion) ExitTransition.None else fadeOut(tween(150)) + slideOutVertically(tween(150)) { it / 2 },
         modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 76.dp),
       ) {
         JumpToActiveLineButton(listState = listState, activeLineIndex = activeLineIndex) {
