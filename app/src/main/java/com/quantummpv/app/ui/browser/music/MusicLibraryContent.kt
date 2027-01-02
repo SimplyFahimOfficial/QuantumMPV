@@ -383,7 +383,7 @@ fun MusicLibraryContent(
   LaunchedEffect(pagerState, visibleTabs) {
     if (visibleTabs.isEmpty()) return@LaunchedEffect
     // Restore by tab identity before publishing page indices after tabs are hidden/reordered.
-    pagerState.scrollToPage(visibleTabs.indexOf(selectedTab).coerceAtLeast(0))
+    pagerState.requestScrollToPage(visibleTabs.indexOf(selectedTab).coerceAtLeast(0))
     snapshotFlow { pagerState.settledPage to pagerState.isScrollInProgress }
       .collect { (page, scrolling) ->
         if (!scrolling) visibleTabs.getOrNull(page)?.let(musicViewModel::setTab)

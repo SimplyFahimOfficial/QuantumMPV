@@ -1,4 +1,8 @@
 # Changelog
+## Unreleased
+
+- Fixed a crash that could happen when tapping a bottom navigation tab.
+
 ## 2.0.0
 
 ### ⚠️ Fresh install recommended
